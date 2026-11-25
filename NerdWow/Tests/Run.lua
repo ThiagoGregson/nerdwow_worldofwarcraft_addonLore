@@ -351,7 +351,8 @@ local function client(saved, settings, absentSettings)
         time = function() return TIME end,
         SlashCmdList = {}, date = os.date, StaticPopupDialogs = {},
         UIParent = false, GameFontNormal = {},Enum={TooltipDataLineType={None=0,UnitName=2,UnitLevel=47,UnitType=48}},C_QuestInfoSystem=false,
-        UnitTokenFromGUID=false,C_Item=false,Settings=false,
+        UnitTokenFromGUID=false,C_Item=false,Settings=false,C_Container=false,
+        NUM_TOTAL_EQUIPPED_BAG_SLOTS=false,NUM_BAG_SLOTS=false,
     }
     env._G=env
     env.InCombatLockdown = function() return state.inCombat end
@@ -483,9 +484,16 @@ local function client(saved, settings, absentSettings)
         AddLine = function(_, text) state.tooltipLines[#state.tooltipLines + 1] = text end,
         Show = function() state.tooltipVisible = true end,
     }
+    env.GetFileIDFromPath = function(path)
+        if state.missingTextures and state.missingTextures[path] then return nil end
+        return 100000
+    end
     local function texture()
         local t = {}
-        function t:SetTexture(path) self.path = path end
+        function t:SetTexture(path)
+            self.path = path
+            return not (state.missingTextures and path and state.missingTextures[path])
+        end
         function t:SetSize(width, height) self.width, self.height = width, height end
         function t:SetPoint(...) self.point = { ... } end
         function t:SetAllPoints(target) self.allPoints = target end
@@ -576,6 +584,13 @@ local function client(saved, settings, absentSettings)
             return button
         end
         equal(frameType, "Frame"); equal(name, nil)
+        if state.frame then
+            -- Frame oculto de sondagem de texturas (ThemeArt.Verify), distinto do receptor de eventos.
+            local probe = { shown = true }
+            function probe:Hide() self.shown = false end
+            function probe:CreateTexture() state.probeTexture = texture(); return state.probeTexture end
+            return probe
+        end
         local frame = {}
         frame.SetScript = function(_, scriptType, callback)
             equal(scriptType, "OnEvent"); state.callback = callback
@@ -628,9 +643,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120105")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.10.0")
+    equal(metadata.Version, "0.11.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics")
-    equal(#order, 44)
+    equal(#order, 45)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -665,7 +680,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.10.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.11.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1183,7 +1198,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.10.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.11.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1278,6 +1293,9 @@ typographySuite({test=test,equal=equal,core=core,client=client,serialize=seriali
 local cinematicSuite=assert(loadstring(sources["Tests/Cinematic.lua"],"@Tests/Cinematic.lua"))
 cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,parchment=parchmentFixtures,configuration=configurationFixtures,A=A})
+local finishingSuite=assert(loadstring(sources["Tests/Finishing.lua"],"@Tests/Finishing.lua"))
+finishingSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
+    surfaces=surfaces,parchment=parchmentFixtures,A=A})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate)
 if previewFonts then

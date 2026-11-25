@@ -717,7 +717,8 @@ test("espera de transição pode sair por Esc desligamento combate ou falha real
         local old=s.root().scripts.OnKeyDown
         if mode=="escape" then old(s.root(),"ESCAPE"); equal(s.p.action,"closeQuest")
         elseif mode=="off" then s.disabled=true; s.c.Toggle()
-        elseif mode=="combat" then s.p.combat=true; s.c.Handle("PLAYER_REGEN_DISABLED")
+        -- PLAYER_REGEN_DISABLED chega antes do bloqueio de combate, como no cliente.
+        elseif mode=="combat" then s.c.Handle("PLAYER_REGEN_DISABLED"); s.p.combat=true
         else s.c.Fail("preparação indisponível","test") end
         equal(s.root().shown,false); equal(s.root().keyboard,false); equal(s.p.env.QuestFrame.alpha,.75)
         s.r.drain(); equal(s.root().shown,false); equal(s.reports,mode=="error" and 1 or 0)

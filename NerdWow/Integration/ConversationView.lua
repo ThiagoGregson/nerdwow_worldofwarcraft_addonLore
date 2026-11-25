@@ -15,6 +15,8 @@ local measureOrder={}
 local questPaper
 local refreshPending=false
 local transitioning=false
+-- Barra exibida versus meta medida; troca de tamanho interpola em vez de saltar.
+local M={barElapsed=0,fading=false,fadeElapsed=0,combat=false,content={}}
 local function rgb(hex)
     return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
 end
@@ -33,6 +35,32 @@ local function font(object,file,size)
     object:SetShadowOffset(0,-1)
 end
 local function dimensions() return addon.DiagnosticAPI.Dimensions(UIParent,root) end
+-- Em combate os setters de teclado são restritos: nenhum é chamado e as teclas seguem ao jogo.
+function M.locked()
+    local platform=addon.ConversationPlatform
+    return M.combat or (platform and platform.InCombat and platform.InCombat()) or false
+end
+function M.keyboard(enabled)
+    if M.locked() then return end
+    root:EnableKeyboard(enabled); root:SetPropagateKeyboardInput(true)
+end
+function M.draw()
+    local eased=1-(1-math.min(1,entrance/.9))^3
+    top:SetHeight(math.max(.01,layout.top*eased))
+    local height=bottomHeight
+    if entrance<.9 then height=bottomHeight*eased; M.barFrom=nil
+    elseif M.barFrom then
+        local progress=math.min(1,M.barElapsed/addon.Conversation.BAR_TRANSITION)
+        if progress>=1 then M.barFrom=nil
+        else height=M.barFrom+(bottomHeight-M.barFrom)*(1-(1-progress)^3) end
+    end
+    M.barShown=math.max(.01,height)
+    bottom:SetHeight(M.barShown)
+end
+function M.alpha(alpha) for _,object in ipairs(M.content) do object:SetAlpha(alpha) end end
+function M.animate()
+    if shown and M.update and not root:GetScript("OnUpdate") then root:SetScript("OnUpdate",M.update) end
+end
 local function safe(fn,stage)
     return function(...)
         local ok,value=addon.DiagnosticAPI.Try(fn,...)
@@ -154,7 +182,7 @@ local function scrollHint()
 end
 local function keyHint()
     if model and speech then
-        local text=addon.Conversation.Hint(model,not speech.IsComplete())
+        local text=addon.Conversation.Hint(model,not speech.IsComplete(),M.locked())
         if hint:GetText()~=text then hint:SetText(text) end
     end
 end
@@ -193,7 +221,7 @@ local function place()
     zone:ClearAllPoints(); zone:SetPoint("TOPLEFT",root,"TOPLEFT",(width-zoneGroup)/2,-6*s)
     subzone:ClearAllPoints(); subzone:SetPoint("TOPLEFT",zone,"TOPRIGHT",12*s,-3*s)
     hint:ClearAllPoints(); hint:SetPoint("TOPRIGHT",root,"TOPRIGHT",-48*s,-layout.top+17*s)
-    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete()),"EBGaramond-Regular",t.note,t.minimum,width*.65)
+    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,width*.65)
     hint:ClearAllPoints(); hint:SetPoint("TOPRIGHT",root,"TOPRIGHT",-48*s,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
     font(exit.label,"Cinzel-Regular",t.heading); color(exit.label,model.theme.muted)
@@ -257,6 +285,9 @@ local function place()
     optionChild:SetHeight(math.max(1,optionHeight))
     local boxes=addon.Conversation.Arrange(layout,header,speechHeight,optionHeight)
     bottomHeight=boxes.bottom
+    if entrance>=.9 and M.barShown and math.abs(M.barShown-bottomHeight)>.5 then
+        M.barFrom,M.barElapsed=M.barShown,0; M.animate()
+    end
     name:ClearAllPoints(); name:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left,boxes.headerTop)
     scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left,boxes.speechTop)
     scroll:SetHeight(boxes.speechHeight)
@@ -278,15 +309,14 @@ local function place()
     edgeLeft:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,0),CreateColor(ar,ag,ab,.6))
     edgeRight:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,.6),CreateColor(ar,ag,ab,0))
     for _,edge in ipairs({edgeLeft,edgeRight}) do edge:SetSize(width/2,1) end
-    crest:SetTexture(model.theme.crest); crestShadow:SetTexture(model.theme.crest)
+    addon.ThemeArt.Apply({crest,crestShadow},model.theme)
     crest:SetSize(56*u,56*u); crestShadow:SetSize(58*u,58*u)
     crest:ClearAllPoints(); crest:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left-84*u,boxes.headerTop)
     crestShadow:ClearAllPoints(); crestShadow:SetPoint("CENTER",crest,"CENTER",0,-2*s)
     crestShadow:SetVertexColor(0,0,0,.65); crest:SetVertexColor(1,1,1,1)
     if model.kind=="quest" then questPaper.Place(model,layout) end
     reveal(speech.GetText())
-    local eased=1-(1-math.min(1,entrance/.9))^3
-    top:SetHeight(math.max(.01,layout.top*eased)); bottom:SetHeight(math.max(.01,bottomHeight*eased))
+    M.draw()
     return true
 end
 local function arrange()
@@ -300,23 +330,31 @@ end
 local function paperAnimating()
     return questPaper and model and model.kind=="quest" and questPaper.IsAnimating() or false
 end
-local function update(_,delta)
+function M.step(_,delta)
     if questPaper and model.kind=="quest" then questPaper.Advance(delta) end
     if entrance<.9 then
         entrance=math.min(.9,entrance+delta)
-        local t=entrance/.9
-        local eased=1-(1-t)^3
-        top:SetHeight(math.max(.01,layout.top*eased)); bottom:SetHeight(math.max(.01,bottomHeight*eased))
-        for _, object in ipairs({name,title,zone,subzone,hint,crest,crestShadow,scroll,optionScroll,more,optionsMore,exit}) do object:SetAlpha(eased) end
+        M.draw()
+        if not M.fading then M.alpha(1-(1-entrance/.9)^3) end
+    elseif M.barFrom then
+        M.barElapsed=M.barElapsed+delta; M.draw()
+    end
+    if M.fading then
+        M.fadeElapsed=M.fadeElapsed+delta
+        local alpha=math.min(1,M.fadeElapsed/addon.Conversation.BAR_TRANSITION)
+        M.alpha(alpha); M.fading=alpha<1
     end
     local text,changed=speech.Advance(delta)
     if changed then reveal(text); keyHint() end
-    if entrance==.9 and speech.IsComplete() and not paperAnimating() then root:SetScript("OnUpdate",nil) end
+    if entrance==.9 and speech.IsComplete() and not paperAnimating() and not M.barFrom and not M.fading then
+        root:SetScript("OnUpdate",nil)
+    end
 end
 function View.New(newCallbacks)
     callbacks=newCallbacks
     if handle then return handle end
     root=CreateFrame("Frame",nil,UIParent); root:Hide(); root:SetAllPoints(UIParent)
+    M.update=safe(M.step,"OnUpdate")
     addon.FontAPI.Watch(safe(function()
         if preparing then return end
         if waiting then waiting=false; if callbacks.Ready then callbacks.Ready() end
@@ -326,8 +364,8 @@ function View.New(newCallbacks)
             if ready and refreshPending then refreshPending=false; if callbacks.Updated then callbacks.Updated() end end
         end
     end,"font_ready"))
-    root:SetFrameStrata("DIALOG"); root:EnableMouse(false); root:EnableKeyboard(false)
-    root:SetPropagateKeyboardInput(true)
+    root:SetFrameStrata("DIALOG"); root:EnableMouse(false)
+    if not M.locked() then root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true) end
     top,bottom=texture(root),texture(root)
     top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT")
     bottom:SetPoint("BOTTOMLEFT"); bottom:SetPoint("BOTTOMRIGHT")
@@ -356,11 +394,14 @@ function View.New(newCallbacks)
     exit.label:SetText("×"); exit:SetScript("OnClick",safe(function() callbacks.Close() end))
     exit:SetScript("OnEnter",safe(function() color(exit.label,"ffffff") end))
     exit:SetScript("OnLeave",safe(function() if model then color(exit.label,model.theme.muted) end end))
+    M.content={name,title,zone,subzone,hint,crest,crestShadow,scroll,optionScroll,more,optionsMore,exit}
     root:SetScript("OnKeyDown",safe(function(_,key)
+        -- Já propagando desde o início do combate: Esc fecha o painel nativo pelo jogo.
+        if M.locked() then return end
         root:SetPropagateKeyboardInput(true)
         if (shown or transitioning) and addon.ConversationPlatform.KeyAllowed(true) and callbacks.Key(key) then root:SetPropagateKeyboardInput(false) end
     end))
-    root:SetScript("OnKeyUp",safe(function() root:SetPropagateKeyboardInput(true) end))
+    root:SetScript("OnKeyUp",safe(function() if not M.locked() then root:SetPropagateKeyboardInput(true) end end))
     root:SetScript("OnSizeChanged",safe(function()
         if not preparing and shown then
             local ready,code=arrange()
@@ -371,11 +412,11 @@ function View.New(newCallbacks)
         if shown and model and not preparing then
             local ready,code=arrange()
             if ready==false and code~="font_pending" then error("layout_unavailable") end
-            root:EnableKeyboard(true)
-            if entrance<.9 or not speech.IsComplete() or paperAnimating() then root:SetScript("OnUpdate",safe(update)) end
+            M.keyboard(true)
+            if entrance<.9 or not speech.IsComplete() or paperAnimating() or M.barFrom or M.fading then root:SetScript("OnUpdate",M.update) end
         end
     end,"OnShow"))
-    root:SetScript("OnHide",safe(function() root:SetScript("OnUpdate",nil); root:EnableKeyboard(false) end,"OnHide"))
+    root:SetScript("OnHide",safe(function() root:SetScript("OnUpdate",nil); M.keyboard(false) end,"OnHide"))
     handle={}
     function handle.Transition()
         shown=false; waiting=false; refreshPending=false; transitioning=true
@@ -392,12 +433,12 @@ function View.New(newCallbacks)
         top:SetColorTexture(r,g,b,1); bottom:SetColorTexture(r,g,b,1)
         local function bars(_,delta)
             entrance=math.min(.9,entrance+(delta or 0))
-            local eased=1-(1-entrance/.9)^3
-            top:SetHeight(math.max(.01,layout.top*eased)); bottom:SetHeight(math.max(.01,bottomHeight*eased))
-            if entrance==.9 then root:SetScript("OnUpdate",nil) end
+            if entrance==.9 and M.barFrom then M.barElapsed=M.barElapsed+(delta or 0) end
+            M.draw()
+            if entrance==.9 and not M.barFrom then root:SetScript("OnUpdate",nil) end
         end
         bars(nil,0)
-        root:SetAlpha(1); root:Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
+        root:SetAlpha(1); root:Show(); M.keyboard(true)
         if entrance<.9 then root:SetScript("OnUpdate",safe(bars,"transition")) end
     end
     function handle.Show(input,retryFonts)
@@ -438,18 +479,20 @@ function View.New(newCallbacks)
         end
         scroll:SetVerticalScroll(0)
         optionScroll:SetVerticalScroll(0); scrollHint()
-        if not retained then top:SetHeight(.01); bottom:SetHeight(.01) end
-        local alpha=1-(1-math.min(1,entrance/.9))^3
-        for _, object in ipairs({name,title,zone,subzone,hint,crest,crestShadow,scroll,optionScroll,more,optionsMore,exit}) do object:SetAlpha(alpha) end
+        if not retained then top:SetHeight(.01); bottom:SetHeight(.01); M.barShown=.01 end
+        -- Troca de momento: o texto novo acompanha a barra em vez de surgir fora dela.
+        M.fading,M.fadeElapsed=retained and entrance>=.9,0
+        M.alpha(M.fading and 0 or 1-(1-math.min(1,entrance/.9))^3)
         if faulted or not shown then return false,"view_failed",dimensions() end
-        root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true); root:SetAlpha(1)
-        root:SetScript("OnUpdate",safe(update,"OnUpdate"))
+        M.keyboard(true); root:SetAlpha(1)
+        root:SetScript("OnUpdate",M.update)
         return true,nil,dimensions()
     end
     function handle.Hide()
         shown=false; transitioning=false; entrance=0; bottomHeight=0; layout=nil
-        preparing=false; waiting=false; refreshPending=false; root:SetScript("OnUpdate",nil); root:EnableKeyboard(false)
-        root:SetPropagateKeyboardInput(true); root:Hide(); model,speech=nil,nil
+        M.barShown,M.barFrom,M.fading=nil,nil,false
+        preparing=false; waiting=false; refreshPending=false; root:SetScript("OnUpdate",nil); M.keyboard(false)
+        root:Hide(); model,speech=nil,nil; M.combat=false
         if questPaper then questPaper.Hide() end
     end
     function handle.Complete() if speech then reveal(speech.Complete()); keyHint() end end
@@ -477,10 +520,18 @@ function View.New(newCallbacks)
         local ready,code=arrange()
         refreshPending=ready==false and code=="font_pending"
         if ready==false and code~="font_pending" then error("layout_unavailable") end
-        if (not speech.IsComplete() or entrance<.9 or paperAnimating()) and not root:GetScript("OnUpdate") then
-            root:SetScript("OnUpdate",safe(update,"OnUpdate"))
+        if (not speech.IsComplete() or entrance<.9 or paperAnimating() or M.barFrom or M.fading) and not root:GetScript("OnUpdate") then
+            root:SetScript("OnUpdate",M.update)
         end
         return ready,code
+    end
+    -- Chamado no PLAYER_REGEN_DISABLED, antes do bloqueio: última troca de propagação permitida.
+    function handle.Combat(active)
+        if active==true and not M.combat and root and not M.locked() then
+            root:SetPropagateKeyboardInput(true)
+        end
+        M.combat=active==true
+        if shown then keyHint() end
     end
     return handle
 end

@@ -325,7 +325,7 @@ function View.New(parent,options)
         sealInner:SetPoint("CENTER",sealOuter,"CENTER",0,1*u); sealInner:SetSize(53*u,53*u)
         sealRim:SetPoint("CENTER",sealOuter,"CENTER",0,1*u); sealRim:SetSize(41*u,41*u)
         sealCenter:SetPoint("CENTER",sealOuter,"CENTER",0,1*u); sealCenter:SetSize(37*u,37*u)
-        sealCrest:SetTexture(model.theme.crest); sealCrest:SetPoint("CENTER",sealOuter,"CENTER",0,1*s)
+        addon.ThemeArt.Apply({sealCrest},model.theme); sealCrest:SetPoint("CENTER",sealOuter,"CENTER",0,1*s)
         sealCrest:SetSize(25*u,25*u); sealCrest:SetVertexColor(.95,.83,.57,.9)
         labelIndex,itemIndex=0,0
         local y=0

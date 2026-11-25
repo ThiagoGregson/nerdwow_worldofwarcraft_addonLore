@@ -34,7 +34,7 @@ local function questIssue(code)
 end
 local captureTypes={ GOSSIP_SHOW="GOSSIP_VIEWED", GOSSIP_OPTIONS_REFRESHED="GOSSIP_VIEWED", QUEST_GREETING="GOSSIP_VIEWED",
     QUEST_DETAIL="QUEST_OFFERED", QUEST_PROGRESS="QUEST_PROGRESS_VIEWED", QUEST_ACCEPTED="QUEST_ACCEPTED",
-    QUEST_TURNED_IN="QUEST_COMPLETED" }
+    QUEST_TURNED_IN="QUEST_COMPLETED", QUEST_OFFER_UNIDENTIFIED="QUEST_OFFER_UNIDENTIFIED" }
 local function rejected(code,kind,field,detail,payload,stage)
     if code=="duplicate_location" or code=="duplicate_quest" or code=="duplicate_gossip" then return end
     detail=detail or addon.DiagnosticAPI.Capture(code)
@@ -107,7 +107,7 @@ local function appendDialogue(kind, model)
     if not currentCharacterKey then captureContext() end
     if currentCharacterKey then
         local id,code=append(kind,currentCharacterKey,model)
-        if model.quest and (id or code=="duplicate_quest") then
+        if model.quest and model.quest.id and (id or code=="duplicate_quest") then
             questReceipt={questID=model.quest.id,kind=kind}
             if cinema then cinema.Recorded(kind,model.quest.id) end
         end
@@ -117,7 +117,21 @@ end
 
 local captures = {
     addon.QuestCapture.New({ Session = questDialogs, API = addon.QuestAPI,
-        Append = appendDialogue, Warn = captureWarning, Issue = questIssue }),
+        Append = appendDialogue, Warn = captureWarning, Issue = questIssue,
+        -- Nova leitura curta da oferta sem ID: fora do handler do evento, com falha contida.
+        Defer = function(callback, delay)
+            return addon.ConversationPlatform.Defer(function()
+                currentGameEvent = "QUEST_DETAIL"
+                local ok, fault = addon.DiagnosticAPI.Try(callback)
+                if not ok then rejected("capture_error", "QUEST_OFFERED", nil, fault, nil, "capture_retry") end
+            end, delay)
+        end,
+        -- Oferta degradada é esperada: diagnóstico único da captura, sem aviso de falha no chat.
+        Notice = function(code, context)
+            rejected(code, context.captureType, context.field,
+                context.detail and addon.DiagnosticAPI.Capture(context.detail) or nil, nil, "capture_read")
+        end,
+        Updated = function() if cinema then cinema.Handle("QUEST_DETAIL") end end }),
     addon.GossipCapture.New({ Session = gossipDialogs, API = addon.GossipAPI,
         Append = appendDialogue, Warn = captureWarning,
         Issue = function(code)
@@ -142,6 +156,8 @@ dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_ENABLED"
 for _,event in ipairs(addon.CinematicIntegration.Events) do dialogueEvents[#dialogueEvents+1]=event end
 cinema = addon.ConversationController.New({ GetModel = function() return questDialogs.GetCurrent() or gossipDialogs.GetCurrent() end,
     Prepare=function(model)
+        -- ID obtido por fonte alternativa sem a missão exposta ao QuestFrame: a Blizzard conduz, sem falha.
+        if model.quest and not addon.QuestPlatform.IsCurrent(model) then return nil,"quest_native_quiet" end
         if model.quest then return addon.QuestPresentation.Build(model,addon.QuestPlatform.ReadState(model),questReceipt) end
         return addon.Conversation.Build(model)
     end,
@@ -259,6 +275,8 @@ Wow.Listen(function(event, loadedName, experience, money)
         addon.database.BindSettings(settingsRoot)
         effects=addon.CinematicIntegration.New({Preferences=settings.Get})
         effects.Recover()
+        local artOK,artFault=addon.DiagnosticAPI.Try(addon.ThemeArt.Verify)
+        if not artOK then addon.DiagnosticAPI.Record("interface","theme_crest_check_failed",artFault,{stage="theme_crest"}) end
         for _, field in ipairs(repaired) do
             Wow.Print(string.format(Text.settingsRecovered, Text.settingsFields[field] or field))
         end
@@ -308,7 +326,8 @@ Wow.Listen(function(event, loadedName, experience, money)
     if initialized then
         local effectEvent=effects and effects.Handle(event,loadedName)
         if event=="PLAYER_LEAVING_WORLD" then addon.ConfigurationUI.Close() else addon.ConfigurationUI.RefreshInfo() end
-        if event=="PLAYER_REGEN_ENABLED" then return end
+        -- Fim de combate só devolve atalhos/dica e restauração nativa pendente; nada reabre efeitos.
+        if event=="PLAYER_REGEN_ENABLED" then cinema.Handle(event); return end
         if event=="QUEST_DETAIL" or event=="QUEST_PROGRESS" or event=="QUEST_COMPLETE" or event=="QUEST_ITEM_UPDATE"
             or event=="PLAYER_LEAVING_WORLD" then questReceipt=nil end
         if event == "PLAYER_ENTERING_WORLD" then interfaceInWorld = true

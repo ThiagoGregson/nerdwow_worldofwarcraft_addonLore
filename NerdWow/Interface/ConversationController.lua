@@ -46,6 +46,9 @@ function Controller.New(options)
         return ok
     end
     function controller.Fail(fault,stage,context)
+        -- Recusa por combate é a política definida (devolver à Blizzard), não falha da interface.
+        local message=type(fault)=="table" and fault.message or fault
+        if type(message)=="string" and message:find("combat_interface",1,true) then release(); return end
         failed=true
         if context then extraContext=context end
         diagnose(fault,stage or "interface"); report(fault); release()
@@ -119,6 +122,7 @@ function Controller.New(options)
             extraContext=nil
             hold(model.moment)
             local prepared,code=(options.Prepare or addon.Conversation.Build)(model)
+            if not prepared and code=="quest_native_quiet" then release(); return true end
             if not prepared and code=="quest_native_required" then
                 lastModel=model
                 local _,fault=attempt(function() error(code,0) end)
@@ -175,6 +179,7 @@ function Controller.New(options)
                 controller.Refresh(); return
             end
             local prepared,code=options.Prepare(model)
+            if not prepared and code=="quest_native_quiet" then release(); return end
             if not prepared then error(code or "quest_state_unavailable") end
             addon.Conversation.Configure(prepared,options.GetPreferences and options.GetPreferences())
             local selected=addon.QuestPresentation.ValidChoice(current,current.selected)
@@ -285,7 +290,24 @@ function Controller.New(options)
     end
     function controller.Handle(event,questID)
         if event=="PLAYER_REGEN_DISABLED" and options.Effects and activeMoment then
-            gameEvent=event; retainedCombat=true; effect("Suspend"); return true
+            gameEvent=event; retainedCombat=true; effect("Suspend")
+            if view and view.Combat then
+                local ok,fault=attempt(view.Combat,true)
+                if not ok then diagnose(fault,"combat_keyboard") end
+            end
+            return true
+        end
+        if event=="PLAYER_REGEN_ENABLED" then
+            -- Fim do combate não reabre efeitos nem apresentação: só atalhos e restauração pendente.
+            if view and view.Combat then
+                local ok,fault=attempt(view.Combat,false)
+                if not ok then diagnose(fault,"combat_keyboard") end
+            end
+            if not activeMoment and options.Platform.HasPending and options.Platform.HasPending() then
+                local ok,fault=attempt(options.Platform.RestoreNative)
+                if not ok then diagnose(fault,"restore") end
+            end
+            return false
         end
         local moments={GOSSIP_SHOW="GOSSIP",GOSSIP_OPTIONS_REFRESHED="GOSSIP",QUEST_GREETING="GREETING"}
         if options.Prepare then moments.QUEST_DETAIL="OFFER"; moments.QUEST_PROGRESS="PROGRESS"; moments.QUEST_COMPLETE="COMPLETE" end

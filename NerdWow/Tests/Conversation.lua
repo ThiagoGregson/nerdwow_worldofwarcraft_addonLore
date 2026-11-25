@@ -459,6 +459,8 @@ local function renderer(n,asynchronous)
         function f:SetTexture(value)
             assert(kind=="Texture" or kind=="Mask","SetTexture exige textura")
             assert(value==nil or type(value)=="string" or type(value)=="number","asset de textura inválido")
+            -- Arquivo ausente no cliente: SetTexture devolve false e a região fica sem textura.
+            if value~=nil and state.missingTextures and state.missingTextures[value] then self.texture=nil; return false end
             self.texture=value; return true
         end
         function f:SetAtlas(value) self.atlas=value end
@@ -575,6 +577,7 @@ local function renderer(n,asynchronous)
     t.loadModule("Locales/ptBR.lua",n,{})
     t.loadModule("Integration/Diagnostics.lua",n,env)
     t.loadModule("Integration/Fonts.lua",n,env)
+    t.loadModule("Integration/ThemeArt.lua",n,env)
     t.loadModule("Integration/QuestView.lua",n,env)
     t.loadModule("Integration/ConversationView.lua",n,env)
     return state
@@ -1160,12 +1163,25 @@ test("coluna medida tem setenta e dois caracteres e independe da proporção e e
     end
 end)
 
-test("barra conserva vinte e sete por cento e limita texto extenso a trinta e oito",function()
-    local c=core().Conversation
+test("barra acompanha o conteúdo entre piso pequeno e trinta e oito por cento",function()
+    local n=core(); local c=n.Conversation
     for _,size in ipairs({{1920,1080},{2560,1440},{3440,1440},{5120,1440}}) do
+        for _,percent in ipairs({80,100,140}) do
+            local typography=assert(n.Typography.Build(size[2],1,percent))
+            local layout=c.Layout(size[1],size[2],nil,typography); local s=layout.scale
+            equal(layout.bottom,size[2]*.12); equal(layout.maximumBottom,size[2]*.38)
+            local header,line=typography.heading*1.5,typography.speech*1.6
+            -- Fala curta sem opções: a barra mede o conteúdo e não volta aos 27%.
+            local short=c.Arrange(layout,header,line,0)
+            assert(short.bottom>=layout.bottom and short.bottom<size[2]*.27,"fala curta ocupa barra fixa")
+            assert(math.abs(short.speechHeight-line)<.001,"fala curta precisa caber sem rolagem")
+            equal(short.speechTop+8*s+header,short.headerTop)
+            local options=c.Arrange(layout,header,line,typography.body*3)
+            assert(options.bottom>short.bottom and options.bottom<=layout.maximumBottom)
+            assert(math.abs(options.speechHeight-line)<.001)
+            equal(c.Arrange(layout,1,1,0).bottom,layout.bottom)
+        end
         local layout=c.Layout(size[1],size[2]); local s=layout.scale
-        local short=c.Arrange(layout,30*s,44*s,28*s)
-        equal(short.bottom,layout.bottom)
         local long=c.Arrange(layout,30*s,10000*s,28*s)
         equal(long.bottom,layout.maximumBottom)
         assert(long.speechHeight>44*s)

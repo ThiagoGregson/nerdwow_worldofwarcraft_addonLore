@@ -57,6 +57,8 @@ local function validPayload(kind, key, payload)
         local snapshot = Gossip.ValidateEvent(kind, payload)
         return snapshot ~= nil and (kind ~= "GOSSIP_OPTION_SELECTED"
             or Gossip.ReferenceKey(snapshot.conversationEventID) == key)
+    elseif Quest.IsUnidentified(kind) then
+        return Quest.ValidateUnidentified(payload) ~= nil
     elseif Quest.IsEvent(kind) then
         local snapshot = Quest.ValidateStoredEvent(kind, payload)
         return snapshot ~= nil and (kind ~= "QUEST_ACCEPTED" or not snapshot.offerEventID
@@ -117,7 +119,8 @@ end
 
 -- Retorna uma fotografia dos campos conhecidos; entradas inválidas não têm efeitos.
 function Schema.ValidateInput(kind, key, timestamp, payload)
-    if type(kind) ~= "string" or not (payloadFields[kind] or Quest.IsEvent(kind) or Gossip.IsEvent(kind)) then
+    if type(kind) ~= "string" or not (payloadFields[kind] or Quest.IsEvent(kind) or Quest.IsUnidentified(kind)
+        or Gossip.IsEvent(kind)) then
         return nil, "unsupported_type", "type"
     end
     if not characterKey(key) then return nil, "invalid_input", "characterKey" end
@@ -128,6 +131,10 @@ function Schema.ValidateInput(kind, key, timestamp, payload)
         if kind == "GOSSIP_OPTION_SELECTED" and Gossip.ReferenceKey(snapshot.conversationEventID) ~= key then
             return nil, "invalid_input", "payload.conversationEventID"
         end
+        return snapshot
+    elseif Quest.IsUnidentified(kind) then
+        local snapshot, _, field = Quest.ValidateUnidentified(payload)
+        if not snapshot then return nil, "invalid_input", field end
         return snapshot
     elseif Quest.IsEvent(kind) then
         local snapshot, _, field = Quest.ValidateEvent(kind, payload)

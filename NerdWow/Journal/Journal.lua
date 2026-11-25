@@ -109,6 +109,16 @@ function Journal.Open(saved)
                     break
                 end
             end
+        elseif addon.QuestDialogue.IsUnidentified(kind) then
+            for index = #root.events, 1, -1 do
+                local previous = root.events[index]
+                if previous.type == kind and previous.characterKey == key then
+                    if addon.QuestDialogue.EqualUnidentified(previous.payload, snapshot) then
+                        return nil, "duplicate_quest"
+                    end
+                    break
+                end
+            end
         elseif addon.QuestDialogue.IsEvent(kind) then
             for index = #root.events, 1, -1 do
                 local previous = root.events[index]

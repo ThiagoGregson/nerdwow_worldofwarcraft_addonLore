@@ -40,18 +40,45 @@ local function items(r, kind, countFunction)
     return result
 end
 
+-- Fonte confiável para missão iniciada por item: o próprio item na bolsa informa a
+-- missão que inicia. Varredura limitada às bolsas equipadas do personagem.
+local function itemQuest(r, itemID)
+    local bags = type(C_Container) == "table" and C_Container
+    if not bags or type(bags.GetContainerNumSlots) ~= "function" or type(bags.GetContainerItemID) ~= "function"
+        or type(bags.GetContainerItemQuestInfo) ~= "function" then return nil end
+    local last = r.Number(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS, 0, 16) or 4
+    for bag = 0, last do
+        local slots = r.Number(r.Call(bags.GetContainerNumSlots, bag), 0, addon.QuestDialogue.MAX_ENTRIES) or 0
+        for slot = 1, slots do
+            if r.Number(r.Call(bags.GetContainerItemID, bag, slot), 1) == itemID then
+                local info = r.Table(r.Call(bags.GetContainerItemQuestInfo, bag, slot))
+                local questID = info and r.Number(info.questID, 1)
+                if questID then return questID end
+            end
+        end
+    end
+end
+
 function API.Location()
     local value = addon.Wow.ReadLocation()
     return value
 end
 
-function API.Read(moment)
+-- Na oferta, GetQuestID pode vir vazio (ex.: missão de item ainda não exposta). Então
+-- devolve a leitura sem quest.id; a captura decide nova tentativa ou registro degradado.
+function API.Read(moment, startItemID)
     local r = reader()
+    startItemID = moment == "OFFER" and r.Number(startItemID, 1) or nil
     local questID = r.Number(r.Call(GetQuestID), 1)
-    if not questID then local code, detail = r.Issue(); return nil, code or "api_unavailable", detail end
+    -- ID secreto ou erro de API continua falha; só a ausência real (nil/0) segue degradada.
+    local restricted = r.Issue()
+    if not questID and not restricted and startItemID then questID = itemQuest(r, startItemID) end
+    if not questID and (moment ~= "OFFER" or restricted) then
+        local code, detail = r.Issue(); return nil, code or "api_unavailable", detail
+    end
     local result = { moment = moment, quest = { id = questID, title = r.String(r.Call(GetTitleText)) },
-        npc = addon.DialogueAPI.ReadNPC(r), location = API.Location() }
-    if moment ~= "COMPLETE" then result.objectives = objectives(r, questID) end
+        npc = addon.DialogueAPI.ReadNPC(r, startItemID), location = API.Location(), startItemID = startItemID }
+    if moment ~= "COMPLETE" and questID then result.objectives = objectives(r, questID) end
     if moment == "OFFER" then
         result.quest.description = r.String(r.Call(GetQuestText))
         result.quest.objectiveText = r.String(r.Call(GetObjectiveText))

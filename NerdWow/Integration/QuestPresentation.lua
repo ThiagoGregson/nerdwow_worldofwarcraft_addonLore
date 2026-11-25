@@ -9,6 +9,13 @@ local function call(fn,...)
     if type(fn)~="function" then error("quest_state_unavailable") end
     return plain(fn(...))
 end
+-- A tela própria só age sobre a missão que o cliente expõe agora em GetQuestID.
+function Platform.IsCurrent(model)
+    if type(GetQuestID)~="function" then return false end
+    local ok,id=pcall(GetQuestID)
+    if not ok or issecretvalue and issecretvalue(id) then return false end
+    return type(id)=="number" and id==model.quest.id
+end
 function Platform.ReadState(model)
     local id=call(GetQuestID)
     if type(id)~="number" or id~=model.quest.id then error("quest_state_unavailable") end

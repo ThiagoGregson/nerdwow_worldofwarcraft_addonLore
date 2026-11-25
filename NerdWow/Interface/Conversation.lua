@@ -1,5 +1,6 @@
 local _, addon = ...
-local Conversation = { DEFAULT_SPEED=60 }
+-- A barra inferior acompanha o conteúdo medido entre um piso pequeno e o teto aprovado.
+local Conversation = { DEFAULT_SPEED=60, MINIMUM_BAR=.12, MAXIMUM_BAR=.38, BAR_TRANSITION=.25 }
 addon.Conversation = Conversation
 local function nonblank(value) return type(value)=="string" and value:find("%S") ~= nil end
 local function unique(entries, field, value)
@@ -63,8 +64,8 @@ function Conversation.Layout(width,height,lineWidth,typography)
         lineWidth=72*typography.body*.5
     end
     local textWidth=math.min(width*.88-84*scale,lineWidth)
-    return { scale=scale, width=width, height=height, top=height*.09, bottom=height*.27,
-        maximumBottom=height*.38, textWidth=textWidth, textLeft=(width-textWidth)/2,
+    return { scale=scale, width=width, height=height, top=height*.09, bottom=height*Conversation.MINIMUM_BAR,
+        maximumBottom=height*Conversation.MAXIMUM_BAR, textWidth=textWidth, textLeft=(width-textWidth)/2,
         contentWidth=textWidth+84*typography.unit, speechSize=speechSize,typography=typography,
         optionSize=typography.body, nameSize=typography.heading, zoneSize=typography.heading }
 end
@@ -86,7 +87,9 @@ function Conversation.Arrange(layout,header,speech,options)
         speechHeight=math.max(1,speechTop-speechBottom),speechBottom=speechBottom,
         optionHeight=math.max(1,optionHeight),optionBottom=optionBottom,optionHint=optionHint>0}
 end
-function Conversation.Hint(view,typing)
+function Conversation.Hint(view,typing,combat)
+    -- Em combate as teclas pertencem ao jogo; a janela segue utilizável pelo mouse.
+    if combat then return addon.Text.cinemaHintCombat end
     local parts={}
     if typing then parts[#parts+1]=addon.Text.cinemaHintSpeech
     elseif view.kind=="quest" then

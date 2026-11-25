@@ -19,12 +19,17 @@ function Platform.Defer(callback,delay)
     C_Timer.After(delay or 0,callback)
     return true
 end
+function Platform.InCombat() return plain(InCombatLockdown())==true end
+-- Restauração de teclado nativo adiada pelo combate aguarda o fim do bloqueio.
+function Platform.HasPending() return #states>0 end
 function Platform.CanPresent(retainedCombat)
     return (not plain(InCombatLockdown()) or retainedCombat==true) and UIParent~=nil and UIParent~=false
 end
 function Platform.RestoreNative()
     notifications={}
     local remaining,failures={},{}
+    -- EnableKeyboard é tratado como restrito em combate: adia sem erro e repete no fim do bloqueio.
+    local locked=Platform.InCombat()
     local api=addon.DiagnosticAPI
     local attempt=api and api.Try or pcall
     local function restore(fn,frame,value)
@@ -44,7 +49,8 @@ function Platform.RestoreNative()
             if restored then state.mouseChanged=nil end
             ok=restored and ok
         end
-        if state.keyboardChanged then
+        if state.keyboardChanged and locked then ok=false
+        elseif state.keyboardChanged then
             local restored=restore(state.frame.EnableKeyboard,state.frame,state.keyboard)
             if restored then state.keyboardChanged=nil end
             ok=restored and ok
@@ -53,7 +59,7 @@ function Platform.RestoreNative()
     end
     states=remaining; owned={}
     for _,state in ipairs(states) do owned[state.frame]=state end
-    if #remaining>0 then
+    if #failures>0 then
         if api then
             for index=2,#failures do api.Record("interface","native_restore_failed",failures[index],{stage="restore"}) end
             api.Raise(failures[1],"native_restore_failed")
@@ -86,6 +92,12 @@ function Platform.TakeNative(moment,onShow,retainedCombat)
         if frame.GetChildren then for _, child in ipairs({frame:GetChildren()}) do visit(child) end end
     end
     visit(root)
+    -- Em combate (diálogo retido), teclado nativo não é alterado: devolve à Blizzard antes de qualquer setter.
+    if Platform.InCombat() then
+        for _,state in ipairs(collected) do
+            if state.frame.IsKeyboardEnabled and plain(state.frame:IsKeyboardEnabled()) then error("combat_interface") end
+        end
+    end
     -- Captura toda a transação antes da primeira alteração, inclusive filhos.
     for _,state in ipairs(collected) do
         if not owned[state.frame] then

@@ -147,19 +147,42 @@ local function readTitle(r,npc,localizedFaction)
     return title
 end
 
-function Shared.ReadNPC(r)
-    if r.Boolean(r.Call(UnitExists, "npc")) ~= true then return nil end
+-- Origem pelo formato do GUID: cartazes/objetos e itens não são unidades existentes,
+-- mas o cliente ainda expõe GUID/nome da interação. Nada é inferido do nome.
+local function source(r,guid,startItemID,exists)
+    if startItemID then return "item" end
+    if not guid then return nil end
+    local kind=guid:match("^(%a+)%-")
+    if kind=="Creature" or kind=="Vehicle" then return "npc" end
+    if kind=="GameObject" then return "object" end
+    if kind=="Item" then return "item" end
+    -- O próprio personagem só é interlocutor quando a unidade npc existe (missão de item).
+    if kind=="Player" and exists and guid==r.String(r.Call(UnitGUID,"player")) then return "item" end
+end
+function Shared.ReadNPC(r, startItemID)
+    startItemID = r.Number(startItemID, 1)
+    local exists = r.Boolean(r.Call(UnitExists, "npc")) == true
     local guid = r.String(r.Call(UnitGUID, "npc"))
+    if guid == "" then guid = nil end
+    local origin = source(r, guid, startItemID, exists)
+    -- Sem unidade nem origem identificável, só um nome fornecido pelo jogo é aproveitado.
+    if not exists and not origin then
+        local name = r.String(r.Call(UnitName, "npc"))
+        return name and name ~= "" and { name = name } or nil
+    end
     local creatureID
     if guid then
         creatureID = r.Number(tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
             or guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")), 1)
     end
-    local faction,localizedFaction=r.Call(UnitFactionGroup,"npc")
-    local result = { guid = guid, creatureID = creatureID, name = r.String(r.Call(UnitName, "npc")),
-        faction = r.String(faction) }
+    local unit = origin == "item" and not exists and "player" or "npc"
+    local faction,localizedFaction=r.Call(UnitFactionGroup,unit)
+    local name = r.String(r.Call(UnitName, unit))
+    -- Missão iniciada por item é apresentada pelo próprio personagem (decisão do planejamento).
+    if origin == "item" then name = r.String(r.Call(UnitName, "player")) or name end
+    local result = { guid = guid, creatureID = creatureID, name = name ~= "" and name or nil,
+        faction = r.String(faction), source = origin }
     localizedFaction=r.String(localizedFaction)
-    if result.guid == "" then result.guid = nil end
     if result.faction == "" then result.faction = nil end
     if creatureID then result.title=readTitle(r,result,localizedFaction) end
     if not result.guid and not result.name and not result.faction and not result.title then return nil end

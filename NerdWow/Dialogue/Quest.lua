@@ -24,7 +24,8 @@ local model = {
         text = text, kind = text, fulfilled = count, required = count, finished = boolean } },
     requiredItems = { _array = item },
     rewards = { choices = { _array = item }, fixed = { _array = item }, money = count, experience = count },
-    npc = { guid = nonempty, creatureID = positive, name = text, title = text, faction = nonempty },
+    npc = { guid = nonempty, creatureID = positive, name = text, title = text, faction = nonempty,
+        source = function(v) return v == "npc" or v == "object" or v == "item" end },
     location = { mapID = positive, zone = text, subZone = text },
     chosenReward = item,
 }
@@ -33,6 +34,10 @@ local function eventID(value)
     local sequence = value:match("^Player%-%d+%-%x+:([1-9]%d*)$")
     return sequence ~= nil and (#sequence < 16 or (#sequence == 16 and sequence <= "9007199254740990"))
 end
+-- Oferta cuja API não forneceu ID: só lore e contexto, nunca dados por ID do log.
+local unidentified = { _required = { moment = true, quest = true }, moment = function(v) return v == "OFFER" end,
+    quest = { title = text, description = text, objectiveText = text }, rewards = model.rewards,
+    npc = model.npc, location = model.location, startItemID = positive }
 local accepted = { _required = { moment = true, quest = true },
     moment = model.moment, quest = model.quest, npc = model.npc, location = model.location,
     objectives = model.objectives, offerEventID = eventID }
@@ -104,6 +109,35 @@ function Quest.Snapshot(input)
     return snapshot
 end
 
+Quest.UNIDENTIFIED = "QUEST_OFFER_UNIDENTIFIED"
+local function nonblank(v) return type(v) == "string" and v:find("%S") ~= nil end
+function Quest.IsUnidentified(kind) return kind == Quest.UNIDENTIFIED end
+-- Valida novas escritas e leituras do tipo aditivo; extensões desconhecidas não são copiadas.
+function Quest.ValidateUnidentified(input)
+    if type(input) ~= "table" then return nil, "invalid_dialogue", "payload" end
+    if type(input.quest) == "table" and input.quest.id ~= nil then return nil, "invalid_dialogue", "payload.quest.id" end
+    for _, name in ipairs({ "objectives", "requiredItems", "chosenReward" }) do
+        if input[name] ~= nil then return nil, "invalid_dialogue", "payload." .. name end
+    end
+    if type(input.quest) == "table" then
+        for _, name in ipairs({ "progressText", "rewardText" }) do
+            if input.quest[name] ~= nil then return nil, "invalid_dialogue", "payload.quest." .. name end
+        end
+    end
+    local snapshot, field = copy(input, unidentified)
+    if not snapshot then return nil, "invalid_dialogue", field end
+    local q = snapshot.quest
+    if not (nonblank(q.title) or nonblank(q.description) or nonblank(q.objectiveText)) then
+        return nil, "invalid_dialogue", "payload.quest"
+    end
+    return snapshot
+end
+function Quest.EqualUnidentified(left, right)
+    local first, second = Quest.ValidateUnidentified(left), Quest.ValidateUnidentified(right)
+    if not first or not second then return false end
+    first.location, second.location = nil, nil
+    return equal(first, second)
+end
 function Quest.IsEvent(kind) return moments[kind] ~= nil end
 function Quest.Moment(kind) return moments[kind] end
 function Quest.SnapshotNPC(input) return copy(input, model.npc, "payload.npc") end

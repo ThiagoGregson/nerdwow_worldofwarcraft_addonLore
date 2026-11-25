@@ -75,6 +75,20 @@ function Quest.Owned(item,objectives,count,canComplete)
     end
     return count
 end
+-- Igualdade estrita para não repetir o mesmo objetivo: ignora só marcação de cor e espaços.
+local function comparable(value)
+    if type(value)~="string" then return nil end
+    value=value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
+    return value~="" and value or nil
+end
+function Quest.ObjectiveText(text,objectives)
+    local key=comparable(text)
+    if not key then return nil end
+    for _,objective in ipairs(objectives or {}) do
+        if comparable(objective.text)==key then return nil end
+    end
+    return text
+end
 function Quest.Build(input,state,receipt)
     local model,code=addon.QuestDialogue.Snapshot(input)
     if not model then return nil,code end
@@ -98,7 +112,8 @@ function Quest.Build(input,state,receipt)
     local view={kind="quest",moment=model.moment,quest=model.quest,npc=model.npc,location=model.location,
         theme=addon.DialogueThemes.Resolve(model.location,model.npc),text=Quest.Short(text),entries={},state=state,
         paper={title=model.quest.title or addon.Text.questUnknownTitle,kind=state.kind,
-            text=text,objectiveText=model.moment=="OFFER" and model.quest.objectiveText or nil,objectives=model.objectives or {},
+            text=text,objectiveText=model.moment=="OFFER" and Quest.ObjectiveText(model.quest.objectiveText,model.objectives) or nil,
+            objectives=model.objectives or {},
             requiredItems=required or {},choices=choices,fixed=rewards and rewards.fixed or {},
             money=rewards and rewards.money,experience=rewards and rewards.experience}}
     if model.moment=="COMPLETE" then

@@ -13,6 +13,7 @@ local waiting=false
 local measures={}
 local measureOrder={}
 local questPaper
+local merchantPaper
 local refreshPending=false
 local transitioning=false
 -- Barra exibida versus meta medida; troca de tamanho interpola em vez de saltar.
@@ -190,7 +191,8 @@ local function place()
     if not shown or not model then return end
     local viewport=dimensions()
     local width,height=viewport.viewportWidth,viewport.viewportHeight
-    local layoutFor=model.kind=="quest" and addon.QuestPresentation.Layout or addon.Conversation.Layout
+    local paperKind=model.kind=="quest" or model.kind=="merchant"
+    local layoutFor=paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
     local t=addon.FontAPI.Scale(model.textSize)
     layout=layoutFor(width,height,nil,t)
     if not layout then return false end
@@ -243,7 +245,7 @@ local function place()
     for index=#paragraphData+1,#paragraphs do paragraphs[index]:Hide() end
     child:SetHeight(math.max(1,speechHeight))
     local x,y,rowHeight=0,0,0
-    local entries=model.kind=="quest" and {} or model.entries
+    local entries=paperKind and {} or model.entries
     for index,entry in ipairs(entries) do
         local b=button(index); b.entry=entry; b:Show()
         local tokenCallbacks=callbacks
@@ -315,6 +317,7 @@ local function place()
     crestShadow:ClearAllPoints(); crestShadow:SetPoint("CENTER",crest,"CENTER",0,-2*s)
     crestShadow:SetVertexColor(0,0,0,.65); crest:SetVertexColor(1,1,1,1)
     if model.kind=="quest" then questPaper.Place(model,layout) end
+    if model.kind=="merchant" then merchantPaper.Place(model,layout) end
     reveal(speech.GetText())
     M.draw()
     return true
@@ -422,6 +425,7 @@ function View.New(newCallbacks)
         shown=false; waiting=false; refreshPending=false; transitioning=true
         root:SetScript("OnUpdate",nil)
         if questPaper then questPaper.Hide() end
+        if merchantPaper then merchantPaper.Hide() end
         scroll:Hide(); optionScroll:Hide()
         for _,object in ipairs({name,title,zone,subzone,hint,crest,crestShadow,more,optionsMore,exit}) do object:SetAlpha(0) end
         local viewport=dimensions()
@@ -455,6 +459,14 @@ function View.New(newCallbacks)
             end
             questPaper.Start()
         elseif questPaper then questPaper.Hide() end
+        if input.kind=="merchant" then
+            if not merchantPaper then
+                merchantPaper=addon.MerchantView.New(root,{Font=font,Width=textWidth,Height=textHeight,Safe=safe,
+                    Callbacks=function() return callbacks end,HintChanged=function() keyHint() end})
+            end
+        elseif merchantPaper then merchantPaper.Hide() end
+        -- Comércio: abaixo das bolsas, barras e diálogos do jogo, que continuam clicáveis para vender.
+        root:SetFrameStrata(input.kind=="merchant" and "LOW" or "DIALOG")
         local viewport=dimensions()
         local initial=addon.Conversation.Layout(viewport.viewportWidth,viewport.viewportHeight)
         if not initial then
@@ -494,6 +506,8 @@ function View.New(newCallbacks)
         preparing=false; waiting=false; refreshPending=false; root:SetScript("OnUpdate",nil); M.keyboard(false)
         root:Hide(); model,speech=nil,nil; M.combat=false
         if questPaper then questPaper.Hide() end
+        if merchantPaper then merchantPaper.Hide() end
+        root:SetFrameStrata("DIALOG")
     end
     function handle.Complete() if speech then reveal(speech.Complete()); keyHint() end end
     function handle.IsTyping() return speech and not speech.IsComplete() or false end
@@ -512,9 +526,21 @@ function View.New(newCallbacks)
         local ready,code=arrange()
         if ready==false and code~="font_pending" then error("layout_unavailable") end
     end
-    function handle.Recorded(kind) if questPaper then questPaper.Recorded(kind) end end
+    function handle.Recorded(kind,payload)
+        if model and model.kind=="merchant" then if merchantPaper then merchantPaper.Recorded(kind,payload) end
+        elseif questPaper then questPaper.Recorded(kind) end
+    end
+    -- Esc fecha primeiro o painel de quantidade (ou a busca) do comércio; Enter confirma a compra.
+    function handle.Escape()
+        if model and model.kind=="merchant" and merchantPaper then return merchantPaper.Escape() end
+        return false
+    end
+    function handle.Confirm()
+        if model and model.kind=="merchant" and merchantPaper and merchantPaper.IsPanelOpen() then return merchantPaper.Confirm() end
+        return false
+    end
     function handle.Refresh(input)
-        if not shown or not model or input.kind~="quest" or model.kind~="quest" then error("invalid_interaction") end
+        if not shown or not model or (input.kind~="quest" and input.kind~="merchant") or model.kind~=input.kind then error("invalid_interaction") end
         if input.text~=model.text then speech=assert(addon.Conversation.NewSpeech(input.text,input.speechSpeed)) end
         model=input
         local ready,code=arrange()

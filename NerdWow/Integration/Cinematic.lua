@@ -14,6 +14,39 @@ local function plain(value)
     return value
 end
 local function finite(value) return type(value)=="number" and value==value and math.abs(value)<math.huge end
+-- Consentimento da opção de câmera: o aviso nativo das CVars test_ só é fechado
+-- quando aparece logo após uma alteração do próprio NerdWow (janela curta).
+local WARNING,CONSENT_WINDOW="EXPERIMENTAL_CVAR_WARNING",1
+local consentUntil,warningHooked=nil,false
+local function clock()
+    local fn=global("GetTime")
+    if type(fn)~="function" then return nil end
+    local value=plain(fn())
+    return finite(value) and value or nil
+end
+local function closeOwnWarning(which)
+    if which~=WARNING or not consentUntil then return end
+    local now=clock()
+    if not now or now>consentUntil then consentUntil=nil; return end
+    local hide=global("StaticPopup_Hide")
+    -- StaticPopup_Hide não chama OnCancel: as CVars aplicadas não são revertidas.
+    if type(hide)=="function" then hide(WARNING) end
+end
+local function consent()
+    local now=clock()
+    if not now then return end
+    if not warningHooked then
+        local hook=global("hooksecurefunc")
+        if type(hook)~="function" or type(global("StaticPopup_Show"))~="function" then return end
+        hook("StaticPopup_Show",function(which)
+            local api=addon.DiagnosticAPI
+            local ok,fault=(api and api.Try or pcall)(closeOwnWarning,which)
+            if not ok and api then api.Record("interface","camera_warning_failed",fault,{stage="camera_warning"}) end
+        end)
+        warningHooked=true
+    end
+    consentUntil=now+CONSENT_WINDOW
+end
 local function boolean(name,unit)
     local fn=global(name)
     if type(fn)~="function" then return nil end
@@ -42,6 +75,7 @@ function Integration.New(options)
     end
     local function setCVar(name,value)
         if tonumber(readCVar(name))==tonumber(value) then return end
+        if name:sub(1,5)=="test_" and preferences and preferences.cameraEnabled==true then consent() end
         if plain(cvar().SetCVar(name,value))~=true then error("camera_cvar_refused:"..name) end
     end
     local function readZoom()
@@ -104,7 +138,8 @@ function Integration.New(options)
     local function context()
         local result={combat=boolean("InCombatLockdown"),vehicle=boolean("UnitInVehicle","player"),
             taxi=boolean("UnitOnTaxi","player"),cinematic=visible("CinematicFrame") or visible("MovieFrame"),
-            hasUI=global("UIParent")~=nil and global("UIParent")~=false,creature=false}
+            hasUI=global("UIParent")~=nil and global("UIParent")~=false,creature=false,
+            keepInterface=type(model)=="table" and model.kind=="merchant"}
         -- Missing safety APIs cannot grant permission to move the camera or hide controls.
         if result.combat==nil or result.vehicle==nil or result.taxi==nil then result.vehicle=true end
         if boolean("UnitHasVehicleUI","player")==true then result.vehicle=true end
@@ -202,7 +237,12 @@ function Integration.New(options)
         end
     end
     function v.Enter(input)
-        if open then return end
+        if open then
+            if type(input)=="table" and input.kind=="merchant" and not (model and model.kind=="merchant") then
+                model=input; safe(d.RevealInterface)
+            end
+            return
+        end
         safe(function()
             open=true; model=input; measured=nil; measureTried=false; preferences=options.Preferences()
             d.Enter()

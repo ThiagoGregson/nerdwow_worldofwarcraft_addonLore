@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.11.0" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.12.0" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end
@@ -307,17 +307,67 @@ test("reexibição nativa de chat ou tracker permanece recolhida até sair do di
     s.ui.Leave(); s.tick(1); s.restored()
 end)
 
-test("aviso experimental nativo permanece visível e nenhum evento global é desregistrado",function()
-    local s=fixture()
+local function popups(s)
+    s.popups,s.hooks,s.hidden={},{},{}
+    s.env.GetTime=function() return s.now end
+    s.env.hooksecurefunc=function(name,callback)
+        equal(name,"StaticPopup_Show"); equal(type(callback),"function"); s.hooks[#s.hooks+1]=callback
+    end
+    s.env.StaticPopup_Show=function(which)
+        s.popups[which]=true
+        for _,callback in ipairs(s.hooks) do callback(which) end
+    end
+    s.env.StaticPopup_Hide=function(which) s.popups[which]=nil; s.hidden[#s.hidden+1]=which end
     function s.env.UIParent:UnregisterEvent() error("evento experimental não pode ser desregistrado") end
-    s.env.StaticPopup1.shown=false
     local setter=s.env.C_CVar.SetCVar
     s.env.C_CVar.SetCVar=function(name,value)
-        s.env.StaticPopup1.shown=true
-        return setter(name,value)
+        local ok=setter(name,value)
+        if ok and name:sub(1,5)=="test_" then s.env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING") end
+        return ok
     end
-    s.enter(); s.tick(1); equal(s.env.StaticPopup1.alpha,1); equal(s.env.StaticPopup1.shown,true)
+end
+
+test("câmera ligada fecha só o aviso experimental causado pelo próprio NerdWow",function()
+    local s=fixture(); popups(s)
+    s.enter(); s.tick(1)
+    equal(#s.hooks,1); equal(s.popups.EXPERIMENTAL_CVAR_WARNING,nil); assert(#s.hidden>=1)
+    for _,which in ipairs(s.hidden) do equal(which,"EXPERIMENTAL_CVAR_WARNING") end
+    s.env.StaticPopup_Show("DELETE_ITEM"); equal(s.popups.DELETE_ITEM,true)
+    s.tick(2); s.env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING"); equal(s.popups.EXPERIMENTAL_CVAR_WARNING,true)
     equal(#s.records,0); s.ui.Leave(true); s.restored()
+    s.popups.EXPERIMENTAL_CVAR_WARNING=nil; s.tick(3)
+    s.env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING"); equal(s.popups.EXPERIMENTAL_CVAR_WARNING,true)
+    s.enter(); s.tick(1); equal(#s.hooks,1); s.ui.Leave(true); s.restored()
+end)
+
+test("câmera desligada não instala gancho nem esconde aviso experimental",function()
+    local s=fixture(); popups(s); s.prefs.cameraEnabled=false
+    s.enter(); s.tick(1)
+    equal(#s.hooks,0); equal(#s.hidden,0)
+    s.env.StaticPopup_Show("EXPERIMENTAL_CVAR_WARNING"); equal(s.popups.EXPERIMENTAL_CVAR_WARNING,true)
+    s.ui.Leave(true); s.tick(1); equal(#s.hidden,0)
+end)
+
+test("falha ao esconder aviso experimental vira diagnóstico sem erro de Lua",function()
+    local s=fixture(); popups(s)
+    s.env.StaticPopup_Hide=function() error("hide_error") end
+    s.enter(); s.tick(1)
+    assert(#s.records>=1); equal(s.records[1].code,"camera_warning_failed")
+    s.ui.Leave(true)
+end)
+
+test("comércio mantém a interface do jogo e devolve o HUD quando a cena já estava aberta",function()
+    local s=fixture()
+    s.ui.Enter({kind="merchant",npc={creatureID=777}}); s.tick(1)
+    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(s.env[name].alpha,.73) end
+    for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
+    assert(s.store,"câmera continua conforme a opção"); s.ui.Leave(); s.tick(1); s.restored()
+    local open=fixture(); open.enter(); open.tick(1); equal(open.env.ChatFrame1.alpha,0)
+    open.ui.Enter({kind="merchant",npc={creatureID=777}}); open.tick(.5)
+    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(open.env[name].alpha,.73) end
+    open.tick(1); equal(open.env.ChatFrame1.alpha,.73,"HUD liberado não volta a ser recolhido")
+    for _,f in ipairs(open.frames) do if f.mouse then equal(f.shown,false) end end
+    equal(#open.records,0); open.ui.Leave(); open.tick(1); open.restored()
 end)
 
 test("trocas de momentos com fonte pendente conservam câmera HUD e recuperação",function()

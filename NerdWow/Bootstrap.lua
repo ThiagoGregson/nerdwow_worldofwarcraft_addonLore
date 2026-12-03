@@ -13,6 +13,8 @@ local questDialogs = addon.QuestSession.New()
 addon.QuestDialogs = questDialogs
 local gossipDialogs = addon.GossipSession.New()
 addon.GossipDialogs = gossipDialogs
+local merchantDialogs = addon.MerchantSession.New()
+addon.MerchantDialogs = merchantDialogs
 
 local function reason(code)
     return Text.errors[code] or code
@@ -115,6 +117,13 @@ local function appendDialogue(kind, model)
     end
 end
 
+-- Comércio: transação confirmada por evidência; sem deduplicação.
+local function appendMerchant(kind, payload)
+    if not journal or not inWorld then return end
+    if not currentCharacterKey then captureContext() end
+    if currentCharacterKey then return append(kind, currentCharacterKey, payload) end
+end
+
 local captures = {
     addon.QuestCapture.New({ Session = questDialogs, API = addon.QuestAPI,
         Append = appendDialogue, Warn = captureWarning, Issue = questIssue,
@@ -145,17 +154,39 @@ local captures = {
                 return journal.FindConversation(currentCharacterKey, model)
             end
         end }),
+    addon.MerchantCapture.New({ Session = merchantDialogs, API = addon.MerchantAPI, Append = appendMerchant,
+        Try = addon.DiagnosticAPI.Try,
+        -- Leitura coalescida fora do handler do evento, com falha contida.
+        Defer = function(callback, delay)
+            return addon.ConversationPlatform.Defer(function()
+                local ok, fault = addon.DiagnosticAPI.Try(callback)
+                if not ok then rejected("capture_error", "MERCHANT_VIEW", nil, fault, nil, "merchant_read") end
+            end, delay)
+        end,
+        Notice = function(code, context)
+            rejected(code, context.captureType, context.field,
+                context.detail and addon.DiagnosticAPI.Capture(context.detail) or nil, nil, "merchant_capture")
+        end,
+        Updated = function() if cinema then cinema.Handle("NERDWOW_MERCHANT_REFRESH") end end,
+        Recorded = function(kind, payload) if cinema then cinema.Recorded(kind, payload) end end }),
 }
 local dialogueEvents = {}
-for _, module in ipairs({ addon.QuestCapture, addon.GossipCapture }) do
+for _, module in ipairs({ addon.QuestCapture, addon.GossipCapture, addon.MerchantCapture }) do
     for _, event in ipairs(module.Events) do dialogueEvents[#dialogueEvents + 1] = event end
 end
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_DISABLED"
 dialogueEvents[#dialogueEvents + 1] = "QUEST_LOG_UPDATE"
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_ENABLED"
 for _,event in ipairs(addon.CinematicIntegration.Events) do dialogueEvents[#dialogueEvents+1]=event end
-cinema = addon.ConversationController.New({ GetModel = function() return questDialogs.GetCurrent() or gossipDialogs.GetCurrent() end,
+cinema = addon.ConversationController.New({ GetModel = function()
+        return merchantDialogs.GetCurrent() or questDialogs.GetCurrent() or gossipDialogs.GetCurrent()
+    end,
     Prepare=function(model)
+        if model.kind == "merchant" then
+            -- Janela de comércio desligada: a Blizzard conduz o vendedor, sem falha.
+            if not (settings and settings.Get().merchantEnabled) then return nil, "merchant_native_quiet" end
+            return addon.MerchantPresentation.Build(model)
+        end
         -- ID obtido por fonte alternativa sem a missão exposta ao QuestFrame: a Blizzard conduz, sem falha.
         if model.quest and not addon.QuestPlatform.IsCurrent(model) then return nil,"quest_native_quiet" end
         if model.quest then return addon.QuestPresentation.Build(model,addon.QuestPlatform.ReadState(model),questReceipt) end
@@ -301,7 +332,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end
                 if changed.minimapHidden then minimap.Refresh() end
-                if changed.dialogEnabled then cinema.Toggle()
+                if changed.dialogEnabled or changed.merchantEnabled then cinema.Toggle()
                 elseif changed.theme or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
                 addon.ConfigurationUI.Refresh()
             end)

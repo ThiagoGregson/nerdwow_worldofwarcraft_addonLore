@@ -1,0 +1,490 @@
+local _, addon = ...
+-- Pergaminho de comércio ao lado da cena (estilo padrão), dentro da ConversationView.
+-- Ações só pelas funções oficiais do MerchantAPI; nenhuma escrita no MerchantFrame da Blizzard.
+local View = {}
+addon.MerchantView = View
+local ART = { paperAtlas = "QuestBG-Parchment", unknownItem = "Interface\\Icons\\INV_Misc_QuestionMark",
+    coins = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon", "Interface\\MoneyFrame\\UI-CopperIcon" } }
+-- Cores de qualidade legíveis sobre o papel claro.
+local QUALITY = { [0] = "6b6b6b", "2a1d12", "1d6e12", "0b4f9e", "6b2a9e", "a65300", "8a6d2b", "0a6f92", "0a6f92" }
+local SEAL = { alliance = "2d4f86", horde = "7a2214", quelthalas = "9e2a35", neutral = "3f5a4c" }
+local RED, INK, MUTED = "b0281e", "2a1d12", "6e5942"
+local function rgb(hex)
+    return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+end
+local function texture(parent, layer) return parent:CreateTexture(nil, layer or "BACKGROUND") end
+local function solid(parent, hex, alpha, layer)
+    local t = texture(parent, layer); local r, g, b = rgb(hex); t:SetColorTexture(r, g, b, alpha or 1); return t
+end
+local function icon(value) return "|T" .. tostring(value) .. ":0:0:2:0|t" end
+-- Dinheiro, moedas e itens de custo em uma linha com ícones do jogo.
+local function price(cost)
+    local parts = {}
+    if cost.money and cost.money > 0 then
+        local gold, silver, copper = addon.MerchantPresentation.Coins(cost.money)
+        for index, value in ipairs({ gold, silver, copper }) do
+            if value > 0 then parts[#parts + 1] = tostring(value) .. icon(ART.coins[index]) end
+        end
+    end
+    for _, list in ipairs({ cost.currencies or {}, cost.items or {} }) do
+        for _, entry in ipairs(list) do
+            parts[#parts + 1] = tostring(entry.amount) .. (entry.icon and icon(entry.icon) or " " .. (entry.name or ""))
+        end
+    end
+    if #parts == 0 then return "0" .. icon(ART.coins[3]) end
+    return table.concat(parts, " ")
+end
+local function withIcons(item, cost)
+    -- O custo projetado guarda só IDs; os ícones vêm do item lido.
+    for _, list in ipairs({ cost.currencies or {}, cost.items or {} }) do
+        for _, entry in ipairs(list) do
+            for _, source in ipairs(item.costs or {}) do
+                if source.currencyID == entry.currencyID and source.itemID == entry.itemID then entry.icon = source.icon end
+            end
+        end
+    end
+    return cost
+end
+
+function View.New(parent, options)
+    local m = {}
+    local model, merchant, layout, t, state, panel, notice, merchantKey
+    local active = false
+    local rows, chips, labels = {}, {}, {}
+    local Presentation = addon.MerchantPresentation
+    local actions = options.Actions or addon.MerchantAPI
+    local root = CreateFrame("Frame", nil, parent); root:Hide(); root:EnableMouse(true)
+    local base = solid(root, "e8d8b4"); base:SetAllPoints()
+    local grain = texture(root)
+    if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(ART.paperAtlas) then
+        grain:SetAtlas(ART.paperAtlas); grain:SetAllPoints(); grain:SetAlpha(.48)
+    end
+    local rods = { solid(root, "3c2512", 1, "BORDER"), solid(root, "3c2512", 1, "BORDER") }
+    local function label(owner, layer)
+        local object = owner:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+        object:SetJustifyH("LEFT"); object:SetJustifyV("TOP"); object:SetWordWrap(true); object:SetNonSpaceWrap(true)
+        return object
+    end
+    local function font(object, file, size, hex, alpha)
+        options.Font(object, file, size)
+        object:SetShadowOffset(0, 0)
+        local r, g, b = rgb(hex or INK); object:SetTextColor(r, g, b, alpha or 1)
+    end
+    local kicker, name, title = label(root), label(root), label(root)
+    local rule = solid(root, "70412a", .5, "ARTWORK")
+    local function textButton(owner)
+        local b = CreateFrame("Button", nil, owner); b:RegisterForClicks("LeftButtonUp")
+        b.fill = solid(b, "70412a", 0); b.fill:SetAllPoints()
+        b.line = solid(b, "70412a", 0, "ARTWORK"); b.line:SetPoint("BOTTOMLEFT"); b.line:SetPoint("BOTTOMRIGHT")
+        b.label = label(b); b.label:SetJustifyH("CENTER"); b.label:SetWordWrap(false)
+        return b
+    end
+    local tabs = { buy = textButton(root), buyback = textButton(root) }
+    local search = CreateFrame("EditBox", nil, root)
+    search:SetAutoFocus(false); search:SetMultiLine(false); search:EnableMouse(true); search:SetMaxLetters(64)
+    search.line = solid(search, "70412a", .5); search.line:SetPoint("BOTTOMLEFT"); search.line:SetPoint("BOTTOMRIGHT")
+    search.placeholder = label(search); search.placeholder:SetWordWrap(false)
+    local usable = textButton(root)
+    usable.box = solid(usable, "70412a", .6, "ARTWORK"); usable.mark = solid(usable, "70412a", 1, "OVERLAY")
+    for _, key in ipairs(Presentation.CATEGORIES) do chips[key] = textButton(root) end
+    local scroll = CreateFrame("ScrollFrame", nil, root); scroll:EnableMouseWheel(true); scroll:EnableMouse(true)
+    if type(scroll.SetClipsChildren) == "function" then scroll:SetClipsChildren(true) end
+    local child = CreateFrame("Frame", nil, scroll); scroll:SetScrollChild(child)
+    local empty = label(child)
+    local band = CreateFrame("Frame", nil, root); band:EnableMouse(false)
+    local more = label(band); more:SetWordWrap(false)
+    local footer = CreateFrame("Frame", nil, root)
+    footer:SetFrameLevel(scroll:GetFrameLevel() + 3); band:SetFrameLevel(scroll:GetFrameLevel() + 3)
+    local footerTint = solid(footer, "dfcba3", .93); footerTint:SetAllPoints()
+    local footerRule = solid(footer, "9b7b49", .25, "ARTWORK"); footerRule:SetPoint("TOPLEFT"); footerRule:SetPoint("TOPRIGHT")
+    local purse, durability, note, recorded = label(footer), label(footer), label(footer), label(footer)
+    local repair, guild = textButton(footer), textButton(footer)
+    -- Painel de quantidade e confirmação, sobre a lista.
+    local box = CreateFrame("Frame", nil, root); box:Hide(); box:EnableMouse(true)
+    box:SetFrameLevel(footer:GetFrameLevel() + 4)
+    local boxTint = solid(box, "efe2c2", 1); boxTint:SetAllPoints()
+    local boxRule = solid(box, "70412a", .55, "ARTWORK"); boxRule:SetPoint("TOPLEFT"); boxRule:SetPoint("TOPRIGHT")
+    local boxKicker, boxName, boxValue, boxLimit, boxTotal = label(box), label(box), label(box), label(box), label(box)
+    local minus, plus, cancel, confirm = textButton(box), textButton(box), textButton(box), textButton(box)
+
+    local function safe(fn, stage) return options.Safe(fn, stage) end
+    local function hintChanged() if options.HintChanged then options.HintChanged() end end
+    local function measure(object, value, file, size, width)
+        return options.Height(object, value, file, size, width)
+    end
+    local function money() return merchant and merchant.money end
+    local function closePanel()
+        if not panel then return false end
+        panel = nil; box:Hide()
+        if model then model.quantityOpen = false end
+        hintChanged()
+        return true
+    end
+    local layoutAll
+    local function openPanel(item, confirmOnly)
+        local projection = Presentation.Quantity(item, money(), item.stack)
+        if not projection.valid then return end
+        panel = { index = item.index, value = projection.quantity, confirmOnly = confirmOnly }
+        if model then model.quantityOpen = true end
+        layoutAll(); hintChanged()
+    end
+    local function panelItem() return panel and addon.Merchant.Find(merchant, panel.index) end
+    local function buyRow(row, ask)
+        if row.buyback then actions.Buyback(row.index); return end
+        local item = row.item
+        if row.soldOut or not row.affordable then return end
+        if ask and row.multiple then openPanel(item, false); return end
+        if addon.Merchant.NeedsConfirmation(item, item.stack) then openPanel(item, true); return end
+        actions.Buy(item.index)
+    end
+    function m.Confirm()
+        local item = panelItem()
+        if not item then return closePanel() end
+        local projection = Presentation.Quantity(item, money(), panel.value)
+        if not projection.valid then return true end
+        closePanel()
+        if projection.quantity == item.stack then actions.Buy(item.index) else actions.Buy(item.index, projection.quantity) end
+        return true
+    end
+    local function step(direction)
+        local item = panelItem()
+        if not item then closePanel(); return end
+        panel.value = Presentation.Quantity(item, money(), panel.value + direction * item.stack).quantity
+        layoutAll()
+    end
+    minus:SetScript("OnClick", safe(function() step(-1) end, "merchant_quantity"))
+    plus:SetScript("OnClick", safe(function() step(1) end, "merchant_quantity"))
+    cancel:SetScript("OnClick", safe(function() closePanel() end, "merchant_quantity"))
+    confirm:SetScript("OnClick", safe(function() m.Confirm() end, "merchant_buy"))
+    box:EnableMouseWheel(true)
+    box:SetScript("OnMouseWheel", safe(function(_, delta) if panel and not panel.confirmOnly then step(delta > 0 and 1 or -1) end end, "merchant_quantity"))
+    tabs.buy:SetScript("OnClick", safe(function() state.tab = "buy"; closePanel(); scroll:SetVerticalScroll(0); layoutAll() end, "merchant_tab"))
+    tabs.buyback:SetScript("OnClick", safe(function() state.tab = "buyback"; closePanel(); scroll:SetVerticalScroll(0); layoutAll() end, "merchant_tab"))
+    usable:SetScript("OnClick", safe(function() state.usable = not state.usable; scroll:SetVerticalScroll(0); layoutAll() end, "merchant_filter"))
+    for key, chip in pairs(chips) do
+        chip:SetScript("OnClick", safe(function() state.category = key; scroll:SetVerticalScroll(0); layoutAll() end, "merchant_filter"))
+    end
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", safe(function(self, userInput)
+        if not userInput or not state then return end
+        state.search = self:GetText() or ""
+        scroll:SetVerticalScroll(0); layoutAll()
+    end, "merchant_search"))
+    repair:SetScript("OnClick", safe(function() actions.Repair(false) end, "merchant_repair"))
+    guild:SetScript("OnClick", safe(function() actions.Repair(true) end, "merchant_repair"))
+    local function scrollHint()
+        local range = scroll:GetVerticalScrollRange()
+        more:SetText(range > 1 and (scroll:GetVerticalScroll() < range - 1 and addon.Text.cinemaMore or addon.Text.cinemaPrevious) or "")
+    end
+    scroll:SetScript("OnMouseWheel", safe(function(_, delta)
+        if not active then return end
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - delta * 42 * layout.scale)))
+        scrollHint()
+    end, "merchant_scroll"))
+    local function row(index)
+        if rows[index] then return rows[index] end
+        local b = CreateFrame("Button", nil, child); b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b.light = solid(b, "70412a", 0); b.light:SetAllPoints()
+        b.icon = texture(b, "ARTWORK"); b.name = label(b); b.sub = label(b); b.price = label(b)
+        b.price:SetJustifyH("RIGHT"); b.price:SetWordWrap(false)
+        b:SetScript("OnClick", safe(function()
+            if not b.row or not active then return end
+            buyRow(b.row, actions.ShiftDown() == true)
+        end, "merchant_buy"))
+        b:SetScript("OnEnter", safe(function()
+            b.light:SetAlpha(.08)
+            if b.row then actions.ShowTooltip(b, b.row.index, b.row.buyback) end
+        end, "merchant_tooltip"))
+        b:SetScript("OnLeave", safe(function() b.light:SetAlpha(0); actions.HideTooltip(b) end, "merchant_tooltip"))
+        rows[index] = b
+        return b
+    end
+    local function styleButton(b, caption, selected, file, size, width, height)
+        font(b.label, file or "Cinzel-Regular", size or t.note, selected and INK or MUTED)
+        b.label:SetText(caption); b.label:ClearAllPoints(); b.label:SetAllPoints(b)
+        b:SetSize(width, height)
+        b.line:SetHeight(math.max(1, 2 * layout.scale)); b.line:SetAlpha(selected and .8 or 0)
+        b.fill:SetAlpha(0)
+        b:Show()
+    end
+    local function chipButton(b, caption, selected, height)
+        font(b.label, "EBGaramond-Regular", t.note, selected and "f7ecd4" or INK)
+        b.label:SetText(caption)
+        local width = math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 18 * layout.scale)
+        b:SetSize(width, height); b.label:ClearAllPoints(); b.label:SetAllPoints(b)
+        b.fill:SetAlpha(selected and .78 or .1); b.line:SetAlpha(0)
+        b:Show()
+        return width
+    end
+
+    local function layoutHead(c)
+        local s, u, width, inner, left, seal = c.s, c.u, c.width, c.inner, c.left, c.seal
+        local y = 22 * s
+        local function place(object, value, file, size, hex, x, w)
+            font(object, file, size, hex)
+            object:ClearAllPoints(); object:SetPoint("TOPLEFT", root, "TOPLEFT", x or left, -y)
+            local height = measure(object, value, file, size, w or inner)
+            object:SetShadowOffset(0, 0)
+            return height
+        end
+        local where = model.location and model.location.zone
+        y = y + place(kicker, addon.Text.merchantKicker .. (where and " · " .. where or ""), "EBGaramond-Italic", t.note, seal) + 2 * s
+        y = y + place(name, model.npc and model.npc.name or addon.Text.cinemaUnknownNPC, "Cinzel-Bold", t.title, "352416")
+        if model.npc and model.npc.title then
+            title:Show(); y = y + place(title, model.npc.title, "EBGaramond-Italic", t.note, MUTED)
+        else title:SetText(""); title:Hide() end
+        y = y + 8 * s
+        rule:ClearAllPoints(); rule:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y); rule:SetSize(inner, math.max(1, s))
+        y = y + 10 * s
+        -- Abas
+        local counts = Presentation.Counts(merchant, state)
+        local tabHeight = math.ceil(t.note * 1.9 + 6 * s)
+        local tabWidth = math.floor(inner / 2)
+        styleButton(tabs.buy, addon.Text.merchantBuy .. "  " .. counts.buy, state.tab == "buy", "Cinzel-Regular", t.note, tabWidth, tabHeight)
+        styleButton(tabs.buyback, addon.Text.merchantBuyback .. "  " .. counts.buyback, state.tab == "buyback", "Cinzel-Regular", t.note, tabWidth, tabHeight)
+        tabs.buy:ClearAllPoints(); tabs.buy:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y)
+        tabs.buyback:ClearAllPoints(); tabs.buyback:SetPoint("TOPLEFT", root, "TOPLEFT", left + tabWidth, -y)
+        y = y + tabHeight + 8 * s
+        -- Busca e filtros
+        local fieldHeight = math.ceil(t.body * 1.7 + 4 * s)
+        local buying = state.tab == "buy"
+        local searchWidth = buying and math.floor(inner * .5) or inner
+        font(search, "EBGaramond-Regular", t.body, INK)
+        search:ClearAllPoints(); search:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y); search:SetSize(searchWidth, fieldHeight)
+        search.line:SetHeight(math.max(1, s))
+        if not search:HasFocus() and (search:GetText() or "") ~= state.search then search:SetText(state.search) end
+        font(search.placeholder, "EBGaramond-Italic", t.body, MUTED, .7)
+        search.placeholder:SetText(state.search == "" and addon.Text.merchantSearch or "")
+        search.placeholder:ClearAllPoints(); search.placeholder:SetPoint("LEFT", search, "LEFT", 0, 0)
+        search.placeholder:SetSize(searchWidth, fieldHeight)
+        if buying then
+            usable:Show(); usable:ClearAllPoints(); usable:SetPoint("TOPLEFT", root, "TOPLEFT", left + searchWidth + 12 * s, -y)
+            local boxSize = math.ceil(t.note * .9)
+            usable:SetSize(inner - searchWidth - 12 * s, fieldHeight)
+            usable.box:ClearAllPoints(); usable.box:SetPoint("LEFT", usable, "LEFT", 0, 0); usable.box:SetSize(boxSize, boxSize)
+            usable.mark:ClearAllPoints(); usable.mark:SetPoint("CENTER", usable.box, "CENTER", 0, 0)
+            usable.mark:SetSize(boxSize * .55, boxSize * .55); usable.mark:SetAlpha(state.usable and 1 or 0)
+            usable.box:SetAlpha(.6)
+            font(usable.label, "EBGaramond-Regular", t.note, INK); usable.label:SetText(addon.Text.merchantUsable)
+            usable.label:ClearAllPoints(); usable.label:SetPoint("LEFT", usable, "LEFT", boxSize + 6 * s, 0)
+            usable.label:SetSize(inner - searchWidth - 18 * s - boxSize, fieldHeight); usable.label:SetJustifyH("LEFT")
+            usable.fill:SetAlpha(0); usable.line:SetAlpha(0)
+        else usable:Hide() end
+        y = y + fieldHeight + 8 * s
+        if buying then
+            local x, chipHeight = 0, math.ceil(t.note * 1.7 + 4 * s)
+            for _, key in ipairs(Presentation.CATEGORIES) do
+                local chip = chips[key]
+                local caption = addon.Text.merchantCategories[key] .. " " .. counts[key]
+                local used = chipButton(chip, caption, state.category == key, chipHeight)
+                if x > 0 and x + used > inner then x = 0; y = y + chipHeight + 6 * s end
+                chip:ClearAllPoints(); chip:SetPoint("TOPLEFT", root, "TOPLEFT", left + x, -y)
+                x = x + used + 6 * s
+            end
+            y = y + chipHeight + 10 * s
+        else for _, chip in pairs(chips) do chip:Hide() end end
+        c.listTop, c.buying = y, buying
+    end
+    local function layoutFooter(c)
+        local s, u, width, inner, left, seal = c.s, c.u, c.width, c.inner, c.left, c.seal
+        local buying, listTop = c.buying, c.listTop
+        -- Rodapé, medido antes da lista para reservar a altura real.
+        local footerY = 10 * s
+        local function foot(object, value, file, size, hex, x, w)
+            font(object, file, size, hex)
+            object:ClearAllPoints(); object:SetPoint("TOPLEFT", footer, "TOPLEFT", x or left, -footerY)
+            return measure(object, value, file, size, w or inner)
+        end
+        local purseText = price({ money = merchant.money or 0 })
+        local purseHeight = foot(purse, purseText, "EBGaramond-Regular", t.body, INK, left, inner * .45)
+        local repairHeight = 0
+        local info = merchant.repair
+        if info.available then
+            local percent = Presentation.Durability(info.durability)
+            local duraText = percent and string.format(addon.Text.merchantDurability, percent) or ""
+            durability:Show()
+            local duraHeight = foot(durability, duraText, "EBGaramond-Italic", t.note, MUTED, left + inner * .5, inner * .5)
+            local buttonHeight = math.ceil(t.note * 1.8 + 6 * s)
+            local caption = info.cost > 0 and addon.Text.merchantRepairAll .. " · " .. price({ money = info.cost }) or addon.Text.merchantRepairNone
+            local repairWidth = math.min(inner * .5, math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 18 * s))
+            chipButton(repair, caption, false, buttonHeight); repair:SetWidth(repairWidth)
+            repair:SetEnabled(info.cost > 0); repair:SetAlpha(info.cost > 0 and 1 or .55)
+            repair:ClearAllPoints(); repair:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -left, -(footerY + duraHeight + 4 * s))
+            repairHeight = duraHeight + 4 * s + buttonHeight
+            if info.guild and info.cost > 0 then
+                local guildWidth = math.min(inner * .5, math.ceil(options.Width(addon.Text.merchantRepairGuild, "EBGaramond-Regular", t.note) + 18 * s))
+                chipButton(guild, addon.Text.merchantRepairGuild, false, buttonHeight); guild:SetWidth(guildWidth)
+                guild:ClearAllPoints(); guild:SetPoint("TOPRIGHT", repair, "BOTTOMRIGHT", 0, -4 * s)
+                repairHeight = repairHeight + 4 * s + buttonHeight
+            else guild:Hide() end
+        else durability:SetText(""); durability:Hide(); repair:Hide(); guild:Hide() end
+        footerY = footerY + math.max(purseHeight, repairHeight) + 8 * s
+        footerY = footerY + foot(note, buying and addon.Text.merchantNoteBuy or addon.Text.merchantNoteBuyback,
+            "EBGaramond-Italic", t.note, MUTED) + 4 * s
+        if notice then recorded:Show(); footerY = footerY + foot(recorded, notice, "EBGaramond-Italic", t.note, seal) + 4 * s
+        else recorded:SetText(""); recorded:Hide() end
+        local footerHeight = math.ceil(footerY + 8 * s)
+        footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT", root, "BOTTOMLEFT", 0, 0); footer:SetSize(width, footerHeight)
+        footerRule:SetHeight(math.max(1, s))
+        -- Faixa da dica de rolagem, entre a lista e o rodapé.
+        font(more, "EBGaramond-Italic", t.note, "786148")
+        more:SetWidth(inner); more:SetText(addon.Text.cinemaMore)
+        local hintHeight = math.max(t.note * 1.6, more:GetStringHeight())
+        more:SetText(""); more:SetHeight(hintHeight)
+        local bandHeight = math.max(20 * s, hintHeight + 6 * s)
+        band:ClearAllPoints(); band:SetPoint("BOTTOMLEFT", root, "BOTTOMLEFT", left, footerHeight); band:SetSize(inner, bandHeight)
+        more:ClearAllPoints(); more:SetPoint("BOTTOMLEFT", band, "BOTTOMLEFT", 0, (bandHeight - hintHeight) / 2)
+        local listHeight = math.max(1, layout.paperHeight - listTop - bandHeight - footerHeight)
+        scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT", root, "TOPLEFT", left, -listTop)
+        scroll:SetSize(inner, listHeight); child:SetWidth(inner)
+        c.footerHeight = footerHeight
+    end
+    local function layoutRows(c)
+        local s, u, width, inner, left, seal = c.s, c.u, c.width, c.inner, c.left, c.seal
+        -- Linhas
+        local list = Presentation.Rows(merchant, state)
+        local ry = 0
+        local iconSize = math.ceil(30 * u)
+        for index, entry in ipairs(list) do
+            local b = row(index); b.row = entry; b:Show(); b:SetAlpha(entry.soldOut and .55 or 1)
+            local priceText = price(withIcons(entry.item, entry.cost))
+            local priceWidth = math.min(inner * .42, math.ceil(options.Width(priceText, "EBGaramond-Regular", t.body) + 6 * s))
+            local textLeft = iconSize + 10 * s
+            local textWidth = math.max(40 * s, inner - textLeft - priceWidth - 10 * s)
+            b.icon:ClearAllPoints(); b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -4 * s); b.icon:SetSize(iconSize, iconSize)
+            b.icon:SetTexture(entry.icon or ART.unknownItem)
+            if entry.unusable then b.icon:SetVertexColor(1, .3, .3, 1) else b.icon:SetVertexColor(1, 1, 1, 1) end
+            local nameHex = entry.unusable and RED or QUALITY[entry.quality or 1] or INK
+            font(b.name, "EBGaramond-Regular", t.body, nameHex)
+            b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT", b, "TOPLEFT", textLeft, -3 * s)
+            local caption = entry.name .. (entry.count and entry.count > 1 and " " .. string.format(addon.Text.merchantSoldQuantity, entry.count) or "")
+            local nameHeight = measure(b.name, caption, "EBGaramond-Regular", t.body, textWidth)
+            local subHeight = 0
+            if #entry.notes > 0 then
+                b.sub:Show(); font(b.sub, "EBGaramond-Italic", t.note, entry.unusable and RED or MUTED)
+                b.sub:ClearAllPoints(); b.sub:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, 0)
+                subHeight = measure(b.sub, table.concat(entry.notes, " · "), "EBGaramond-Italic", t.note, textWidth)
+            else b.sub:SetText(""); b.sub:Hide() end
+            font(b.price, "EBGaramond-Regular", t.body, entry.affordable and INK or RED)
+            b.price:ClearAllPoints(); b.price:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, -3 * s)
+            local priceHeight = measure(b.price, priceText, "EBGaramond-Regular", t.body, priceWidth)
+            b.price:SetWordWrap(false)
+            local height = math.ceil(math.max(iconSize + 8 * s, nameHeight + subHeight + 8 * s, priceHeight + 6 * s))
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -ry); b:SetSize(inner, height)
+            b.light:SetAlpha(0)
+            ry = ry + height + 2 * s
+        end
+        for index = #list + 1, #rows do rows[index].row = nil; rows[index]:Hide(); actions.HideTooltip(rows[index]) end
+        if #list == 0 then
+            empty:Show(); font(empty, "EBGaramond-Italic", t.body, MUTED)
+            empty:ClearAllPoints(); empty:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -6 * s)
+            ry = 6 * s + measure(empty, state.tab == "buyback" and addon.Text.merchantBuybackEmpty or addon.Text.merchantEmpty,
+                "EBGaramond-Italic", t.body, inner)
+        else empty:SetText(""); empty:Hide() end
+        -- Meia linha de folga: rolado até o fim, a última linha fica inteira acima da dica.
+        child:SetHeight(math.max(1, ry + t.line * .5)); scroll:UpdateScrollChildRect()
+        scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), scroll:GetVerticalScrollRange()))
+        scrollHint()
+    end
+    local function layoutPanel(c)
+        local s, u, width, inner, left, seal = c.s, c.u, c.width, c.inner, c.left, c.seal
+        local footerHeight = c.footerHeight
+        -- Painel de quantidade
+        local item = panelItem()
+        if panel and not item then panel = nil; model.quantityOpen = false end
+        if panel then
+            local projection = Presentation.Quantity(item, money(), panel.value)
+            panel.value = projection.quantity
+            box:Show(); box:ClearAllPoints(); box:SetPoint("BOTTOMLEFT", root, "BOTTOMLEFT", 16 * s, footerHeight + 8 * s)
+            local boxInner = width - 64 * s
+            local by = 12 * s
+            local function boxText(object, value, file, size, hex, x, w)
+                font(object, file, size, hex)
+                object:ClearAllPoints(); object:SetPoint("TOPLEFT", box, "TOPLEFT", x or 16 * s, -by)
+                return measure(object, value, file, size, w or boxInner)
+            end
+            by = by + boxText(boxKicker, panel.confirmOnly and addon.Text.merchantConfirmTitle or addon.Text.merchantQuantityTitle,
+                "EBGaramond-Italic", t.note, seal) + 2 * s
+            by = by + boxText(boxName, item.name, "Cinzel-Bold", t.heading, item.usable and (QUALITY[item.quality or 1] or INK) or RED) + 8 * s
+            local control = math.ceil(t.heading * 1.6 + 4 * s)
+            if panel.confirmOnly then
+                minus:Hide(); plus:Hide()
+                by = by + boxText(boxValue, string.format(addon.Text.merchantSoldQuantity, projection.quantity), "Cinzel-Regular", t.heading, INK) + 4 * s
+                boxLimit:SetText(""); boxLimit:Hide()
+            else
+                chipButton(minus, "−", false, control); minus:SetWidth(control)
+                minus:ClearAllPoints(); minus:SetPoint("TOPLEFT", box, "TOPLEFT", 16 * s, -by)
+                boxValue:Show(); font(boxValue, "Cinzel-Regular", t.heading, INK)
+                boxValue:ClearAllPoints(); boxValue:SetPoint("TOPLEFT", box, "TOPLEFT", 16 * s + control + 8 * s, -by)
+                local valueWidth = math.ceil(options.Width(tostring(projection.limit), "Cinzel-Regular", t.heading) + 12 * s)
+                measure(boxValue, tostring(projection.quantity), "Cinzel-Regular", t.heading, valueWidth); boxValue:SetJustifyH("CENTER")
+                chipButton(plus, "+", false, control); plus:SetWidth(control)
+                plus:ClearAllPoints(); plus:SetPoint("TOPLEFT", box, "TOPLEFT", 16 * s + control + valueWidth + 16 * s, -by)
+                minus:SetEnabled(projection.quantity > item.stack); plus:SetEnabled(projection.quantity < projection.limit)
+                boxLimit:Show(); font(boxLimit, "EBGaramond-Italic", t.note, MUTED)
+                local limitLeft = 16 * s + 2 * control + valueWidth + 28 * s
+                boxLimit:ClearAllPoints(); boxLimit:SetPoint("TOPLEFT", box, "TOPLEFT", limitLeft, -(by + 4 * s))
+                measure(boxLimit, string.format(addon.Text.merchantQuantityLimit, item.stack, projection.limit), "EBGaramond-Italic", t.note,
+                    math.max(40 * s, boxInner - limitLeft + 16 * s))
+                by = by + control + 8 * s
+            end
+            by = by + boxText(boxTotal, addon.Text.merchantTotal .. ": " .. price(withIcons(item, projection.cost)), "EBGaramond-Regular", t.body, INK) + 10 * s
+            local actionHeight = math.ceil(t.note * 1.9 + 6 * s)
+            local actionWidth = math.floor((boxInner - 8 * s) / 2)
+            chipButton(cancel, addon.Text.merchantCancel, false, actionHeight); cancel:SetWidth(actionWidth)
+            chipButton(confirm, addon.Text.merchantConfirm, true, actionHeight); confirm:SetWidth(actionWidth)
+            confirm:SetEnabled(projection.valid)
+            cancel:ClearAllPoints(); cancel:SetPoint("TOPLEFT", box, "TOPLEFT", 16 * s, -by)
+            confirm:ClearAllPoints(); confirm:SetPoint("TOPLEFT", box, "TOPLEFT", 16 * s + actionWidth + 8 * s, -by)
+            by = by + actionHeight + 12 * s
+            box:SetSize(width - 32 * s, by); boxRule:SetHeight(math.max(1, 2 * s))
+        else box:Hide() end
+    end
+    function layoutAll()
+        if not active or not merchant then return end
+        local s, u = layout.scale, t.unit
+        local width = layout.paperWidth
+        local inner = width - 64 * s
+        local left = 32 * s
+        local seal = SEAL[model.theme.key] or SEAL.neutral
+        root:ClearAllPoints(); root:SetPoint("TOPLEFT", parent, "TOPLEFT", layout.paperLeft, -layout.paperTop)
+        root:SetSize(width, layout.paperHeight)
+        for index, rod in ipairs(rods) do
+            rod:ClearAllPoints(); rod:SetPoint(index == 1 and "TOPLEFT" or "BOTTOMLEFT", root, index == 1 and "TOPLEFT" or "BOTTOMLEFT", -8 * s, index == 1 and 6 * s or -6 * s)
+            rod:SetSize(width + 16 * s, 12 * s)
+        end
+        local c = { s = s, u = u, width = width, inner = inner, left = left, seal = seal }
+        layoutHead(c); layoutFooter(c); layoutRows(c); layoutPanel(c)
+    end
+
+    function m.Place(input, newLayout)
+        model, layout, t = input, newLayout, newLayout.typography
+        merchant = input.merchant
+        local key = merchant and merchant.npc and (merchant.npc.guid or merchant.npc.name) or "merchant"
+        if key ~= merchantKey or not state then
+            merchantKey = key; state = Presentation.NewState(); panel = nil; notice = nil
+            search:SetText(""); scroll:SetVerticalScroll(0)
+        end
+        model.quantityOpen = panel ~= nil
+        active = true; root:Show(); root:SetAlpha(1)
+        layoutAll()
+    end
+    function m.Escape()
+        if search:HasFocus() then search:ClearFocus(); return true end
+        return closePanel()
+    end
+    function m.IsPanelOpen() return panel ~= nil end
+    function m.Recorded(kind, payload)
+        notice = Presentation.Recorded(kind, payload)
+        if active and notice then layoutAll() end
+    end
+    function m.Hide()
+        active = false; panel = nil; box:Hide()
+        if search:HasFocus() then search:ClearFocus() end
+        for _, b in ipairs(rows) do actions.HideTooltip(b) end
+        root:Hide()
+    end
+    function m.Reset() merchantKey = nil; state = nil end
+    return m
+end

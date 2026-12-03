@@ -53,8 +53,14 @@ function View.New(parent,options)
     local shadeTop=gradient(paper,"VERTICAL",{.32,.19,.07,0},{.32,.19,.07,.28})
     local shadeBottom=gradient(paper,"VERTICAL",{.32,.19,.07,.28},{.32,.19,.07,0})
     local scroll=CreateFrame("ScrollFrame",nil,paper); scroll:EnableMouseWheel(true); scroll:EnableMouse(true)
+    -- O rolador fica dentro do papel que desenrola (outro ScrollFrame): o recorte é pedido explicitamente.
+    if type(scroll.SetClipsChildren)=="function" then scroll:SetClipsChildren(true) end
     local child=CreateFrame("Frame",nil,scroll); scroll:SetScrollChild(child)
     local footer=CreateFrame("Frame",nil,paper)
+    -- Faixa própria da dica "Role para ler mais", entre o rolador e o rodapé; ambos acima do conteúdo.
+    local band=CreateFrame("Frame",nil,paper); band:EnableMouse(false)
+    footer:SetFrameLevel(scroll:GetFrameLevel()+3); band:SetFrameLevel(scroll:GetFrameLevel()+3)
+    local bandHeight,hintHeight=24,16
     local footerTint=solid(footer,"dfcba3",.93); footerTint:SetAllPoints()
     local footerRule=solid(footer,"9b7b49",.25); footerRule:SetPoint("TOPLEFT"); footerRule:SetPoint("TOPRIGHT")
     local function font(object,file,size,hex,alpha)
@@ -69,7 +75,7 @@ function View.New(parent,options)
         return object
     end
     local note=makeLabel(footer)
-    local more=makeLabel(paper)
+    local more=makeLabel(band)
     local book=texture(footer,"ARTWORK"); book:SetTexture(ART.book)
     local ruleLeft,ruleRight=solid(child,"70412a",.6),solid(child,"70412a",.6)
     local diamond=solid(child,"70412a",.7,"ARTWORK"); diamond:SetRotation(math.pi/4)
@@ -272,14 +278,15 @@ function View.New(parent,options)
     end
     local function resize()
         local s=layout.scale
-        local reserved=29*s+math.max(24*s,t.note*1.8)+footer:GetHeight()
+        local reserved=29*s+bandHeight+footer:GetHeight()
         layout.paperHeight=addon.QuestPresentation.PaperHeight(layout,contentHeight,reserved)
         root:SetHeight(layout.paperHeight); paper:SetHeight(layout.paperHeight)
         shadeLeft:SetHeight(layout.paperHeight); shadeRight:SetHeight(layout.paperHeight)
         scroll:SetHeight(math.max(1,layout.paperHeight-reserved)); track:SetHeight(scroll:GetHeight())
         child:SetHeight(contentHeight); scroll:UpdateScrollChildRect()
         scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(),scroll:GetVerticalScrollRange()))
-        more:ClearAllPoints(); more:SetPoint("BOTTOMLEFT",paper,"BOTTOMLEFT",39*s,footer:GetHeight()+s)
+        band:ClearAllPoints(); band:SetPoint("BOTTOMLEFT",paper,"BOTTOMLEFT",39*s,footer:GetHeight())
+        more:ClearAllPoints(); more:SetPoint("BOTTOMLEFT",band,"BOTTOMLEFT",0,(bandHeight-hintHeight)/2)
         scrollHint(); opening()
     end
     q.Prepare=prepare
@@ -348,8 +355,8 @@ function View.New(parent,options)
                 and math.max(t.initial*.8,math.ceil(dropWidth+4*u)) or nil
             local inset=capWidth and capWidth+7*u
             if inset and (inset>proseWidth*.35 or proseWidth-inset<170*u) then inset=nil end
+            local before=labelIndex
             if inset then
-                local before=labelIndex
                 local _,dropObject=text(drop,"Cinzel-Bold",t.initial,0,y,capWidth,sealHex)
                 dropObject:SetWordWrap(false); dropObject:SetNonSpaceWrap(false)
                 local ok,actual=pcall(dropObject.GetUnboundedStringWidth,dropObject)
@@ -358,24 +365,36 @@ function View.New(parent,options)
                     dropObject:Hide(); labelIndex=before; inset=nil
                 end
             end
+            local split
             if inset then
-                local position,lineStart,lines,split=1,1,1,#rest
+                -- A capitular cobre duas linhas (três se a letra medida for mais alta que duas).
+                -- Parágrafo que não preenche essas linhas ao lado dela aparece normal, sem vão.
+                local dropObject=labels[labelIndex]
+                local capMeasured=dropObject:GetStringHeight()+2*u
+                local need=capMeasured>t.line*2+t.gap and 3 or 2
+                local position,lineStart,lines=1,1,1
                 while position<=#rest do
                     local _,finish=rest:find("%S+%s*",position)
                     if not finish then break end
                     if options.Width(rest:sub(lineStart,finish),"EBGaramond-Regular",t.body)>proseWidth-inset then
-                        if lines==2 then split=position-1; break end
+                        if lines==need then split=position-1; break end
                         lines=lines+1; lineStart=position
                     end
                     position=finish+1
                 end
-                local dropObject=labels[labelIndex]
-                local headHeight=text(rest:sub(1,split),"EBGaramond-Regular",t.body,inset,y,proseWidth-inset)
-                local capHeight=math.max(t.line*2,dropObject:GetStringHeight()+2*u,headHeight)
-                dropObject:SetHeight(capHeight)
-                y=y+capHeight
-                if split<#rest then y=y+text(rest:sub(split+1),"EBGaramond-Regular",t.body,0,y,proseWidth) end
-            else y=y+text(part.text,"EBGaramond-Regular",t.body,0,y,proseWidth) end
+                if not split and lines==need then split=#rest end
+                if split then
+                    local headHeight,headObject=text(rest:sub(1,split),"EBGaramond-Regular",t.body,inset,y,proseWidth-inset)
+                    if headHeight+t.gap<capMeasured then headObject:Hide(); labelIndex=labelIndex-1; split=nil
+                    else
+                        dropObject:SetHeight(math.max(capMeasured,dropObject:GetStringHeight()))
+                        y=y+headHeight
+                        if split<#rest then y=y+text(rest:sub(split+1),"EBGaramond-Regular",t.body,0,y,proseWidth) end
+                    end
+                end
+                if not split then dropObject:Hide(); labelIndex=before end
+            end
+            if not split then y=y+text(part.text,"EBGaramond-Regular",t.body,0,y,proseWidth) end
             y=y+13*s
         end
         if model.paper.objectiveText and model.paper.objectiveText~="" or #model.paper.objectives>0 then
@@ -453,12 +472,20 @@ function View.New(parent,options)
         end
         for index=labelIndex+1,#labels do labels[index]:Hide() end
         for index=itemIndex+1,#items do items[index]:Hide() end
-        contentHeight=math.max(1,y+12*s)
+        -- Meia linha de folga: rolado até o fim, a última linha fica inteira acima da faixa da dica.
+        contentHeight=math.max(1,y+12*s+t.line*.5)
         -- Measure in the final fonts at the final width before choosing height.
         -- All resizing happens in this layout pass, without replaying opening.
         font(more,"EBGaramond-Italic",t.note,"786148")
-        more:ClearAllPoints(); more:SetPoint("BOTTOMLEFT",paper,"BOTTOMLEFT",39*s,88*s); more:SetSize(width,t.note*1.6)
-        more:SetWordWrap(false)
+        more:SetWordWrap(false); more:SetNonSpaceWrap(false); more:SetWidth(width)
+        hintHeight=t.note*1.6
+        for _,caption in ipairs({addon.Text.cinemaMore,addon.Text.cinemaPrevious}) do
+            more:SetText(caption)
+            local measured=more:GetStringHeight()
+            if type(measured)=="number" and measured==measured and measured<math.huge then hintHeight=math.max(hintHeight,measured) end
+        end
+        more:SetText(""); more:SetHeight(hintHeight)
+        bandHeight=math.max(24*s,hintHeight+8*s); band:SetSize(width,bandHeight)
         font(note,"EBGaramond-Italic",t.note,"786148")
         note:ClearAllPoints(); note:SetPoint("BOTTOMLEFT",footer,"BOTTOMLEFT",58*s,9*s); note:SetSize(width-19*s,16*s)
         note:SetWordWrap(false)

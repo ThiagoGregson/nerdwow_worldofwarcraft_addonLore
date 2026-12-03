@@ -458,7 +458,10 @@ test("folha cresce com conteúdo e limita altura com rodapé fixo nos três mome
                 local scrolling
                 for _,frame in ipairs(s.r.frames) do if frame.parent==paper and frame.kind=="ScrollFrame" then scrolling=frame end end
                 assert(scrolling:GetVerticalScrollRange()>0)
-                assert(math.abs(scrolling.height+53*unit+footer.height-paper.height)<.00001)
+                local band
+                for _,frame in ipairs(s.r.frames) do if frame.parent==paper and frame.kind=="Frame" and frame~=footer then band=frame end end
+                assert(band and band.height>=24*unit-.00001)
+                assert(math.abs(scrolling.height+29*unit+band.height+footer.height-paper.height)<.00001)
                 assert(footer.height>=87*unit); s.c.Close()
             end
         end
@@ -805,13 +808,13 @@ test("capitulares M W e acentuadas reservam largura medida sem sobrepor corpo em
         for _,size in ipairs({{1280,720},{3440/.8,1440/.8},{5120/1.25,1440/1.25}}) do
             local s=scene("OFFER"); s.r.parent:SetSize(size[1],size[2])
             s.r.glyphWidths={[letter]=1.35}
-            s.source.quest.description=letter.."ísthica, você chegou para ouvir esta história."
+            s.source.quest.description=letter..string.rep("ísthica, você chegou para ouvir esta história. ",6)
             s.c.Refresh(); equal(s.reports,0)
             local cap,body
             for _,region in ipairs(s.r.regions) do
                 if region.shown and region.alpha~=0 then
                     if region.text==letter then cap=region end
-                    if region.text=="ísthica, você chegou para ouvir esta história." then body=region end
+                    if region.text and region.text:sub(1,8)=="ísthica" and region.points[1][4]>0 then body=region end
                 end
             end
             assert(cap); equal(cap.wrap,false); equal(cap.nonSpaceWrap,false)
@@ -819,6 +822,42 @@ test("capitulares M W e acentuadas reservam largura medida sem sobrepor corpo em
             assert(body)
             assert(body.points[1][4]>=cap.points[1][4]+cap.width+7*s.n.FontAPI.Scale().unit-.01)
             s.c.Close()
+        end
+    end
+end)
+
+local function visibleText(s,predicate)
+    for _,region in ipairs(s.r.regions) do
+        if region.shown and region.alpha~=0 and region.text and predicate(region.text) then return region end
+    end
+end
+
+test("capitular só aparece quando o parágrafo preenche as linhas ao lado dela sem vão",function()
+    for _,percent in ipairs({80,100,120,140}) do
+        for _,size in ipairs({{1920,1080},{3440,1440}}) do
+            local short=scene("OFFER"); short.preferences={textSize=percent}; short.r.parent:SetSize(size[1],size[2])
+            short.source.quest.description="Fale com Adarus."
+            short.c.Refresh(); equal(short.reports,0)
+            equal(visibleText(short,function(text) return text=="F" end),nil)
+            local whole=assert(visibleText(short,function(text) return text=="Fale com Adarus." end))
+            equal(whole.points[1][4],0); short.c.Close()
+
+            local long=scene("OFFER"); long.preferences={textSize=percent}; long.r.parent:SetSize(size[1],size[2])
+            long.source.quest.description="Em "..string.rep("Elwynn a estrada guarda muitas histórias antigas. ",8)
+            long.c.Refresh(); equal(long.reports,0)
+            local cap=assert(visibleText(long,function(text) return text=="E" end))
+            local head=assert(visibleText(long,function(text) return text:sub(1,2)=="m " end))
+            assert(head.points[1][4]>=cap.points[1][4]+cap.width-.01)
+            local unit=size[2]/720; local t=long.n.FontAPI.Scale(percent)
+            local lines=(head:GetStringHeight()+head.spacing)/(head.size*1.4+head.spacing)
+            assert(lines>=2-.00001 and lines<=3+.00001,"cabeça fora de duas ou três linhas")
+            assert(head:GetStringHeight()+t.gap>=cap:GetStringHeight()+2*t.unit-.01,"capitular maior que o texto ao lado")
+            local tail=assert(visibleText(long,function(text) return text~=head.text and text:find("histórias antigas",1,true)~=nil
+                and text:sub(1,2)~="m " end))
+            equal(tail.points[1][4],0)
+            local gap=(-tail.points[1][5])-(-head.points[1][5]+head.height)
+            assert(math.abs(gap)<.01,"vão entre a capitular e o restante do parágrafo")
+            long.c.Close()
         end
     end
 end)
@@ -1015,6 +1054,40 @@ test("NPC tipo recompensas e nota multilinha preservam rodapé e só conteúdo r
         scrolling.scripts.OnMouseWheel(scrolling,-99999)
         equal(scrolling.scroll,scrolling:GetVerticalScrollRange()); assert(s.text(s.n.Text.cinemaPrevious))
         checkFooter(s,moment); equal(s.reports,0); s.c.Close()
+    end
+end)
+
+test("rolado até o fim a última linha fica inteira acima da dica de 80 a 140 por cento",function()
+    for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
+        for _,percent in ipairs({80,90,100,110,120,130,140}) do
+            local s=scene(moment); s.preferences={textSize=percent}; s.r.parent:SetSize(1920,1080)
+            local field=moment=="OFFER" and "description" or moment=="PROGRESS" and "progressText" or "rewardText"
+            s.source.quest[field]=string.rep("Fale com Adarus sobre a causa comum que une os povos. ",40)
+            s.source.objectives={}; s.source.requiredItems={}; s.source.rewards={choices={},fixed={}}
+            s.source.quest.objectiveText="Fale com Adarus."
+            s.c.Refresh(); s.c.Complete(); finishFrames(s); equal(s.reports,0)
+            local paper,footer,scrolling=checkFooter(s,moment)
+            local band
+            for _,frame in ipairs(s.r.frames) do if frame.parent==paper and frame.kind=="Frame" and frame~=footer then band=frame end end
+            assert(band); assert(band.level>scrolling:GetFrameLevel()); assert(footer.level>scrolling:GetFrameLevel())
+            equal(scrolling.clips,true)
+            scrolling.scripts.OnMouseWheel(scrolling,-99999)
+            local more=assert(s.text(s.n.Text.cinemaPrevious))
+            equal(more.parent,band); assert(more.height>=more:GetStringHeight()); assert(more.height<=band.height)
+            local unit=1080/720
+            -- Faixas verticais a partir da base do papel: rodapé, faixa da dica e rolador não se sobrepõem.
+            equal(band.points[1][5],footer.height)
+            assert(paper.height-29*unit-scrolling.height>=band.points[1][5]+band.height-.00001,"dica invade o rolador")
+            local bottom=0
+            for _,region in ipairs(s.r.regions) do
+                if region.shown and region.parent==scrolling.child and region.kind=="FontString" and region.text~="" then
+                    bottom=math.max(bottom,-region.points[1][5]+region:GetStringHeight())
+                end
+            end
+            assert(bottom>0)
+            assert(bottom<=scrolling.scroll+scrolling.height+.00001,"última linha cortada ao fim da rolagem")
+            s.c.Close()
+        end
     end
 end)
 

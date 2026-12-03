@@ -87,7 +87,7 @@ function Controller.New(options)
                         guard("native_refresh",function()
                             options.Platform.TakeNative(moment or activeMoment,callbacks(token).NativeShown,retainedCombat)
                             if not pending then
-                                if current and current.kind=="quest" then controller.Update() else controller.Refresh() end
+                                if current and (current.kind=="quest" or current.kind=="merchant") then controller.Update() else controller.Refresh() end
                             end
                         end)
                     end) then error("defer_unavailable") end
@@ -122,7 +122,7 @@ function Controller.New(options)
             extraContext=nil
             hold(model.moment)
             local prepared,code=(options.Prepare or addon.Conversation.Build)(model)
-            if not prepared and code=="quest_native_quiet" then release(); return true end
+            if not prepared and (code=="quest_native_quiet" or code=="merchant_native_quiet") then release(); return true end
             if not prepared and code=="quest_native_required" then
                 lastModel=model
                 local _,fault=attempt(function() error(code,0) end)
@@ -130,7 +130,7 @@ function Controller.New(options)
             end
             if not prepared then error(code or "invalid_conversation") end
             addon.Conversation.Configure(prepared,options.GetPreferences and options.GetPreferences())
-            if prepared.kind~="quest" and not addon.GossipDialogue.HasContent(model) then release(); return true end
+            if prepared.kind~="quest" and prepared.kind~="merchant" and not addon.GossipDialogue.HasContent(model) then release(); return true end
             if prepared.kind=="quest" and previous and previous.kind=="quest"
                 and previous.quest.id==prepared.quest.id and previous.moment==prepared.moment then
                 local old=addon.QuestPresentation.ValidChoice(previous,previous.selected)
@@ -165,25 +165,31 @@ function Controller.New(options)
             if moment and not updateQuest then hold(moment) end
             if not options.Platform.Defer(function()
                 if token==generation then
-                    if updateQuest and current and current.kind=="quest" then controller.Update() else controller.Refresh() end
+                    if updateQuest and current and (current.kind=="quest" or current.kind=="merchant") then controller.Update() else controller.Refresh() end
                 end
             end) then error("defer_unavailable") end
         end)
     end
+    -- Atualização no lugar do papel aberto (missão ou comércio), sem nova entrada da cena.
     function controller.Update()
-        if not current or current.kind~="quest" or not view.Refresh then controller.Schedule(); return end
-        guard("quest_update",function()
+        if not current or (current.kind~="quest" and current.kind~="merchant") or not view.Refresh then controller.Schedule(); return end
+        local merchant=current.kind=="merchant"
+        guard(merchant and "merchant_update" or "quest_update",function()
             if not canPresent() then release(); return end
             local model=options.GetModel()
-            if not model or not model.quest or model.quest.id~=current.quest.id or model.moment~=current.moment then
+            if merchant then
+                if not model or model.kind~="merchant" then controller.Refresh(); return end
+            elseif not model or not model.quest or model.quest.id~=current.quest.id or model.moment~=current.moment then
                 controller.Refresh(); return
             end
             local prepared,code=options.Prepare(model)
-            if not prepared and code=="quest_native_quiet" then release(); return end
-            if not prepared then error(code or "quest_state_unavailable") end
+            if not prepared and (code=="quest_native_quiet" or code=="merchant_native_quiet") then release(); return end
+            if not prepared then error(code or (merchant and "invalid_merchant" or "quest_state_unavailable")) end
             addon.Conversation.Configure(prepared,options.GetPreferences and options.GetPreferences())
-            local selected=addon.QuestPresentation.ValidChoice(current,current.selected)
-            if selected and addon.QuestPresentation.ValidChoice(prepared,selected.value,selected.itemID) then prepared.selected=selected.value end
+            if not merchant then
+                local selected=addon.QuestPresentation.ValidChoice(current,current.selected)
+                if selected and addon.QuestPresentation.ValidChoice(prepared,selected.value,selected.itemID) then prepared.selected=selected.value end
+            end
             generation=generation+1
             local token=generation
             view=options.View.New(callbacks(token)); pending=true
@@ -192,7 +198,7 @@ function Controller.New(options)
             if failed or generation~=token then return end
             current,lastModel=prepared,prepared; pending=ready==false
             if pending then beginWait() else deadline=nil end
-            if not pending and view.Selection then view.Selection(prepared.selected) end
+            if not pending and not merchant and view.Selection then view.Selection(prepared.selected) end
         end)
     end
     function controller.Toggle()
@@ -248,6 +254,10 @@ function Controller.New(options)
         return true
     end
     function controller.Recorded(kind,questID)
+        if current and current.kind=="merchant" then
+            if view.Recorded then guard("merchant_recorded",view.Recorded,kind,questID) end
+            return
+        end
         if current and current.kind=="quest" and current.quest.id==questID then
             current.recorded=kind
             if view.Recorded then guard("quest_recorded",view.Recorded,kind) end
@@ -259,6 +269,21 @@ function Controller.New(options)
             return false
         end
         if not current or not view then return false end
+        if current.kind=="merchant" then
+            -- Comércio: Esc fecha o painel de quantidade e depois a janela; Enter confirma; o resto segue ao jogo.
+            if key=="ESCAPE" then
+                local ok,handled=attempt(view.Escape)
+                if not ok then controller.Fail(handled,"key"); return false end
+                if not handled then controller.Close() end
+                return true
+            end
+            if key=="ENTER" and view.Confirm then
+                local ok,handled=attempt(view.Confirm)
+                if not ok then controller.Fail(handled,"key"); return false end
+                return handled==true
+            end
+            return false
+        end
         local ok,typing=attempt(view.IsTyping)
         if not ok then controller.Fail(typing,"key"); return false end
         if key=="SPACE" and not typing and current.kind=="quest" then
@@ -310,11 +335,19 @@ function Controller.New(options)
             return false
         end
         local moments={GOSSIP_SHOW="GOSSIP",GOSSIP_OPTIONS_REFRESHED="GOSSIP",QUEST_GREETING="GREETING"}
-        if options.Prepare then moments.QUEST_DETAIL="OFFER"; moments.QUEST_PROGRESS="PROGRESS"; moments.QUEST_COMPLETE="COMPLETE" end
+        if options.Prepare then
+            moments.QUEST_DETAIL="OFFER"; moments.QUEST_PROGRESS="PROGRESS"; moments.QUEST_COMPLETE="COMPLETE"
+            moments.MERCHANT_SHOW="MERCHANT"
+        end
         local active=current or lastModel
         if options.Prepare and event=="GOSSIP_CLOSED" then
             local model=options.GetModel()
-            if model and model.quest then return false end
+            if model and (model.quest or model.kind=="merchant") then return false end
+        end
+        if options.Prepare and event=="NERDWOW_MERCHANT_REFRESH" then
+            -- Leitura nova da captura: atualiza no lugar; durante a preparação a próxima apresentação já a usa.
+            if current and current.kind=="merchant" and not pending then gameEvent=event; controller.Update() end
+            return true
         end
         if options.Prepare and (event=="QUEST_ITEM_UPDATE" or event=="QUEST_LOG_UPDATE") and current and current.kind=="quest" and not pending then
             gameEvent=event; controller.Update()
@@ -323,6 +356,8 @@ function Controller.New(options)
             gameEvent=event; controller.Schedule(false,moments[event] or activeMoment)
         elseif options.Prepare and (event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN") then
             if active and active.kind=="quest" and active.quest.id==questID then gameEvent=event; endSoon() end
+        elseif options.Prepare and event=="MERCHANT_CLOSED" then
+            if activeMoment=="MERCHANT" then gameEvent=event; endSoon() end
         elseif options.Prepare and (event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED") and activeMoment then
             gameEvent=event; endSoon()
         elseif event=="GOSSIP_CLOSED" or event=="QUEST_FINISHED" or event=="PLAYER_LEAVING_WORLD"

@@ -10,6 +10,7 @@ local Schema = {
 addon.Schema = Schema
 local Quest = addon.QuestDialogue
 local Gossip = addon.GossipDialogue
+local Merchant = addon.Merchant
 
 local payloadFields = {
     CHARACTER_CONTEXT = {
@@ -59,6 +60,8 @@ local function validPayload(kind, key, payload)
             or Gossip.ReferenceKey(snapshot.conversationEventID) == key)
     elseif Quest.IsUnidentified(kind) then
         return Quest.ValidateUnidentified(payload) ~= nil
+    elseif Merchant.IsEvent(kind) then
+        return Merchant.Validate(kind, payload) ~= nil
     elseif Quest.IsEvent(kind) then
         local snapshot = Quest.ValidateStoredEvent(kind, payload)
         return snapshot ~= nil and (kind ~= "QUEST_ACCEPTED" or not snapshot.offerEventID
@@ -120,7 +123,7 @@ end
 -- Retorna uma fotografia dos campos conhecidos; entradas inválidas não têm efeitos.
 function Schema.ValidateInput(kind, key, timestamp, payload)
     if type(kind) ~= "string" or not (payloadFields[kind] or Quest.IsEvent(kind) or Quest.IsUnidentified(kind)
-        or Gossip.IsEvent(kind)) then
+        or Gossip.IsEvent(kind) or Merchant.IsEvent(kind)) then
         return nil, "unsupported_type", "type"
     end
     if not characterKey(key) then return nil, "invalid_input", "characterKey" end
@@ -134,6 +137,11 @@ function Schema.ValidateInput(kind, key, timestamp, payload)
         return snapshot
     elseif Quest.IsUnidentified(kind) then
         local snapshot, _, field = Quest.ValidateUnidentified(payload)
+        if not snapshot then return nil, "invalid_input", field end
+        return snapshot
+    elseif Merchant.IsEvent(kind) then
+        -- Comércio: sem deduplicação; cada registro é uma transação confirmada.
+        local snapshot, field = Merchant.Validate(kind, payload)
         if not snapshot then return nil, "invalid_input", field end
         return snapshot
     elseif Quest.IsEvent(kind) then

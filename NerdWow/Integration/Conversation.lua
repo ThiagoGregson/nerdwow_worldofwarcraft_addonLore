@@ -69,7 +69,7 @@ function Platform.RestoreNative()
 end
 function Platform.TakeNative(moment,onShow,retainedCombat)
     if not Platform.CanPresent(retainedCombat) then error("combat_interface") end
-    local root=moment=="GOSSIP" and GossipFrame or QuestFrame
+    local root=moment=="GOSSIP" and GossipFrame or moment=="MERCHANT" and MerchantFrame or QuestFrame
     if not root then error("native_frame_unavailable") end
     local collected,visited={},{}
     local function visit(frame)
@@ -151,6 +151,7 @@ end
 function Platform.Close(moment)
     if moment=="GOSSIP" and type(C_GossipInfo)=="table" then invoke(C_GossipInfo.CloseGossip)
     elseif moment=="GREETING" or moment=="OFFER" or moment=="PROGRESS" or moment=="COMPLETE" then invoke(CloseQuest)
+    elseif moment=="MERCHANT" then invoke(CloseMerchant)
     else error("invalid_interaction") end
 end
 function Platform.QuestAction(view,key,selected,retainedCombat) return addon.QuestPlatform.Action(view,key,selected,retainedCombat) end

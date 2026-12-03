@@ -17,11 +17,18 @@
 - Papel envelhecido, selo do tema, textos completos, objetivos, itens exigidos e recompensas com tooltip nativo.
 - O texto rola dentro do papel; os botões ficam sempre acessíveis no rodapé.
 
+**Comércio em pergaminho**
+- A janela de vendedor da Blizzard dá lugar a um pergaminho ao lado da cena, no tema e no tamanho de texto escolhidos.
+- Busca pelo nome, categorias, "Só o que posso usar", aba de recompra, custos em ouro e moedas especiais, estoque e itens que você não pode usar marcados como no jogo.
+- Clique compra; **Shift+clique** escolhe a quantidade. **Reparar tudo** aparece nos vendedores que reparam, com a opção dos fundos da guilda.
+- Para vender, use o botão direito nas suas bolsas, como sempre.
+
 **Diário do personagem**
 - Registra automaticamente:
   - os **locais** por onde você passa;
   - as **missões** oferecidas, aceitas e concluídas, com os textos, os objetivos e a recompensa escolhida;
-  - as **conversas** com NPCs e as opções que você escolhe.
+  - as **conversas** com NPCs e as opções que você escolhe;
+  - as **compras**, **recompras** e **reparos** em vendedores, com item, quantidade e custo, depois de o jogo confirmar a transação.
 - Tudo é guardado no seu computador. Nada é enviado pela internet.
 
 **Botão no minimapa**
@@ -78,6 +85,20 @@ O pergaminho ajusta a altura ao conteúdo e rola quando chega ao limite. Nos ite
 
 A nota no rodapé aparece quando a oferta ou o progresso foi registrado no diário. A conclusão é registrada após a entrega confirmada pelo jogo. O arquivo em disco continua sendo gravado ao sincronizar, usar `/reload` ou sair do jogo.
 
+### No vendedor
+
+| Ação | Como usar |
+| --- | --- |
+| Comprar | Clique no item (um lote do vendedor) |
+| Escolher a quantidade | **Shift+clique**, ajuste com **−**/**+** ou a roda do mouse e confirme com **Comprar** ou **Enter** |
+| Moeda especial ou compra cara | A própria janela pede confirmação com o total |
+| Ver o item | Passe o mouse: aparece o tooltip do jogo |
+| Vender | Botão direito no item, nas suas bolsas |
+| Recomprar | Aba **Recompra** |
+| Fechar | **Esc** fecha a escolha de quantidade e, depois, a janela; afastar-se do vendedor também fecha |
+
+Durante o comércio, os controles do jogo continuam visíveis, porque as bolsas precisam ficar clicáveis para vender. Um aviso curto no rodapé confirma cada compra, recompra ou reparo registrado no diário. A janela pode ser desligada em **Configurações → Diálogo → Janela de comércio**.
+
 `/nerdwow dialogo` também liga e desliga o pergaminho e os efeitos de câmera/interface. Uma conversa já aberta continua utilizável ao entrar em combate, com a câmera e os controles restaurados. Uma nova conversa iniciada em combate, uma falha ou uma missão que exija confirmação especial da Blizzard (como PvP ou custo de entrega) mantém a interface nativa disponível.
 
 ### Botão do minimapa
@@ -91,11 +112,11 @@ A nota no rodapé aparece quando a oferta ou o progresso foi registrado no diár
 
 Abra o livro com `/nerdwow config`, pelo botão direito no minimapa ou em **Opções → AddOns → NerdWow**. Clique em um capítulo ou use as setas para cima e para baixo; **Esc** fecha.
 
-No livro, você pode mostrar ou ocultar o botão, escolher um tema automático ou fixo, ligar o cinema, ajustar a velocidade da fala e desligar os atalhos **1–9**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
+No livro, você pode mostrar ou ocultar o botão, escolher um tema automático ou fixo, ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
 
 Em **Geral → Tamanho do texto**, ajuste de **80% a 140%**, em passos de 5%. A escala comum mantém a leitura proporcional entre conversa, pergaminho e livro, considerando a altura física da tela e a escala de interface. O padrão é **100%** e faz parte de **Restaurar padrões**.
 
-Em **Câmera e interface**, ligue ou desligue **Aproximar a câmera do NPC** e **Ocultar a interface do jogo**, e ajuste a **Intensidade do zoom** de **1 a 5**. Os padrões são ligados e intensidade **3**. Essas opções valem na próxima abertura de diálogo. Câmera e controles voltam ao terminar; as trocas entre conversa e missão preservam o enquadramento. Nomes no mundo, alertas e janelas do NerdWow continuam visíveis. Sem modelo confiável, em veículo, táxi ou combate, a câmera fica como estava. O jogo pode mostrar seu aviso de câmera experimental.
+Em **Câmera e interface**, ligue ou desligue **Aproximar a câmera do NPC** e **Ocultar a interface do jogo**, e ajuste a **Intensidade do zoom** de **1 a 5**. Os padrões são ligados e intensidade **3**. Essas opções valem na próxima abertura de diálogo. Câmera e controles voltam ao terminar; as trocas entre conversa e missão preservam o enquadramento. Nomes no mundo, alertas e janelas do NerdWow continuam visíveis. Sem modelo confiável, em veículo, táxi ou combate, a câmera fica como estava. A aproximação usa recursos experimentais da câmera do jogo: com a opção ligada, o aviso de câmera experimental do jogo não se repete a cada conversa. Desligada, nada muda e o jogo mostra seus avisos normalmente.
 
 O addon guarda a recuperação da câmera antes de alterá-la e tenta restaurá-la no próximo carregamento quando necessário. O WoW só grava SavedVariables em reload/logout: uma queda abrupta antes dessa gravação pode perder a recuperação ainda em memória.
 

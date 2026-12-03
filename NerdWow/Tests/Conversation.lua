@@ -555,6 +555,7 @@ local function renderer(n,asynchronous)
             return (lines*(self.size or 16)*1.4+math.max(0,lines-1)*(self.spacing or 0))*(self.metricFactor or 1)
         end
         function f:SetScrollChild(value) self.child=value end
+        function f:SetClipsChildren(value) assert(kind=="ScrollFrame" or kind=="Frame"); self.clips=value end
         function f:SetVerticalScroll(value) self.scroll=value end
         function f:GetVerticalScroll() return self.scroll or 0 end
         function f:UpdateScrollChildRect() self.scrollRange=math.max(0,self.child:GetHeight()-self:GetHeight()) end

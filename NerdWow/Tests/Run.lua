@@ -25,11 +25,14 @@ local function core()
     loadModule("Dialogue/QuestSession.lua", namespace, environment)
     loadModule("Dialogue/Gossip.lua", namespace, environment)
     loadModule("Dialogue/GossipSession.lua", namespace, environment)
+    loadModule("Commerce/Merchant.lua", namespace, environment)
+    loadModule("Commerce/MerchantSession.lua", namespace, environment)
     loadModule("Interface/Themes.lua", namespace, environment)
     loadModule("Interface/Typography.lua", namespace, environment)
     loadModule("Interface/Cinematic.lua", namespace, environment)
     loadModule("Interface/Conversation.lua", namespace, environment)
     loadModule("Interface/QuestPresentation.lua", namespace, environment)
+    loadModule("Interface/MerchantPresentation.lua", namespace, environment)
     loadModule("Interface/ConversationController.lua", namespace, environment)
     loadModule("Journal/Schema.lua", namespace, environment)
     loadModule("Journal/Journal.lua", namespace, environment)
@@ -423,7 +426,13 @@ local function client(saved, settings, absentSettings)
     env.GetQuestItemLink = function(kind, index) return questItems(kind)[index].link end
     env.hooksecurefunc = function(object, name, callback)
         if type(object) == "string" then
-            equal(object, "GetQuestReward"); state.rewardHook = name; return
+            if object == "GetQuestReward" then state.rewardHook = name; return end
+            -- Ganchos pós-chamada globais do comércio e do aviso de câmera.
+            local original = rawget(env, object)
+            assert(type(original) == "function", "gancho sem função: " .. object)
+            state.hooks = state.hooks or {}; state.hooks[object] = (state.hooks[object] or 0) + 1
+            env[object] = function(...) original(...); name(...) end
+            return
         end
         local original = object[name]
         object[name] = function(...) original(...); callback(...) end
@@ -432,7 +441,7 @@ local function client(saved, settings, absentSettings)
         if state.rewardHook then state.rewardHook(index) end
     end
     env.C_Timer = { After = function(delay, callback)
-        assert(delay==0 or delay==.1 or delay==2)
+        assert(delay==0 or delay==.1 or delay==1 or delay==2)
         if delay==2 then return end
         state.timers[#state.timers + 1] = callback
     end }
@@ -643,9 +652,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120105")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.11.0")
+    equal(metadata.Version, "0.12.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics")
-    equal(#order, 45)
+    equal(#order, 51)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -680,7 +689,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.11.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.12.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -854,7 +863,7 @@ test("TOC resolve callback do compartimento para a mesma confirmação", functio
         equal(serialize(c.saved()), before)
         local count = 0
         for _ in pairs(c.registered) do count = count + 1 end
-        equal(count, 28)
+        equal(count, 37); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
     end
 end)
 
@@ -940,7 +949,7 @@ end)
 
 test("configuração válida preserva extras e Get devolve uma cópia", function()
     local root = { schemaVersion = 1, minimapHidden = true, minimapAngle = 12.5, dialogEnabled = true,
-        theme="auto",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,extension = { keep = true } }
+        theme="auto",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
     equal(returned, root)
@@ -1198,7 +1207,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.11.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.12.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1296,6 +1305,9 @@ cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadMod
 local finishingSuite=assert(loadstring(sources["Tests/Finishing.lua"],"@Tests/Finishing.lua"))
 finishingSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     surfaces=surfaces,parchment=parchmentFixtures,A=A})
+local merchantSuite=assert(loadstring(sources["Tests/Merchant.lua"],"@Tests/Merchant.lua"))
+merchantSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
+    roundtrip=roundtrip,surfaces=surfaces,A=A,TIME=TIME})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate)
 if previewFonts then

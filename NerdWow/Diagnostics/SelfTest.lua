@@ -1,0 +1,157 @@
+local _, addon = ...
+-- Relatório do autoteste: raiz própria NerdWow_SelfTest, esquema 1, separada do diário e do
+-- diagnóstico. Lua puro; recebe horário, tela e versões por parâmetro. Guarda só as três
+-- execuções mais recentes, com até 60 falhas e 20 notas cada, textos cortados em limite UTF-8.
+local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20,
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48 }
+addon.SelfTest = SelfTest
+SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
+SelfTest.TEXT_SIZES = { 80, 100, 140 }
+local STATUS = { running = true, passed = true, failed = true, interrupted = true }
+local SAFE_INTEGER = 9007199254740991
+
+local function text(value, limit)
+    if type(value) ~= "string" then return nil end
+    if #value <= limit then return value end
+    local stop = limit
+    while stop > 0 and value:byte(stop + 1) and value:byte(stop + 1) >= 128 and value:byte(stop + 1) < 192 do stop = stop - 1 end
+    return value:sub(1, stop)
+end
+local function count(value)
+    return type(value) == "number" and value >= 0 and value <= SAFE_INTEGER and value == math.floor(value)
+end
+local function dimension(value)
+    return type(value) == "number" and value == value and value >= 0 and value < math.huge
+end
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local result = {}
+    for key, item in pairs(value) do result[key] = copy(item) end
+    return result
+end
+
+-- Proporção nomeada mais próxima (3% de folga); fora disso, largura por altura com duas casas.
+function SelfTest.Ratio(width, height)
+    if not dimension(width) or not dimension(height) or height == 0 then return nil end
+    local value = width / height
+    for _, known in ipairs({ { 4 / 3, "4:3" }, { 16 / 10, "16:10" }, { 16 / 9, "16:9" }, { 21 / 9, "21:9" }, { 32 / 9, "32:9" } }) do
+        if math.abs(value - known[1]) / known[1] <= .03 then return known[2] end
+    end
+    return string.format("%.2f:1", value)
+end
+
+-- Regra da Blizzard para o número de Interface: MAJOR, MINOR e PATCH com dois dígitos (12.1.7 → 120107).
+function SelfTest.InterfaceFor(version)
+    if type(version) ~= "string" then return nil end
+    local major, minor, patch = version:match("^(%d+)%.(%d+)%.(%d+)$")
+    if not major then return nil end
+    minor, patch = tonumber(minor), tonumber(patch)
+    if minor > 99 or patch > 99 then return nil end
+    return tonumber(major) * 10000 + minor * 100 + patch
+end
+
+-- Confere versão do cliente, Interface informada pelo cliente e Interface declarada no TOC.
+-- passed = nil quando alguma leitura faltou: a verificação vira nota, não aprovação.
+function SelfTest.CompareBuild(clientVersion, clientInterface, tocInterface)
+    clientInterface, tocInterface = tonumber(clientInterface), tonumber(tocInterface)
+    local expected = SelfTest.InterfaceFor(clientVersion)
+    if not clientInterface or not tocInterface then
+        return { passed = nil, detail = string.format("cliente %s, Interface do cliente %s, TOC %s",
+            tostring(clientVersion), tostring(clientInterface), tostring(tocInterface)) }
+    end
+    local detail = string.format("cliente %s (Interface %d), TOC %d", tostring(clientVersion), clientInterface, tocInterface)
+    if expected and expected ~= clientInterface then detail = detail .. string.format("; regra da versão indica %d", expected) end
+    return { passed = clientInterface == tocInterface, detail = detail }
+end
+
+local function validRun(run)
+    if type(run) ~= "table" or not STATUS[run.status] or type(run.counts) ~= "table"
+        or type(run.failures) ~= "table" or type(run.notes) ~= "table" then return false end
+    for _, key in ipairs({ "checks", "passed", "failed", "skipped" }) do
+        if not count(run.counts[key]) then return false end
+    end
+    return true
+end
+
+local function handle(root)
+    local h = {}
+    -- Uma execução gravada como "running" ficou sem fim (reload, queda ou logout no meio).
+    for _, run in ipairs(root.runs) do
+        if run.status == "running" then run.status = "interrupted"; run.reason = run.reason or "unfinished" end
+    end
+    function h.Begin(info)
+        info = type(info) == "table" and info or {}
+        local run = { status = "running", counts = { checks = 0, passed = 0, failed = 0, skipped = 0 },
+            failures = {}, notes = {}, failuresDropped = 0,
+            version = text(info.version, 32), clientVersion = text(info.clientVersion, 32), clientBuild = text(info.clientBuild, 32),
+            clientInterface = count(info.clientInterface) and info.clientInterface or nil,
+            tocInterface = count(info.tocInterface) and info.tocInterface or nil,
+            screenWidth = dimension(info.screenWidth) and info.screenWidth or nil,
+            screenHeight = dimension(info.screenHeight) and info.screenHeight or nil,
+            uiWidth = dimension(info.uiWidth) and info.uiWidth or nil, uiHeight = dimension(info.uiHeight) and info.uiHeight or nil,
+            uiScale = dimension(info.uiScale) and info.uiScale or nil,
+            startedAt = count(info.startedAt) and info.startedAt or nil }
+        run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
+        table.insert(root.runs, 1, run)
+        while #root.runs > SelfTest.MAX_RUNS do table.remove(root.runs) end
+        local writer = {}
+        local function entry(input)
+            return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
+                check = text(input.check, 48), region = text(input.region, SelfTest.MAX_REGION),
+                detail = text(input.detail, SelfTest.MAX_TEXT) }
+        end
+        function writer.Result(input)
+            if run.status ~= "running" or type(input) ~= "table" then return false end
+            run.counts.checks = run.counts.checks + 1
+            if input.passed == true then run.counts.passed = run.counts.passed + 1; return true end
+            run.counts.failed = run.counts.failed + 1
+            if #run.failures < SelfTest.MAX_FAILURES then run.failures[#run.failures + 1] = entry(input)
+            else run.failuresDropped = math.min(SAFE_INTEGER, run.failuresDropped + 1) end
+            return true
+        end
+        -- Verificação que não pôde ser feita neste cliente/estado: conta como ignorada, com motivo.
+        function writer.Skip(input)
+            if run.status ~= "running" or type(input) ~= "table" then return false end
+            run.counts.skipped = run.counts.skipped + 1
+            if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input) end
+            return true
+        end
+        function writer.Finish(reason, finishedAt)
+            if run.status ~= "running" then return run.status end
+            run.reason = text(reason, 48)
+            run.finishedAt = count(finishedAt) and finishedAt or nil
+            run.status = run.reason and "interrupted" or (run.counts.failed > 0 and "failed" or "passed")
+            return run.status
+        end
+        function writer.Summary() return copy(run) end
+        return writer
+    end
+    function h.Latest() return copy(root.runs[1]) end
+    function h.Clear()
+        local removed = #root.runs
+        root.runs = {}
+        return removed
+    end
+    return h
+end
+
+-- nil cria a raiz; dado inválido ou de esquema futuro é preservado sem escrita.
+function SelfTest.Open(saved)
+    if saved == nil then
+        local root = { schemaVersion = SelfTest.VERSION, runs = {} }
+        return handle(root), root
+    end
+    if type(saved) ~= "table" then return nil, saved, "invalid_root" end
+    if saved.schemaVersion ~= SelfTest.VERSION then
+        return nil, saved, type(saved.schemaVersion) == "number" and saved.schemaVersion > SelfTest.VERSION
+            and "unsupported_schema" or "invalid_root"
+    end
+    if type(saved.runs) ~= "table" then return nil, saved, "invalid_root" end
+    local total = 0
+    for _ in pairs(saved.runs) do total = total + 1 end
+    if total ~= #saved.runs or total > SelfTest.MAX_RUNS then return nil, saved, "invalid_root" end
+    for _, run in ipairs(saved.runs) do
+        if not validRun(run) then return nil, saved, "invalid_root" end
+    end
+    return handle(saved), saved
+end

@@ -501,6 +501,8 @@ function View.New(parent,options)
         return opening()
     end
     function q.IsAnimating() return active and elapsed<.82 end
+    -- Inspeção do autoteste: o contêiner com o tamanho do pergaminho.
+    function q.Surface() return root end
     function q.Hide()
         active=false; root:Hide()
         for _,item in ipairs(items) do addon.QuestPlatform.HideItem(item) end

@@ -28,4 +28,11 @@ addon.database = {
     BindDiagnostics = function(root)
         NerdWow_Diagnostics = root
     end,
+    -- Relatório do autoteste: raiz própria, dona Diagnostics/SelfTest.lua.
+    ReadSelfTest = function()
+        return NerdWow_SelfTest
+    end,
+    BindSelfTest = function(root)
+        NerdWow_SelfTest = root
+    end,
 }

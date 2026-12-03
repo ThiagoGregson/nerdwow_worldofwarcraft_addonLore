@@ -573,81 +573,89 @@ test("bolsa no vendedor usa o template nativo com SetID e mostra nível pilha li
     assert(s.region(function(text) return text==s.n.Text.bagHintMerchant end))
 end)
 
-test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve os vínculos", function()
-    local s = shop()
+-- Bolsa sozinha: BagWindow real sobre a superfície simulada, com vínculos, eventos e bolsas da
+-- Blizzard controláveis (s.bindings, s.callbacks, s.native). Reutilizada por Tests/Geometry.lua.
+local function soloBag(percent)
+    local s = shop(percent)
     local n, env = s.n, s.r.env
-    local bindings, callbacks = {}, {}
-    local native, events = false
+    s.bindings, s.callbacks, s.native = {}, {}, false
     local createFrame = env.CreateFrame
     env.CreateFrame = function(kind, name, parent, template)
         local frame = createFrame(kind, name, parent, template)
         if name then env[name] = frame end
         if not parent then
-            events = frame
+            s.events = frame
             frame.RegisterEvent = function() end
         end
         return frame
     end
-    env.EventRegistry = { RegisterCallback = function(_, name, callback) callbacks[name] = callback end }
+    env.EventRegistry = { RegisterCallback = function(_, name, callback) s.callbacks[name] = callback end }
     env.UISpecialFrames = {}
     env.C_Timer = { After = s.r.after }
     env.MerchantFrame = { IsShown = function() return false end }
-    env.IsAnyBagOpen = function() return native end
+    env.IsAnyBagOpen = function() return s.native end
     env.ContainerFrame_AllowedToOpenBags = function() return true end
     env.UnitFactionGroup = function() return "Horde" end
     env.GetBindingKey = function(action) return ({ TOGGLEALLBAGS = "B", TOGGLEBAG1 = "F9" })[action] end
     env.ClearOverrideBindings = function()
         assert(not s.combat)
-        bindings = {}
+        s.bindings = {}
     end
     env.SetOverrideBindingClick = function(_, _, key, button, value)
         assert(not s.combat)
-        bindings[key] = { button, value }
+        s.bindings[key] = { button, value }
     end
     n.BagAPI.Available = function() return true end
     n.BagAPI.Read = function() return bagRaw() end
     n.Wow = { ReadLocation = function() return { mapID = 0 } end }
     t.loadModule("Integration/Dialogue.lua", n, env)
     t.loadModule("Integration/BagWindow.lua", n, env)
-    local settings = n.Settings.Open(nil)
-    n.BagWindow.Initialize(settings)
-    local function fire(event)
-        events.scripts.OnEvent(events, event)
+    s.settings = n.Settings.Open(nil)
+    if percent then assert(s.settings.Set("textSize", percent)) end
+    n.BagWindow.Initialize(s.settings)
+    function s.fire(event)
+        s.events.scripts.OnEvent(s.events, event)
         s.r.drain()
     end
+    return s
+end
+
+test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve os vínculos", function()
+    local s = soloBag()
+    local n, env, settings, fire = s.n, s.r.env, s.settings, s.fire
     fire("PLAYER_ENTERING_WORLD")
     equal(#s.created, 36)
     local root = env[env.UISpecialFrames[1]]
-    local input = env[bindings.B[1]]
+    local input = env[s.bindings.B[1]]
     s.combat = true
-    input.scripts.OnClick(input, bindings.B[2])
+    input.scripts.OnClick(input, s.bindings.B[2])
     assert(root:IsShown())
     equal(#s.created, 36)
     assert(slotButton(s, 0, 1))
     equal(assert(s.region(function(value) return value == n.Text.bagSort end)).parent.enabled, false)
     assert(s.region(function(value) return value == n.Text.bagCombat end))
-    input.scripts.OnClick(input, bindings.B[2])
+    input.scripts.OnClick(input, s.bindings.B[2])
     equal(root:IsShown(), false)
     s.combat = false
     fire("PLAYER_REGEN_ENABLED")
     assert(settings.Set("bagMode", "tabs"))
     s.r.drain()
-    local individual = env[bindings.F9[1]]
-    individual.scripts.OnClick(individual, bindings.F9[2])
+    local individual = env[s.bindings.F9[1]]
+    individual.scripts.OnClick(individual, s.bindings.F9[2])
     assert(slotButton(s, 1, 1))
     equal(slotButton(s, 0, 1), nil)
-    native = true
-    callbacks["ContainerFrame.OpenBag"]()
+    s.native = true
+    s.callbacks["ContainerFrame.OpenBag"]()
     s.r.drain()
     equal(root:IsShown(), false)
-    equal(bindings.B, nil)
-    native = false
-    callbacks["ContainerFrame.CloseBag"]()
+    equal(s.bindings.B, nil)
+    s.native = false
+    s.callbacks["ContainerFrame.CloseBag"]()
     s.r.drain()
-    assert(bindings.B)
+    assert(s.bindings.B)
     assert(settings.Set("bagEnabled", false))
     s.r.drain()
-    equal(bindings.B, nil)
+    equal(s.bindings.B, nil)
 end)
 
 test("marcas, contagem e comércio sem a bolsa integrada", function()
@@ -719,3 +727,4 @@ test("venda confirmada abre a Recompra e combate não cria botões nem organiza"
     s.combat=false; s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain()
     equal(#s.created,created+4,"a bolsa nova ganha botões depois do combate")
 end)
+return { shop = shop, soloBag = soloBag, bagRaw = bagRaw }

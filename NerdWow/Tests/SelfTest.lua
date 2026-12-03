@@ -1,0 +1,383 @@
+-- Validação automatizada (0.15.0): regras de geometria compartilhadas, relatório do autoteste,
+-- dados de exemplo e o comando /nerdwow autoteste no cliente simulado. O autoteste real só é
+-- confirmado no Retail; aqui se prova o contrato: limites, interrupção, restauração e nenhuma
+-- escrita no diário.
+local t=...
+local test,equal,core,client,serialize,roundtrip=t.test,t.equal,t.core,t.client,t.serialize,t.roundtrip
+
+local function rect(left,bottom,width,height) return {left=left,bottom=bottom,width=width,height=height} end
+local SCREEN=rect(0,0,1280,720)
+local function checks(failures)
+    local list={}
+    for _,failure in ipairs(failures) do list[#list+1]=failure.check end
+    table.sort(list); return table.concat(list,",")
+end
+
+test("LayoutCheck: largura de texto com margem de arredondamento",function()
+    local L=core().LayoutCheck
+    equal(L.Margin(100),1); equal(L.Margin(10),.5); equal(L.Margin(0/0),.5)
+    local within={name="a",kind="text",rect=rect(10,10,100,20),natural=101,wrap=false}
+    equal(#assert(L.Evaluate({within},{screen=SCREEN})),0)
+    local over={name="b",kind="text",rect=rect(10,10,100,20),natural=101.5,wrap=false}
+    local found=assert(L.Evaluate({over},{screen=SCREEN}))
+    equal(checks(found),"text_overflow"); equal(found[1].region,"b"); equal(found[1].detail,"texto 101.5 > caixa 100.0")
+    -- Texto com quebra não estoura largura; truncamento é informado pelo coletor.
+    equal(#assert(L.Evaluate({{name="c",kind="text",rect=rect(10,10,100,20),natural=400,wrap=true}},{screen=SCREEN})),0)
+    equal(checks(assert(L.Evaluate({{name="d",kind="text",rect=rect(10,10,100,20),wrap=true,truncated=true}},{screen=SCREEN}))),"text_truncated")
+end)
+
+test("LayoutCheck: tela, pergaminho, recorte e decoração",function()
+    local L=core().LayoutCheck
+    local paper=rect(100,100,300,400)
+    local found=assert(L.Evaluate({
+        {name="fora",kind="control",rect=rect(-3,10,50,20)},
+        {name="borda",kind="text",rect=rect(1279.6,10,.4,10)},
+        {name="papel",kind="text",rect=rect(95,150,50,20),paper=true},
+        {name="vareta",kind="decor",rect=rect(90,90,320,420),paper=true},
+        {name="rolado",kind="text",rect=rect(110,600,50,20),paper=true,clip=rect(100,100,300,400)},
+        {name="meio",kind="text",rect=rect(110,480,50,40),paper=true,clip=rect(100,100,300,400)},
+    },{screen=SCREEN,paper=paper}))
+    equal(checks(found),"off_paper,off_screen")
+    equal(found[1].region,"fora"); equal(found[1].detail,"esquerda +3.0")
+    equal(found[2].region,"papel"); equal(found[2].detail,"esquerda +5.0")
+    local _,code=L.Evaluate(nil,{screen=SCREEN}); equal(code,"invalid_layout_input")
+    _,code=L.Evaluate({},{screen={left=0}}); equal(code,"invalid_layout_input")
+    -- Registros malformados são ignorados, não derrubam a avaliação.
+    equal(#assert(L.Evaluate({false,{kind="text",rect={left=0/0,bottom=0,width=1,height=1}}},{screen=SCREEN})),0)
+end)
+
+test("LayoutCheck: sobreposição compara a área desenhada, não a caixa",function()
+    local L=core().LayoutCheck
+    local box=rect(100,100,40,20)
+    local ink=L.Ink(box,10,14)
+    equal(ink.left,115); equal(ink.bottom,103); equal(ink.width,10); equal(ink.height,14)
+    ink=L.Ink(box,10,14,"LEFT","TOP"); equal(ink.left,100); equal(ink.bottom,106)
+    ink=L.Ink(box,10,14,"RIGHT","BOTTOM"); equal(ink.left,130); equal(ink.bottom,100)
+    ink=L.Ink(box,999,999); equal(ink.width,40); equal(ink.height,20)
+    equal(L.Ink({left=0/0},1,1),nil)
+    -- Número da escolha (centro, acima) e quantidade (direita, embaixo) no mesmo ícone: caixas
+    -- se cruzam, glifos não.
+    local number,quantity=rect(100,116,19,21),rect(100,102,22,21)
+    local records={
+        {name="numero",kind="text",rect=number,ink=L.Ink(number,7.5,13,"CENTER","MIDDLE")},
+        {name="quantidade",kind="text",rect=quantity,ink=L.Ink(quantity,6,13,"RIGHT","MIDDLE")},
+    }
+    equal(#assert(L.Evaluate(records,{screen=SCREEN})),0)
+    records[1].ink,records[2].ink=nil,nil
+    local found=assert(L.Evaluate(records,{screen=SCREEN}))
+    equal(checks(found),"overlap"); equal(found[1].region,"numero"); equal(found[1].detail,'sobre quantidade (19.0×7.0)')
+    -- Encostar na borda (até 1 unidade) não é sobreposição.
+    equal(#assert(L.Evaluate({{name="x",kind="text",rect=rect(0,0,50,20)},{name="y",kind="text",rect=rect(49.5,0,50,20)}},{screen=SCREEN})),0)
+end)
+
+test("LayoutCheck: rótulo legível e limitado em UTF-8",function()
+    local L=core().LayoutCheck
+    equal(L.Label("texto","|cffff0000Vermelho|r"),'texto "Vermelho"')
+    equal(L.Label("texto","3|TInterface\\MoneyFrame\\UI-GoldIcon:0|t"),'texto "3[ícone]"')
+    equal(L.Label("botão",nil),"botão"); equal(L.Label(nil,"  "),"região")
+    local label=L.Label("texto",string.rep("á",40))
+    local inner=label:match('^texto "(.*)"$')
+    assert(inner:sub(-3)=="…","corte com reticências")
+    assert(#inner-3<=L.MAX_LABEL); equal((inner:sub(1,-4):gsub("á","")),"")
+end)
+
+test("relatório do autoteste: raiz própria, limites e estados",function()
+    local S=core().SelfTest
+    local store,root=S.Open(nil)
+    equal(root.schemaVersion,1); equal(#root.runs,0)
+    local w=store.Begin({version="0.15.0",clientVersion="12.1.7",clientBuild="99999",clientInterface=120107,tocInterface=120107,
+        screenWidth=3440,screenHeight=1440,uiWidth=2048,uiHeight=857,uiScale=.71,startedAt=100,extra="ignorado"})
+    local run=root.runs[1]
+    equal(run.status,"running"); equal(run.ratio,"21:9"); equal(run.extra,nil); equal(run.tocInterface,120107)
+    assert(w.Result({scene="conversa",textSize=100,check="layout",passed=true}))
+    for index=1,S.MAX_FAILURES+5 do
+        w.Result({scene="vendedor",textSize=140,check="overlap",region=string.rep("é",80),detail=string.rep("x",400),passed=false})
+        equal(run.counts.failed,index)
+    end
+    w.Skip({scene="bolsa",check="bag_window",detail="desligada"})
+    equal(#run.failures,S.MAX_FAILURES); equal(run.failuresDropped,5)
+    assert(#run.failures[1].region<=S.MAX_REGION); assert(#run.failures[1].detail<=S.MAX_TEXT)
+    equal((run.failures[1].region:gsub("é","")),"")
+    equal(run.counts.checks,S.MAX_FAILURES+6); equal(run.counts.passed,1); equal(run.counts.skipped,1)
+    equal(w.Finish(nil,200),"failed"); equal(run.finishedAt,200)
+    equal(w.Result({check="tarde",passed=false}),false); equal(w.Finish("combat"),"failed")
+    local summary=w.Summary(); summary.counts.checks=0; equal(run.counts.checks,S.MAX_FAILURES+6)
+    local clean=store.Begin({}); clean.Result({check="layout",passed=true}); equal(clean.Finish(nil),"passed")
+    local stopped=store.Begin({}); equal(stopped.Finish("combat",300),"interrupted"); equal(root.runs[1].reason,"combat")
+    store.Begin({screenWidth=1280,screenHeight=720})
+    equal(#root.runs,S.MAX_RUNS); equal(root.runs[1].ratio,"16:9"); equal(root.runs[3].status,"passed")
+    -- Reabrir após reload no meio: execução sem fim vira interrompida, sem perder as demais.
+    local saved=roundtrip(root)
+    local reopened=assert(S.Open(saved))
+    equal(saved.runs[1].status,"interrupted"); equal(saved.runs[1].reason,"unfinished")
+    equal(reopened.Latest().status,"interrupted")
+    equal(reopened.Clear(),3); equal(#saved.runs,0); equal(reopened.Latest(),nil)
+end)
+
+test("relatório do autoteste: raiz inválida ou futura é preservada",function()
+    local S=core().SelfTest
+    for _,case in ipairs({{"x","invalid_root"},{{schemaVersion=2,runs={}},"unsupported_schema"},{{schemaVersion=1},"invalid_root"},
+        {{schemaVersion=1,runs={{status="running"}}},"invalid_root"},{{schemaVersion=1,runs={[2]={}}},"invalid_root"},
+        {{schemaVersion=1,runs={{},{},{},{}}},"invalid_root"},{{runs={}},"invalid_root"}}) do
+        local value=case[1]
+        local before=serialize(value)
+        local handle,returned,code=S.Open(value)
+        equal(handle,nil); equal(returned,value); equal(code,case[2]); equal(serialize(value),before)
+    end
+end)
+
+test("proporção, número de Interface e conferência da versão",function()
+    local S=core().SelfTest
+    equal(S.Ratio(1280,720),"16:9"); equal(S.Ratio(1920,1080),"16:9"); equal(S.Ratio(3440,1440),"21:9")
+    equal(S.Ratio(1920,1200),"16:10"); equal(S.Ratio(1024,768),"4:3"); equal(S.Ratio(5120,1440),"32:9")
+    equal(S.Ratio(1000,1000),"1.00:1"); equal(S.Ratio(1,0),nil); equal(S.Ratio(nil,1),nil)
+    equal(S.InterfaceFor("12.1.7"),120107); equal(S.InterfaceFor("11.0.2"),110002); equal(S.InterfaceFor("12.1"),nil)
+    equal(S.InterfaceFor("1.100.0"),nil); equal(S.InterfaceFor(120107),nil)
+    local same=S.CompareBuild("12.1.7",120107,120107)
+    equal(same.passed,true); equal(same.detail,"cliente 12.1.7 (Interface 120107), TOC 120107")
+    local other=S.CompareBuild("12.1.8",120108,120107)
+    equal(other.passed,false); equal(other.detail,"cliente 12.1.8 (Interface 120108), TOC 120107")
+    equal(S.CompareBuild("12.1.7",120100,120100).detail,"cliente 12.1.7 (Interface 120100), TOC 120100; regra da versão indica 120107")
+    equal(S.CompareBuild("12.1.7",nil,120107).passed,nil)
+end)
+
+test("dados de exemplo valem para os construtores reais e são novos a cada chamada",function()
+    local n=client().namespace
+    local F=n.SelfTestFixtures
+    local gossip=assert(n.Conversation.Build(F.Gossip()))
+    equal(#gossip.entries,4)
+    assert(F.Gossip().npc.name:find("(exemplo)",1,true))
+    for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
+        local input=F.Quest(moment)
+        local model,code=n.QuestPresentation.Build(input,F.QuestState(input),nil)
+        assert(model,moment.." "..tostring(code)); equal(model.moment,moment)
+        assert(input.quest.title:find("(exemplo)",1,true))
+    end
+    equal(F.Quest("GOSSIP"),nil)
+    equal(F.QuestState(F.Quest("PROGRESS")).canComplete,true); equal(F.QuestState(F.Quest("OFFER")).canComplete,false)
+    local merchant=assert(n.Merchant.Snapshot(F.Merchant()))
+    equal(#merchant.items,5); equal(#merchant.buyback,1)
+    equal(merchant.repair.available,true); equal(merchant.repair.guild,true); equal(merchant.repair.cost,31240)
+    equal(merchant.items[4].costs[1].amount,2)
+    assert(n.MerchantPresentation.Build(merchant))
+    local a,b=F.Merchant(),F.Merchant(); a.items[1].name="alterado"; equal(b.items[1].name,"Pão Rústico")
+    local q1,q2=F.Quest("OFFER"),F.Quest("OFFER"); q1.npc.name="x"; assert(q2.npc.name~="x")
+end)
+
+-- Cliente simulado com as leituras que o autoteste usa; o jogo fornece estas funções no Retail.
+local function selfTestClient(options)
+    options=options or {}
+    local c=client(nil,{schemaVersion=1,minimapHidden=false,minimapAngle=225,dialogEnabled=true,textSize=100})
+    c.env.coroutine=coroutine
+    c.env.GetBuildInfo=function() return "12.1.7","99999","Dec 1 2026",options.clientInterface or 120107 end
+    c.env.GetPhysicalScreenSize=function() return 1920,1080 end
+    c.env.IsAnyBagOpen=function() return false end
+    -- A proteção é um Frame comum sobre UIParent: completa o frame simples do cliente simulado.
+    local create=c.env.CreateFrame
+    c.env.CreateFrame=function(kind,name,parent,...)
+        local frame=create(kind,name,parent,...)
+        if kind=="Frame" and parent==c.env.UIParent then
+            frame.scripts=frame.scripts or {}
+            function frame:Show() self.shown=true end
+            function frame:SetAllPoints(target) self.all=target end
+            function frame:SetFrameStrata(value) self.strata=value end
+            function frame:EnableMouseWheel(value) self.wheel=value end
+            function frame:EnableKeyboard(value) self.keyboard=value end
+            function frame:SetPropagateKeyboardInput(value) self.propagate=value end
+            function frame:SetScript(event,callback) self.scripts[event]=callback end
+            if options.brokenGuard then frame.SetFrameStrata=nil end
+        end
+        return frame
+    end
+    local pending={}
+    c.env.C_Timer={After=function(delay,callback)
+        if delay==2 then return end
+        if delay==0 or delay==.1 or delay==1 then c.timers[#c.timers+1]=callback; return end
+        pending[#pending+1]=callback
+    end}
+    c.drainSelfTest=function(limit)
+        for _=1,limit or 5000 do
+            if #pending==0 then return end
+            local callbacks=pending; pending={}
+            for _,callback in ipairs(callbacks) do callback() end
+        end
+        error("autoteste não terminou")
+    end
+    c.pending=function() return #pending end
+    c.root=function() return c.env.NerdWow_SelfTest end
+    c.last=function() return c.messages[#c.messages] end
+    c.find=function(fragment)
+        for _,message in ipairs(c.messages) do if message:find(fragment,1,true) then return message end end
+    end
+    return c
+end
+
+test("comando autoteste: ajuda, raiz própria e recusa em combate",function()
+    local c=selfTestClient()
+    c.start()
+    local root=assert(c.root())
+    equal(root.schemaVersion,1); equal(#root.runs,0)
+    assert(c.env.NerdWow_SelfTest~=c.env.NerdWow_Journal and c.env.NerdWow_SelfTest~=c.env.NerdWow_Diagnostics)
+    c.command("ajuda"); assert(c.find("/nerdwow autoteste"),"ajuda cita o autoteste")
+    local journal,settings=serialize(c.saved()),serialize(c.settings())
+    c.inCombat=true
+    c.command("autoteste")
+    assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_combat,1,true),c.last())
+    equal(#root.runs,0); equal(c.pending(),0)
+    equal(serialize(c.saved()),journal); equal(serialize(c.settings()),settings)
+end)
+
+-- Árvore mínima de frames para o coletor do cliente: GetRect no espaço do próprio frame,
+-- escala efetiva, visibilidade, alfa, recorte e textos com métricas fixas.
+local function collectorScene()
+    local n=core()
+    local env={type=type,pairs=pairs,ipairs=ipairs,pcall=pcall,math=math,string=string,table=table,tonumber=tonumber,tostring=tostring}
+    local function node(kind,parent,props)
+        local o=props or {}; o.kind=kind; o.parent=parent; o.children=o.children or {}; o.regions=o.regions or {}
+        if o.visible==nil then o.visible=true end
+        if parent then if kind=="FontString" or kind=="Texture" then parent.regions[#parent.regions+1]=o else parent.children[#parent.children+1]=o end end
+        o.GetObjectType=function(self) return self.kind end
+        o.IsVisible=function(self) return self.visible end
+        o.GetAlpha=function(self) return self.alpha or 1 end
+        o.GetRect=function(self) return self.l,self.b,self.w,self.h end
+        o.GetEffectiveScale=function(self) return self.scale or (self.parent and self.parent:GetEffectiveScale()) or 1 end
+        o.GetChildren=function(self) return unpack(self.children) end
+        o.GetRegions=function(self) return unpack(self.regions) end
+        o.DoesClipChildren=function(self) return self.clips==true end
+        o.GetText=function(self) return self.text end
+        o.GetUnboundedStringWidth=function(self) return self.natural end
+        o.GetStringHeight=function(self) return self.tall end
+        o.CanWordWrap=function(self) return self.wrap end
+        o.IsTruncated=function(self) return self.truncated end
+        o.GetJustifyH=function(self) return self.justifyH end
+        o.GetJustifyV=function(self) return self.justifyV end
+        return o
+    end
+    env.UIParent=node("Frame",nil,{scale=.5,l=0,b=0,w=2560,h=1440})
+    t.loadModule("Integration/SelfTest.lua",n,env)
+    return n,node,env.UIParent
+end
+
+test("coletor do cliente converte escala, segue recorte e ignora o que não aparece",function()
+    local n,node,ui=collectorScene()
+    -- Raiz com escala 1 sobre UIParent .5: uma unidade da raiz vale 2 do UIParent.
+    local root=node("Frame",ui,{scale=1,l=10,b=10,w=300,h=200})
+    local paper=node("Frame",root,{l=20,b=20,w=100,h=100})
+    local text=node("FontString",paper,{text="|cffffffffOlá|r",l=30,b=30,w=50,h=10,natural=60,tall=10,wrap=false,justifyH="LEFT"})
+    node("FontString",paper,{text="",l=0,b=0,w=1,h=1})
+    node("Texture",paper,{l=0,b=0,w=400,h=1})
+    local button=node("Button",root,{l=200,b=20,w=40,h=20})
+    node("FontString",button,{text="Ok",l=205,b=25,w=30,h=10,natural=10,tall=10,wrap=false})
+    node("Texture",button,{l=200,b=20,w=40,h=20})
+    node("Frame",root,{visible=false,l=0,b=0,w=10,h=10,regions={}})
+    node("FontString",root,{text="transparente",alpha=0,l=0,b=0,w=10,h=10})
+    local scroll=node("ScrollFrame",root,{l=10,b=150,w=100,h=40})
+    local child=node("Frame",scroll,{l=10,b=100,w=100,h=200})
+    node("FontString",child,{text="rolado",l=10,b=160,w=100,h=10,natural=20,tall=10,wrap=true,truncated=false})
+    local records,total=n.SelfTestAPI.Collect(root,paper)
+    local byName={}
+    for _,record in ipairs(records) do byName[record.name]=record end
+    local label=byName['texto "Olá"']
+    equal(label.rect.left,60); equal(label.rect.width,100); equal(label.natural,120); equal(label.paper,true)
+    equal(label.ink.width,100); equal(label.ink.left,60); equal(label.wrap,false)
+    equal(byName["textura"].kind,"decor"); equal(byName["textura"].paper,true)
+    equal(byName['botão "Ok"'].kind,"control"); equal(byName['botão "Ok"'].paper,false)
+    equal(byName['texto "Ok"'].kind,"text")
+    equal(byName['texto "transparente"'],nil)
+    local rolled=byName['texto "rolado"']
+    equal(rolled.clip.left,20); equal(rolled.clip.height,80)
+    local count=0; for _ in pairs(byName) do count=count+1 end
+    equal(#records,count); equal(total,#records); equal(#records,5)
+    -- O texto de 60 unidades estoura a caixa de 50 também depois da conversão de escala.
+    local found=assert(n.LayoutCheck.Evaluate(records,{screen={left=0,bottom=0,width=5120,height=2880},paper={left=40,bottom=40,width=200,height=200}}))
+    equal(found[1].check,"text_overflow"); equal(found[1].detail,"texto 120.0 > caixa 100.0")
+    -- Limite de registros: conta o total, guarda só o máximo.
+    n.SelfTestAPI.MAX_RECORDS=2
+    records,total=n.SelfTestAPI.Collect(root,paper)
+    equal(#records,2); equal(total,5)
+end)
+
+-- O cliente simulado não desenha frames (sem UIParent): cada cena falha ao abrir e isso vira
+-- resultado do relatório. O teste prova o ciclo de vida: todas as cenas tentadas, falhas
+-- registradas, configurações restauradas, diário intacto e relatório limitado e serializável.
+test("autoteste completo no cliente simulado: relatório, configurações restauradas e diário intacto",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local journal,settings=serialize(c.saved()),serialize(c.settings())
+    c.command("autoteste")
+    equal(c.namespace.SelfTestAPI.Running(),true)
+    assert(c.find(c.namespace.Text.selfTestStarted),"anúncio do início")
+    -- Proteção ativa: tela coberta, mouse, rolagem e teclado capturados, teclas repassadas ao jogo.
+    local shield=assert(c.namespace.SelfTestAPI.Guard())
+    equal(shield.shown,true); equal(shield.strata,"FULLSCREEN_DIALOG"); equal(shield.mouse,true); equal(shield.wheel,true)
+    equal(shield.keyboard,true); equal(shield.propagate,true); equal(shield.all,c.env.UIParent)
+    shield.scripts.OnKeyDown(shield,"PRINTSCREEN"); equal(c.namespace.SelfTestAPI.Running(),true)
+    -- Um segundo pedido durante a execução é recusado; limpar também.
+    c.command("autoteste"); assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_running,1,true))
+    c.command("autoteste limpar"); assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_running,1,true))
+    c.drainSelfTest()
+    equal(c.namespace.SelfTestAPI.Running(),false)
+    local run=c.root().runs[1]
+    assert(run.status=="passed" or run.status=="failed",run.status)
+    equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
+    equal(run.version,"0.15.0")
+    local opened=0
+    for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
+    equal(opened,18); equal(run.notes[#run.notes].check,"bag_window")
+    local checked={}
+    for _,failure in ipairs(run.failures) do checked[failure.check]=true end
+    equal(checked.interface_version,nil); equal(checked.settings_restored,nil); equal(checked.journal_untouched,nil)
+    equal(serialize(c.saved()),journal); equal(serialize(c.settings()),settings)
+    equal(shield.shown,false)
+    assert(c.find(c.namespace.Text.selfTestNext),"orientação para ler o relatório")
+    assert(#run.failures<=c.namespace.SelfTest.MAX_FAILURES)
+    roundtrip(c.root())
+    c.command("autoteste limpar")
+    equal(#c.root().runs,0)
+end)
+
+test("autoteste: combate interrompe, registra e restaura; Interface divergente reprova",function()
+    local c=selfTestClient({clientInterface=120108})
+    c.start(); c.flush()
+    local settings=serialize(c.settings())
+    c.command("autoteste")
+    equal(c.namespace.SelfTestAPI.Running(),true)
+    c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED")
+    equal(c.namespace.SelfTestAPI.Running(),false)
+    local run=c.root().runs[1]
+    equal(run.status,"interrupted"); equal(run.reason,"combat")
+    equal(run.failures[1].check,"interface_version")
+    equal(run.failures[1].detail,"cliente 12.1.7 (Interface 120108), TOC 120107; regra da versão indica 120107")
+    equal(serialize(c.settings()),settings)
+    assert(c.find(c.namespace.Text.selfTestReasons.combat),"motivo informado no chat")
+    -- Retomadas pendentes de antes da interrupção não fazem nada.
+    c.drainSelfTest()
+    equal(c.root().runs[1].status,"interrupted"); equal(#c.root().runs,1)
+    c.inCombat=false
+    -- Clique, rolagem ou tecla do jogador interrompem antes de alcançar qualquer botão real.
+    for _,input in ipairs({{"OnMouseDown","LeftButton"},{"OnMouseWheel",-1},{"OnKeyDown","1"}}) do
+        c.command("autoteste"); equal(c.namespace.SelfTestAPI.Running(),true)
+        local shield=c.namespace.SelfTestAPI.Guard(); equal(shield.shown,true)
+        shield.scripts[input[1]](shield,input[2])
+        equal(c.namespace.SelfTestAPI.Running(),false); equal(shield.shown,false)
+        equal(c.root().runs[1].status,"interrupted"); equal(c.root().runs[1].reason,"player_input")
+    end
+    equal(#c.root().runs,c.namespace.SelfTest.MAX_RUNS)
+    -- Conversa real com NPC também interrompe.
+    c.command("autoteste"); equal(c.namespace.SelfTestAPI.Running(),true)
+    c.fire("GOSSIP_SHOW")
+    equal(c.root().runs[1].reason,"interaction"); equal(c.namespace.SelfTestAPI.Guard().shown,false)
+    -- Proteção órfã (sem execução) some ao primeiro toque.
+    local shield=c.namespace.SelfTestAPI.Guard(); shield.shown=true
+    shield.scripts.OnMouseDown(shield,"LeftButton"); equal(shield.shown,false)
+    c.drainSelfTest()
+end)
+
+test("autoteste não começa sem a proteção contra cliques e não grava execução",function()
+    local c=selfTestClient({brokenGuard=true})
+    c.start(); c.flush()
+    c.command("autoteste")
+    equal(c.namespace.SelfTestAPI.Running(),false)
+    assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_guard,1,true),c.last())
+    equal(#c.root().runs,0)
+end)

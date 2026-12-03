@@ -1,9 +1,9 @@
-## Interface: 120105
+## Interface: 120107
 ## Title: NerdWow
 ## Notes: Diário de eventos do personagem para o Nerd-Wow.
 ## Author: Greg
-## Version: 0.14.0
-## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics
+## Version: 0.15.0
+## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest
 ## AddonCompartmentFunc: NerdWow_OnAddonCompartmentClick
 ## X-NerdWow-Assets: Fonts\Cinzel-Regular.ttf, Fonts\Cinzel-Bold.ttf, Fonts\EBGaramond-Regular.ttf, Fonts\EBGaramond-Italic.ttf, Fonts\OFL-Cinzel.txt, Fonts\OFL-EBGaramond.txt, Fonts\SOURCES.txt
 
@@ -21,6 +21,9 @@ Inventory\Bag.lua
 Journal\Schema.lua
 Journal\Journal.lua
 Diagnostics\Diagnostics.lua
+Diagnostics\Layout.lua
+Diagnostics\SelfTest.lua
+Diagnostics\SelfTestFixtures.lua
 Configuration\Settings.lua
 Minimap\Button.lua
 Interface\Themes.lua
@@ -62,4 +65,5 @@ Integration\BagWindow.lua
 Integration\ConversationView.lua
 Integration\ConfigurationView.lua
 Integration\Configuration.lua
+Integration\SelfTest.lua
 Bootstrap.lua

@@ -3,6 +3,7 @@ local Wow, Text = addon.Wow, addon.Text
 local journal, blockedCode, currentCharacterKey
 local diagnostics, diagnosticCode, currentGameEvent
 local settings, minimap
+local selfTest, selfTestCode
 local pendingEvents = 0
 local inWorld = false
 local initialized = false
@@ -50,6 +51,8 @@ local function captureWarning(code,context)
 end
 
 local function append(kind, key, payload)
+    -- O autoteste nunca grava no diário; qualquer tentativa durante seus passos é recusada e contada.
+    if addon.SelfTestAPI.InStep() then addon.SelfTestAPI.BlockedWrite(); return end
     local timestamp, code, field, detail = Wow.ServerTime()
     if timestamp == nil then
         rejected(code,kind,field,detail,payload,"timestamp")
@@ -244,6 +247,40 @@ Wow.RegisterCommand(function(message)
         if not diagnostics then Wow.Print(string.format(Text.diagnosticsBlocked,reason(diagnosticCode))) end
         return
     end
+    if argument == "autoteste" or argument == "autoteste limpar" then
+        if not initialized or not settings then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
+        if not selfTest then Wow.Print(string.format(Text.selfTestBlocked,reason(selfTestCode or "not_initialized"))); return end
+        if argument == "autoteste limpar" then
+            if addon.SelfTestAPI.Running() then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_running)); return end
+            Wow.Print(string.format(Text.selfTestCleared,selfTest.Clear()))
+            return
+        end
+        if not interfaceInWorld then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
+        local started,code=addon.SelfTestAPI.Start({Settings=settings,Store=selfTest,
+            Effects={Enter=function(model) if effects then effects.Enter(model) end end,
+                Leave=function(immediate) if effects then effects.Leave(immediate) end end,
+                Suspend=function() if effects then effects.Suspend() end end},
+            Busy=function()
+                local surface=addon.ConversationView.Surface()
+                local bag=addon.BagWindow.Surface and addon.BagWindow.Surface()
+                return merchantDialogs.GetCurrent()~=nil or questDialogs.GetCurrent()~=nil or gossipDialogs.GetCurrent()~=nil
+                    or (surface~=nil and surface.shown) or (bag~=nil and bag.shown)
+            end,
+            Report=function(status,summary)
+                local counts=summary.counts
+                Wow.Print(string.format(Text.selfTestDone,Text.selfTestStatus[status] or status,counts.checks,counts.passed,counts.failed,counts.skipped))
+                if summary.reason then Wow.Print(Text.selfTestReasons[summary.reason] or summary.reason) end
+                for index=1,math.min(3,#summary.failures) do
+                    local failure=summary.failures[index]
+                    Wow.Print(string.format(Text.selfTestFailure,failure.scene or "?",tostring(failure.textSize or "—"),
+                        failure.check or "?",addon.DiagnosticAPI.ChatText(failure.region or failure.detail or "")))
+                end
+                Wow.Print(Text.selfTestNext)
+            end})
+        if started then Wow.Print(Text.selfTestStarted)
+        else Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons[code] or code)) end
+        return
+    end
     if argument == "diagnostico" then
         if not diagnostics then Wow.Print(string.format(Text.diagnosticsBlocked,reason(diagnosticCode or "not_initialized"))); return end
         local recent=diagnostics.Recent(5)
@@ -303,6 +340,9 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.database.BindDiagnostics(diagnosticRoot)
             addon.DiagnosticAPI.Bind(diagnostics.Append)
         end
+        local selfTestRoot
+        selfTest,selfTestRoot,selfTestCode=addon.SelfTest.Open(addon.database.ReadSelfTest())
+        if selfTest then addon.database.BindSelfTest(selfTestRoot) end
         local fontsOK,fontsFault=addon.DiagnosticAPI.Try(function()
             addon.FontAPI.Preload()
             local viewport=addon.DiagnosticAPI.Dimensions(UIParent)
@@ -372,6 +412,8 @@ Wow.Listen(function(event, loadedName, experience, money)
         return
     end
     if initialized then
+        -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
+        addon.SelfTestAPI.Handle(event)
         local effectEvent=effects and effects.Handle(event,loadedName)
         if event=="PLAYER_LEAVING_WORLD" then addon.ConfigurationUI.Close() else addon.ConfigurationUI.RefreshInfo() end
         -- Fim de combate só devolve atalhos/dica e restauração nativa pendente; nada reabre efeitos.

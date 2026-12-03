@@ -574,3 +574,14 @@ function View.New(newCallbacks)
     end
     return handle
 end
+-- Contrato de inspeção, somente leitura, usado pelo autoteste (/nerdwow autoteste): frames
+-- próprios da cena e se ela já terminou de abrir. Não altera estado nem callbacks.
+function View.Surface()
+    if not root then return nil end
+    local paper
+    if model and model.kind=="quest" and questPaper then paper=questPaper.Surface()
+    elseif model and model.kind=="merchant" and merchantPaper then paper=merchantPaper.Surface() end
+    return {root=root,paper=paper,shown=shown==true,kind=model and model.kind or nil,
+        settled=shown==true and not preparing and not waiting and not refreshPending and entrance>=.9
+            and speech~=nil and speech.IsComplete() and not paperAnimating() and not M.barFrom and not M.fading}
+end

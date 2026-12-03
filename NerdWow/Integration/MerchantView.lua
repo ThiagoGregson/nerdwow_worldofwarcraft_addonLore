@@ -593,5 +593,7 @@ function View.New(parent, options)
         dock:Hide()
     end
     function m.Reset() merchantKey = nil; state = nil end
+    -- Inspeção do autoteste: o pergaminho que contém a loja e a bolsa.
+    function m.Surface() return dock end
     return m
 end

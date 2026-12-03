@@ -1,0 +1,218 @@
+-- Camada offline da validação visual: executa o renderizador real sobre a superfície simulada,
+-- resolve as âncoras gravadas em retângulos de UIParent e aplica Diagnostics/Layout.lua, as
+-- mesmas regras do autoteste no cliente. Métricas de fonte da simulação são aproximadas
+-- (largura média de 0,58 em para Cinzel e 0,45 em para EB Garamond/nativas, linha de 1,4 em):
+-- a margem de LayoutCheck (0,5 unidade ou 1% da caixa) só absorve arredondamento. A confirmação
+-- exata da largura e do truncamento fica com /nerdwow autoteste no cliente (camada 3).
+local t=...
+local test,core=t.test,t.core
+local SCREENS={{1280,720},{1920,1080},{3440,1440}}
+local PERCENTS={80,100,140}
+local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
+-- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
+-- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
+-- falha nova reprova. A correção é a próxima entrega: ao corrigir, remova a chave.
+local REPAIR='texto "Reparar tudo · 3[ícone] 12[ícone] 40[ícone]"'
+local KNOWN={
+    -- D1: bolsa desligada; a fala começa em dock.left+84u, dentro do pergaminho do vendedor
+    -- (MerchantPresentation.Layout com nativeBags), e fica sob o rodapé do pergaminho.
+    ['vendedor|overlap|texto "Dê uma olhada nas mercadorias."']=true,
+    ['vendedor|overlap|texto "Brabo Trançamar"']=true,
+    -- D2: bolsa desligada; as linhas de brilho medem width/2, mas a faixa inferior mede width*.48.
+    ["vendedor|off_screen|textura"]=true,
+    -- D3: botão de reparo limitado a inner*.5 sem ajuste do texto; a 140% em 1280x720 o rótulo não cabe.
+    ["vendedor|text_overflow|"..REPAIR]=true,
+    ["bolsa_vendedor|text_overflow|"..REPAIR]=true,
+}
+
+local function ratio(width,height) return core().SelfTest.Ratio(width,height) end
+
+-- Retângulos em unidades do UIParent (origem embaixo à esquerda), seguindo âncoras, escala e rolagem.
+local function resolver(r)
+    local W,H=r.parent:GetWidth(),r.parent:GetHeight()
+    local cache={}
+    local function scaleOf(object)
+        local k=1
+        while object and object.kind~="UIParent" do k=k*(object.scale or 1); object=object.parent end
+        return k
+    end
+    local function ax(point,b)
+        if point:find("LEFT",1,true) then return b.left elseif point:find("RIGHT",1,true) then return b.left+b.width end
+        return b.left+b.width/2
+    end
+    local function ay(point,b)
+        if point:find("TOP",1,true) then return b.bottom+b.height elseif point:find("BOTTOM",1,true) then return b.bottom end
+        return b.bottom+b.height/2
+    end
+    local rect
+    local function size(object,k,axis)
+        local explicit=axis=="w" and object.width or object.height
+        if explicit then return explicit*k end
+        if object.kind=="ItemButton" then return 37*k end
+        if object.kind=="FontString" then
+            if axis=="w" then return object:GetUnboundedStringWidth()*k end
+            return (object.wrap==false and (object.size or 12)*1.4 or object:GetStringHeight())*k
+        end
+        return (axis=="w" and object:GetWidth() or object:GetHeight())*k
+    end
+    rect=function(object)
+        if cache[object] then return cache[object] end
+        local value
+        if object.kind=="UIParent" then value={left=0,bottom=0,width=W,height=H}
+        elseif object.all then local b=rect(object.all); value={left=b.left,bottom=b.bottom,width=b.width,height=b.height}
+        elseif object.parent and object.parent.kind=="ScrollFrame" and object.parent.child==object then
+            local b,k=rect(object.parent),scaleOf(object)
+            local w,h=(object.width or object.parent:GetWidth())*k,(object.height or 0)*k
+            local top=b.bottom+b.height+(object.parent.scroll or 0)*scaleOf(object.parent)
+            value={left=b.left,bottom=top-h,width=w,height=h}
+        else
+            local k=scaleOf(object)
+            local L,R,T,B,CX,CY
+            for _,p in ipairs(object.points or {}) do
+                local point,target,relative,x,y=p[1],object.parent,p[1],p[2],p[3]
+                if type(p[2])=="table" then target,relative,x,y=p[2],type(p[3])=="string" and p[3] or p[1],p[4],p[5] end
+                local b=rect(target)
+                local px,py=ax(relative,b)+(tonumber(x) or 0)*k,ay(relative,b)+(tonumber(y) or 0)*k
+                if point:find("LEFT",1,true) then L=px elseif point:find("RIGHT",1,true) then R=px else CX=px end
+                if point:find("TOP",1,true) then T=py elseif point:find("BOTTOM",1,true) then B=py else CY=py end
+            end
+            local w=(L and R) and R-L or size(object,k,"w")
+            local h=(T and B) and T-B or size(object,k,"h")
+            local parent=rect(object.parent)
+            local left=L or (R and R-w) or (CX and CX-w/2) or parent.left
+            local bottom=B or (T and T-h) or (CY and CY-h/2) or parent.bottom+parent.height-h
+            value={left=left,bottom=bottom,width=w,height=h,explicitHeight=(T and B) or object.height~=nil}
+        end
+        cache[object]=value
+        return value
+    end
+    return rect,scaleOf
+end
+
+-- Registros no formato de LayoutCheck.Evaluate para tudo o que descende de root.
+local function collect(r,root,paper,Layout)
+    local rect,scaleOf=resolver(r)
+    local records={}
+    local function chain(object)
+        local alpha,clip,inPaper,inControl,inside=object.alpha or 1,nil,object==paper,false,object==root
+        local ancestor=object.parent
+        if not object.shown then return nil end
+        while ancestor and ancestor.kind~="UIParent" do
+            if not ancestor.shown then return nil end
+            alpha=alpha*(ancestor.alpha or 1)
+            if ancestor.kind=="ScrollFrame" or ancestor.clips then
+                local b=rect(ancestor)
+                clip=clip and Layout.Intersect(clip,b) or (not clip and b) or nil
+                if not clip then return nil end
+            end
+            if ancestor==paper then inPaper=true end
+            if ancestor==root then inside=true end
+            if CONTROLS[ancestor.kind] then inControl=true end
+            ancestor=ancestor.parent
+        end
+        if not inside or alpha<=.01 then return nil end
+        return {clip=clip,paper=inPaper,control=inControl}
+    end
+    local captions={}
+    for _,region in ipairs(r.regions) do
+        if region.kind=="FontString" and region.text and region.text~="" and not captions[region.parent] then captions[region.parent]=region.text end
+    end
+    for _,frame in ipairs(r.frames) do
+        if CONTROLS[frame.kind] then
+            local state=chain(frame)
+            if state then
+                records[#records+1]={name=Layout.Label(CONTROLS[frame.kind],captions[frame]),kind="control",rect=rect(frame),clip=state.clip,paper=state.paper}
+            end
+        end
+    end
+    for _,region in ipairs(r.regions) do
+        local state=(region.kind=="FontString" or region.kind=="Texture") and chain(region)
+        if state and region.kind=="FontString" and region.text and region.text~="" then
+            local box,k=rect(region),scaleOf(region.parent)
+            local natural=region:GetUnboundedStringWidth()*k
+            local truncated=region.wrap~=false and box.explicitHeight and region:GetStringHeight()*k>box.height+Layout.Margin(box.height)
+            local tall=(region.wrap==false and (region.size or 12)*1.4 or region:GetStringHeight())*k
+            records[#records+1]={name=Layout.Label("texto",region.text),kind="text",rect=box,clip=state.clip,paper=state.paper,
+                ink=Layout.Ink(box,natural,tall,region.justifyH,region.justifyV),
+                natural=natural,wrap=region.wrap~=false,truncated=truncated or false}
+        elseif state and region.kind=="Texture" and not state.control then
+            records[#records+1]={name="textura",kind="decor",rect=rect(region),clip=state.clip,paper=state.paper}
+        end
+    end
+    return records,rect
+end
+
+local function settle(root)
+    for _=1,240 do
+        local update=root and root.scripts.OnUpdate
+        if not update then return end
+        update(root,1/30)
+    end
+end
+
+-- Cenas: abrem o renderizador real em uma tela e tamanho de texto e devolvem raiz e pergaminho.
+local scenes={
+    {id="conversa",open=function(width,height,percent)
+        local s=t.parchment.conversationScene(); s.r.parent:SetSize(width,height)
+        local input=assert(s.n.Conversation.Build(s.source)); s.n.Conversation.Configure(input,{textSize=percent})
+        assert(s.view.Show(input)); s.view.Complete()
+        local surface=s.n.ConversationView.Surface(); settle(surface.root)
+        return s,surface.root,nil
+    end},
+}
+for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
+    scenes[#scenes+1]={id="missao_"..({OFFER="oferta",PROGRESS="progresso",COMPLETE="conclusao"})[moment],open=function(width,height,percent)
+        local s=t.parchment.scene(moment); s.preferences={textSize=percent}; s.completable=moment=="PROGRESS"
+        s.r.parent:SetSize(width,height)
+        s.c.Refresh(); s.c.Complete()
+        local surface=s.n.ConversationView.Surface(); settle(surface.root)
+        assert(surface.paper,"pergaminho da missão")
+        return s,surface.root,surface.paper
+    end}
+end
+for _,spec in ipairs({{"vendedor",true},{"bolsa_vendedor",false}}) do
+    scenes[#scenes+1]={id=spec[1],open=function(width,height,percent)
+        local s=t.merchant.shop(percent); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height); s.open()
+        assert(s.reports==0,"vendedor sem falha de apresentação")
+        local surface=s.n.ConversationView.Surface(); settle(surface.root)
+        return s,surface.root,surface.paper
+    end}
+end
+scenes[#scenes+1]={id="bolsa",open=function(width,height,percent)
+    local s=t.merchant.soloBag(percent); s.r.parent:SetSize(width,height)
+    s.fire("PLAYER_ENTERING_WORLD")
+    local input=s.r.env[s.bindings.B[1]]; input.scripts.OnClick(input,s.bindings.B[2]); s.r.drain()
+    local surface=s.n.BagWindow.Surface()
+    assert(surface and surface.shown,"bolsa sozinha aberta")
+    return s,surface.root,surface.root
+end}
+
+local lines,failures,known,combinations,hit={},0,0,0,{}
+for _,scene in ipairs(scenes) do
+    test("geometria offline de "..scene.id.." em três telas e três tamanhos de texto",function()
+        local unexpected={}
+        for _,screen in ipairs(SCREENS) do
+            for _,percent in ipairs(PERCENTS) do
+                local s,root,paper=scene.open(screen[1],screen[2],percent)
+                local Layout=s.n.LayoutCheck or core().LayoutCheck
+                local records,rect=collect(s.r,root,paper,Layout)
+                assert(#records>0,"cena sem regiões "..scene.id)
+                local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper)}))
+                combinations=combinations+1
+                for _,failure in ipairs(found) do
+                    local key=scene.id.."|"..failure.check.."|"..failure.region
+                    local line=string.format("%s · %dx%d (%s) · texto %d%% · %s · %s · %s",scene.id,screen[1],screen[2],
+                        ratio(screen[1],screen[2]),percent,failure.check,failure.region,failure.detail)
+                    if KNOWN[key] then known=known+1; hit[key]=true; lines[#lines+1]="  conhecido: "..line
+                    else failures=failures+1; unexpected[#unexpected+1]=line; lines[#lines+1]="  REPROVADO: "..line end
+                end
+            end
+        end
+        assert(#unexpected==0,"geometria reprovada:\n"..table.concat(unexpected,"\n"))
+    end)
+end
+test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
+    for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
+end)
+return string.format("Geometria offline: %d combinações (5 interfaces, 7 cenas, 3 telas, 3 tamanhos de texto); %d falhas novas, %d conhecidas.%s",
+    combinations,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")

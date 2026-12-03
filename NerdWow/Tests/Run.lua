@@ -38,6 +38,9 @@ local function core()
     loadModule("Journal/Schema.lua", namespace, environment)
     loadModule("Journal/Journal.lua", namespace, environment)
     loadModule("Diagnostics/Diagnostics.lua", namespace, environment)
+    loadModule("Diagnostics/Layout.lua", namespace, environment)
+    loadModule("Diagnostics/SelfTest.lua", namespace, environment)
+    loadModule("Diagnostics/SelfTestFixtures.lua", namespace, environment)
     loadModule("Configuration/Settings.lua", namespace, environment)
     loadModule("Minimap/Button.lua", namespace, environment)
     for _,path in ipairs({"Configuration/Registry.lua","Configuration/GeneralOptions.lua","Interface/ConversationOptions.lua","Interface/CinematicOptions.lua",
@@ -610,7 +613,7 @@ local function client(saved, settings, absentSettings)
         return frame
     end
     setmetatable(env, { __index = function(_, key)
-        if key == "NerdWow_Journal" or key == "NerdWow_Settings" or key == "NerdWow_Diagnostics" then return nil end
+        if key == "NerdWow_Journal" or key == "NerdWow_Settings" or key == "NerdWow_Diagnostics" or key == "NerdWow_SelfTest" then return nil end
         error("API não simulada: " .. key)
     end })
     local namespace = {}
@@ -650,12 +653,12 @@ local function client(saved, settings, absentSettings)
 end
 
 test("metadados e carregamento real do TOC", function()
-    equal(metadata.Interface, "120105")
+    equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.14.0")
-    equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics")
-    equal(#order, 56)
+    equal(metadata.Version, "0.15.0")
+    equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
+    equal(#order, 60)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -690,7 +693,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.14.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.15.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1210,7 +1213,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.14.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.15.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1309,12 +1312,18 @@ local finishingSuite=assert(loadstring(sources["Tests/Finishing.lua"],"@Tests/Fi
 finishingSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     surfaces=surfaces,parchment=parchmentFixtures,A=A})
 local merchantSuite=assert(loadstring(sources["Tests/Merchant.lua"],"@Tests/Merchant.lua"))
-merchantSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
+local merchantFixtures=merchantSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,A=A,TIME=TIME})
 local bagSuite=assert(loadstring(sources["Tests/Bag.lua"],"@Tests/Bag.lua"))
 bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundtrip,A=A,TIME=TIME})
+local selfTestSuite=assert(loadstring(sources["Tests/SelfTest.lua"],"@Tests/SelfTest.lua"))
+selfTestSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,roundtrip=roundtrip,
+    surfaces=surfaces,parchment=parchmentFixtures,merchant=merchantFixtures,metadata=metadata})
+local geometrySuite=assert(loadstring(sources["Tests/Geometry.lua"],"@Tests/Geometry.lua"))
+local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadModule,surfaces=surfaces,
+    parchment=parchmentFixtures,merchant=merchantFixtures})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
-    passed, _VERSION, jit and jit.version or "sem JIT", estimate)
+    passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry)
 if previewFonts then
     local preview=assert(loadstring(sources["Tests/QuestPreview.lua"],"@Tests/QuestPreview.lua"))
     report=report.."\n<!--NERDWOW_PREVIEW-->\n"..preview(parchmentFixtures,previewFonts,configurationFixtures)

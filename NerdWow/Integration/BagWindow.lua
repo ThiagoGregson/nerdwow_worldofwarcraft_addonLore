@@ -144,6 +144,9 @@ function Window.Initialize(settings)
         bindingsDirty = true
         schedule()
     end
+    -- Contrato do autoteste: o mesmo caminho do atalho (com todas as suas guardas) e inspeção da janela.
+    function Window.Toggle(id) if root then toggle(id) return true end return false end
+    function Window.Surface() if root then return { root = root, shown = root:IsShown() } end end
     for _, event in ipairs({ "ContainerFrame.OpenBag", "ContainerFrame.CloseBag" }) do
         EventRegistry:RegisterCallback(event, nativeChanged, events)
     end

@@ -68,6 +68,39 @@ local function withIcons(item, cost)
     return cost
 end
 
+function View.Paper(dock)
+    dock:EnableMouse(true)
+    local base = solid(dock, "e8d8b4"); base:SetAllPoints()
+    local grain = texture(dock)
+    if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(ART.paperAtlas) then
+        grain:SetAtlas(ART.paperAtlas); grain:SetAllPoints(); grain:SetAlpha(.48)
+    end
+    local shadeLeft = gradient(dock, "HORIZONTAL", { .34, .20, .08, .42 }, { .34, .20, .08, 0 })
+    local shadeRight = gradient(dock, "HORIZONTAL", { .34, .20, .08, 0 }, { .34, .20, .08, .42 })
+    local ornaments = CreateFrame("Frame", nil, dock); ornaments:SetAllPoints(dock); ornaments:EnableMouse(false)
+    ornaments:SetFrameLevel(dock:GetFrameLevel() + 40)
+    local rods = { rod(ornaments), rod(ornaments) }
+    return function(width, height, s)
+        shadeLeft:SetPoint("TOPLEFT", dock); shadeLeft:SetSize(24 * s, height)
+        shadeRight:SetPoint("TOPRIGHT", dock); shadeRight:SetSize(24 * s, height)
+        for index, wood in ipairs(rods) do
+            wood:SetSize(width + 20 * s, 19 * s); wood:ClearAllPoints()
+            if index == 1 then wood:SetPoint("TOPLEFT", dock, "TOPLEFT", -10 * s, 8 * s)
+            else wood:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", -10 * s, -8 * s) end
+            wood.highlight:SetHeight(3 * s); wood.bottom:SetHeight(3 * s)
+            for side, cap in ipairs(wood.caps) do
+                cap[1]:ClearAllPoints(); cap[1]:SetPoint(side == 1 and "LEFT" or "RIGHT", wood, side == 1 and "LEFT" or "RIGHT", 0, 0)
+                cap[1]:SetSize(25 * s, 25 * s)
+                cap[2]:ClearAllPoints(); cap[2]:SetPoint("CENTER", cap[1], "CENTER", 0, 0); cap[2]:SetSize(19 * s, 19 * s)
+                cap[3]:ClearAllPoints(); cap[3]:SetPoint("TOPLEFT", cap[2], "TOPLEFT", 3 * s, -2 * s); cap[3]:SetSize(8 * s, 5 * s)
+            end
+        end
+    end
+end
+
+View.Price = price
+View.Seal = function(theme) return SEAL[theme.key] or SEAL.neutral end
+
 function View.New(parent, options)
     local m = {}
     local model, merchant, layout, t, state, panel, notice, merchantKey
@@ -77,13 +110,7 @@ function View.New(parent, options)
     local actions = options.Actions or addon.MerchantAPI
     -- Pergaminho único (dock) com as duas colunas; a loja é `root`, a bolsa é a BagView.
     local dock = CreateFrame("Frame", nil, parent); dock:Hide(); dock:EnableMouse(true)
-    local base = solid(dock, "e8d8b4"); base:SetAllPoints()
-    local grain = texture(dock)
-    if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(ART.paperAtlas) then
-        grain:SetAtlas(ART.paperAtlas); grain:SetAllPoints(); grain:SetAlpha(.48)
-    end
-    local shadeLeft = gradient(dock, "HORIZONTAL", { .34, .20, .08, .42 }, { .34, .20, .08, 0 })
-    local shadeRight = gradient(dock, "HORIZONTAL", { .34, .20, .08, 0 }, { .34, .20, .08, .42 })
+    local placePaper = View.Paper(dock)
     local root = CreateFrame("Frame", nil, dock); root:EnableMouse(true)
     local divider = { line1 = solid(dock, "70412a", .5, "ARTWORK"), line2 = solid(dock, "70412a", .5, "ARTWORK"),
         diamond = solid(dock, "70412a", .7, "OVERLAY"), center = solid(dock, "e8d8b4", 1, "OVERLAY") }
@@ -135,9 +162,6 @@ function View.New(parent, options)
     bag = addon.BagView.New(dock, { Font = options.Font, Width = options.Width, Height = options.Height, Safe = options.Safe,
         Actions = options.BagActions, Price = price,
         Changed = function() if model then model.junkOpen = bag.IsPanelOpen() end; if options.HintChanged then options.HintChanged() end end })
-    local ornaments = CreateFrame("Frame", nil, dock); ornaments:SetAllPoints(dock); ornaments:EnableMouse(false)
-    ornaments:SetFrameLevel(dock:GetFrameLevel() + 40)
-    local rods = { rod(ornaments), rod(ornaments) }
     local boxTint = solid(box, "efe2c2", 1); boxTint:SetAllPoints()
     local boxRule = solid(box, "70412a", .55, "ARTWORK"); boxRule:SetPoint("TOPLEFT"); boxRule:SetPoint("TOPRIGHT")
     local boxKicker, boxName, boxValue, boxLimit, boxTotal = label(box), label(box), label(box), label(box), label(box)
@@ -499,11 +523,10 @@ function View.New(parent, options)
     local function layoutDock(s, seal)
         local d = layout.dock
         dock:ClearAllPoints(); dock:SetPoint("TOPLEFT", parent, "TOPLEFT", d.left, -d.top); dock:SetSize(d.width, d.height)
-        shadeLeft:ClearAllPoints(); shadeLeft:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0); shadeLeft:SetSize(24 * s, d.height)
-        shadeRight:ClearAllPoints(); shadeRight:SetPoint("TOPRIGHT", dock, "TOPRIGHT", 0, 0); shadeRight:SetSize(24 * s, d.height)
         root:ClearAllPoints(); root:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0); root:SetSize(d.column, d.height)
         -- Divisória: dois filetes na cor do selo e um losango no centro.
         local r, g, b = rgb(seal)
+        for _, region in pairs(divider) do if d.divider > 0 then region:Show() else region:Hide() end end
         local center = d.column + d.divider / 2
         local gapLine = math.max(2, math.floor(d.divider * .25))
         for index, line in ipairs({ divider.line1, divider.line2 }) do
@@ -516,18 +539,7 @@ function View.New(parent, options)
         divider.diamond:SetPoint("CENTER", dock, "TOPLEFT", center, -d.height / 2); divider.diamond:SetSize(diamond, diamond)
         divider.center:ClearAllPoints(); divider.center:SetPoint("CENTER", divider.diamond, "CENTER", 0, 0)
         divider.center:SetSize(math.max(1, diamond - 3 * s), math.max(1, diamond - 3 * s))
-        for index, wood in ipairs(rods) do
-            wood:SetSize(d.width + 20 * s, 19 * s); wood:ClearAllPoints()
-            if index == 1 then wood:SetPoint("TOPLEFT", dock, "TOPLEFT", -10 * s, 8 * s)
-            else wood:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", -10 * s, -8 * s) end
-            wood.highlight:SetHeight(3 * s); wood.bottom:SetHeight(3 * s)
-            for side, cap in ipairs(wood.caps) do
-                cap[1]:ClearAllPoints(); cap[1]:SetPoint(side == 1 and "LEFT" or "RIGHT", wood, side == 1 and "LEFT" or "RIGHT", 0, 0)
-                cap[1]:SetSize(25 * s, 25 * s)
-                cap[2]:ClearAllPoints(); cap[2]:SetPoint("CENTER", cap[1], "CENTER", 0, 0); cap[2]:SetSize(19 * s, 19 * s)
-                cap[3]:ClearAllPoints(); cap[3]:SetPoint("TOPLEFT", cap[2], "TOPLEFT", 3 * s, -2 * s); cap[3]:SetSize(8 * s, 5 * s)
-            end
-        end
+        placePaper(d.width, d.height, s)
     end
     function layoutAll()
         if not active or not merchant then return end
@@ -537,12 +549,12 @@ function View.New(parent, options)
         local width = d.column
         local left = math.floor(2 * em)
         local inner = width - left - math.floor(1.6 * em)
-        local seal = SEAL[model.theme.key] or SEAL.neutral
+        local seal = View.Seal(model.theme)
         layoutDock(s, seal)
         local c = { s = s, u = u, em = em, width = width, inner = inner, left = left, seal = seal }
         layoutHead(c); layoutFooter(c); layoutRows(c); layoutPanel(c)
         bag.Place({ bag = model.bag, typography = t, scale = s, width = d.column, height = d.height, x = d.column + d.divider,
-            seal = seal, accent = model.theme.accent, mode = "merchant" })
+            seal = seal, accent = model.theme.accent, mode = "merchant", preferences = model.bagPreferences })
         model.junkOpen = bag.IsPanelOpen()
     end
 

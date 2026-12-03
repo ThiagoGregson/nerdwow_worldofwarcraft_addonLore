@@ -239,6 +239,12 @@ function Integration.New(options)
         if open then return end
         safe(function()
             open=true; model=input; measured=nil; measureTried=false; preferences=options.Preferences()
+            if input.nativeBags then
+                local visibleHUD = {}
+                for key, value in pairs(preferences) do visibleHUD[key] = value end
+                visibleHUD.hideGameUI = false
+                preferences = visibleHUD
+            end
             d.Enter()
         end)
     end

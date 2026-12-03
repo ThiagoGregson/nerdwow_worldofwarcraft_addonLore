@@ -41,7 +41,7 @@ local function core()
     loadModule("Configuration/Settings.lua", namespace, environment)
     loadModule("Minimap/Button.lua", namespace, environment)
     for _,path in ipairs({"Configuration/Registry.lua","Configuration/GeneralOptions.lua","Interface/ConversationOptions.lua","Interface/CinematicOptions.lua",
-        "Configuration/PlannedOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
+        "Configuration/BagOptions.lua","Configuration/PlannedOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
         "Configuration/Catalog.lua","Configuration/Book.lua"}) do loadModule(path,namespace,environment) end
     return namespace
 end
@@ -655,7 +655,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Author, "Greg")
     equal(metadata.Version, "0.13.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics")
-    equal(#order, 54)
+    equal(#order, 56)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -864,7 +864,7 @@ test("TOC resolve callback do compartimento para a mesma confirmação", functio
         equal(serialize(c.saved()), before)
         local count = 0
         for _ in pairs(c.registered) do count = count + 1 end
-        equal(count, 40); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
+        equal(count, 41); equal(c.registered.BAG_SLOT_FLAGS_UPDATED, true); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
     end
 end)
 
@@ -950,7 +950,9 @@ end)
 
 test("configuração válida preserva extras e Get devolve uma cópia", function()
     local root = { schemaVersion = 1, minimapHidden = true, minimapAngle = 12.5, dialogEnabled = true,
-        theme="auto",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,extension = { keep = true } }
+        theme="auto",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,
+        bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
+        extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
     equal(returned, root)

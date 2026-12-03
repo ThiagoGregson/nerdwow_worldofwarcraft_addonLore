@@ -34,6 +34,7 @@ Configuration\Registry.lua
 Configuration\GeneralOptions.lua
 Interface\ConversationOptions.lua
 Interface\CinematicOptions.lua
+Configuration\BagOptions.lua
 Configuration\PlannedOptions.lua
 Journal\Options.lua
 Diagnostics\Options.lua
@@ -57,6 +58,7 @@ Integration\QuestPresentation.lua
 Integration\QuestView.lua
 Integration\BagView.lua
 Integration\MerchantView.lua
+Integration\BagWindow.lua
 Integration\ConversationView.lua
 Integration\ConfigurationView.lua
 Integration\Configuration.lua

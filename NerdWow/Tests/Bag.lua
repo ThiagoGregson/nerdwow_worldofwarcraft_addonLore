@@ -18,6 +18,85 @@ local function raw()
             {id=0,size=4},{id=9,size=4},{id=2,size=0}}}
 end
 
+test("menu escreve a atribuição nativa e respeita combate e elegibilidade", function()
+    local n = core()
+    local menu, flags, labels, combat = {}, {}, { [1] = "Reagentes", [2] = "Lixo" }
+    local env = {
+        InCombatLockdown = function() return combat end,
+        BAG_FILTER_LABELS = labels, BAG_FILTER_ASSIGN_TO = "Atribuir",
+        ContainerFrame_CanContainerUseFilterMenu = function(id) return id == 2 or id == 3 end,
+        ContainerFrameUtil_EnumerateBagGearFilters = function() return ipairs({ 1, 2 }) end,
+        MenuResponse = { Close = 1 },
+        C_Container = {
+            GetBagSlotFlag = function(id, flag) return flags[id .. ":" .. flag] == true end,
+            SetBagSlotFlag = function(id, flag, value) flags[id .. ":" .. flag] = value end,
+        },
+        MenuUtil = { CreateContextMenu = function(owner, generator)
+            generator(owner, {
+                CreateTitle = function(_, title) equal(title, "Atribuir") end,
+                CreateCheckbox = function(_, text, getter, setter)
+                    menu[text] = { getter, setter }
+                    return { SetResponse = function() end }
+                end,
+            })
+        end },
+    }
+    env._G, env.rawget, env.type = env, rawget, type
+    n.DiagnosticAPI = { Try = pcall }
+    t.loadModule("Integration/Dialogue.lua", n, env)
+    t.loadModule("Integration/Bag.lua", n, env)
+    n.BagAPI.ShowAssignments({}, 0)
+    equal(next(menu), nil)
+    n.BagAPI.ShowAssignments({}, 2)
+    equal(menu.Reagentes[1](), false)
+    menu.Reagentes[2]()
+    equal(menu.Reagentes[1](), true)
+    combat = true
+    menu.Reagentes[2]()
+    equal(menu.Reagentes[1](), true)
+    combat = nil
+    n.BagAPI.ShowAssignments({}, 3)
+    menu.Lixo[2]()
+    equal(flags["2:1"], true)
+    equal(flags["3:2"], true)
+end)
+
+test("categorias, abas e seções preservam os endereços dos espaços", function()
+    local Bag = core().Bag
+    local model = Bag.Snapshot(raw())
+    for _, mode in ipairs({ "grouped", "sections", "tabs" }) do
+        local seen, count, groups = {}, 0, 0
+        for _, line in ipairs(Bag.Lines(model, 6, "categories", mode, 1)) do
+            if line.kind == "group" then groups = groups + 1 end
+            for _, cell in ipairs(line.cells or {}) do
+                local address = cell.bag .. ":" .. cell.slot
+                assert(not seen[address])
+                seen[address], count = true, count + 1
+                equal(cell.item, Bag.Find(model, cell.bag, cell.slot))
+                if mode == "tabs" then equal(cell.bag, 1) end
+            end
+        end
+        equal(count, mode == "tabs" and 12 or 44)
+        assert(groups > 0)
+    end
+    local sections = Bag.Lines(model, 10, "single", "sections")
+    equal(sections[1].bag.id, 0)
+    equal(sections[4].bag.name, "Bolsa de Selvatrama")
+end)
+
+test("grade limita colunas e espaços pela largura e altura", function()
+    local Bag = core().Bag
+    for _, width in ipairs({ 210, 320, 490 }) do
+        for _, em in ipairs({ 13, 22, 35 }) do
+            for _, percent in ipairs({ 80, 100, 120 }) do
+                local count, size, gap = Bag.GridSize(width, 45, em, 12, percent)
+                assert(count * size + (count - 1) * gap <= width)
+                assert(size <= 45 and count <= 12)
+            end
+        end
+    end
+end)
+
 test("bolsa normaliza a leitura com bolsas comuns sacola de suprimentos lixo e equipamento",function()
     local n=textModule(core()); local Bag=n.Bag
     local m=assert(Bag.Snapshot(raw()))

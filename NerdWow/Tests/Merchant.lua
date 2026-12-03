@@ -345,7 +345,11 @@ local function shop(percent,junkStacks)
         GetPreferences=function() return {textSize=percent or 100} end,
         Prepare=function(value)
             local view=n.MerchantPresentation.Build(value)
-            if view then view.bag=s.bag end
+            if view then
+                view.nativeBags = s.nativeBags
+                view.bag = not s.nativeBags and s.bag or nil
+                view.bagPreferences = s.preferences
+            end
             return view
         end,
         View=n.ConversationView,Platform=p.api,Try=n.DiagnosticAPI.Try,
@@ -567,6 +571,105 @@ test("bolsa no vendedor usa o template nativo com SetID e mostra nível pilha li
     assert(s.region(function(text) return text==string.format(s.n.Text.bagKicker,"Gregson") end))
     assert(s.region(function(text) return text==string.format(s.n.Text.bagFree,22,28) end),"espaços livres das bolsas comuns")
     assert(s.region(function(text) return text==s.n.Text.bagHintMerchant end))
+end)
+
+test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve os vínculos", function()
+    local s = shop()
+    local n, env = s.n, s.r.env
+    local bindings, callbacks = {}, {}
+    local native, events = false
+    local createFrame = env.CreateFrame
+    env.CreateFrame = function(kind, name, parent, template)
+        local frame = createFrame(kind, name, parent, template)
+        if name then env[name] = frame end
+        if not parent then
+            events = frame
+            frame.RegisterEvent = function() end
+        end
+        return frame
+    end
+    env.EventRegistry = { RegisterCallback = function(_, name, callback) callbacks[name] = callback end }
+    env.UISpecialFrames = {}
+    env.C_Timer = { After = s.r.after }
+    env.MerchantFrame = { IsShown = function() return false end }
+    env.IsAnyBagOpen = function() return native end
+    env.ContainerFrame_AllowedToOpenBags = function() return true end
+    env.UnitFactionGroup = function() return "Horde" end
+    env.GetBindingKey = function(action) return ({ TOGGLEALLBAGS = "B", TOGGLEBAG1 = "F9" })[action] end
+    env.ClearOverrideBindings = function()
+        assert(not s.combat)
+        bindings = {}
+    end
+    env.SetOverrideBindingClick = function(_, _, key, button, value)
+        assert(not s.combat)
+        bindings[key] = { button, value }
+    end
+    n.BagAPI.Available = function() return true end
+    n.BagAPI.Read = function() return bagRaw() end
+    n.Wow = { ReadLocation = function() return { mapID = 0 } end }
+    t.loadModule("Integration/Dialogue.lua", n, env)
+    t.loadModule("Integration/BagWindow.lua", n, env)
+    local settings = n.Settings.Open(nil)
+    n.BagWindow.Initialize(settings)
+    local function fire(event)
+        events.scripts.OnEvent(events, event)
+        s.r.drain()
+    end
+    fire("PLAYER_ENTERING_WORLD")
+    equal(#s.created, 36)
+    local root = env[env.UISpecialFrames[1]]
+    local input = env[bindings.B[1]]
+    s.combat = true
+    input.scripts.OnClick(input, bindings.B[2])
+    assert(root:IsShown())
+    equal(#s.created, 36)
+    assert(slotButton(s, 0, 1))
+    equal(assert(s.region(function(value) return value == n.Text.bagSort end)).parent.enabled, false)
+    assert(s.region(function(value) return value == n.Text.bagCombat end))
+    input.scripts.OnClick(input, bindings.B[2])
+    equal(root:IsShown(), false)
+    s.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    assert(settings.Set("bagMode", "tabs"))
+    s.r.drain()
+    local individual = env[bindings.F9[1]]
+    individual.scripts.OnClick(individual, bindings.F9[2])
+    assert(slotButton(s, 1, 1))
+    equal(slotButton(s, 0, 1), nil)
+    native = true
+    callbacks["ContainerFrame.OpenBag"]()
+    s.r.drain()
+    equal(root:IsShown(), false)
+    equal(bindings.B, nil)
+    native = false
+    callbacks["ContainerFrame.CloseBag"]()
+    s.r.drain()
+    assert(bindings.B)
+    assert(settings.Set("bagEnabled", false))
+    s.r.drain()
+    equal(bindings.B, nil)
+end)
+
+test("marcas, contagem e comércio sem a bolsa integrada", function()
+    local s = shop(140)
+    local inventory = bagRaw()
+    inventory.bags[1].slots[1].count = 1000
+    s.bag = s.n.Bag.Snapshot(inventory)
+    s.preferences = { bagItemLevel = false, bagNewItems = false, bagJunkMark = false }
+    s.open()
+    equal(s.reports, 0)
+    local count = assert(slotButton(s, 0, 1)).Count
+    equal(count.text, "1000")
+    assert(count:GetUnboundedStringWidth() < 33)
+    equal(slotButton(s, 0, 2).NewItemTexture.shown, false)
+    equal(slotButton(s, 0, 3).JunkIcon.shown, false)
+    equal(s.region(function(text) return text == "642" end), nil)
+    assert(s.button(s.n.Text.bagJunk).enabled)
+    s.nativeBags = true
+    s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain()
+    equal(s.reports, 0)
+    equal(s.region(function(text) return text == s.n.Text.bagTitle end), nil)
+    assert(s.button(s.n.Text.merchantBuy))
 end)
 
 test("busca realce das bolsas Organizar e Vender lixo com confirmação Enter e Esc",function()

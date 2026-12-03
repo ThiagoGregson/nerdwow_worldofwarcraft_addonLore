@@ -104,13 +104,13 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém sete capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém oito capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
-    equal(#chapters,7); equal(chapters[1].id,"general"); equal(chapters[7].id,"about")
+    equal(#chapters,8); equal(chapters[1].id,"general"); equal(chapters[8].id,"about")
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
-    local fields=r.Fields(); equal(#fields,10)
+    local fields=r.Fields(); equal(#fields,18)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -158,10 +158,10 @@ test("atalhos numéricos desligados preservam espaço Esc clique e dicas de aç�
     local view=assert(n.Conversation.Build(m)); view.numberHotkeys=false
     assert(not n.Conversation.Hint(view,false):find("1–9",1,true))
 end)
-test("renderer abre livro fiel com dois papéis índice romanos rodapé e sete capítulos navegáveis",function()
+test("renderer abre livro fiel com dois papéis índice romanos rodapé e oito capítulos navegáveis",function()
     local s=scene(); local root=s.open(); equal(root.keyboard,true)
     assert(s.region("NerdWow")); assert(s.region("Configurações")); assert(s.region("Capítulo I")); assert(s.region("Configurações salvas automaticamente."))
-    for _,id in ipairs({"Diálogo","Câmera e interface","Personagem","Diário","Avançado","Sobre","Geral"}) do s.select(id); assert(s.n.ConfigurationUI.IsOpen()) end
+    for _,id in ipairs({"Diálogo","Câmera e interface","Personagem","Bolsa","Diário","Avançado","Sobre","Geral"}) do s.select(id); assert(s.n.ConfigurationUI.IsOpen()) end
     root.scripts.OnKeyDown(root,"DOWN"); assert(s.region("Capítulo II")); equal(root.propagate,false)
     root.scripts.OnKeyDown(root,"UP"); assert(s.region("Capítulo I"))
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.n.ConfigurationUI.IsOpen(),false); equal(root.keyboard,false)

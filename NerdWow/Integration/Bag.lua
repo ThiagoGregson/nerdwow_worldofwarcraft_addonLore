@@ -128,7 +128,8 @@ function API.InCombat()
     local fn = global("InCombatLockdown")
     if type(fn) ~= "function" then return true end
     local r = reader()
-    return r.Plain(r.Call(fn)) ~= false
+    local state = r.Plain(r.Call(fn))
+    return state == true or state == 1 or r.Issue() ~= nil
 end
 
 local function invoke(space, name, ...)
@@ -149,6 +150,21 @@ function API.SellJunk() invoke("C_MerchantFrame", "SellAllJunkItems") end
 function API.CreateItemButton(holder)
     if API.InCombat() then return nil end
     return CreateFrame("ItemButton", nil, holder, TEMPLATE)
+end
+
+-- Usa as mesmas categorias e a mesma elegibilidade do menu da Blizzard.
+function API.ShowAssignments(owner, id)
+    if API.InCombat() or not MenuUtil or not ContainerFrame_CanContainerUseFilterMenu
+        or not ContainerFrameUtil_EnumerateBagGearFilters or not ContainerFrame_CanContainerUseFilterMenu(id) then return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(BAG_FILTER_ASSIGN_TO)
+        for _, flag in ContainerFrameUtil_EnumerateBagGearFilters() do
+            local function selected() return C_Container.GetBagSlotFlag(id, flag) end
+            root:CreateCheckbox(BAG_FILTER_LABELS[flag], selected, function()
+                if not API.InCombat() then C_Container.SetBagSlotFlag(id, flag, not selected()) end
+            end):SetResponse(MenuResponse.Close)
+        end
+    end)
 end
 
 function API.ShowBagTooltip(owner, caption)

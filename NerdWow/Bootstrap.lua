@@ -188,8 +188,12 @@ cinema = addon.ConversationController.New({ GetModel = function()
             local view, code = addon.MerchantPresentation.Build(model)
             -- A bolsa do pergaminho substitui as bolsas da Blizzard; sem leitura válida, a coluna fica vazia.
             if view then
-                local raw = addon.BagAPI.Read()
-                view.bag = raw and addon.Bag.Snapshot(raw) or nil
+                view.bagPreferences = settings.Get()
+                view.nativeBags = view.bagPreferences.bagEnabled == false
+                if not view.nativeBags then
+                    local raw = addon.BagAPI.Read()
+                    view.bag = raw and addon.Bag.Snapshot(raw) or nil
+                end
             end
             return view, code
         end
@@ -334,12 +338,19 @@ Wow.Listen(function(event, loadedName, experience, money)
         minimap = addon.MinimapUI.Create({ GetSettings = settings.Get,
             SetAngle=function(angle) return settings.Set("minimapAngle",angle) end,
             GetTooltip = tooltip, OnClick = Wow.RequestSync, OnRightClick=addon.ConfigurationUI.Open })
+        addon.BagWindow.Initialize(settings)
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end
                 if changed.minimapHidden then minimap.Refresh() end
-                if changed.dialogEnabled or changed.merchantEnabled then cinema.Toggle()
-                elseif changed.theme or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
+                local merchantOpen = merchantDialogs.GetCurrent() ~= nil
+                if changed.dialogEnabled or changed.merchantEnabled or merchantOpen and changed.bagEnabled then
+                    cinema.Toggle()
+                else
+                    if changed.theme or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
+                    if merchantOpen and (changed.bagGrid or changed.bagMode or changed.bagSlotSize or changed.bagColumns
+                        or changed.bagItemLevel or changed.bagNewItems or changed.bagJunkMark) then cinema.Update() end
+                end
                 addon.ConfigurationUI.Refresh()
             end)
             if not ok then addon.DiagnosticAPI.Record("interface","configuration_apply_failed",fault,{stage="configuration_apply"}) end

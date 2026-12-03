@@ -1,6 +1,6 @@
 local _, addon = ...
 -- Domínio da bolsa: leitura normalizada, grade em linhas, busca, lixo e plano de venda de lixo.
--- Lua puro: nenhuma leitura da API. Serve ao modo vendedor e, depois, à bolsa sozinha.
+-- Lua puro: nenhuma leitura da API. Serve aos modos vendedor e bolsa sozinha.
 local Bag = { BACKPACK = 0, REAGENT = 5, MAX_BAGS = 6, MAX_SLOTS = 98, COLUMNS = 10,
     EQUIPMENT = { [2] = true, [4] = true } }
 addon.Bag = Bag
@@ -78,28 +78,78 @@ function Bag.Matches(item, query)
     return item ~= nil and addon.MerchantPresentation.Fold(item.name or ""):find(query, 1, true) ~= nil
 end
 
--- Linhas da grade: mochila e bolsas comuns numa grade única; a sacola de suprimentos em grupo próprio.
--- Cada linha de espaços tem até `columns` células { bag, slot, item? }.
-function Bag.Lines(model, columns)
+-- A grade preserva as coordenadas físicas de cada espaço.
+function Bag.Lines(model, columns, grid, mode, selected)
     columns = integer(columns, 1) and columns or Bag.COLUMNS
-    local lines = {}
-    local function grid(reagent)
+    local lines, bySlot = {}, {}
+    local categoryOrder = { "equipment", "consumable", "trade", "quest", "junk", "misc", "empty" }
+    for _, item in ipairs(model.items) do
+        bySlot[item.bag] = bySlot[item.bag] or {}
+        bySlot[item.bag][item.slot] = item
+    end
+    local function rows(cells)
         local row
-        for _, bag in ipairs(model.bags) do
-            if bag.reagent == reagent then
-                for slot = 1, bag.size do
-                    if not row or #row.cells >= columns then row = { kind = "slots", cells = {} }; lines[#lines + 1] = row end
-                    row.cells[#row.cells + 1] = { bag = bag.id, slot = slot, item = Bag.Find(model, bag.id, slot) }
+        for _, cell in ipairs(cells) do
+            if not row or #row.cells == columns then
+                row = { kind = "slots", cells = {} }
+                lines[#lines + 1] = row
+            end
+            row.cells[#row.cells + 1] = cell
+        end
+    end
+    local function group(entries)
+        local cells, categories = {}, {}
+        for _, bag in ipairs(entries) do
+            local items = bySlot[bag.id] or {}
+            for slot = 1, bag.size do
+                local item = items[slot]
+                local cell = { bag = bag.id, slot = slot, item = item }
+                if grid == "categories" then
+                    local key = not item and "empty" or item.junk and "junk" or item.classID == 12 and "quest"
+                        or addon.MerchantPresentation.Category(item)
+                    categories[key] = categories[key] or {}
+                    table.insert(categories[key], cell)
+                else
+                    cells[#cells + 1] = cell
                 end
             end
         end
+        rows(cells)
+        for _, key in ipairs(categoryOrder) do
+            if categories[key] then
+                lines[#lines + 1] = { kind = "group", group = key }
+                rows(categories[key])
+            end
+        end
     end
-    grid(false)
-    if model.reagent.present then
-        lines[#lines + 1] = { kind = "group", group = "reagent", free = model.reagent.free }
-        grid(true)
+    if mode == "sections" or mode == "tabs" then
+        for _, bag in ipairs(model.bags) do
+            if mode == "sections" or selected == bag.id then
+                if mode == "sections" then
+                    lines[#lines + 1] = { kind = "group", group = "bag", bag = bag, free = bag.free }
+                end
+                group({ bag })
+            end
+        end
+    else
+        local main, reagent = {}, {}
+        for _, bag in ipairs(model.bags) do
+            table.insert(bag.reagent and reagent or main, bag)
+        end
+        group(main)
+        if #reagent > 0 then
+            lines[#lines + 1] = { kind = "group", group = "reagent", free = model.reagent.free }
+            group(reagent)
+        end
     end
     return lines
+end
+
+function Bag.GridSize(width, height, em, columns, percent)
+    local gap = math.max(2, math.floor(.28 * em))
+    local target = math.max(1, math.min(math.floor(2.25 * em * (percent or 100) / 100), math.floor(height)))
+    local count = math.max(1, math.min(columns or Bag.COLUMNS, math.floor((width + gap) / (target + gap))))
+    return count, math.max(1, math.min(target, math.floor((width + gap) / count - gap))), gap
 end
 
 -- Lixo vendável e plano do "Vender lixo": quantidade, valor e aviso quando passa da recompra.

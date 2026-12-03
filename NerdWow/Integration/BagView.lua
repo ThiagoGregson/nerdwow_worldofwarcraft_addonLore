@@ -68,7 +68,38 @@ function View.New(parent, options)
     w.boxKicker, w.boxCount, w.boxTotal, w.boxWarn, w.boxNote = label(w.box), label(w.box), label(w.box), label(w.box), label(w.box)
     w.cancel, w.confirm = textButton(w.box), textButton(w.box)
 
+    local function bagName(bag)
+        return bag.name or (bag.id == Bag.BACKPACK and addon.Text.bagBackpack
+            or bag.reagent and addon.Text.bagReagent or ("Bolsa " .. bag.id))
+    end
     local layoutAll
+    for index = 1, Bag.MAX_BAGS do
+        local bar = CreateFrame("Button", nil, col)
+        bar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        bar:SetScript("OnClick", safe(function(_, button)
+            if actions.InCombat() then return end
+            if button == "RightButton" then
+                if actions.ShowAssignments then actions.ShowAssignments(bar, bar.bagID) end
+            elseif st.preferences.bagMode == "tabs" then
+                st.selected, st.offset = bar.bagID, 0
+                layoutAll()
+            end
+        end, "bag_bar"))
+        bar.frame = solid(bar, "8a6c44", 1); bar.frame:SetAllPoints()
+        bar.fill = solid(bar, "2c1d12", 1, "BORDER"); bar.icon = bar:CreateTexture(nil, "ARTWORK")
+        bar.mark = solid(bar, REAGENT, 1, "OVERLAY")
+        bar:SetScript("OnEnter", safe(function()
+            st.hl = bar.bagID; layoutAll()
+            actions.ShowBagTooltip(bar, string.format(addon.Text.bagSlots, bar.caption or "", bar.size or 0))
+        end, "bag_bar"))
+        bar:SetScript("OnLeave", safe(function() st.hl = nil; actions.HideTooltip(bar); layoutAll() end, "bag_bar"))
+        w.bars[index] = bar
+    end
+    for index = 1, Bag.MAX_BAGS * 8 do
+        local group = { name = label(w.grid), free = label(w.grid) }
+        group.name:SetWordWrap(false); group.free:SetJustifyH("RIGHT")
+        w.groups[index] = group
+    end
     local function closePanel()
         if not st.panel then return false end
         st.panel = false; w.box:Hide(); changed()
@@ -111,9 +142,11 @@ function View.New(parent, options)
     end
     -- Nada é criado em combate (regra 2.8): o espaço sem botão espera o fim do combate.
     local function itemButton(bagID, slot)
-        local pool = w.pool[bagID] or (holder(bagID) and w.pool[bagID])
-        local button = pool[slot]
-        if button then return button end
+        local pool = w.pool[bagID]
+        local button = pool and pool[slot]
+        if button or actions.InCombat() then return button end
+        holder(bagID)
+        pool = w.pool[bagID]
         button = actions.CreateItemButton(w.holders[bagID])
         if not button then return nil end
         -- O template fixa frameLevel="10"; o botão sobe acima do papel e fica abaixo do rodapé e da confirmação.
@@ -122,15 +155,23 @@ function View.New(parent, options)
         skin.reagent:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2); skin.reagent:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
         skin.reagent:SetHeight(3); skin.bg:SetAllPoints(button)
         skin.level = label(button, "OVERLAY"); skin.level:SetWordWrap(false)
+        button:Hide()
         w.skins[button] = skin; pool[slot] = button
         return button
     end
-    local function paint(button, cell, size)
+    function b.Prime(model)
+        if not model or actions.InCombat() then return end
+        for _, bag in ipairs(model.bags) do
+            for slot = 1, bag.size do itemButton(bag.id, slot) end
+        end
+    end
+    local function paint(button, cell)
+        local preferences = st.preferences
         local skin, item = w.skins[button], cell.item
         local matches = Bag.Matches(item, st.query)
         local dim = st.hl ~= nil and cell.bag ~= st.hl
         button:SetAlpha(dim and .3 or 1)
-        local reagent = st.model.reagentIDs[cell.bag] == true
+        local reagent = st.reagentIDs[cell.bag] == true
         shown(skin.reagent, reagent)
         if item then
             skin.bg:SetColorTexture(.16, .12, .09, .92)
@@ -139,7 +180,14 @@ function View.New(parent, options)
                 local tone = item.locked and .45 or 1; button.icon:SetVertexColor(tone, tone, tone, 1)
             end
             if button.Count then
-                if item.count > 1 then font(button.Count, "Cinzel-Regular", math.max(st.t.minimum, size * .3), "ffffff"); button.Count:SetText(tostring(item.count)) end
+                if item.count > 1 then
+                    local digits = tostring(item.count)
+                    button.Count:ClearAllPoints()
+                    button.Count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+                    button.Count:SetWordWrap(false)
+                    button.Count:SetFont("Fonts\\ARIALN.TTF", math.min(11, 43 / #digits), "OUTLINE")
+                    button.Count:SetText(digits)
+                end
                 shown(button.Count, item.count > 1)
             end
             if button.IconBorder then
@@ -147,14 +195,15 @@ function View.New(parent, options)
                 if quality >= 2 then button.IconBorder:SetTexture(ART.border); button.IconBorder:SetVertexColor(rgb(QUALITY[quality] or "ffffff")) end
                 shown(button.IconBorder, quality >= 2)
             end
-            shown(button.JunkIcon, item.junk and st.mode == "merchant")
-            shown(button.NewItemTexture, item.isNew)
+            shown(button.JunkIcon, item.junk and preferences.bagJunkMark ~= false)
+            local isNew = item.isNew and preferences.bagNewItems ~= false
+            shown(button.NewItemTexture, isNew)
             if button.newitemglowAnim then
-                if item.isNew and not button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Play()
-                elseif not item.isNew and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
+                if isNew and not button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Play()
+                elseif not isNew and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
             end
-            local level = item.equipment and item.level and tostring(item.level) or ""
-            if level ~= "" then font(skin.level, "Cinzel-Regular", math.max(st.t.minimum, size * .28), "ffe9a8") end
+            local level = preferences.bagItemLevel ~= false and item.equipment and item.level and tostring(item.level) or ""
+            if level ~= "" then font(skin.level, "Cinzel-Regular", 10, "ffe9a8") end
             skin.level:SetText(level); shown(skin.level, level ~= "")
         else
             skin.bg:SetColorTexture(.24, .16, .08, .16)
@@ -209,26 +258,14 @@ function View.New(parent, options)
         local x = 0
         for index, bag in ipairs(model.bags) do
             local bar = w.bars[index]
-            if not bar then
-                bar = CreateFrame("Button", nil, col)
-                bar.frame = solid(bar, "8a6c44", 1); bar.frame:SetAllPoints()
-                bar.fill = solid(bar, "2c1d12", 1, "BORDER"); bar.icon = bar:CreateTexture(nil, "ARTWORK")
-                bar.mark = solid(bar, REAGENT, 1, "OVERLAY")
-                bar:SetScript("OnEnter", safe(function()
-                    st.hl = bar.bagID; layoutAll()
-                    actions.ShowBagTooltip(bar, string.format(addon.Text.bagSlots, bar.caption or "", bar.size or 0))
-                end, "bag_bar"))
-                bar:SetScript("OnLeave", safe(function() st.hl = nil; actions.HideTooltip(bar); layoutAll() end, "bag_bar"))
-                w.bars[index] = bar
-            end
             bar.bagID, bar.size = bag.id, bag.size
-            bar.caption = bag.name or (bag.id == Bag.BACKPACK and addon.Text.bagBackpack or bag.reagent and addon.Text.bagReagent or "")
+            bar.caption = bagName(bag)
             bar:SetSize(barSize, barSize); bar:ClearAllPoints(); bar:SetPoint("TOPLEFT", col, "TOPLEFT", left + x, -y)
             local edge = math.max(1, math.floor(barSize * .07))
             bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", edge, -edge); bar.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge, edge)
             bar.icon:ClearAllPoints(); bar.icon:SetPoint("TOPLEFT", bar, "TOPLEFT", edge * 2, -edge * 2)
             bar.icon:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge * 2, edge * 2); bar.icon:SetTexture(bag.icon or ART.unknownItem)
-            bar.frame:SetColorTexture(rgb(st.hl == bag.id and c.accent or (bag.reagent and REAGENT or "8a6c44")))
+            bar.frame:SetColorTexture(rgb((st.hl == bag.id or st.preferences.bagMode == "tabs" and st.selected == bag.id) and c.accent or (bag.reagent and REAGENT or "8a6c44")))
             bar.mark:ClearAllPoints(); bar.mark:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", edge, edge)
             bar.mark:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge, edge); bar.mark:SetHeight(edge * 2); shown(bar.mark, bag.reagent)
             bar:Show()
@@ -270,11 +307,14 @@ function View.New(parent, options)
             w.junk.label:SetText(caption)
             local width = math.min(inner, math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 1.2 * em))
             w.junk:SetSize(width, height); w.junk.label:ClearAllPoints(); w.junk.label:SetAllPoints(w.junk)
-            w.junk.fill:SetAlpha(plan.enabled and .78 or .1); w.junk:SetEnabled(plan.enabled); w.junk:SetAlpha(plan.enabled and 1 or .55)
+            w.junk.fill:SetColorTexture(rgb(plan.enabled and "573321" or "ab9674"))
+            w.junk.fill:SetAlpha(plan.enabled and 1 or .32); w.junk:SetEnabled(plan.enabled); w.junk:SetAlpha(1)
             w.junk:ClearAllPoints(); w.junk:SetPoint("TOPLEFT", w.footer, "TOPLEFT", left, -y); w.junk:Show()
             y = y + height + .4 * em
         else w.junk:Hide() end
-        y = y + place(w.hint, st.mode == "merchant" and addon.Text.bagHintMerchant or addon.Text.bagHintSolo, "EBGaramond-Italic", t.note, MUTED) + .6 * em
+        local hint = actions.InCombat() and addon.Text.bagCombat
+            or (st.mode == "merchant" and addon.Text.bagHintMerchant or addon.Text.bagHintSolo)
+        y = y + place(w.hint, hint, "EBGaramond-Italic", t.note, MUTED) + .6 * em
         local height = math.ceil(y + .4 * em)
         w.footer:ClearAllPoints(); w.footer:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 0); w.footer:SetSize(c.width, height)
         w.footerRule:SetHeight(math.max(1, c.s))
@@ -288,17 +328,11 @@ function View.New(parent, options)
     end
     local function grid(c)
         local t, em, left, inner = c.t, c.em, c.left, c.inner
-        local gap = math.max(2, math.floor(.28 * em))
-        local columns = Bag.COLUMNS
-        local size = math.floor((inner - (columns - 1) * gap) / columns)
-        local minimum = 1.7 * em
-        if size < minimum then
-            columns = math.max(6, math.floor((inner + gap) / (minimum + gap)))
-            size = math.floor((inner - (columns - 1) * gap) / columns)
-        end
         local area = math.max(1, c.height - c.listTop - c.footerHeight - c.bandHeight)
+        local pref = st.preferences
+        local columns, size, gap = Bag.GridSize(inner, area, em, pref.bagColumns, pref.bagSlotSize)
         w.grid:ClearAllPoints(); w.grid:SetPoint("TOPLEFT", col, "TOPLEFT", left, -c.listTop); w.grid:SetSize(inner, area)
-        local lines = Bag.Lines(st.model, columns)
+        local lines = Bag.Lines(st.model, columns, pref.bagGrid, pref.bagMode, st.selected)
         local groupHeight = math.ceil(t.note * 1.9)
         local function heightOf(line) return line.kind == "group" and groupHeight or size + gap end
         -- Rolagem por linhas inteiras: o maior deslocamento ainda mostra a última linha.
@@ -320,9 +354,10 @@ function View.New(parent, options)
             if line.kind == "group" then
                 groupIndex = groupIndex + 1
                 local g = w.groups[groupIndex]
-                if not g then g = { name = label(w.grid), free = label(w.grid) }; g.free:SetJustifyH("RIGHT"); w.groups[groupIndex] = g end
                 font(g.name, "Cinzel-Regular", t.note, MUTED); font(g.free, "EBGaramond-Regular", t.note, MUTED)
-                g.name:SetText(addon.Text.bagReagent:upper()); g.free:SetText(string.format(addon.Text.bagReagentFree, line.free))
+                local caption = line.bag and bagName(line.bag) or addon.Text.bagCategories[line.group] or addon.Text.bagReagent
+                g.name:SetText(caption:upper())
+                g.free:SetText(line.free and string.format(addon.Text.bagReagentFree, line.free) or "")
                 g.name:ClearAllPoints(); g.name:SetPoint("BOTTOMLEFT", w.grid, "TOPLEFT", 0, -(y + h - .2 * em)); g.name:SetSize(inner * .7, t.note * 1.5)
                 g.free:ClearAllPoints(); g.free:SetPoint("BOTTOMRIGHT", w.grid, "TOPLEFT", inner, -(y + h - .2 * em)); g.free:SetSize(inner * .3, t.note * 1.5)
                 g.name:Show(); g.free:Show()
@@ -333,7 +368,7 @@ function View.New(parent, options)
                         local scale = size / NATIVE
                         button:SetScale(scale); button:ClearAllPoints()
                         button:SetPoint("TOPLEFT", w.grid, "TOPLEFT", ((column - 1) * (size + gap)) / scale, -y / scale)
-                        paint(button, cell, size); button:Show()
+                        paint(button, cell); button:Show()
                         used[button] = true
                     end
                 end
@@ -390,9 +425,17 @@ function View.New(parent, options)
     function b.Place(input)
         local model = input.bag
         if type(model) ~= "table" then b.Hide(); return end
-        model.reagentIDs = {}
-        for _, bag in ipairs(model.bags) do if bag.reagent then model.reagentIDs[bag.id] = true end end
-        st.model, st.mode, st.t = model, input.mode or "merchant", input.typography
+        st.reagentIDs = {}
+        for _, bag in ipairs(model.bags) do if bag.reagent then st.reagentIDs[bag.id] = true end end
+        local preferences = input.preferences or {}
+        if preferences.bagMode ~= st.bagMode or preferences.bagGrid ~= st.bagGrid then st.offset = 0 end
+        st.bagMode, st.bagGrid, st.preferences = preferences.bagMode, preferences.bagGrid, preferences
+        if input.selected ~= nil then st.selected = input.selected end
+        local selectedExists
+        for _, bag in ipairs(model.bags) do if bag.id == st.selected then selectedExists = true end end
+        if not selectedExists then st.selected = model.bags[1] and model.bags[1].id end
+        st.model, st.mode = model, input.mode or "merchant"
+        b.Prime(model)
         local em = input.typography.body
         st.context = { t = input.typography, s = input.scale, em = em, width = input.width, height = input.height, x = input.x,
             left = math.floor(1.6 * em), inner = input.width - math.floor(1.6 * em) - math.floor(2 * em),
@@ -412,7 +455,7 @@ function View.New(parent, options)
     end
     -- Novo vendedor ou nova abertura: busca e rolagem voltam ao início.
     function b.Reset()
-        st.offset, st.text, st.query, st.hl, st.panel = 0, "", "", nil, false
+        st.offset, st.text, st.query, st.hl, st.panel, st.selected = 0, "", "", nil, false, nil
         w.search:SetText("")
     end
     return b

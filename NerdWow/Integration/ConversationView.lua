@@ -195,10 +195,10 @@ local function place()
     local layoutFor=model.kind=="merchant" and addon.MerchantPresentation.Layout
         or paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
     local t=addon.FontAPI.Scale(model.textSize)
-    layout=layoutFor(width,height,nil,t)
+    layout=layoutFor(width,height,nil,t,model.nativeBags)
     if not layout then return false end
     local s=layout.scale
-    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body),t)
+    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body),t,model.nativeBags)
     local u=t.unit
     local widthText,left=layout.textWidth,layout.textLeft
     local titleText=model.npc and model.npc.title or ""
@@ -221,17 +221,21 @@ local function place()
     local subzoneWidth=fit(subzone,subzoneText,"EBGaramond-Regular",t.note,t.minimum,width*.3)
     color(subzone,model.theme.muted); subzone:SetJustifyH("CENTER")
     local zoneGroup=zoneWidth+(subzoneText~="" and subzoneWidth+12*s or 0)
-    zone:ClearAllPoints(); zone:SetPoint("TOPLEFT",root,"TOPLEFT",(width-zoneGroup)/2,-6*s)
+    local barWidth = model.nativeBags and width * .48 or width
+    top:ClearAllPoints(); top:SetPoint("TOPLEFT", root); top:SetWidth(barWidth)
+    bottom:ClearAllPoints(); bottom:SetPoint("BOTTOMLEFT", root); bottom:SetWidth(barWidth)
+    zone:ClearAllPoints(); zone:SetPoint("TOPLEFT",root,"TOPLEFT",(barWidth-zoneGroup)/2,-6*s)
     subzone:ClearAllPoints(); subzone:SetPoint("TOPLEFT",zone,"TOPRIGHT",12*s,-3*s)
     -- Comércio: atalhos no canto superior esquerdo, longe do pergaminho.
     local hintPoint,hintX=layout.hintLeft and "TOPLEFT" or "TOPRIGHT",layout.hintLeft and 48*s or -48*s
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+17*s)
     local hintWidth=layout.hintLeft and math.max(1,(layout.dock and layout.dock.left or width)-96*s) or width*.65
+    if model.nativeBags then hintWidth = math.max(1, barWidth - 96 * s) end
     local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,hintWidth)
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
     font(exit.label,"Cinzel-Regular",t.heading); color(exit.label,model.theme.muted)
-    exit:SetSize(28*s,28*s); exit:ClearAllPoints(); exit:SetPoint("TOPRIGHT",root,"TOPRIGHT",-14*s,-6*s)
+    exit:SetSize(28*s,28*s); exit:ClearAllPoints(); exit:SetPoint("TOPRIGHT",root,"TOPLEFT",barWidth-14*s,-6*s)
     exit.label:SetWordWrap(false)
     scroll:SetWidth(widthText); child:SetWidth(widthText)
     optionScroll:SetWidth(widthText); optionChild:SetWidth(widthText)
@@ -438,6 +442,8 @@ function View.New(newCallbacks)
         layout=layout or initial
         if bottomHeight<=0 then bottomHeight=initial.bottom end
         local r,g,b=rgb(model and model.theme.night or "07060a")
+        top:ClearAllPoints(); top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT")
+        bottom:ClearAllPoints(); bottom:SetPoint("BOTTOMLEFT"); bottom:SetPoint("BOTTOMRIGHT")
         top:SetColorTexture(r,g,b,1); bottom:SetColorTexture(r,g,b,1)
         local function bars(_,delta)
             entrance=math.min(.9,entrance+(delta or 0))
@@ -561,7 +567,10 @@ function View.New(newCallbacks)
             root:SetPropagateKeyboardInput(true)
         end
         M.combat=active==true
-        if shown then keyHint() end
+        if shown then
+            keyHint()
+            if model and model.kind == "merchant" then place() end
+        end
     end
     return handle
 end

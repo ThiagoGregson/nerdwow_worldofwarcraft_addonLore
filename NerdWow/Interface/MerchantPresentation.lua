@@ -123,7 +123,7 @@ end
 -- Pergaminho de comércio: loja e bolsa em duas colunas de mesma largura, encostado à direita.
 -- Medidas do mockup aprovado (bolsa.html) em múltiplos do corpo do texto; a fala fica à esquerda.
 Presentation.DOCK = { column = 30, divider = 1.6, maximum = .64, right = .035, top = .115, bottom = .045 }
-function Presentation.Layout(width, height, lineWidth, typography)
+function Presentation.Layout(width, height, lineWidth, typography, nativeBags)
     local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
     if not layout then return nil end
     local D, s, t = Presentation.DOCK, layout.scale, layout.typography
@@ -135,6 +135,17 @@ function Presentation.Layout(width, height, lineWidth, typography)
     local margin = height * D.right
     layout.dock = { left = width - margin - dockWidth, top = height * D.top, width = dockWidth,
         height = height * (1 - D.top - D.bottom), column = column, divider = divider, em = em }
+    if nativeBags then
+        -- Reserva toda a metade direita para as bolsas que o jogo ancora à direita.
+        local left = math.floor(margin)
+        layout.dock.left, layout.dock.width, layout.dock.divider = left, column, 0
+        layout.textWidth = math.min(layout.textWidth, width * .48 - left - 84 * t.unit)
+        layout.textLeft = left + 84 * t.unit
+        layout.contentWidth, layout.hintLeft = layout.textWidth + 84 * t.unit, true
+        layout.paperLeft, layout.paperTop = left, layout.dock.top
+        layout.paperWidth, layout.paperHeight = column, layout.dock.height
+        return layout
+    end
     layout.paperLeft, layout.paperTop = layout.dock.left, layout.dock.top
     layout.paperWidth, layout.paperHeight = column, layout.dock.height
     -- Fala do vendedor à esquerda, na faixa inferior; atalhos no canto superior esquerdo.

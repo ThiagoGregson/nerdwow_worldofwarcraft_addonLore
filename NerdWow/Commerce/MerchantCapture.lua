@@ -3,7 +3,7 @@ local _, addon = ...
 -- A transação é preparada pelo gancho pós-chamada e só é gravada com evidência do jogo.
 local Capture = { Events = { "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_FILTER_ITEM_UPDATE", "MERCHANT_CLOSED",
     "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "UPDATE_INVENTORY_DURABILITY",
-    "GET_ITEM_INFO_RECEIVED", "BAG_NEW_ITEMS_UPDATED", "ITEM_LOCK_CHANGED", "BAG_CONTAINER_UPDATE" }, JUNK_SECONDS = 30 }
+    "GET_ITEM_INFO_RECEIVED", "BAG_NEW_ITEMS_UPDATED", "ITEM_LOCK_CHANGED", "BAG_CONTAINER_UPDATE", "BAG_SLOT_FLAGS_UPDATED" }, JUNK_SECONDS = 30 }
 addon.MerchantCapture = Capture
 local owned = {}
 for _, event in ipairs(Capture.Events) do owned[event] = true end

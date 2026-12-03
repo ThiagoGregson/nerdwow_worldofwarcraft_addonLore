@@ -2,7 +2,8 @@ local _, addon = ...
 -- Domínio do comércio: modelo do vendedor, custos, limites, confirmações e tipos do diário.
 -- Lua puro: nenhuma leitura da API, de globals de dados ou de relógio.
 local Merchant = { MAX_COSTS = 3, MAX_ITEMS = 512, MAX_BUYBACK = 12, HIGH_PRICE = 1500000,
-    PURCHASE = "MERCHANT_PURCHASE", BUYBACK = "MERCHANT_BUYBACK", REPAIR = "MERCHANT_REPAIR" }
+    PURCHASE = "MERCHANT_PURCHASE", BUYBACK = "MERCHANT_BUYBACK", REPAIR = "MERCHANT_REPAIR", SALE = "MERCHANT_SALE",
+    SALE_METHODS = { item = true, junk = true } }
 addon.Merchant = Merchant
 local MAX = 9007199254740991
 local function integer(value, minimum, maximum)
@@ -149,7 +150,15 @@ function Merchant.Repair(cost, guild, npc, location)
     return context({ cost = { money = cost }, funds = guild and "guild" or "player" }, npc, location)
 end
 
-function Merchant.IsEvent(kind) return kind == Merchant.PURCHASE or kind == Merchant.BUYBACK or kind == Merchant.REPAIR end
+-- Venda de uma pilha (clique direito numa bolsa) ou pelo "Vender lixo"; `value` é o valor recebido.
+function Merchant.Sale(item, quantity, value, method, npc, location)
+    return context({ item = { name = item.name, itemID = item.itemID, quality = item.quality }, quantity = quantity,
+        value = { money = value }, method = method }, npc, location)
+end
+
+function Merchant.IsEvent(kind)
+    return kind == Merchant.PURCHASE or kind == Merchant.BUYBACK or kind == Merchant.REPAIR or kind == Merchant.SALE
+end
 
 local function validCosts(list, field, path)
     if list == nil then return {} end
@@ -185,6 +194,19 @@ function Merchant.Validate(kind, payload)
         local location, field = addon.QuestDialogue.SnapshotLocation(payload.location)
         if not location then return nil, field end
         result.location = location
+    end
+    if kind == Merchant.SALE then
+        local item = payload.item
+        if type(item) ~= "table" then return nil, "payload.item" end
+        if not text(item.name) then return nil, "payload.item.name" end
+        if not positive(item.itemID) then return nil, "payload.item.itemID" end
+        if item.quality ~= nil and not integer(item.quality, 0, 8) then return nil, "payload.item.quality" end
+        if not positive(payload.quantity) then return nil, "payload.quantity" end
+        if type(payload.value) ~= "table" or not positive(payload.value.money) then return nil, "payload.value.money" end
+        if not Merchant.SALE_METHODS[payload.method] then return nil, "payload.method" end
+        result.item = { itemID = item.itemID, name = item.name, quality = item.quality }
+        result.quantity, result.value, result.method = payload.quantity, { money = payload.value.money }, payload.method
+        return result
     end
     local cost = payload.cost
     if type(cost) ~= "table" then return nil, "payload.cost" end

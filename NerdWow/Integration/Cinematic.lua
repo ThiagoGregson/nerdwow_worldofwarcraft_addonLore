@@ -138,8 +138,7 @@ function Integration.New(options)
     local function context()
         local result={combat=boolean("InCombatLockdown"),vehicle=boolean("UnitInVehicle","player"),
             taxi=boolean("UnitOnTaxi","player"),cinematic=visible("CinematicFrame") or visible("MovieFrame"),
-            hasUI=global("UIParent")~=nil and global("UIParent")~=false,creature=false,
-            keepInterface=type(model)=="table" and model.kind=="merchant"}
+            hasUI=global("UIParent")~=nil and global("UIParent")~=false,creature=false}
         -- Missing safety APIs cannot grant permission to move the camera or hide controls.
         if result.combat==nil or result.vehicle==nil or result.taxi==nil then result.vehicle=true end
         if boolean("UnitHasVehicleUI","player")==true then result.vehicle=true end
@@ -237,12 +236,7 @@ function Integration.New(options)
         end
     end
     function v.Enter(input)
-        if open then
-            if type(input)=="table" and input.kind=="merchant" and not (model and model.kind=="merchant") then
-                model=input; safe(d.RevealInterface)
-            end
-            return
-        end
+        if open then return end
         safe(function()
             open=true; model=input; measured=nil; measureTried=false; preferences=options.Preferences()
             d.Enter()

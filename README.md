@@ -18,10 +18,11 @@
 - O texto rola dentro do papel; os botões ficam sempre acessíveis no rodapé.
 
 **Comércio em pergaminho**
-- A janela de vendedor da Blizzard dá lugar a um pergaminho ao lado da cena, no tema e no tamanho de texto escolhidos.
+- A janela de vendedor da Blizzard dá lugar a um pergaminho à direita da cena, no tema e no tamanho de texto escolhidos: a loja à esquerda e a sua bolsa à direita.
 - Busca pelo nome, categorias, "Só o que posso usar", aba de recompra, custos em ouro e moedas especiais, estoque e itens que você não pode usar marcados como no jogo.
 - Clique compra; **Shift+clique** escolhe a quantidade. **Reparar tudo** aparece nos vendedores que reparam, com a opção dos fundos da guilda.
-- Para vender, use o botão direito nas suas bolsas, como sempre.
+- A bolsa mostra espaços livres, busca, **Organizar**, as bolsas equipadas, a sacola de suprimentos, nível dos itens, qualidade, pilhas, itens novos e lixo marcados, ouro e moedas.
+- Para vender, use o botão direito num item da bolsa. **Vender lixo** pede confirmação com a quantidade e o valor. Cada venda vai para a aba Recompra e para o diário.
 
 **Diário do personagem**
 - Registra automaticamente:
@@ -93,11 +94,15 @@ A nota no rodapé aparece quando a oferta ou o progresso foi registrado no diár
 | Escolher a quantidade | **Shift+clique**, ajuste com **−**/**+** ou a roda do mouse e confirme com **Comprar** ou **Enter** |
 | Moeda especial ou compra cara | A própria janela pede confirmação com o total |
 | Ver o item | Passe o mouse: aparece o tooltip do jogo |
-| Vender | Botão direito no item, nas suas bolsas |
+| Vender | Botão direito no item, na bolsa do pergaminho |
+| Vender lixo | Botão **Vender lixo** no rodapé da bolsa; confirme com **Vender** ou **Enter** |
+| Procurar na bolsa | Digite na busca da bolsa: o que não combina escurece |
+| Ver uma bolsa | Passe o mouse na barra das bolsas: os espaços dela ficam em destaque |
+| Arrastar, link e provador | Como no jogo: arraste, **Shift+clique** ou **Ctrl+clique** no item |
 | Recomprar | Aba **Recompra** |
-| Fechar | **Esc** fecha a escolha de quantidade e, depois, a janela; afastar-se do vendedor também fecha |
+| Fechar | **Esc** fecha a escolha de quantidade ou a confirmação e, depois, a janela; afastar-se do vendedor também fecha |
 
-Durante o comércio, os controles do jogo continuam visíveis, porque as bolsas precisam ficar clicáveis para vender. Um aviso curto no rodapé confirma cada compra, recompra ou reparo registrado no diário. A janela pode ser desligada em **Configurações → Diálogo → Janela de comércio**.
+Durante o comércio, os controles e as bolsas do jogo ficam recolhidos como nas conversas e voltam ao fechar o vendedor; bolsas que você já tinha abertas continuam abertas. Um aviso curto no rodapé confirma cada compra, venda, recompra ou reparo registrado no diário. A janela pode ser desligada em **Configurações → Diálogo → Janela de comércio**.
 
 `/nerdwow dialogo` também liga e desliga o pergaminho e os efeitos de câmera/interface. Uma conversa já aberta continua utilizável ao entrar em combate, com a câmera e os controles restaurados. Uma nova conversa iniciada em combate, uma falha ou uma missão que exija confirmação especial da Blizzard (como PvP ou custo de entrega) mantém a interface nativa disponível.
 

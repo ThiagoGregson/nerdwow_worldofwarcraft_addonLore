@@ -108,12 +108,43 @@ function Presentation.Recorded(kind, payload)
     local template = addon.Text.merchantRecorded[kind]
     if not template then return nil end
     if kind == addon.Merchant.REPAIR then return template end
+    -- Compra, recompra e venda: o nome e a quantidade.
     local name = payload and payload.item and payload.item.name or ""
     if payload and payload.quantity and payload.quantity > 1 then name = name .. " ×" .. payload.quantity end
     return string.format(template, name)
 end
 
-function Presentation.Hint(quantityOpen, combat)
+function Presentation.Hint(quantityOpen, combat, junkOpen)
     if combat then return addon.Text.cinemaHintCombat end
+    if junkOpen then return addon.Text.merchantHintJunk end
     return quantityOpen and addon.Text.merchantHintQuantity or addon.Text.merchantHint
+end
+
+-- Pergaminho de comércio: loja e bolsa em duas colunas de mesma largura, encostado à direita.
+-- Medidas do mockup aprovado (bolsa.html) em múltiplos do corpo do texto; a fala fica à esquerda.
+Presentation.DOCK = { column = 30, divider = 1.6, maximum = .64, right = .035, top = .115, bottom = .045 }
+function Presentation.Layout(width, height, lineWidth, typography)
+    local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
+    if not layout then return nil end
+    local D, s, t = Presentation.DOCK, layout.scale, layout.typography
+    local em = t.body
+    local divider = math.ceil(D.divider * em)
+    local column = math.floor(D.column * em)
+    if 2 * column + divider > width * D.maximum then column = math.floor((width * D.maximum - divider) / 2) end
+    local dockWidth = 2 * column + divider
+    local margin = height * D.right
+    layout.dock = { left = width - margin - dockWidth, top = height * D.top, width = dockWidth,
+        height = height * (1 - D.top - D.bottom), column = column, divider = divider, em = em }
+    layout.paperLeft, layout.paperTop = layout.dock.left, layout.dock.top
+    layout.paperWidth, layout.paperHeight = column, layout.dock.height
+    -- Fala do vendedor à esquerda, na faixa inferior; atalhos no canto superior esquerdo.
+    local crest = 84 * t.unit
+    local left = math.max(32 * s, width * .045) + crest
+    local available = layout.dock.left - 32 * s - left
+    layout.textWidth = math.min(layout.textWidth, available)
+    if layout.textWidth < 160 * s then return nil end
+    layout.textLeft = left
+    layout.contentWidth = layout.textWidth + crest
+    layout.hintLeft = true
+    return layout
 end

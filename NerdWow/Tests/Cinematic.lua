@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.12.0" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.13.0" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end
@@ -356,17 +356,27 @@ test("falha ao esconder aviso experimental vira diagnóstico sem erro de Lua",fu
     s.ui.Leave(true)
 end)
 
-test("comércio mantém a interface do jogo e devolve o HUD quando a cena já estava aberta",function()
+test("comércio recolhe a interface e as bolsas da Blizzard como as conversas e devolve tudo ao fechar",function()
     local s=fixture()
+    -- Bolsas abertas pelo MerchantFrame_OnShow: alpha 0 e escudo de cliques, sem Hide nem CloseAllBags.
+    for _,name in ipairs({"ContainerFrame1","ContainerFrame6","ContainerFrameCombinedBags"}) do
+        s.env[name]={alpha=.9,shown=true,SetAlpha=function(self,value) self.alpha=value end,GetAlpha=function(self) return self.alpha end,
+            IsShown=function(self) return self.shown end,Hide=function() error("bolsa da Blizzard escondida por Hide") end}
+    end
     s.ui.Enter({kind="merchant",npc={creatureID=777}}); s.tick(1)
-    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(s.env[name].alpha,.73) end
-    for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
-    assert(s.store,"câmera continua conforme a opção"); s.ui.Leave(); s.tick(1); s.restored()
+    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame","ContainerFrame1","ContainerFrame6","ContainerFrameCombinedBags"}) do
+        equal(s.env[name].alpha,0,name)
+    end
+    local shield
+    for _,f in ipairs(s.frames) do if f.mouse then shield=f end end
+    assert(shield and shield.shown,"escudo de cliques ativo no comércio")
+    assert(s.store,"câmera continua conforme a opção")
+    s.ui.Leave(); s.tick(1); s.restored()
+    for _,name in ipairs({"ContainerFrame1","ContainerFrame6","ContainerFrameCombinedBags"}) do equal(s.env[name].alpha,.9,name) end
+    -- Conversa que leva ao vendedor: a cena já aberta continua com o HUD recolhido.
     local open=fixture(); open.enter(); open.tick(1); equal(open.env.ChatFrame1.alpha,0)
-    open.ui.Enter({kind="merchant",npc={creatureID=777}}); open.tick(.5)
-    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(open.env[name].alpha,.73) end
-    open.tick(1); equal(open.env.ChatFrame1.alpha,.73,"HUD liberado não volta a ser recolhido")
-    for _,f in ipairs(open.frames) do if f.mouse then equal(f.shown,false) end end
+    open.ui.Enter({kind="merchant",npc={creatureID=777}}); open.tick(1)
+    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(open.env[name].alpha,0) end
     equal(#open.records,0); open.ui.Leave(); open.tick(1); open.restored()
 end)
 

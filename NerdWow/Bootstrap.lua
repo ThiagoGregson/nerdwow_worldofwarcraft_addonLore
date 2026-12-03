@@ -185,7 +185,13 @@ cinema = addon.ConversationController.New({ GetModel = function()
         if model.kind == "merchant" then
             -- Janela de comércio desligada: a Blizzard conduz o vendedor, sem falha.
             if not (settings and settings.Get().merchantEnabled) then return nil, "merchant_native_quiet" end
-            return addon.MerchantPresentation.Build(model)
+            local view, code = addon.MerchantPresentation.Build(model)
+            -- A bolsa do pergaminho substitui as bolsas da Blizzard; sem leitura válida, a coluna fica vazia.
+            if view then
+                local raw = addon.BagAPI.Read()
+                view.bag = raw and addon.Bag.Snapshot(raw) or nil
+            end
+            return view, code
         end
         -- ID obtido por fonte alternativa sem a missão exposta ao QuestFrame: a Blizzard conduz, sem falha.
         if model.quest and not addon.QuestPlatform.IsCurrent(model) then return nil,"quest_native_quiet" end

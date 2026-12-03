@@ -90,7 +90,7 @@ end
 function Conversation.Hint(view,typing,combat)
     -- Em combate as teclas pertencem ao jogo; a janela segue utilizável pelo mouse.
     if combat then return addon.Text.cinemaHintCombat end
-    if view.kind=="merchant" then return addon.MerchantPresentation.Hint(view.quantityOpen==true,false) end
+    if view.kind=="merchant" then return addon.MerchantPresentation.Hint(view.quantityOpen==true,false,view.junkOpen==true) end
     local parts={}
     if typing then parts[#parts+1]=addon.Text.cinemaHintSpeech
     elseif view.kind=="quest" then

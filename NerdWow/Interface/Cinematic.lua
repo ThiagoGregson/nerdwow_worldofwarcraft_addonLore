@@ -28,7 +28,7 @@ function Cinematic.Plan(preferences,context)
         and context.taxi==false and context.cinematic==false
     return {camera=safe and preferences.cameraEnabled==true and context.creature==true,
         -- Comércio mantém a interface do jogo: vender exige as bolsas visíveis e clicáveis.
-        hide=safe and preferences.hideGameUI==true and context.hasUI==true and context.keepInterface~=true,
+        hide=safe and preferences.hideGameUI==true and context.hasUI==true,
         intensity=preferences.cameraIntensity or 3}
 end
 function Cinematic.Target(intensity,height,original)
@@ -45,7 +45,6 @@ function Cinematic.New(p)
     local opened,blocked,plan,record,hud,waiting=false,false,nil,nil,false,0
     local motion,elapsed,from,to,returning=nil,0,nil,nil,false
     local hudAlpha,hudDirection,hudHeartbeat=1,nil,0
-    local revealing=false
     local reported={}
     local function attempt(stage,fn,...)
         local ok,value=(p.Try or pcall)(fn,...)
@@ -114,7 +113,7 @@ function Cinematic.New(p)
     function d.Enter()
         if opened then return end
         if motion or record then d.Close(true) end
-        opened=true; blocked=false; revealing=false
+        opened=true; blocked=false
         local ok,context=attempt("cinematic_context_failed",p.Context)
         if not ok then blocked=true; return end
         plan=Cinematic.Plan(p.Preferences(),context)
@@ -147,10 +146,6 @@ function Cinematic.New(p)
         from=value; to=record and record.cvars; motion="leave"; elapsed=0; returning=true
     end
     function d.Suspend() blocked=true; d.Close(true); opened=true end
-    -- A cena aberta passa a um momento que mantém a interface: devolve o HUD em transição e o libera.
-    function d.RevealInterface()
-        if hud then revealing=true; hudDirection=1 end
-    end
     function d.Tick(delta)
         if not finite(delta) or delta<=0 then return end
         if opened and not blocked then
@@ -165,7 +160,6 @@ function Cinematic.New(p)
             hudAlpha=math.max(0,math.min(1,hudAlpha+hudDirection*delta/.25))
             if not attempt("hud_transition_failed",p.HUD,hudAlpha,false) then d.Close(true); return end
             if hudAlpha==0 or hudAlpha==1 then hudDirection=nil end
-            if revealing and hudAlpha==1 then revealing=false; restoreHUD() end
         elseif hud and opened and not blocked and hudAlpha==0 then
             hudHeartbeat=hudHeartbeat+delta
             if hudHeartbeat>=.1 then

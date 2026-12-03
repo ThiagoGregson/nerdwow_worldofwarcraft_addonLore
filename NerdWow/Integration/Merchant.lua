@@ -146,7 +146,9 @@ function API.Wallet(watched)
     return wallet
 end
 
--- Ganchos pós-chamada: observam compras feitas por qualquer janela, sem alterar a chamada.
+-- Ganchos pós-chamada: observam compras e vendas feitas por qualquer janela, sem alterar a chamada.
+-- A venda pelas bolsas passa por C_Container.UseContainerItem (ContainerFrame.lua 12.1.5) e a venda de lixo
+-- por C_MerchantFrame.SellAllJunkItems; o gancho em tabela usa a forma hooksecurefunc(tabela, nome, fn).
 function API.Hook(handlers)
     if hooked then return true end
     local hook = global("hooksecurefunc")
@@ -154,8 +156,28 @@ function API.Hook(handlers)
     for name, handler in pairs({ BuyMerchantItem = handlers.Buy, BuybackItem = handlers.Buyback, RepairAllItems = handlers.Repair }) do
         if type(global(name)) == "function" then hook(name, handler) end
     end
+    for _, entry in ipairs({ { "C_Container", "UseContainerItem", handlers.Sell },
+        { "C_MerchantFrame", "SellAllJunkItems", handlers.SellJunk } }) do
+        local space = global(entry[1])
+        if entry[3] and type(space) == "table" and type(space[entry[2]]) == "function" then hook(space, entry[2], entry[3]) end
+    end
     hooked = true
     return true
+end
+
+-- Item de um espaço da bolsa, lido no gancho da venda (o item ainda está na bolsa).
+function API.SlotItem(bag, slot)
+    local bagAPI = addon.BagAPI
+    if not bagAPI or type(bag) ~= "number" or type(slot) ~= "number" then return nil end
+    return bagAPI.ReadSlot(bag, slot)
+end
+-- Lixo vendável agora, agrupado por ID, para o "Vender lixo".
+function API.JunkSales()
+    local bagAPI = addon.BagAPI
+    if not bagAPI then return {} end
+    local raw = bagAPI.Read()
+    local model = raw and addon.Bag.Snapshot(raw)
+    return model and addon.Bag.JunkSales(model) or {}
 end
 
 local function invoke(name, ...)

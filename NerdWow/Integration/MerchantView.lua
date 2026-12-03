@@ -1,9 +1,11 @@
 local _, addon = ...
--- Pergaminho de comércio ao lado da cena (estilo padrão), dentro da ConversationView.
--- Ações só pelas funções oficiais do MerchantAPI; nenhuma escrita no MerchantFrame da Blizzard.
+-- Pergaminho de comércio ao lado da cena (estilo padrão), dentro da ConversationView: a loja na coluna da esquerda e
+-- a bolsa (BagView) na da direita, com varetas e divisória. Ações só pelas funções oficiais do MerchantAPI e do
+-- BagAPI; nenhuma escrita no MerchantFrame da Blizzard.
 local View = {}
 addon.MerchantView = View
 local ART = { paperAtlas = "QuestBG-Parchment", unknownItem = "Interface\\Icons\\INV_Misc_QuestionMark",
+    circle = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask",
     coins = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon", "Interface\\MoneyFrame\\UI-CopperIcon" } }
 -- Cores de qualidade legíveis sobre o papel claro.
 local QUALITY = { [0] = "6b6b6b", "2a1d12", "1d6e12", "0b4f9e", "6b2a9e", "a65300", "8a6d2b", "0a6f92", "0a6f92" }
@@ -17,6 +19,26 @@ local function solid(parent, hex, alpha, layer)
     local t = texture(parent, layer); local r, g, b = rgb(hex); t:SetColorTexture(r, g, b, alpha or 1); return t
 end
 local function icon(value) return "|T" .. tostring(value) .. ":0:0:2:0|t" end
+local function circle(parent, hex, alpha)
+    local t = texture(parent, "ARTWORK"); t:SetTexture(ART.circle)
+    local r, g, b = rgb(hex); t:SetVertexColor(r, g, b, alpha or 1); return t
+end
+local function gradient(parent, orientation, from, to)
+    local t = solid(parent, "ffffff")
+    t:SetGradient(orientation, CreateColor(unpack(from)), CreateColor(unpack(to)))
+    return t
+end
+-- Vareta de madeira com ponteiras, a mesma da missão (QuestView).
+local function rod(parent)
+    local r = CreateFrame("Frame", nil, parent)
+    r.wood = gradient(r, "VERTICAL", { .16, .08, .03, 1 }, { .47, .31, .16, 1 }); r.wood:SetAllPoints()
+    r.highlight = solid(r, "bb8d54", .5, "ARTWORK"); r.highlight:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -3)
+    r.highlight:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, -3)
+    r.bottom = solid(r, "23150c", .65, "ARTWORK"); r.bottom:SetPoint("BOTTOMLEFT"); r.bottom:SetPoint("BOTTOMRIGHT")
+    r.caps = {}
+    for side = 1, 2 do r.caps[side] = { circle(r, "3c2915"), circle(r, "c9a15a"), circle(r, "f2ddb0", .6) } end
+    return r
+end
 -- Dinheiro, moedas e itens de custo em uma linha com ícones do jogo.
 local function price(cost)
     local parts = {}
@@ -53,13 +75,19 @@ function View.New(parent, options)
     local rows, chips, labels = {}, {}, {}
     local Presentation = addon.MerchantPresentation
     local actions = options.Actions or addon.MerchantAPI
-    local root = CreateFrame("Frame", nil, parent); root:Hide(); root:EnableMouse(true)
-    local base = solid(root, "e8d8b4"); base:SetAllPoints()
-    local grain = texture(root)
+    -- Pergaminho único (dock) com as duas colunas; a loja é `root`, a bolsa é a BagView.
+    local dock = CreateFrame("Frame", nil, parent); dock:Hide(); dock:EnableMouse(true)
+    local base = solid(dock, "e8d8b4"); base:SetAllPoints()
+    local grain = texture(dock)
     if type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(ART.paperAtlas) then
         grain:SetAtlas(ART.paperAtlas); grain:SetAllPoints(); grain:SetAlpha(.48)
     end
-    local rods = { solid(root, "3c2512", 1, "BORDER"), solid(root, "3c2512", 1, "BORDER") }
+    local shadeLeft = gradient(dock, "HORIZONTAL", { .34, .20, .08, .42 }, { .34, .20, .08, 0 })
+    local shadeRight = gradient(dock, "HORIZONTAL", { .34, .20, .08, 0 }, { .34, .20, .08, .42 })
+    local root = CreateFrame("Frame", nil, dock); root:EnableMouse(true)
+    local divider = { line1 = solid(dock, "70412a", .5, "ARTWORK"), line2 = solid(dock, "70412a", .5, "ARTWORK"),
+        diamond = solid(dock, "70412a", .7, "OVERLAY"), center = solid(dock, "e8d8b4", 1, "OVERLAY") }
+    divider.diamond:SetRotation(math.pi / 4); divider.center:SetRotation(math.pi / 4)
     local function label(owner, layer)
         local object = owner:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
         object:SetJustifyH("LEFT"); object:SetJustifyV("TOP"); object:SetWordWrap(true); object:SetNonSpaceWrap(true)
@@ -102,6 +130,14 @@ function View.New(parent, options)
     -- Painel de quantidade e confirmação, sobre a lista.
     local box = CreateFrame("Frame", nil, root); box:Hide(); box:EnableMouse(true)
     box:SetFrameLevel(footer:GetFrameLevel() + 4)
+    -- Coluna da bolsa e varetas por cima das duas colunas.
+    local bag
+    bag = addon.BagView.New(dock, { Font = options.Font, Width = options.Width, Height = options.Height, Safe = options.Safe,
+        Actions = options.BagActions, Price = price,
+        Changed = function() if model then model.junkOpen = bag.IsPanelOpen() end; if options.HintChanged then options.HintChanged() end end })
+    local ornaments = CreateFrame("Frame", nil, dock); ornaments:SetAllPoints(dock); ornaments:EnableMouse(false)
+    ornaments:SetFrameLevel(dock:GetFrameLevel() + 40)
+    local rods = { rod(ornaments), rod(ornaments) }
     local boxTint = solid(box, "efe2c2", 1); boxTint:SetAllPoints()
     local boxRule = solid(box, "70412a", .55, "ARTWORK"); boxRule:SetPoint("TOPLEFT"); boxRule:SetPoint("TOPRIGHT")
     local boxKicker, boxName, boxValue, boxLimit, boxTotal = label(box), label(box), label(box), label(box), label(box)
@@ -137,7 +173,7 @@ function View.New(parent, options)
         if addon.Merchant.NeedsConfirmation(item, item.stack) then openPanel(item, true); return end
         actions.Buy(item.index)
     end
-    function m.Confirm()
+    local function confirmPanel()
         local item = panelItem()
         if not item then return closePanel() end
         local projection = Presentation.Quantity(item, money(), panel.value)
@@ -155,7 +191,7 @@ function View.New(parent, options)
     minus:SetScript("OnClick", safe(function() step(-1) end, "merchant_quantity"))
     plus:SetScript("OnClick", safe(function() step(1) end, "merchant_quantity"))
     cancel:SetScript("OnClick", safe(function() closePanel() end, "merchant_quantity"))
-    confirm:SetScript("OnClick", safe(function() m.Confirm() end, "merchant_buy"))
+    confirm:SetScript("OnClick", safe(function() confirmPanel() end, "merchant_buy"))
     box:EnableMouseWheel(true)
     box:SetScript("OnMouseWheel", safe(function(_, delta) if panel and not panel.confirmOnly then step(delta > 0 and 1 or -1) end end, "merchant_quantity"))
     tabs.buy:SetScript("OnClick", safe(function() state.tab = "buy"; closePanel(); scroll:SetVerticalScroll(0); layoutAll() end, "merchant_tab"))
@@ -239,12 +275,21 @@ function View.New(parent, options)
         y = y + 10 * s
         -- Abas
         local counts = Presentation.Counts(merchant, state)
+        -- Abas medidas pelo texto: nunca cortadas; se não couberem lado a lado, ficam uma abaixo da outra.
         local tabHeight = math.ceil(t.note * 1.9 + 6 * s)
-        local tabWidth = math.floor(inner / 2)
-        styleButton(tabs.buy, addon.Text.merchantBuy .. "  " .. counts.buy, state.tab == "buy", "Cinzel-Regular", t.note, tabWidth, tabHeight)
-        styleButton(tabs.buyback, addon.Text.merchantBuyback .. "  " .. counts.buyback, state.tab == "buyback", "Cinzel-Regular", t.note, tabWidth, tabHeight)
+        local buyCaption = addon.Text.merchantBuy .. "  " .. counts.buy
+        local backCaption = addon.Text.merchantBuyback .. "  " .. counts.buyback
+        local buyWidth = math.ceil(options.Width(buyCaption, "Cinzel-Regular", t.note) + c.em * 1.4)
+        local backWidth = math.ceil(options.Width(backCaption, "Cinzel-Regular", t.note) + c.em * 1.4)
+        local stacked = buyWidth + backWidth + 4 * s > inner
+        styleButton(tabs.buy, buyCaption, state.tab == "buy", "Cinzel-Regular", t.note, math.min(inner, buyWidth), tabHeight)
+        styleButton(tabs.buyback, backCaption, state.tab == "buyback", "Cinzel-Regular", t.note, math.min(inner, backWidth), tabHeight)
         tabs.buy:ClearAllPoints(); tabs.buy:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y)
-        tabs.buyback:ClearAllPoints(); tabs.buyback:SetPoint("TOPLEFT", root, "TOPLEFT", left + tabWidth, -y)
+        tabs.buyback:ClearAllPoints()
+        if stacked then
+            y = y + tabHeight + 2 * s
+            tabs.buyback:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y)
+        else tabs.buyback:SetPoint("TOPLEFT", root, "TOPLEFT", left + buyWidth + 4 * s, -y) end
         y = y + tabHeight + 8 * s
         -- Busca e filtros
         local fieldHeight = math.ceil(t.body * 1.7 + 4 * s)
@@ -268,7 +313,11 @@ function View.New(parent, options)
             usable.box:SetAlpha(.6)
             font(usable.label, "EBGaramond-Regular", t.note, INK); usable.label:SetText(addon.Text.merchantUsable)
             usable.label:ClearAllPoints(); usable.label:SetPoint("LEFT", usable, "LEFT", boxSize + 6 * s, 0)
-            usable.label:SetSize(inner - searchWidth - 18 * s - boxSize, fieldHeight); usable.label:SetJustifyH("LEFT")
+            usable.label:SetJustifyH("LEFT"); usable.label:SetWordWrap(true)
+            local labelWidth = inner - searchWidth - 18 * s - boxSize
+            usable.label:SetSize(labelWidth, fieldHeight)
+            local labelHeight = measure(usable.label, addon.Text.merchantUsable, "EBGaramond-Regular", t.note, labelWidth)
+            if labelHeight > fieldHeight then fieldHeight = math.ceil(labelHeight); usable:SetHeight(fieldHeight); usable.label:SetHeight(fieldHeight) end
             usable.fill:SetAlpha(0); usable.line:SetAlpha(0)
         else usable:Hide() end
         y = y + fieldHeight + 8 * s
@@ -315,8 +364,14 @@ function View.New(parent, options)
             if info.guild and info.cost > 0 then
                 local guildWidth = math.min(inner * .5, math.ceil(options.Width(addon.Text.merchantRepairGuild, "EBGaramond-Regular", t.note) + 18 * s))
                 chipButton(guild, addon.Text.merchantRepairGuild, false, buttonHeight); guild:SetWidth(guildWidth)
-                guild:ClearAllPoints(); guild:SetPoint("TOPRIGHT", repair, "BOTTOMRIGHT", 0, -4 * s)
-                repairHeight = repairHeight + 4 * s + buttonHeight
+                guild:ClearAllPoints()
+                -- Lado a lado quando os dois cabem à direita da bolsa de moedas; senão, um abaixo do outro.
+                if repairWidth + guildWidth + 6 * s <= inner * .55 then
+                    guild:SetPoint("TOPRIGHT", repair, "TOPLEFT", -6 * s, 0)
+                else
+                    guild:SetPoint("TOPRIGHT", repair, "BOTTOMRIGHT", 0, -4 * s)
+                    repairHeight = repairHeight + 4 * s + buttonHeight
+                end
             else guild:Hide() end
         else durability:SetText(""); durability:Hide(); repair:Hide(); guild:Hide() end
         footerY = footerY + math.max(purseHeight, repairHeight) + 8 * s
@@ -349,7 +404,7 @@ function View.New(parent, options)
         for index, entry in ipairs(list) do
             local b = row(index); b.row = entry; b:Show(); b:SetAlpha(entry.soldOut and .55 or 1)
             local priceText = price(withIcons(entry.item, entry.cost))
-            local priceWidth = math.min(inner * .42, math.ceil(options.Width(priceText, "EBGaramond-Regular", t.body) + 6 * s))
+            local priceWidth = math.min(inner * .5, math.ceil(options.Width(priceText, "EBGaramond-Regular", t.body) + 6 * s))
             local textLeft = iconSize + 10 * s
             local textWidth = math.max(40 * s, inner - textLeft - priceWidth - 10 * s)
             b.icon:ClearAllPoints(); b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -4 * s); b.icon:SetSize(iconSize, iconSize)
@@ -368,8 +423,8 @@ function View.New(parent, options)
             else b.sub:SetText(""); b.sub:Hide() end
             font(b.price, "EBGaramond-Regular", t.body, entry.affordable and INK or RED)
             b.price:ClearAllPoints(); b.price:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, -3 * s)
+            b.price:SetWordWrap(true)
             local priceHeight = measure(b.price, priceText, "EBGaramond-Regular", t.body, priceWidth)
-            b.price:SetWordWrap(false)
             local height = math.ceil(math.max(iconSize + 8 * s, nameHeight + subHeight + 8 * s, priceHeight + 6 * s))
             b:ClearAllPoints(); b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -ry); b:SetSize(inner, height)
             b.light:SetAlpha(0)
@@ -441,21 +496,54 @@ function View.New(parent, options)
             box:SetSize(width - 32 * s, by); boxRule:SetHeight(math.max(1, 2 * s))
         else box:Hide() end
     end
+    local function layoutDock(s, seal)
+        local d = layout.dock
+        dock:ClearAllPoints(); dock:SetPoint("TOPLEFT", parent, "TOPLEFT", d.left, -d.top); dock:SetSize(d.width, d.height)
+        shadeLeft:ClearAllPoints(); shadeLeft:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0); shadeLeft:SetSize(24 * s, d.height)
+        shadeRight:ClearAllPoints(); shadeRight:SetPoint("TOPRIGHT", dock, "TOPRIGHT", 0, 0); shadeRight:SetSize(24 * s, d.height)
+        root:ClearAllPoints(); root:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0); root:SetSize(d.column, d.height)
+        -- Divisória: dois filetes na cor do selo e um losango no centro.
+        local r, g, b = rgb(seal)
+        local center = d.column + d.divider / 2
+        local gapLine = math.max(2, math.floor(d.divider * .25))
+        for index, line in ipairs({ divider.line1, divider.line2 }) do
+            line:SetColorTexture(r, g, b, .55); line:ClearAllPoints()
+            line:SetPoint("TOP", dock, "TOPLEFT", center + (index == 1 and -gapLine or gapLine), -2.4 * d.em)
+            line:SetSize(math.max(1, s), d.height - 4.4 * d.em)
+        end
+        local diamond = math.ceil(d.divider * .6)
+        divider.diamond:SetColorTexture(r, g, b, .75); divider.diamond:ClearAllPoints()
+        divider.diamond:SetPoint("CENTER", dock, "TOPLEFT", center, -d.height / 2); divider.diamond:SetSize(diamond, diamond)
+        divider.center:ClearAllPoints(); divider.center:SetPoint("CENTER", divider.diamond, "CENTER", 0, 0)
+        divider.center:SetSize(math.max(1, diamond - 3 * s), math.max(1, diamond - 3 * s))
+        for index, wood in ipairs(rods) do
+            wood:SetSize(d.width + 20 * s, 19 * s); wood:ClearAllPoints()
+            if index == 1 then wood:SetPoint("TOPLEFT", dock, "TOPLEFT", -10 * s, 8 * s)
+            else wood:SetPoint("BOTTOMLEFT", dock, "BOTTOMLEFT", -10 * s, -8 * s) end
+            wood.highlight:SetHeight(3 * s); wood.bottom:SetHeight(3 * s)
+            for side, cap in ipairs(wood.caps) do
+                cap[1]:ClearAllPoints(); cap[1]:SetPoint(side == 1 and "LEFT" or "RIGHT", wood, side == 1 and "LEFT" or "RIGHT", 0, 0)
+                cap[1]:SetSize(25 * s, 25 * s)
+                cap[2]:ClearAllPoints(); cap[2]:SetPoint("CENTER", cap[1], "CENTER", 0, 0); cap[2]:SetSize(19 * s, 19 * s)
+                cap[3]:ClearAllPoints(); cap[3]:SetPoint("TOPLEFT", cap[2], "TOPLEFT", 3 * s, -2 * s); cap[3]:SetSize(8 * s, 5 * s)
+            end
+        end
+    end
     function layoutAll()
         if not active or not merchant then return end
         local s, u = layout.scale, t.unit
-        local width = layout.paperWidth
-        local inner = width - 64 * s
-        local left = 32 * s
+        local d = layout.dock
+        local em = d.em
+        local width = d.column
+        local left = math.floor(2 * em)
+        local inner = width - left - math.floor(1.6 * em)
         local seal = SEAL[model.theme.key] or SEAL.neutral
-        root:ClearAllPoints(); root:SetPoint("TOPLEFT", parent, "TOPLEFT", layout.paperLeft, -layout.paperTop)
-        root:SetSize(width, layout.paperHeight)
-        for index, rod in ipairs(rods) do
-            rod:ClearAllPoints(); rod:SetPoint(index == 1 and "TOPLEFT" or "BOTTOMLEFT", root, index == 1 and "TOPLEFT" or "BOTTOMLEFT", -8 * s, index == 1 and 6 * s or -6 * s)
-            rod:SetSize(width + 16 * s, 12 * s)
-        end
-        local c = { s = s, u = u, width = width, inner = inner, left = left, seal = seal }
+        layoutDock(s, seal)
+        local c = { s = s, u = u, em = em, width = width, inner = inner, left = left, seal = seal }
         layoutHead(c); layoutFooter(c); layoutRows(c); layoutPanel(c)
+        bag.Place({ bag = model.bag, typography = t, scale = s, width = d.column, height = d.height, x = d.column + d.divider,
+            seal = seal, accent = model.theme.accent, mode = "merchant" })
+        model.junkOpen = bag.IsPanelOpen()
     end
 
     function m.Place(input, newLayout)
@@ -464,26 +552,33 @@ function View.New(parent, options)
         local key = merchant and merchant.npc and (merchant.npc.guid or merchant.npc.name) or "merchant"
         if key ~= merchantKey or not state then
             merchantKey = key; state = Presentation.NewState(); panel = nil; notice = nil
-            search:SetText(""); scroll:SetVerticalScroll(0)
+            search:SetText(""); scroll:SetVerticalScroll(0); bag.Reset()
         end
         model.quantityOpen = panel ~= nil
-        active = true; root:Show(); root:SetAlpha(1)
+        active = true; dock:Show(); dock:SetAlpha(1)
         layoutAll()
     end
     function m.Escape()
         if search:HasFocus() then search:ClearFocus(); return true end
+        if bag.Escape() then return true end
         return closePanel()
     end
-    function m.IsPanelOpen() return panel ~= nil end
+    function m.Confirm()
+        if bag.IsPanelOpen() then return bag.Confirm() end
+        return confirmPanel()
+    end
+    function m.IsPanelOpen() return panel ~= nil or bag.IsPanelOpen() end
     function m.Recorded(kind, payload)
         notice = Presentation.Recorded(kind, payload)
+        -- Venda confirmada: o item aparece na aba Recompra, como no mockup aprovado.
+        if kind == addon.Merchant.SALE and state and not panel then state.tab = "buyback"; scroll:SetVerticalScroll(0) end
         if active and notice then layoutAll() end
     end
     function m.Hide()
-        active = false; panel = nil; box:Hide()
+        active = false; panel = nil; box:Hide(); bag.Hide()
         if search:HasFocus() then search:ClearFocus() end
         for _, b in ipairs(rows) do actions.HideTooltip(b) end
-        root:Hide()
+        dock:Hide()
     end
     function m.Reset() merchantKey = nil; state = nil end
     return m

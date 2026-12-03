@@ -393,6 +393,8 @@ local function renderer(n,asynchronous)
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
         function f:SetAlpha(value) self.alpha=value end
         function f:SetScale(value) self.scale=value end
+        function f:SetID(value) assert(type(value)=="number"); self.id=value end
+        function f:GetID() return self.id or 0 end
         function f:IsShown() return self.shown end
         function f:SetFrameStrata(value) self.strata=value end
         function f:GetFrameLevel() return self.level or (self.parent and self.parent:GetFrameLevel()+1) or 0 end
@@ -533,7 +535,8 @@ local function renderer(n,asynchronous)
             if state.glyphWidths and state.glyphWidths[text] and f.font and f.font:find("Cinzel-Bold",1,true) then
                 return state.glyphWidths[text]*(f.size or 16)
             end
-            local _,characters=(text or ""):gsub("[^\128-\191]","")
+            -- Ícone embutido (|T...|t) ocupa um glifo da linha, como no cliente.
+            local _,characters=(text or ""):gsub("|T.-|t","M"):gsub("[^\128-\191]","")
             local ratio=f.font and f.font:find("Cinzel",1,true) and .58 or .45
             return characters*(f.size or 16)*ratio*(f.metricFactor or 1)
         end

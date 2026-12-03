@@ -2,7 +2,7 @@
 ## Title: NerdWow
 ## Notes: Diário de eventos do personagem para o Nerd-Wow.
 ## Author: Greg
-## Version: 0.12.0
+## Version: 0.13.0
 ## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics
 ## AddonCompartmentFunc: NerdWow_OnAddonCompartmentClick
 ## X-NerdWow-Assets: Fonts\Cinzel-Regular.ttf, Fonts\Cinzel-Bold.ttf, Fonts\EBGaramond-Regular.ttf, Fonts\EBGaramond-Italic.ttf, Fonts\OFL-Cinzel.txt, Fonts\OFL-EBGaramond.txt, Fonts\SOURCES.txt
@@ -17,6 +17,7 @@ Dialogue\GossipCapture.lua
 Commerce\Merchant.lua
 Commerce\MerchantSession.lua
 Commerce\MerchantCapture.lua
+Inventory\Bag.lua
 Journal\Schema.lua
 Journal\Journal.lua
 Diagnostics\Diagnostics.lua
@@ -46,6 +47,7 @@ Integration\Wow.lua
 Integration\Dialogue.lua
 Integration\Quests.lua
 Integration\Gossip.lua
+Integration\Bag.lua
 Integration\Merchant.lua
 Integration\Minimap.lua
 Integration\Conversation.lua
@@ -53,6 +55,7 @@ Integration\Cinematic.lua
 Integration\ThemeArt.lua
 Integration\QuestPresentation.lua
 Integration\QuestView.lua
+Integration\BagView.lua
 Integration\MerchantView.lua
 Integration\ConversationView.lua
 Integration\ConfigurationView.lua

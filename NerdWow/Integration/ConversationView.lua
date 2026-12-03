@@ -192,7 +192,8 @@ local function place()
     local viewport=dimensions()
     local width,height=viewport.viewportWidth,viewport.viewportHeight
     local paperKind=model.kind=="quest" or model.kind=="merchant"
-    local layoutFor=paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
+    local layoutFor=model.kind=="merchant" and addon.MerchantPresentation.Layout
+        or paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
     local t=addon.FontAPI.Scale(model.textSize)
     layout=layoutFor(width,height,nil,t)
     if not layout then return false end
@@ -222,9 +223,12 @@ local function place()
     local zoneGroup=zoneWidth+(subzoneText~="" and subzoneWidth+12*s or 0)
     zone:ClearAllPoints(); zone:SetPoint("TOPLEFT",root,"TOPLEFT",(width-zoneGroup)/2,-6*s)
     subzone:ClearAllPoints(); subzone:SetPoint("TOPLEFT",zone,"TOPRIGHT",12*s,-3*s)
-    hint:ClearAllPoints(); hint:SetPoint("TOPRIGHT",root,"TOPRIGHT",-48*s,-layout.top+17*s)
-    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,width*.65)
-    hint:ClearAllPoints(); hint:SetPoint("TOPRIGHT",root,"TOPRIGHT",-48*s,-layout.top+hintHeight+4*s)
+    -- Comércio: atalhos no canto superior esquerdo, longe do pergaminho.
+    local hintPoint,hintX=layout.hintLeft and "TOPLEFT" or "TOPRIGHT",layout.hintLeft and 48*s or -48*s
+    hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+17*s)
+    local hintWidth=layout.hintLeft and math.max(1,(layout.dock and layout.dock.left or width)-96*s) or width*.65
+    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,hintWidth)
+    hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
     font(exit.label,"Cinzel-Regular",t.heading); color(exit.label,model.theme.muted)
     exit:SetSize(28*s,28*s); exit:ClearAllPoints(); exit:SetPoint("TOPRIGHT",root,"TOPRIGHT",-14*s,-6*s)
@@ -465,8 +469,8 @@ function View.New(newCallbacks)
                     Callbacks=function() return callbacks end,HintChanged=function() keyHint() end})
             end
         elseif merchantPaper then merchantPaper.Hide() end
-        -- Comércio: abaixo das bolsas, barras e diálogos do jogo, que continuam clicáveis para vender.
-        root:SetFrameStrata(input.kind=="merchant" and "LOW" or "DIALOG")
+        -- Comércio usa a mesma camada das conversas: a bolsa própria substitui as bolsas da Blizzard (Bolsa.md).
+        root:SetFrameStrata("DIALOG")
         local viewport=dimensions()
         local initial=addon.Conversation.Layout(viewport.viewportWidth,viewport.viewportHeight)
         if not initial then

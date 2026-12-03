@@ -1,0 +1,162 @@
+local _, addon = ...
+-- Única leitura das APIs de bolsa (12.1.5) e das ações oficiais de bolsa.
+-- Toda leitura passa pela barreira de valores secretos; API ausente devolve nil, sem erro de Lua.
+local API = {}
+addon.BagAPI = API
+local BACKPACK_ICON = "Interface\\Buttons\\Button-Backpack-Up"
+local TEMPLATE = "ContainerFrameItemButtonTemplate"
+local function global(name) return rawget(_G, name) end
+local function reader() return addon.DialogueAPI.Reader() end
+local function namespace(name, field)
+    local space = global(name)
+    return type(space) == "table" and space[field] or nil
+end
+local function enum(group, field, fallback)
+    local space = global("Enum")
+    local values = type(space) == "table" and space[group]
+    local value = type(values) == "table" and values[field]
+    return type(value) == "number" and value or fallback
+end
+
+function API.Available()
+    return type(namespace("C_Container", "GetContainerNumSlots")) == "function"
+        and type(namespace("C_Container", "GetContainerItemInfo")) == "function"
+end
+
+-- Bolsas na ordem do jogo: mochila, quatro bolsas e a sacola de suprimentos.
+function API.BagIDs()
+    local constants = global("Constants")
+    local inventory = type(constants) == "table" and constants.InventoryConstants
+    local count = type(inventory) == "table" and type(inventory.NumBagSlots) == "number" and inventory.NumBagSlots or 4
+    local ids = {}
+    local first = enum("BagIndex", "Backpack", 0)
+    for id = first, first + count do ids[#ids + 1] = id end
+    ids[#ids + 1] = enum("BagIndex", "ReagentBag", addon.Bag.REAGENT)
+    return ids
+end
+
+local function bagIcon(r, id)
+    if id == enum("BagIndex", "Backpack", 0) then return BACKPACK_ICON end
+    local toInventory, texture = namespace("C_Container", "ContainerIDToInventoryID"), global("GetInventoryItemTexture")
+    if type(toInventory) ~= "function" or type(texture) ~= "function" then return nil end
+    local slot = r.Number(r.Call(toInventory, id), 1)
+    return slot and r.Plain(r.Call(texture, "player", slot)) or nil
+end
+local function excludesJunk(r, id)
+    if id == enum("BagIndex", "Backpack", 0) then
+        return r.Boolean(r.Call(namespace("C_Container", "GetBackpackSellJunkDisabled"))) == true
+    end
+    local flag = enum("BagSlotFlags", "ExcludeJunkSell", 64)
+    return r.Boolean(r.Call(namespace("C_Container", "GetBagSlotFlag"), id, flag)) == true
+end
+local function itemDetails(r, entry, link)
+    local instant = namespace("C_Item", "GetItemInfoInstant")
+    if type(instant) == "function" then
+        local _, _, _, _, _, classID = r.Call(instant, entry.itemID)
+        entry.classID = r.Number(classID, 0)
+    end
+    local info = namespace("C_Item", "GetItemInfo")
+    if link and type(info) == "function" then
+        -- O preço de venda é o 11º retorno; r.Call devolve só os oito primeiros.
+        entry.sellPrice = r.Number((r.Call(function() return (select(11, info(link))) end)), 0)
+    end
+    local level = namespace("C_Item", "GetDetailedItemLevelInfo")
+    if link and addon.Bag.EQUIPMENT[entry.classID or -1] and type(level) == "function" then
+        entry.level = r.Number((r.Call(level, link)), 1)
+    end
+end
+
+-- Um espaço: leitura usada pela bolsa e pela captura da venda (o item ainda está na bolsa no gancho).
+function API.ReadSlot(bag, slot, r)
+    r = r or reader()
+    local info = r.Table(r.Call(namespace("C_Container", "GetContainerItemInfo"), bag, slot))
+    if not info then return nil end
+    local entry = { itemID = r.Number(info.itemID, 1), name = r.String(info.itemName), icon = r.Plain(info.iconFileID),
+        count = r.Number(info.stackCount, 1), quality = r.Number(info.quality, 0, 8), link = r.String(info.hyperlink),
+        noValue = r.Boolean(info.hasNoValue) == true, locked = r.Boolean(info.isLocked) == true }
+    if not entry.itemID then return nil end
+    if not entry.name and entry.link then entry.name = entry.link:match("%[(.-)%]") end
+    itemDetails(r, entry, entry.link)
+    local isNew = namespace("C_NewItems", "IsNewItem")
+    entry.isNew = type(isNew) == "function" and r.Boolean(r.Call(isNew, bag, slot)) == true
+    return entry
+end
+
+-- Leitura completa das bolsas equipadas; nil quando a API falta.
+function API.Read()
+    if not API.Available() then return nil, "api_unavailable" end
+    local r = reader()
+    local raw = { bags = {}, currencies = {}, money = r.Number(r.Call(global("GetMoney")), 0) }
+    raw.owner = r.String(r.Call(global("UnitName"), "player"))
+    local numSlots, numFree, bagName = namespace("C_Container", "GetContainerNumSlots"),
+        namespace("C_Container", "GetContainerNumFreeSlots"), namespace("C_Container", "GetBagName")
+    for _, id in ipairs(API.BagIDs()) do
+        local size = r.Number(r.Call(numSlots, id), 0)
+        if size and size > 0 then
+            local bag = { id = id, size = math.min(size, addon.Bag.MAX_SLOTS), slots = {},
+                name = r.String(r.Call(bagName, id)), icon = bagIcon(r, id), excludeJunk = excludesJunk(r, id),
+                free = r.Number((r.Call(numFree, id)), 0) }
+            for slot = 1, bag.size do bag.slots[slot] = API.ReadSlot(id, slot, r) end
+            raw.bags[#raw.bags + 1] = bag
+        end
+    end
+    local currency = namespace("C_CurrencyInfo", "GetBackpackCurrencyInfo")
+    for index = 1, 3 do
+        local info = type(currency) == "function" and r.Table(r.Call(currency, index))
+        if not info then break end
+        raw.currencies[#raw.currencies + 1] = { name = r.String(info.name), icon = r.Plain(info.iconFileID),
+            quantity = r.Number(info.quantity, 0) }
+    end
+    raw.junkCount = API.JunkCount(r)
+    raw.junkEnabled = API.JunkEnabled(r)
+    return raw, r.Issue()
+end
+
+function API.JunkCount(r)
+    r = r or reader()
+    local fn = namespace("C_MerchantFrame", "GetNumJunkItems")
+    if type(fn) ~= "function" then return nil end
+    return r.Number(r.Call(fn), 0)
+end
+function API.JunkEnabled(r)
+    r = r or reader()
+    local fn = namespace("C_MerchantFrame", "IsSellAllJunkEnabled")
+    if type(fn) ~= "function" then return false end
+    return r.Boolean(r.Call(fn)) == true
+end
+function API.InCombat()
+    local fn = global("InCombatLockdown")
+    if type(fn) ~= "function" then return true end
+    local r = reader()
+    return r.Plain(r.Call(fn)) ~= false
+end
+
+local function invoke(space, name, ...)
+    local fn = namespace(space, name)
+    if type(fn) ~= "function" then error("interaction_unavailable") end
+    fn(...)
+end
+-- Mesmas funções dos botões da Blizzard: organizar e vender todo o lixo.
+function API.Sort()
+    if API.InCombat() then return false end
+    invoke("C_Container", "SortBags")
+    return true
+end
+function API.SellJunk() invoke("C_MerchantFrame", "SellAllJunkItems") end
+
+-- Botão de item com o template nativo das bolsas. O pai é um suporte com SetID(bagID);
+-- o botão recebe SetID(slot). Nenhum campo Lua é gravado no botão (ver Bolsa.md).
+function API.CreateItemButton(holder)
+    if API.InCombat() then return nil end
+    return CreateFrame("ItemButton", nil, holder, TEMPLATE)
+end
+
+function API.ShowBagTooltip(owner, caption)
+    local tip = global("GameTooltip")
+    if not tip then return end
+    tip:SetOwner(owner, "ANCHOR_TOP"); tip:SetText(caption, 1, 1, 1); tip:Show()
+end
+function API.HideTooltip(owner)
+    local tip = global("GameTooltip")
+    if tip and tip:IsOwned(owner) then tip:Hide() end
+end

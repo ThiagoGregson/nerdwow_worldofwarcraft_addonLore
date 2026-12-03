@@ -18,6 +18,21 @@ local function raw()
         canRepair=true,repairCost=31240,guildRepair=true,durability=.64}
 end
 local function model(n) return assert((n or core()).Merchant.Snapshot(raw())) end
+-- Bolsas: mochila de 16, uma bolsa de 12 e a sacola de suprimentos de 8; lixo, equipamento, item novo e pilhas.
+local function bagRaw(junkStacks)
+    local backpack={}
+    backpack[1]={itemID=4540,name="Pão Rústico",icon=133964,count=12,quality=1,sellPrice=1,classID=0}
+    backpack[2]={itemID=12345,name="Elmo de Placas Ávido",icon=133071,count=1,quality=3,level=642,classID=4,sellPrice=4000,isNew=true}
+    backpack[3]={itemID=3300,name="Pata de Coelho",icon=133707,count=3,quality=0,sellPrice=35,classID=15}
+    backpack[5]={itemID=2589,name="Linho",icon=132889,count=20,quality=1,sellPrice=13,classID=7}
+    backpack[6]={itemID=6948,name="Pedra de Regresso",icon=134414,count=1,quality=1,noValue=true,classID=15}
+    for index=1,(junkStacks or 0) do backpack[6+index]={itemID=5000+index,name="Bugiganga Quebrada "..index,count=1,quality=0,sellPrice=7,classID=15} end
+    local bag={}; bag[2]={itemID=3300,name="Pata de Coelho",icon=133707,count=2,quality=0,sellPrice=35,classID=15}
+    return {owner="Gregson",money=1523780,junkEnabled=true,
+        currencies={{name="Selo Comercial",icon=4696085,quantity=3}},
+        bags={{id=0,size=math.max(16,6+(junkStacks or 0)),slots=backpack},{id=1,size=12,name="Bolsa de Selvatrama",slots=bag},
+            {id=5,size=8,name="Sacola de Suprimentos",slots={[1]={itemID=2901,name="Minério",count=40,quality=1,sellPrice=5,classID=7}}}}}
+end
 local function textModule(n) if not n.Text then t.loadModule("Locales/ptBR.lua",n,{}) end; return n end
 
 test("comércio normaliza leitura custo por lote limites e confirmação",function()
@@ -93,8 +108,27 @@ test("livro de transações confirma só com evidência e descarta sem evidênci
     assert(s.Expect(tx(80,2901,1),{money=990,counts={["item:2901"]=0}},10))
     local _,expired=s.Observe({money=990,counts={["item:2901"]=0}},19); equal(#expired,0)
     confirmed,expired=s.Observe({money=990,counts={["item:2901"]=0}},20.5); equal(#confirmed,0); equal(#expired,1); equal(s.Pending(),0)
-    for index=1,17 do assert(s.Expect(tx(index),{money=5000},30)) end
-    equal(s.Pending(),16); equal(s.Expect(tx(1),{},nil),false)
+    local limit=n.MerchantSession.PENDING_LIMIT; equal(limit,128)
+    for index=1,limit+1 do assert(s.Expect(tx(index),{money=5000},30)) end
+    equal(s.Pending(),limit); equal(s.Expect(tx(1),{},nil),false)
+    s=n.MerchantSession.New()
+    -- Venda: exige a queda do item e a entrada do valor; o uso de um item (sem dinheiro) não confirma.
+    local function sale(id,quantity,income,seconds)
+        return {kind="MERCHANT_SALE",payload={},income=income,seconds=seconds,watches={{kind="item",id=id,delta=-quantity}}}
+    end
+    assert(s.Expect(sale(2589,4,52),{money=1000,counts={["item:2589"]=4}},0))
+    equal(#s.Observe({money=1000,counts={["item:2589"]=0}},1),0,"item sumiu sem dinheiro: não é venda")
+    equal(#s.Observe({money=1052,counts={["item:2589"]=4}},1),0,"dinheiro sem a queda do item")
+    equal(#s.Observe({money=1052,counts={["item:2589"]=0}},2),1)
+    -- Compra pendente depois de uma venda ainda é confirmada pelo dinheiro.
+    assert(s.Expect(sale(3300,3,105,30),{money=1052,counts={["item:3300"]=3}},3))
+    assert(s.Expect(tx(50),{money=1052},3))
+    local done=s.Observe({money=1107,counts={["item:3300"]=0}},4); equal(#done,1); equal(done[1].kind,"MERCHANT_SALE")
+    equal(#s.Observe({money=1107},5),1,"a compra usa a base corrigida pela venda"); equal(s.Pending(),0)
+    -- Lixo vence em 30 s; venda comum em 10 s.
+    assert(s.Expect(sale(3300,1,10,30),{money=0,counts={["item:3300"]=1}},40))
+    local _,late=s.Observe({money=0,counts={["item:3300"]=1}},55); equal(#late,0)
+    _,late=s.Observe({money=0,counts={["item:3300"]=1}},71); equal(#late,1)
     s.Open({kind="merchant"}); equal(s.GetCurrent().kind,"merchant"); s.Close(); equal(s.GetCurrent(),nil)
     s.Update({kind="merchant"}); equal(s.GetCurrent(),nil)
 end)
@@ -174,6 +208,36 @@ local function events(c,kind)
     return result
 end
 
+-- Vendas pelas bolsas (C_Container.UseContainerItem) e "Vender lixo" (C_MerchantFrame.SellAllJunkItems).
+local function bagClient()
+    local c,m,env=merchantClient()
+    local link=function(itemID,name) return "|cff9d9d9d|Hitem:"..itemID.."::|h["..name.."]|h|r" end
+    m.bags={[0]={[3]={itemID=3300,name="Pata de Coelho",count=3,quality=0,price=35},
+        [5]={itemID=2589,name="Linho",count=20,quality=1,price=13},
+        [6]={itemID=6948,name="Pedra de Regresso",count=1,quality=1,price=0,noValue=true}},
+        [1]={[2]={itemID=3300,name="Pata de Coelho",count=2,quality=0,price=35}}}
+    m.counts[3300]=5; m.counts[2589]=20; m.counts[6948]=1
+    local prices={}
+    for _,slots in pairs(m.bags) do for _,item in pairs(slots) do prices[item.itemID]=item.price end end
+    env.C_Container={GetContainerNumSlots=function(bag) return bag==0 and 16 or bag==1 and 12 or 0 end,
+        GetContainerNumFreeSlots=function() return 0 end,GetBagName=function() return nil end,
+        GetContainerItemInfo=function(bag,slot)
+            local item=m.bags[bag] and m.bags[bag][slot]
+            return item and {itemID=item.itemID,itemName=item.name,iconFileID=1,stackCount=item.count,quality=item.quality,
+                hyperlink=link(item.itemID,item.name),hasNoValue=item.noValue==true,isLocked=false}
+        end,
+        UseContainerItem=function(bag,slot) m.calls[#m.calls+1]={"use",bag,slot} end}
+    env.C_Item.GetItemInfo=function(value)
+        local key=tonumber(tostring(value):match("item:(%d+)")); return "n","l",0,1,1,"t","s",1,"",1,prices[key]
+    end
+    env.C_MerchantFrame.SellAllJunkItems=function() m.calls[#m.calls+1]={"junk"} end
+    env.C_MerchantFrame.GetNumJunkItems=function() return 2 end
+    env.C_MerchantFrame.IsSellAllJunkEnabled=function() return true end
+    c.npc={name=NPC.name,guid=NPC.guid,faction="Alliance"}
+    c.fire("MERCHANT_SHOW"); c.flush()
+    return c,m,env
+end
+
 test("compra recompra e reparo confirmados pelo jogo entram no diário e sobrevivem ao reload",function()
     local c,m,env=merchantClient()
     c.npc={name=NPC.name,guid=NPC.guid,faction="Alliance"}
@@ -217,12 +281,59 @@ test("compra sem comerciante aberto ou com API ausente não gera erro nem regist
     assert(t.serialize(c.diagnostics()):find("api_unavailable",1,true))
 end)
 
+test("venda pelas bolsas e Vender lixo confirmados pelo jogo entram no diário com o método",function()
+    local c,m,env=bagClient()
+    -- Botão direito com o vendedor aberto: o item sai da bolsa e o dinheiro entra.
+    env.C_Container.UseContainerItem(0,5); equal(m.calls[#m.calls][1],"use")
+    equal(#events(c,"MERCHANT_SALE"),0,"nada antes da evidência")
+    m.bags[0][5]=nil; m.counts[2589]=0; m.money=m.money+260; c.fire("PLAYER_MONEY"); c.fire("BAG_UPDATE_DELAYED"); c.flush()
+    local sold=events(c,"MERCHANT_SALE"); equal(#sold,1)
+    local payload=sold[1].payload
+    equal(payload.item.itemID,2589); equal(payload.item.name,"Linho"); equal(payload.quantity,20); equal(payload.value.money,260)
+    equal(payload.method,"item"); equal(payload.npc.creatureID,1257); equal(payload.location.zone,"Ventobravo")
+    -- Item sem valor de venda: nenhuma transação esperada.
+    env.C_Container.UseContainerItem(0,6); m.now=m.now+11; c.flush()
+    equal(#events(c,"MERCHANT_SALE"),1); equal(t.serialize(c.diagnostics()):find("MERCHANT_SALE",1,true),nil)
+    -- Uso sem dinheiro (item usado, não vendido): expira sem registro.
+    env.C_Container.UseContainerItem(0,3); m.now=m.now+11; c.flush()
+    equal(#events(c,"MERCHANT_SALE"),1,"sem venda, sem registro")
+    -- Vender lixo: uma venda por item, somando as pilhas das bolsas.
+    env.C_MerchantFrame.SellAllJunkItems(); equal(m.calls[#m.calls][1],"junk")
+    m.bags[0][3]=nil; m.bags[1][2]=nil; m.counts[3300]=0; m.money=m.money+175
+    c.fire("PLAYER_MONEY"); c.fire("BAG_UPDATE_DELAYED"); c.flush()
+    sold=events(c,"MERCHANT_SALE"); equal(#sold,2)
+    equal(sold[2].payload.method,"junk"); equal(sold[2].payload.quantity,5); equal(sold[2].payload.value.money,175)
+    -- Fora do vendedor o botão direito usa o item: nenhuma venda esperada.
+    c.fire("MERCHANT_CLOSED"); c.flush()
+    m.bags[0][5]={itemID=2589,name="Linho",count=4,quality=1,price=13}; m.counts[2589]=4
+    env.C_Container.UseContainerItem(0,5); m.bags[0][5]=nil; m.counts[2589]=0; m.money=m.money+52
+    c.fire("PLAYER_MONEY"); c.fire("BAG_UPDATE_DELAYED"); c.flush()
+    equal(#events(c,"MERCHANT_SALE"),2)
+    assert(t.roundtrip(c.saved())); assert(core().Schema.ValidateRoot(t.roundtrip(c.saved())))
+end)
+
 -- Janela no renderer: pergaminho, filtros, quantidade, Esc e escala -------------------------------
-local function shop(percent)
+local function shop(percent,junkStacks)
     local n=core(); local p=t.surfaces.platform(n); local r=t.surfaces.renderer(n)
+    t.loadModule("Integration/BagView.lua",n,r.env)
     t.loadModule("Integration/MerchantView.lua",n,r.env)
     p.env.MerchantFrame=p.root
-    local s={n=n,p=p,r=r,calls={},reports=0,shift=false,model=n.Merchant.Snapshot(raw()),alpha=p.root.alpha}
+    local s={n=n,p=p,r=r,calls={},reports=0,shift=false,model=n.Merchant.Snapshot(raw()),alpha=p.root.alpha,
+        bag=n.Bag.Snapshot(bagRaw(junkStacks)),created={},combat=false}
+    -- Adaptador de bolsa simulado: o botão imita as regiões do ContainerFrameItemButtonTemplate.
+    n.BagAPI={CreateItemButton=function(holder)
+            if s.combat then return nil end
+            local b=r.env.CreateFrame("ItemButton",nil,holder)
+            b.icon=b:CreateTexture(nil,"BORDER"); b.Count=b:CreateFontString(nil,"OVERLAY","GameFontNormal")
+            b.IconBorder=b:CreateTexture(nil,"OVERLAY"); b.JunkIcon=b:CreateTexture(nil,"OVERLAY")
+            b.NewItemTexture=b:CreateTexture(nil,"OVERLAY"); b.searchOverlay=b:CreateTexture(nil,"OVERLAY")
+            b.newitemglowAnim={playing=false,Play=function(self) self.playing=true end,Stop=function(self) self.playing=false end,
+                IsPlaying=function(self) return self.playing end}
+            s.created[#s.created+1]=b; return b
+        end,
+        InCombat=function() return s.combat end,Sort=function() s.calls[#s.calls+1]={"sort"} end,
+        SellJunk=function() s.calls[#s.calls+1]={"junk"} end,
+        ShowBagTooltip=function(_,caption) s.bagTip=caption end,HideTooltip=function() s.bagTip=nil end}
     p.env.CloseMerchant=function() s.calls[#s.calls+1]={"close"} end
     n.MerchantAPI={Buy=function(index,quantity) s.calls[#s.calls+1]={"buy",index,quantity} end,
         Buyback=function(index) s.calls[#s.calls+1]={"buyback",index} end,
@@ -232,7 +343,11 @@ local function shop(percent)
         ShiftDown=function() return s.shift end}
     s.c=n.ConversationController.New({GetModel=function() return s.model end,IsEnabled=function() return true end,
         GetPreferences=function() return {textSize=percent or 100} end,
-        Prepare=function(value) return n.MerchantPresentation.Build(value) end,
+        Prepare=function(value)
+            local view=n.MerchantPresentation.Build(value)
+            if view then view.bag=s.bag end
+            return view
+        end,
         View=n.ConversationView,Platform=p.api,Try=n.DiagnosticAPI.Try,
         Diagnose=function(fault,context) s.fault=fault; s.stage=context.stage end,
         Report=function() s.reports=s.reports+1 end})
@@ -257,14 +372,31 @@ local function shop(percent)
         return result
     end
     function s.open() s.c.Handle("MERCHANT_SHOW"); r.drain() end
+    function s.visible(frame)
+        while frame do if not frame.shown then return false end; frame=frame.parent end
+        return true
+    end
+    -- Loja (coluna da esquerda), bolsa (direita) e o pergaminho que as contém.
+    function s.columns()
+        local shopColumn=assert(s.region(function(text) return text:find(s.n.Text.merchantKicker,1,true)==1 end)).parent
+        local bagColumn=assert(s.region(function(text) return text==s.n.Text.bagTitle end)).parent
+        return shopColumn,bagColumn,shopColumn.parent
+    end
+    function s.slots()
+        local result={}
+        for _,b in ipairs(s.created) do if s.visible(b) then result[#result+1]=b end end
+        return result
+    end
+    function s.edit(column)
+        for _,frame in ipairs(s.r.frames) do if frame.kind=="EditBox" and frame.parent==column then return frame end end
+    end
     return s
 end
 
-test("janela de comércio fica abaixo das bolsas e compra por clique Shift Enter e Esc",function()
+test("janela de comércio fica na camada das conversas e compra por clique Shift Enter e Esc",function()
     local s=shop(); s.open(); equal(s.reports,0)
-    local root
-    for _,frame in ipairs(s.r.frames) do if frame.strata=="LOW" then root=frame end end
-    assert(root,"raiz do comércio fora da camada LOW"); equal(s.p.root.alpha,0)
+    local _,_,dock=s.columns()
+    equal(dock.parent.strata,"DIALOG","raiz do comércio na camada DIALOG, acima das bolsas da Blizzard"); equal(s.p.root.alpha,0)
     assert(s.region(function(text) return text=="Brabo Trançamar" end))
     local bread=assert(s.button("Pão Rústico")); bread.scripts.OnClick(bread)
     equal(s.calls[1][1],"buy"); equal(s.calls[1][2],1); equal(s.calls[1][3],nil)
@@ -292,9 +424,8 @@ end)
 
 test("busca filtros recompra reparo e aviso do diário na janela de comércio",function()
     local s=shop(); s.open()
-    local edit
-    for _,frame in ipairs(s.r.frames) do if frame.kind=="EditBox" then edit=frame end end
-    assert(edit); edit:SetText("PAO"); edit.scripts.OnTextChanged(edit,true)
+    local edit=assert(s.edit((s.columns())))
+    edit:SetText("PAO"); edit.scripts.OnTextChanged(edit,true)
     assert(s.button("Pão Rústico")); equal(s.button("Picareta"),nil)
     edit:SetText(""); edit.scripts.OnTextChanged(edit,true)
     local trade=assert(s.button("Comércio")); trade.scripts.OnClick(trade)
@@ -328,9 +459,9 @@ test("janela de comércio respeita a escala de 80 a 140 sem cortar a última lin
                 icon=134400,price=index*37,stack=1,available=-1,usable=true,purchasable=true,maxStack=1,classID=15} end
             s.model=s.n.Merchant.Snapshot(many); s.open(); equal(s.reports,0)
             local scroll,band,footer
+            local shopColumn=s.columns()
             for _,frame in ipairs(s.r.frames) do
-                if frame.kind=="ScrollFrame" and frame.clips and frame.shown and frame.child and frame.height and frame.parent.strata==nil
-                    and frame.parent.parent and frame.parent.parent.strata=="LOW" then scroll=frame end
+                if frame.kind=="ScrollFrame" and frame.clips and frame.shown and frame.child and frame.height and frame.parent==shopColumn then scroll=frame end
             end
             assert(scroll,"lista do comércio")
             local paper=scroll.parent
@@ -341,7 +472,7 @@ test("janela de comércio respeita a escala de 80 a 140 sem cortar a última lin
             end
             assert(band and footer); equal(band.points[1][5],footer.height)
             local listTop=-scroll.points[1][5]
-            assert(listTop+scroll.height<=paper.height-footer.height-band.height+.001,"lista invade a dica ou o rodapé")
+            assert(listTop+scroll.height<=paper.height-footer.height-band.height+.001,"lista invade a dica ou o rodapé "..percent.."% "..size[1])
             assert(scroll:GetVerticalScrollRange()>0)
             scroll.scripts.OnMouseWheel(scroll,-99999)
             local bottom=0
@@ -362,4 +493,126 @@ test("comércio desligado ou em combate devolve o vendedor da Blizzard sem erro"
         Try=s.n.DiagnosticAPI.Try,Diagnose=function() s.diagnosed=true end,Report=function() s.reports=s.reports+1 end})
     s.open(); equal(s.reports,0); equal(s.diagnosed,nil); equal(s.p.root.alpha,s.alpha)
     local combat=shop(); combat.p.combat=true; combat.open(); equal(combat.reports,0); equal(combat.p.root.alpha,combat.alpha)
+end)
+
+-- Bolsa integrada: duas colunas, template nativo, busca, realce, Organizar, Vender lixo e combate ----------
+local function slotButton(s,bag,slot)
+    for _,b in ipairs(s.created) do if b.parent.id==bag and b.id==slot and s.visible(b) then return b end end
+end
+
+test("pergaminho tem duas colunas iguais varetas e atalhos à esquerda em 16:9 e 21:9 de 80 a 140",function()
+    for _,percent in ipairs({80,100,120,140}) do
+        for _,size in ipairs({{1280,720},{1920,1080},{3440,1440}}) do
+            local s=shop(percent); s.r.parent:SetSize(size[1],size[2]); s.open(); equal(s.reports,0)
+            local where=percent.."% "..size[1].."x"..size[2]
+            local shopColumn,bagColumn,dock=s.columns()
+            equal(shopColumn.width,bagColumn.width,"colunas de mesma largura "..where)
+            assert(bagColumn.points[1][4]>shopColumn.width,"divisória entre as colunas "..where)
+            local right=dock.points[1][4]+dock.width
+            assert(right<=size[1]+.001 and right>=size[1]*.95,"pergaminho encostado à direita "..where)
+            assert(math.abs(dock.points[1][5]+size[2]*.115)<.01,"abaixo da faixa superior "..where)
+            assert(dock.width<=size[1]*.64+.001,"pergaminho cabe ao lado da fala "..where)
+            local rods=0
+            for _,frame in ipairs(s.r.frames) do
+                if frame.parent and frame.parent.parent==dock and frame.kind=="Frame" and frame.width and frame.width>dock.width and s.visible(frame) then rods=rods+1 end
+            end
+            equal(rods,2,"varetas em cima e embaixo "..where)
+            local hint=assert(s.region(function(text) return text==s.n.Text.merchantHint end))
+            equal(hint.points[1][1],"TOPLEFT","atalhos no canto superior esquerdo")
+            -- Abas, categorias e preços inteiros.
+            for _,caption in ipairs({s.n.Text.merchantBuy,s.n.Text.merchantBuyback}) do
+                local tab=assert(s.region(function(text) return text:find(caption,1,true)==1 end))
+                assert(tab.parent.width+.001>=tab:GetUnboundedStringWidth(),"aba cortada "..caption.." "..where)
+                assert(tab.parent.points[1][4]+tab.parent.width<=shopColumn.width+.001,"aba fora da coluna "..where)
+            end
+            for _,key in ipairs(s.n.MerchantPresentation.CATEGORIES) do
+                local chip=assert(s.region(function(text) return text:find(s.n.Text.merchantCategories[key],1,true)==1 end)).parent
+                assert(chip.points[1][4]+chip.width<=shopColumn.width+.001,"categoria cortada "..key.." "..where)
+            end
+            for _,b in ipairs(s.rows()) do
+                assert(b.price.height+.001>=b.price:GetStringHeight(),"preço cortado "..where)
+                assert(b.price.text and b.price.text~="","linha sem preço "..where)
+            end
+            -- Bolsa: nenhuma linha de espaços passa da grade; rodapé da bolsa dentro da coluna.
+            local slots=s.slots(); assert(#slots>0,"bolsa sem espaços "..where)
+            local grid=slots[1].parent.parent
+            for _,b in ipairs(slots) do
+                local top=-b.points[1][5]*b.scale
+                assert(top+37*b.scale<=grid.height+.001,"espaço cortado na base da grade "..where)
+                assert(b.points[1][4]*b.scale+37*b.scale<=grid.width+.001,"espaço fora da coluna "..where)
+            end
+            local junk=assert(s.region(function(text) return text:find(s.n.Text.bagJunk,1,true)==1 end)).parent
+            assert(junk.width+.001>=junk.label:GetUnboundedStringWidth(),"Vender lixo cortado "..where)
+            s.c.Close()
+        end
+    end
+end)
+
+test("bolsa no vendedor usa o template nativo com SetID e mostra nível pilha lixo e item novo",function()
+    local s=shop(); s.open(); equal(s.reports,0)
+    local slots=s.slots(); equal(#slots,16+12+8,"todos os espaços cabem na grade em 1280x720")
+    for _,b in ipairs(slots) do
+        assert(b.parent.id==0 or b.parent.id==1 or b.parent.id==5,"suporte com SetID(bag)")
+        assert(b.id>=1,"botão com SetID(slot)")
+        equal(b.bagID,nil); equal(b.hasItem,nil); equal(b.count,nil)
+        assert(b:GetFrameLevel()>b.parent:GetFrameLevel(),"botão acima do papel apesar do frameLevel fixo do template")
+    end
+    local bread,helm,paw,empty=slotButton(s,0,1),slotButton(s,0,2),slotButton(s,0,3),slotButton(s,0,4)
+    equal(bread.Count.text,"12"); equal(bread.Count.shown,true); equal(bread.JunkIcon.shown,false)
+    equal(helm.NewItemTexture.shown,true); equal(helm.newitemglowAnim.playing,true); equal(helm.IconBorder.shown,true)
+    assert(s.region(function(text) return text=="642" end).parent==helm,"nível do item no equipamento")
+    equal(paw.JunkIcon.shown,true); equal(empty.icon.shown,false); equal(empty.Count.shown,false)
+    equal(slotButton(s,5,1).Count.text,"40")
+    assert(s.region(function(text) return text==s.n.Text.bagReagent:upper() end),"sacola de suprimentos separada")
+    assert(s.region(function(text) return text==string.format(s.n.Text.bagKicker,"Gregson") end))
+    assert(s.region(function(text) return text==string.format(s.n.Text.bagFree,22,28) end),"espaços livres das bolsas comuns")
+    assert(s.region(function(text) return text==s.n.Text.bagHintMerchant end))
+end)
+
+test("busca realce das bolsas Organizar e Vender lixo com confirmação Enter e Esc",function()
+    local s=shop(); s.open()
+    local _,bagColumn=s.columns()
+    local edit=assert(s.edit(bagColumn)); edit:SetText("PATA"); edit.scripts.OnTextChanged(edit,true)
+    equal(slotButton(s,0,3).searchOverlay.shown,false); equal(slotButton(s,0,1).searchOverlay.shown,true)
+    equal(slotButton(s,1,2).searchOverlay.shown,false)
+    edit:SetText(""); edit.scripts.OnTextChanged(edit,true); equal(slotButton(s,0,1).searchOverlay.shown,false)
+    -- Realce: passar o mouse na mochila escurece as outras bolsas.
+    local bars={}
+    for _,frame in ipairs(s.r.frames) do if frame.parent==bagColumn and frame.kind=="Button" and frame.scripts.OnEnter and frame.shown then bars[#bars+1]=frame end end
+    equal(#bars,3); bars[1].scripts.OnEnter(bars[1])
+    equal(slotButton(s,0,1).alpha,1); equal(slotButton(s,1,1).alpha,.3); equal(s.bagTip,"Mochila · 16 espaços")
+    bars[1].scripts.OnLeave(bars[1]); equal(slotButton(s,1,1).alpha,1); equal(s.bagTip,nil)
+    local sort=assert(s.button(s.n.Text.bagSort)); sort.scripts.OnClick(sort); equal(s.calls[1][1],"sort")
+    -- Vender lixo: confirmação com quantidade e valor; Enter vende, Esc cancela sem fechar o vendedor.
+    local junk=assert(s.button(s.n.Text.bagJunk)); assert(junk.label.text:find("2 itens",1,true))
+    junk.scripts.OnClick(junk)
+    assert(s.region(function(text) return text==s.n.Text.bagJunkTitle end))
+    equal(s.region(function(text) return text:find("A recompra guarda",1,true) end),nil)
+    assert(s.region(function(text) return text==s.n.Text.merchantHintJunk end),"atalhos do lixo")
+    equal(s.c.Key("ESCAPE"),true); equal(#s.calls,1); equal(s.region(function(text) return text==s.n.Text.bagJunkTitle end),nil)
+    junk.scripts.OnClick(junk); equal(s.c.Key("ENTER"),true); equal(s.calls[2][1],"junk")
+    equal(s.region(function(text) return text==s.n.Text.bagJunkTitle end),nil)
+    -- Mais itens que a recompra: aviso antes de vender.
+    local many=shop(nil,12); many.open()
+    local more=assert(many.button(many.n.Text.bagJunk)); assert(more.label.text:find("14 itens",1,true)); more.scripts.OnClick(more)
+    assert(many.region(function(text) return text==string.format(many.n.Text.bagJunkOverflow,12) end))
+    -- Sem lixo: botão desativado.
+    local clean=shop(); clean.bag=clean.n.Bag.Snapshot((function() local value=bagRaw(); value.bags[1].slots[3]=nil; value.bags[2].slots={}; return value end)())
+    clean.open(); local off=assert(clean.button(clean.n.Text.bagJunk)); equal(off.enabled,false)
+    off.scripts.OnClick(off); equal(clean.region(function(text) return text==clean.n.Text.bagJunkTitle end),nil)
+end)
+
+test("venda confirmada abre a Recompra e combate não cria botões nem organiza",function()
+    local s=shop(); s.open()
+    s.c.Recorded("MERCHANT_SALE",{item={name="Linho"},quantity=20})
+    assert(s.region(function(text) return text=="Venda registrada no diário: Linho ×20." end))
+    assert(s.region(function(text) return text==s.n.Text.merchantNoteBuyback end),"aba Recompra aberta")
+    local created=#s.created
+    s.combat=true
+    local bigger=bagRaw(); bigger.bags[4]={id=2,size=4,slots={}}; s.bag=s.n.Bag.Snapshot(bigger)
+    s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain(); equal(s.reports,0)
+    equal(#s.created,created,"nenhum botão criado em combate")
+    local sort=assert(s.button(s.n.Text.bagSort)); equal(sort.enabled,false)
+    s.combat=false; s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain()
+    equal(#s.created,created+4,"a bolsa nova ganha botões depois do combate")
 end)

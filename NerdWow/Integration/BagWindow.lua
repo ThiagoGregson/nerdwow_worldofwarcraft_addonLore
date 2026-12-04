@@ -97,7 +97,10 @@ function Window.Initialize(settings)
         placePaper = addon.MerchantView.Paper(root)
         bag = addon.BagView.New(root, { Font = addon.FontAPI.Apply, Width = width, Height = height,
             Safe = safe, Price = addon.MerchantView.Price })
-        root:SetScript("OnHide", function() bag.Hide(); selected = nil end)
+        root:SetScript("OnHide", function()
+            bag.Hide(); selected = nil
+            if addon.SelfTestAPI then addon.SelfTestAPI.InterfaceClosed() end
+        end)
         for command, id in pairs(BINDINGS) do
             local name = NAME .. command
             local input = CreateFrame("Button", name, UIParent)

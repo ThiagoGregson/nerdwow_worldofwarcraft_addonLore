@@ -93,8 +93,8 @@ local function handle(root)
             uiWidth = dimension(info.uiWidth) and info.uiWidth or nil, uiHeight = dimension(info.uiHeight) and info.uiHeight or nil,
             uiScale = dimension(info.uiScale) and info.uiScale or nil,
             startedAt = count(info.startedAt) and info.startedAt or nil,
-            -- Modo ("bolsas": bolsas da Blizzard abertas pelo jogador) e CVar taintLog lida no início (nil: ilegível).
-            mode = text(info.mode, 16), taintLog = count(info.taintLog) and info.taintLog or nil }
+            taintLog = count(info.taintLog) and info.taintLog or nil,
+            sessionContaminated = false }
         run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
         table.insert(root.runs, 1, run)
         while #root.runs > SelfTest.MAX_RUNS do table.remove(root.runs) end
@@ -119,6 +119,16 @@ local function handle(root)
             run.counts.skipped = run.counts.skipped + 1
             if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input) end
             return true
+        end
+        function writer.MarkContaminated(at)
+            if run.sessionContaminated then return end
+            run.sessionContaminated = true
+            run.taintStartedAt = count(at) and at or nil
+        end
+        function writer.EndTaintSession(at, setting)
+            if not run.sessionContaminated then return end
+            run.taintEndedAt = count(at) and at or nil
+            run.taintLogAtExit = count(setting) and setting or nil
         end
         function writer.Finish(reason, finishedAt)
             if run.status ~= "running" then return run.status end

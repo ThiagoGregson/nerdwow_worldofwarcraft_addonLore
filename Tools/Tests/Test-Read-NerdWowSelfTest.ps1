@@ -146,6 +146,14 @@ $newError = @'
 }, -- [3]
 '@
 
+function Stamp([int]$Offset) {
+    return [DateTimeOffset]::FromUnixTimeSeconds($started + $Offset).ToLocalTime().ToString('M/d HH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture)
+}
+function Write-Taint([string]$File, [string]$Log) {
+    Write-Fixture $File $Log
+    (Get-Item -LiteralPath $File).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 180).UtcDateTime
+}
+
 try {
     $retail = Join-Path $fixtureRoot '_retail_'
     $account = Join-Path $retail 'WTF\Account\11111111#1\SavedVariables\NerdWow.lua'
@@ -158,8 +166,8 @@ try {
     $before = Snapshot $retail
     $result = Invoke-Reader @('-RetailPath', $retail)
     Expect $result 0 @('RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
-        'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: sem evidência\. A execução não registrou a CVar taintLog',
-        'Vendas registradas no diário depois do autoteste: 0', 'Tela 3440x1440 \(21:9\)',
+        'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: SEM EVIDÊNCIA.*taintLog não registrado',
+        'Tela 3440x1440 \(21:9\)',
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
         'Verificações: 120; aprovadas 117; reprovadas 2; ignoradas 1')
     Assert ((Snapshot $retail) -eq $before) 'O leitor alterou arquivos lidos'
@@ -169,20 +177,21 @@ try {
     # 2. Reprovado: falha de geometria com escapes, erro novo no Diagnóstico, taint recente e Interface divergente.
     Write-Fixture $account (Saved 'failed' $failure ($oldError + "`n" + $newError))
     Write-Fixture $toc "## Interface: 120105`n"
-    Write-Fixture $taint "12/3 10:00:00.000  Global variable X tainted by NerdWow - Interface/AddOns/NerdWow/Bootstrap.lua:1`n12/3 10:00:01.000  Other addon line`n"
+    Write-Fixture $taint "$(Stamp 20)  Global variable X tainted by NerdWow - Interface/AddOns/NerdWow/Bootstrap.lua:1`n$(Stamp 21)  Other addon line`n"
     (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
     $result = Invoke-Reader @('-RetailPath', $retail)
     Expect $result 1 @('RESULTADO: REPROVADO', 'autoteste reprovado', 'Interface do TOC instalado diverge do cliente', '1 erros no Diagnóstico',
-        '1 linhas de taint citando NerdWow', 'REPROVADO: vendedor · texto 140% · overlap · texto "Dê uma olhada" \\ fim · sobre texto "Compras" \(193\.1×12\.0\)',
+        '1 registros inesperados de taint', 'REPROVADO: vendedor · texto 140% · overlap · texto "Dê uma olhada" \\ fim · sobre texto "Compras" \(193\.1×12\.0\)',
         'ERRO: interface/self_test_failed ×1', 'TAINT: .*tainted by NerdWow', 'TOC instalado 120105; cliente 120107 → DIVERGE')
     Assert ($result.Text -notmatch 'Other addon line') 'taint.log sem filtro'
 
     # 3. taint.log antigo é informado, mas não reprova.
     Write-Fixture $account (Saved 'passed' '' $oldError)
     Write-Fixture $toc "## Interface: 120107`n"
-    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started - 3600).UtcDateTime
+    Write-Fixture $taint "$(Stamp -10)  Global variable X tainted by NerdWow`n"
+    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
     $result = Invoke-Reader @('-RetailPath', $retail)
-    Expect $result 0 @('1 linhas antigas citam NerdWow, anteriores ao autoteste', 'RESULTADO: APROVADO')
+    Expect $result 0 @('registros anteriores: 1', 'RESULTADO: APROVADO')
 
     # 4. Interrompido reprova e mostra o motivo.
     Write-Fixture $account (Saved 'interrupted' '' $oldError '["reason"] = "combat",')
@@ -206,77 +215,50 @@ try {
     Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('Aviso: 2 contas', '22222222#1')
     Expect (Invoke-Reader @('-RetailPath', $retail, '-Account', '11111111#1')) 0 @('11111111#1', 'RESULTADO: APROVADO')
 
-    # 7. taintLog: desligado (sem evidência), ligado sem arquivo, ligado com arquivo recente sem NerdWow e ligado com NerdWow.
+    # CVar, janela temporal e atribuição pela pilha do mesmo registro.
     Remove-Item -LiteralPath $second -Force
     Remove-Item -LiteralPath $taint -Force
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,')
-    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA\. taintLog estava desligado', 'RESULTADO: APROVADO')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA .*taintLog 0', 'RESULTADO: APROVADO')
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,')
-    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log gravado: nenhuma ação bloqueada registrada')
-    Write-Fixture $taint "12/3 10:00:01.000  Other addon line`n"
-    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
-    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; taint\.log de .* sem linhas do NerdWow')
-    Write-Fixture $taint "12/3 10:00:00.000  Global variable X tainted by NerdWow`n"
-    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
-    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('Taint: REPROVADO \(taintLog 1 no início\); 1 linhas citam NerdWow', '1 linhas de taint citando NerdWow')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log disponível')
+
+    $dirty = '["taintLog"] = 1, ["sessionContaminated"] = true, ["taintStartedAt"] = {0}, ["taintEndedAt"] = {1}, ["taintLogAtExit"] = 1,' -f ($started + 10), ($started + 100)
+    Write-Fixture $account (Saved 'passed' '' $oldError $dirty)
+    $header = 'Execution tainted by NerdWow while reading bagID - Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua:1 OpenAllBags()'
+    $frame = 'Interface\AddOns\NerdWow\Integration\SelfTest.lua:42 NerdWowSelfTestOpenNativeBags()'
+    $expected = "$(Stamp 20)  $header`n$(Stamp 20)      $frame`n"
+    Write-Taint $taint $expected
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Sessão marcada pelo autoteste', 'taintLog 1 no início, 1 ao sair', 'Taint atribuído ao autoteste: 1')
+
+    Write-Taint $taint ($expected + "$(Stamp 20)  An action was blocked in combat because of taint from NerdWow - UseContainerItem()`n")
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('1 registros inesperados', 'TAINT: .*UseContainerItem', 'Taint atribuído ao autoteste: 1')
+
+    Write-Taint $taint ($expected + "$(Stamp 120)  An action was blocked because of taint from OutroAddon - UseAction()`n")
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('1 registros inesperados', 'TAINT: .*OutroAddon', 'Taint atribuído ao autoteste: 1')
+
+    Write-Taint $taint "$(Stamp 125)  $header`n$(Stamp 125)      $frame`n"
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('1 registros inesperados', 'Taint atribuído ao autoteste: 0')
+
+    Write-Taint $taint ($expected.Replace('tainted by NerdWow', 'tainted by OutroAddon'))
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('TAINT: .*OutroAddon', 'Taint atribuído ao autoteste: 0')
+
+    Write-Taint $taint $expected
+    Write-Taint ($taint + '.old') "$(Stamp 110)  An action was blocked because of taint from NerdWow - UseAction()`n"
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('TAINT: .*UseAction', 'Taint atribuído ao autoteste: 1')
+    Remove-Item -LiteralPath ($taint + '.old') -Force
+
+    $incomplete = '["taintLog"] = 1, ["sessionContaminated"] = true, ["taintStartedAt"] = {0},' -f ($started + 10)
+    Write-Fixture $account (Saved 'passed' '' $oldError $incomplete)
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('intervalo da sessão do autoteste incompleto', 'Taint atribuído ao autoteste: 0')
     Remove-Item -LiteralPath $taint -Force
 
-    # 8. Modo bolsas, variante nas falhas e notas, e vendas do diário depois do autoteste, sem chave do personagem.
-    $variantFailure = @'
-{
-["scene"] = "vendedor",
-["variant"] = "desligada",
-["textSize"] = 100,
-["check"] = "bags_clear",
-["detail"] = "ContainerFrameCombinedBags (3.8\195\151238.0)",
-}, -- [1]
-'@
-    $sales = @"
-{
-["characterKey"] = "Player-1-ABCDEF",
-["id"] = "Player-1-ABCDEF:1",
-["sequence"] = 1,
-["timestamp"] = $($started - 10),
-["type"] = "MERCHANT_SALE",
-["payload"] = { ["item"] = { ["itemID"] = 1, ["name"] = "Antes" }, ["quantity"] = 1, ["value"] = { ["money"] = 5 }, ["method"] = "item" },
-}, -- [1]
-{
-["characterKey"] = "Player-1-ABCDEF",
-["id"] = "Player-1-ABCDEF:2",
-["sequence"] = 2,
-["timestamp"] = $($started + 120),
-["type"] = "MERCHANT_SALE",
-["payload"] = { ["item"] = { ["itemID"] = 2589, ["name"] = "Linho" }, ["quantity"] = 20, ["value"] = { ["money"] = 12345 }, ["method"] = "item",
-["npc"] = { ["name"] = "Brabo Tran\195\167amar", ["creatureID"] = 1257, ["source"] = "npc" } },
-}, -- [2]
-{
-["characterKey"] = "Player-1-ABCDEF",
-["id"] = "Player-1-ABCDEF:3",
-["sequence"] = 3,
-["timestamp"] = $($started + 130),
-["type"] = "MERCHANT_SALE",
-["payload"] = { ["item"] = { ["itemID"] = 3300, ["name"] = "Osso" }, ["quantity"] = 5, ["value"] = { ["money"] = 175 }, ["method"] = "junk",
-["npc"] = { ["name"] = "Outro Jogador" } },
-}, -- [3]
-{
-["characterKey"] = "Player-1-ABCDEF",
-["id"] = "Player-1-ABCDEF:4",
-["sequence"] = 4,
-["timestamp"] = $($started + 140),
-["type"] = "MERCHANT_PURCHASE",
-["payload"] = { ["item"] = { ["itemID"] = 4, ["name"] = "Compra" } },
-}, -- [4]
-"@
-    Write-Fixture $toc "## Interface: 120107`n## Version: 0.15.4`n"
-    Write-Fixture $account (Saved 'failed' $variantFailure $oldError '["mode"] = "bolsas", ["taintLog"] = 1,' $sales)
+    # A variante continua visível. O diário fica fora da leitura.
+    $variantFailure = '{ ["scene"] = "vendedor", ["variant"] = "desligada", ["textSize"] = 100, ["check"] = "bags_clear" },'
+    Write-Fixture $account (Saved 'failed' $variantFailure $oldError '["taintLog"] = 1,' 'os.exit(99)')
     $result = Invoke-Reader @('-RetailPath', $retail)
-    Expect $result 1 @('Modo: bolsas', 'REPROVADO: vendedor · bolsa desligada · texto 100% · bags_clear',
-        'Vendas registradas no diário depois do autoteste: 2 \(versão do autoteste 0\.15\.0; TOC instalado 0\.15\.4\)',
-        'VENDA: .* · Linho ×20 · 1 o 23 p 45 c · clique na bolsa · vendedor Brabo Trançamar',
-        'VENDA: .* · Osso ×5 · 0 o 1 p 75 c · vender lixo')
-    Assert ($result.Text -notmatch 'Player-1-ABCDEF') 'O leitor mostrou a chave do personagem'
-    Assert ($result.Text -notmatch 'Outro Jogador') 'O leitor mostrou um nome sem creatureID de NPC'
-    Assert ($result.Text -notmatch 'Antes|Compra') 'O leitor mostrou venda anterior ou outro tipo de evento'
+    Expect $result 1 @('REPROVADO: vendedor · bolsa desligada · texto 100% · bags_clear')
+    Assert ($result.Text -notmatch 'VENDA|diário ilegível') 'O leitor interpretou o diário'
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

@@ -168,14 +168,48 @@ end)
 local function selfTestClient(options)
     options=options or {}
     local c=client(nil,{schemaVersion=1,minimapHidden=false,minimapAngle=225,dialogEnabled=true,textSize=100})
+    -- Este double não renderiza. Guarda detalhes de todas as reprovações sintéticas.
+    c.namespace.SelfTest.MAX_FAILURES=120
     c.env.coroutine=coroutine
     c.env.GetBuildInfo=function() return "12.1.7","99999","Dec 1 2026",options.clientInterface or 120107 end
     c.env.GetPhysicalScreenSize=function() return 1920,1080 end
-    c.env.IsAnyBagOpen=function() return false end
+    local native = { visible = false }
+    function native:IsVisible() return self.visible end
+    function native:IsShown() return self.visible end
+    function native:GetAlpha() return self.alpha or 1 end
+    function native:GetRect() return 840,85,430,238 end
+    function native:GetEffectiveScale() return 1 end
+    c.env.ContainerFrameCombinedBags=native
+    c.env.IsAnyBagOpen=function() return native.visible end
+    c.opened, c.closed, c.reloads = 0, 0, 0
+    c.env.OpenAllBags=function()
+        assert(not c.inCombat)
+        equal(c.root().runs[1].sessionContaminated,true)
+        c.opened=c.opened+1; native.visible=true
+    end
+    c.env.CloseAllBags=function()
+        assert(not c.inCombat)
+        c.closed=c.closed+1; native.visible=false
+    end
+    c.env.C_UI={Reload=function() c.reloads=c.reloads+1 end}
     -- A proteção é um Frame comum sobre UIParent: completa o frame simples do cliente simulado.
     local create=c.env.CreateFrame
     c.env.CreateFrame=function(kind,name,parent,...)
+        local args={...}
+        if args[1]=="UIPanelButtonTemplate" and c.reloadWindow and parent==c.reloadWindow then
+            local button={scripts={},SetSize=function() end,SetPoint=function() end,SetText=function() end}
+            function button:SetScript(event,callback) self.scripts[event]=callback end
+            c.reloadButton=button
+            return button
+        end
         local frame=create(kind,name,parent,...)
+        if args[1]=="BackdropTemplate" then
+            c.reloadWindow=frame
+            for _,method in ipairs({"SetPoint","SetSize","SetBackdrop","SetBackdropColor","SetBackdropBorderColor"}) do
+                frame[method]=function() end
+            end
+            function frame:CreateFontString() return {SetPoint=function() end,SetText=function() end,SetWordWrap=function() end} end
+        end
         if kind=="Frame" and parent==c.env.UIParent then
             frame.scripts=frame.scripts or {}
             function frame:Show() self.shown=true end
@@ -199,9 +233,9 @@ local function selfTestClient(options)
         if delay==0 or delay==.1 or delay==1 then c.timers[#c.timers+1]=callback; return end
         pending[#pending+1]=callback
     end}
-    c.drainSelfTest=function(limit)
-        for _=1,limit or 5000 do
-            if #pending==0 then return end
+    c.drainSelfTest=function(untilCondition)
+        for _=1,5000 do
+            if #pending==0 or untilCondition and untilCondition() then return end
             local callbacks=pending; pending={}
             for _,callback in ipairs(callbacks) do callback() end
         end
@@ -248,6 +282,12 @@ local function collectorScene()
         o.GetChildren=function(self) return unpack(self.children) end
         o.GetRegions=function(self) return unpack(self.regions) end
         o.DoesClipChildren=function(self) return self.clips==true end
+        o.GetParent=function(self) return self.parent end
+        o.GetName=function(self) return self.name end
+        o.GetFrameLevel=function(self) return self.level or 0 end
+        o.GetFrameStrata=function(self) return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM" end
+        o.IsMouseClickEnabled=function(self) return self.click == true end
+        o.GetEffectiveAlpha=function(self) return self.alpha or 1 end
         o.GetText=function(self) return self.text end
         o.GetUnboundedStringWidth=function(self) return self.natural end
         o.GetStringHeight=function(self) return self.tall end
@@ -302,6 +342,33 @@ test("coletor do cliente converte escala, segue recorte e ignora o que não apar
     equal(#records,2); equal(total,5)
 end)
 
+test("geometria do comércio detecta bloqueadores e vãos maiores que a união das bolsas",function()
+    local n,node,ui=collectorScene()
+    local api=n.SelfTestAPI
+    local bag=node("Frame",ui,{l=80,b=10,w=20,h=20})
+    local items=node("Frame",bag,{l=80,b=10,w=20,h=20,click=true})
+    local slot=node("ItemButton",items,{l=85,b=12,w=10,h=10,click=true,level=2})
+    local paper=node("Frame",ui,{l=0,b=0,w=80,h=60,click=true,strata="DIALOG"})
+    local part=node("Frame",ui,{l=0,b=0,w=80,h=100,click=true,strata="HIGH"})
+    assert(api.CheckClicks({bag},{paper,part,bag}))
+    part.w=90
+    equal(api.CheckClicks({bag},{paper,part}),false)
+    part.strata="LOW"
+    assert(api.CheckClicks({bag},{part}))
+    slot.click=false
+    equal(api.CheckClicks({bag},{}),false)
+    slot.click=true; slot.alpha=0
+    equal(api.CheckClicks({bag},{}),false)
+
+    part.w=80
+    local top=node("Frame",ui,{l=80,b=30,w=20,h=70,click=true})
+    local bottom=node("Frame",ui,{l=80,b=0,w=20,h=10,click=true})
+    local screen=rect(0,0,100,100)
+    assert(api.CheckShield(screen,{rect(80,10,20,20)},{part,top,bottom}))
+    equal(api.CheckShield(screen,{rect(80,10,20,5),rect(80,20,20,10)},{part,top,bottom}),false)
+    assert(api.CheckShield(screen,{}, {node("Frame",ui,{l=0,b=0,w=100,h=100,click=true})}))
+end)
+
 -- O cliente simulado não desenha frames (sem UIParent): cada cena falha ao abrir e isso vira
 -- resultado do relatório. O teste prova o ciclo de vida: todas as cenas tentadas, falhas
 -- registradas, configurações restauradas, diário intacto e relatório limitado e serializável.
@@ -326,10 +393,13 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.15.4")
+    equal(run.version,"0.16.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
-    equal(opened,18); equal(run.notes[#run.notes].check,"bag_window")
+    equal(opened,21); equal(run.counts.skipped,0)
+    equal(run.sessionContaminated,true); assert(run.taintStartedAt)
+    equal(c.opened,6); equal(c.closed,6)
+    equal(c.reloadWindow.shown,true); equal(c.reloads,0)
     local checked={}
     for _,failure in ipairs(run.failures) do checked[failure.check]=true end
     equal(checked.interface_version,nil); equal(checked.settings_restored,nil); equal(checked.journal_untouched,nil)
@@ -339,7 +409,11 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     assert(#run.failures<=c.namespace.SelfTest.MAX_FAILURES)
     roundtrip(c.root())
     c.command("autoteste limpar")
-    equal(#c.root().runs,0)
+    equal(#c.root().runs,1)
+    c.reloadButton.scripts.OnClick()
+    equal(c.reloads,1)
+    c.fire("PLAYER_LOGOUT")
+    assert(run.taintEndedAt >= run.taintStartedAt)
 end)
 
 test("autoteste: combate interrompe, registra e restaura; Interface divergente reprova",function()
@@ -362,14 +436,16 @@ test("autoteste: combate interrompe, registra e restaura; Interface divergente r
     c.inCombat=false
     -- Clique, rolagem ou tecla do jogador interrompem antes de alcançar qualquer botão real.
     for _,input in ipairs({{"OnMouseDown","LeftButton"},{"OnMouseWheel",-1},{"OnKeyDown","1"}}) do
+        c=selfTestClient(); c.start(); c.flush()
         c.command("autoteste"); equal(c.namespace.SelfTestAPI.Running(),true)
         local shield=c.namespace.SelfTestAPI.Guard(); equal(shield.shown,true)
         shield.scripts[input[1]](shield,input[2])
         equal(c.namespace.SelfTestAPI.Running(),false); equal(shield.shown,false)
         equal(c.root().runs[1].status,"interrupted"); equal(c.root().runs[1].reason,"player_input")
     end
-    equal(#c.root().runs,c.namespace.SelfTest.MAX_RUNS)
+    equal(#c.root().runs,1)
     -- Conversa real com NPC também interrompe.
+    c=selfTestClient(); c.start(); c.flush()
     c.command("autoteste"); equal(c.namespace.SelfTestAPI.Running(),true)
     c.fire("GOSSIP_SHOW")
     equal(c.root().runs[1].reason,"interaction"); equal(c.namespace.SelfTestAPI.Guard().shown,false)
@@ -397,6 +473,7 @@ test("camada de proteção some por erro durante a execução e por erro ao come
     assert(recorded,"self_test_failed no Diagnóstico")
     equal(serialize(c.settings()),settings)
     -- Erro antes de a execução existir: recusa, camada desfeita, nenhuma execução nova.
+    c=selfTestClient(); c.start(); c.flush()
     local runs=#c.root().runs
     c.namespace.Wow.Version=function() error("versão indisponível") end
     c.command("autoteste")
@@ -418,55 +495,60 @@ test("autoteste roda o comércio nas duas variantes da bolsa, informa a variante
     local variants={}
     for _,entry in ipairs(run.failures) do
         if entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" then variants[entry.scene]=entry.variant
-        else equal(entry.variant,nil,"variante só no comércio: "..tostring(entry.scene)) end
+        elseif entry.scene=="bolsa" then equal(entry.variant,"ligada")
+        else equal(entry.variant,nil,"variante só nas cenas de bolsa: "..tostring(entry.scene)) end
     end
     equal(variants.vendedor,"desligada"); equal(variants.bolsa_vendedor,"ligada")
     -- A preferência do jogador volta ao valor original, chave por chave.
     equal(c.settings().bagEnabled,original); equal(serialize(c.settings()),settings)
     for _,entry in ipairs(run.failures) do assert(entry.check~="settings_restored","preferências restauradas") end
     -- Sem a CVar legível, o relatório deixa taintLog vazio.
+    c=selfTestClient(); c.start(); c.flush()
     c.env.C_CVar=nil
     c.command("autoteste"); c.drainSelfTest()
     equal(c.root().runs[1].taintLog,nil)
 end)
 
-test("autoteste bolsas exige as bolsas da Blizzard abertas pelo jogador e roda só o comércio",function()
+test("autoteste marca a sessão antes da abertura e pede recarga mesmo após combate, erro ou entrada",function()
+    for _, reason in ipairs({"combat","internal_error","player_input"}) do
+        local c=selfTestClient()
+        c.start(); c.flush()
+        if reason=="internal_error" then
+            local open=c.env.OpenAllBags
+            c.env.OpenAllBags=function() open(); error("abertura nativa falhou") end
+        end
+        c.command("autoteste")
+        c.drainSelfTest(function() return c.opened > 0 end)
+        if reason=="combat" then c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED") end
+        if reason=="player_input" then
+            local guard=c.namespace.SelfTestAPI.Guard()
+            guard.scripts.OnMouseDown(guard)
+        end
+        c.drainSelfTest()
+        local run=c.root().runs[1]
+        equal(run.reason,reason); equal(run.sessionContaminated,true)
+        equal(c.closed,reason=="combat" and 0 or 1)
+        equal(c.reloadWindow.shown,true); equal(c.reloads,0)
+        c.reloadWindow:Hide()
+        c.namespace.SelfTestAPI.InterfaceClosed(); c.flush()
+        equal(c.reloadWindow.shown,true); assert(c.find(c.namespace.Text.selfTestDirty))
+        c.command("autoteste")
+        assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_reload,1,true))
+        equal(#c.root().runs,1)
+    end
+end)
+
+test("autoteste registra nove verificações nativas quando a cena ou a abertura falha",function()
     local c=selfTestClient()
     c.start(); c.flush()
-    local settings=serialize(c.settings())
-    -- Bolsas fechadas: recusa clara, nenhuma execução gravada e a proteção nem aparece.
-    c.command("autoteste bolsas")
-    equal(c.namespace.SelfTestAPI.Running(),false)
-    assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_bags_closed,1,true),c.last())
-    equal(#c.root().runs,0)
-    local shield=c.namespace.SelfTestAPI.Guard(); assert(not shield or not shield.shown,"proteção sem execução")
-    -- Bolsa combinada aberta pelo jogador: só leitura (o autoteste nunca abre nem fecha bolsas).
-    local bag={visible=true}
-    function bag:IsVisible() return self.visible end
-    function bag:IsShown() return self.visible end
-    function bag:GetAlpha() return 1 end
-    function bag:GetRect() return 840,85,430,238 end
-    function bag:GetEffectiveScale() return 1 end
-    c.env.ContainerFrameCombinedBags=bag
-    c.command("autoteste bolsas"); equal(c.namespace.SelfTestAPI.Running(),true)
-    c.drainSelfTest()
+    c.env.OpenAllBags=nil
+    c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.mode,"bolsas")
-    local opened=0
-    for _,entry in ipairs(run.failures) do
-        assert(entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" or entry.scene=="geral","só comércio: "..tostring(entry.scene))
-        if entry.check=="opened" then opened=opened+1 end
-        assert(entry.check~="bags_open","bolsas continuaram abertas até cada cena")
-    end
-    equal(opened,6)
-    equal(serialize(c.settings()),settings)
-    -- Bolsas fechadas no meio: cada cena de comércio seguinte registra bags_open reprovado.
-    c.command("autoteste bolsas"); bag.visible=false; c.drainSelfTest()
-    local closed=0
-    for _,entry in ipairs(c.root().runs[1].failures) do
-        if entry.check=="bags_open" then closed=closed+1; equal(entry.detail,"bolsas da Blizzard fechadas antes da cena") end
-    end
-    equal(closed,6)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,0)
+    local checks={}
+    for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
+    equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)
+    equal(checks.bags_clickable,6); equal(checks.bags_shield,6)
 end)
 
 test("autoteste não começa sem a proteção contra cliques e não grava execução",function()

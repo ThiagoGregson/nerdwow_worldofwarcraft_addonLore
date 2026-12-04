@@ -280,6 +280,11 @@ function Integration.New(options)
         safe(d.Close,immediate)
         if actor then actor:ClearModel() end
     end
+    function v.ShieldParts()
+        local result={}
+        for index,part in ipairs(shield or {}) do result[index]=part end
+        return result
+    end
     function v.Suspend() if open then safe(d.Suspend) else safe(d.Close,true) end end
     function v.Recover() safe(d.Recover) end
     function v.Handle(event,unit)

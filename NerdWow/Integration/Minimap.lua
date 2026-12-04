@@ -110,6 +110,7 @@ function MinimapUI.Create(options)
     button:SetScript("OnHide", function() stop(); hideTooltip() end)
     Minimap:HookScript("OnSizeChanged", position)
     local handle = {}
+    function handle.Surface() return button end
     function handle.Refresh()
         position()
         button:SetShown(not options.GetSettings().minimapHidden)

@@ -1,8 +1,8 @@
 local addonName, addon = ...
 -- Autoteste no cliente real (/nerdwow autoteste). Abre cada interface do NerdWow com dados de
 -- exemplo, mede as regiões pelo motor do jogo e grava o resultado em NerdWow_SelfTest.
--- Limites (Ambiente-e-Validação.md): só API pública de addons sobre frames do próprio NerdWow;
--- nenhuma ação protegida, nenhuma entrada simulada, nenhum botão seguro criado em combate,
+-- A abertura nativa deliberada só ocorre nesta execução e exige recarga ao final.
+-- Nenhuma entrada é simulada, nenhum botão seguro é criado em combate,
 -- nenhuma escrita no diário. Combate, conversa real ou ação do jogador interrompem e registram.
 local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
@@ -13,6 +13,7 @@ local INTERRUPTS = { PLAYER_REGEN_DISABLED = "combat", PLAYER_LEAVING_WORLD = "w
     PLAY_MOVIE = "cinematic", GOSSIP_SHOW = "interaction", QUEST_GREETING = "interaction", QUEST_DETAIL = "interaction",
     QUEST_PROGRESS = "interaction", QUEST_COMPLETE = "interaction", MERCHANT_SHOW = "interaction" }
 local run, inStep = nil, false
+local contaminatedWriter, reloadPending, reloadWindow, reminderQueued
 
 local function plain(value)
     if type(issecretvalue) == "function" and issecretvalue(value) then return nil end
@@ -121,10 +122,114 @@ local function snapshot(names)
     return result
 end
 
+-- Alcance do clique na cena em produção, sem incluir a proteção exclusiva do autoteste.
+local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6,
+    FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
+local function hasArea(rect)
+    return rect and rect.width > 0 and rect.height > 0
+end
+local function reactsToClick(frame)
+    local enabled = call(frame, "IsMouseClickEnabled")
+    if enabled == nil then enabled = call(frame, "IsMouseEnabled") end
+    return enabled == true
+end
+local function mouseFrames(roots, itemsOnly)
+    local result, seen = {}, {}
+    local function visit(frame, clip)
+        if seen[frame] or call(frame, "IsVisible") ~= true then return end
+        seen[frame] = true
+        local rect = rectOf(frame)
+        if clip and rect then rect = addon.LayoutCheck.Intersect(rect, clip) end
+        if call(frame, "DoesClipChildren") == true or call(frame, "GetObjectType") == "ScrollFrame" then
+            if not hasArea(rect) then return end
+            clip = rect
+        end
+        local item = call(frame, "IsObjectType", "ItemButton") == true or call(frame, "GetObjectType") == "ItemButton"
+        if itemsOnly and item and (call(frame, "GetEffectiveAlpha") or 1) > .01 or not itemsOnly and reactsToClick(frame) then
+            result[#result + 1] = { frame = frame, rect = rect, clickable = reactsToClick(frame),
+                strata = STRATA[call(frame, "GetFrameStrata")], level = call(frame, "GetFrameLevel"),
+                clipped = clip and not hasArea(rect) }
+        end
+        for _, child in ipairs(list(frame, "GetChildren")) do visit(child, clip) end
+    end
+    for _, root in ipairs(roots) do visit(root) end
+    return result
+end
+local function ancestorOf(parent, child)
+    while child do
+        if parent == child then return true end
+        child = call(child, "GetParent")
+    end
+    return false
+end
+local function overlaps(a, b)
+    local hit = a and b and addon.LayoutCheck.Intersect(a, b)
+    return hit and hit.width > .5 and hit.height > .5
+end
+function API.CheckClicks(roots, blockers)
+    local items, mouse = mouseFrames(roots, true), mouseFrames(blockers, false)
+    local visible = 0
+    for _, item in ipairs(items) do
+        if not item.clipped then
+            visible = visible + 1
+            if not hasArea(item.rect) or not item.clickable or not item.strata or not item.level then
+                return false, "botão de item sem geometria, camada ou mouse"
+            end
+            for _, other in ipairs(mouse) do
+                if other.frame ~= item.frame and not ancestorOf(other.frame, item.frame)
+                    and not ancestorOf(item.frame, other.frame)
+                    and (not other.strata or other.strata > item.strata or other.strata == item.strata
+                        and (not other.level or other.level >= item.level))
+                    and (not other.rect and not other.clipped or overlaps(item.rect, other.rect)) then
+                    return false, (call(other.frame, "GetName") or "frame NerdWow") .. " sobre botão de item"
+                end
+            end
+        end
+    end
+    return visible > 0, visible == 0 and "nenhum botão de item visível" or nil
+end
+
+-- Divide a tela nas bordas dos retângulos. Em cada célula significativa, exatamente um
+-- conjunto deve cobri-la: partes do escudo ou união das bolsas. Tolerância de .5 unidade UI.
+function API.CheckShield(screen, bags, parts)
+    if not hasArea(screen) then return false end
+    local x, y, shieldRects = {}, {}, {}
+    local function edges(rect)
+        x[#x + 1], x[#x + 2] = rect.left, rect.left + rect.width
+        y[#y + 1], y[#y + 2] = rect.bottom, rect.bottom + rect.height
+    end
+    edges(screen)
+    local function inside(rect, px, py)
+        return rect.left <= px and px < rect.left + rect.width and rect.bottom <= py and py < rect.bottom + rect.height
+    end
+    local function covered(rects, px, py)
+        for _, rect in ipairs(rects) do if inside(rect, px, py) then return true end end
+        return false
+    end
+    for _, rect in ipairs(bags) do edges(rect) end
+    for _, part in ipairs(parts) do
+        if call(part, "IsVisible") == true then
+            if not reactsToClick(part) then return false end
+            local rect = rectOf(part)
+            if not rect then return false end
+            if hasArea(rect) then shieldRects[#shieldRects + 1] = rect; edges(rect) end
+        end
+    end
+    table.sort(x); table.sort(y)
+    for i = 2, #x do
+        for j = 2, #y do
+            if x[i] - x[i - 1] > .5 and y[j] - y[j - 1] > .5 then
+                local px, py = (x[i] + x[i - 1]) / 2, (y[j] + y[j - 1]) / 2
+                if inside(screen, px, py) and covered(bags, px, py) == covered(shieldRects, px, py) then return false end
+            end
+        end
+    end
+    return #shieldRects > 0
+end
+
 -- Execução -----------------------------------------------------------------------------------
 -- Cada resultado leva a variante da bolsa da cena em andamento (run.variant), quando houver.
 local function result(input) if run then input.variant = input.variant or run.variant; run.writer.Result(input) end end
-local function skip(input) if run then input.variant = input.variant or run.variant; run.writer.Skip(input) end end
 local function wait(seconds)
     local token = run.token
     C_Timer.After(seconds, function() API.Resume(token) end)
@@ -178,17 +283,85 @@ local function guard(on)
 end
 API.Guard = function() return shield end
 
+local function readTaintLog()
+    local cvars = global("C_CVar")
+    if not cvars or type(cvars.GetCVar) ~= "function" then return end
+    local ok, value = pcall(cvars.GetCVar, "taintLog")
+    return ok and tonumber(plain(value)) or nil
+end
+
+local function showReload()
+    if not reloadPending or not reloadWindow then return end
+    reloadWindow:Show()
+    addon.Wow.Print(contaminatedWriter and addon.Text.selfTestDirty or addon.Text.selfTestNext)
+end
+function API.ReloadPending() return reloadPending == true end
+function API.InterfaceClosed()
+    if not reloadPending or reminderQueued then return end
+    reminderQueued = true
+    C_Timer.After(0, function()
+        reminderQueued = false
+        showReload()
+    end)
+end
+
+local function prepareReload()
+    if reloadWindow then return end
+    local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    frame:Hide()
+    frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    frame:SetPoint("CENTER")
+    frame:SetSize(420, 168)
+    frame:EnableMouse(true)
+    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    frame:SetBackdropColor(.14, .10, .07, 1)
+    frame:SetBackdropBorderColor(.68, .51, .29, 1)
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOP", 0, -18); title:SetText(addon.Text.selfTestReloadTitle)
+    local message = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    message:SetPoint("TOPLEFT", 24, -49); message:SetPoint("TOPRIGHT", -24, -49)
+    message:SetWordWrap(true)
+    local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    button:SetSize(142, 28); button:SetPoint("BOTTOM", 0, 16)
+    button:SetText(addon.Text.selfTestReloadButton)
+    button:SetScript("OnClick", function()
+        -- C_UI.Reload exige entrada física. Não chama em timer ou em finalização automática.
+        if reloadPending then C_UI.Reload() end
+    end)
+    frame:SetScript("OnShow", function()
+        message:SetText(contaminatedWriter and addon.Text.selfTestDirty or addon.Text.selfTestNext)
+    end)
+    reloadWindow = frame
+end
+
+-- Nomes da pilha são usados pelo leitor para atribuir apenas o taint destas chamadas.
+local function NerdWowSelfTestOpenNativeBags()
+    if addon.ConversationPlatform.InCombat() or type(global("OpenAllBags")) ~= "function" then return false end
+    contaminatedWriter = run.writer
+    contaminatedWriter.MarkContaminated(now())
+    run.ownsNativeBags = true
+    OpenAllBags()
+    return true
+end
+local function NerdWowSelfTestCloseNativeBags()
+    if addon.ConversationPlatform.InCombat() or type(global("CloseAllBags")) ~= "function" then return false end
+    contaminatedWriter = run.writer
+    contaminatedWriter.MarkContaminated(now())
+    CloseAllBags()
+    run.ownsNativeBags = false
+    return true
+end
+
 local function cleanup()
-    if not run then return end
     run.closing = true
-    guard(false)
     if run.controller then pcall(run.controller.Close) end
+    if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root) end
     -- Configurações do usuário voltam ao valor salvo no início, chave por chave.
     local settings = run.deps.Settings
     for key, value in pairs(run.settings) do
-        if settings.Read(key) ~= value then settings.Set(key, value) end
+        pcall(function() if settings.Read(key) ~= value then settings.Set(key, value) end end)
     end
     run.closing = false
 end
@@ -197,18 +370,22 @@ local function finish(reason)
     if not run or run.done then return end
     run.done = true
     local current = run
-    cleanup()
+    local cleaned = pcall(cleanup)
+    guard(false)
     local mismatched = {}
     for key, value in pairs(current.settings) do
-        if current.deps.Settings.Read(key) ~= value then mismatched[#mismatched + 1] = key end
+        local ok, restored = pcall(current.deps.Settings.Read, key)
+        if not ok or restored ~= value then mismatched[#mismatched + 1] = key end
     end
-    current.writer.Result({ scene = "geral", check = "settings_restored", passed = #mismatched == 0,
+    current.writer.Result({ scene = "geral", check = "settings_restored", passed = cleaned and #mismatched == 0,
         detail = #mismatched > 0 and ("divergentes: " .. table.concat(mismatched, ", ")) or nil })
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
     run = nil
+    reloadPending = true
+    showReload()
     current.deps.Report(status, summary)
 end
 
@@ -261,7 +438,8 @@ local function measure(scene, size, root, paper, expect)
     local screen = rectOf(UIParent) or { left = 0, bottom = 0, width = 0, height = 0 }
     screen.left, screen.bottom = 0, 0
     local failures = addon.LayoutCheck.Evaluate(records, { screen = screen, paper = paper and rectOf(paper) or nil }) or {}
-    if total > #records then skip({ scene = scene, textSize = size, check = "layout_limit", detail = string.format("%d de %d regiões", #records, total) }) end
+    if total > #records then result({ scene = scene, textSize = size, check = "layout_limit", passed = false,
+        detail = string.format("%d de %d regiões", #records, total) }) end
     for _, failure in ipairs(failures) do
         result({ scene = scene, textSize = size, check = failure.check, region = failure.region, detail = failure.detail, passed = false })
     end
@@ -281,16 +459,67 @@ local function useBag(scene)
     end
     run.variant = addon.SelfTest.BAG_VARIANTS[scene.bagEnabled]
 end
-local function anyNativeBag() return #addon.NativeBags.Rects() > 0 end
+local function anyNativeBag()
+    local isOpen = global("IsAnyBagOpen")
+    return type(isOpen) == "function" and plain(isOpen()) == true or #addon.NativeBags.Rects() > 0
+end
+
+local function merchantChecks(scene, size, before, surface, prepared)
+    local function record(check, passed, detail)
+        result({ scene = scene.id, textSize = size, check = check, passed = passed, detail = detail })
+    end
+    local nativeRects, nativeRoots = addon.NativeBags.Rects(), {}
+    for _, rect in ipairs(nativeRects) do nativeRoots[#nativeRoots + 1] = global(rect.name) end
+    local measured = prepared and surface ~= nil and #nativeRects > 0
+    local failed = expectHUD(scene.id, size, before.bags, not scene.nativeBags)
+    local seen = {}
+    for _, rect in ipairs(nativeRects) do seen[rect.name] = true end
+    for name, state in pairs(before.bags) do
+        if state.shown and state.alpha > .05 then
+            local alpha = call(global(name), "GetEffectiveAlpha")
+            if not seen[name] or alpha and (scene.nativeBags and alpha <= .05 or not scene.nativeBags and alpha > .05) then
+                failed[#failed + 1] = name
+            end
+        end
+    end
+    local missing = not prepared and "abertura nativa sem retângulos" or not measured and "cena sem bolsas mensuráveis" or nil
+    record(scene.nativeBags and "bags_visible" or "bags_hidden", measured and #failed == 0,
+        missing or table.concat(failed, ", "))
+    if scene.nativeBags then
+        local paper = surface and rectOf(surface.paper)
+        local touching = {}
+        for _, bag in ipairs(nativeRects) do if overlaps(bag, paper) then touching[#touching + 1] = bag.name end end
+        record("bags_clear", measured and paper ~= nil and #touching == 0,
+            missing or (not paper and "pergaminho sem medida") or table.concat(touching, ", "))
+    end
+    local parts = run.deps.Effects.ShieldParts()
+    local blockers = {}
+    for _, part in ipairs(parts) do blockers[#blockers + 1] = part end
+    if surface and surface.root then blockers[#blockers + 1] = surface.root end
+    local book = addon.ConfigurationUI.Surface()
+    if book then blockers[#blockers + 1] = book end
+    local minimap = run.deps.MinimapSurface()
+    if minimap then blockers[#blockers + 1] = minimap end
+    local solo = addon.BagWindow.Surface and addon.BagWindow.Surface()
+    if solo then blockers[#blockers + 1] = solo.root end
+    local clickable, detail
+    if measured then
+        clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers)
+    end
+    record("bags_clickable", clickable, missing or detail)
+    local expectedHole = scene.nativeBags and nativeRects or {}
+    local exact = measured and API.CheckShield(rectOf(UIParent), expectedHole, parts)
+    record("bags_shield", exact, missing or (not exact and "escudo difere da união dos retângulos esperados") or nil)
+end
 
 local function viewScene(scene)
     local deps, F = run.deps, addon.SelfTestFixtures
     useBag(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        -- Modo bolsas: as bolsas abertas pelo jogador precisam continuar abertas até cada cena de comércio.
-        if run.mode == "bolsas" and scene.merchant then
-            result({ scene = scene.id, textSize = size, check = "bags_open", passed = anyNativeBag(),
-                detail = not anyNativeBag() and "bolsas da Blizzard fechadas antes da cena" or nil })
+        local prepared
+        if scene.merchant then
+            if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
+            prepared = NerdWowSelfTestOpenNativeBags() and waitFor(function() return #addon.NativeBags.Rects() > 0 end, 3)
         end
         local before = { hud = snapshot(HUD), bags = snapshot(BAGS) }
         local model = scene.model()
@@ -339,50 +568,16 @@ local function viewScene(scene)
                 if not scene.merchant then return end
                 local found = false
                 for _, record in ipairs(records) do if record.name == addon.LayoutCheck.Label("texto", addon.Text.bagTitle) then found = true end end
-                if not scene.nativeBags and not addon.BagAPI.Read() then
-                    skip({ scene = scene.id, textSize = size, check = "bag_column", detail = "leitura das bolsas indisponível" })
-                else
-                    result({ scene = scene.id, textSize = size, check = "bag_column", passed = found == not scene.nativeBags,
-                        detail = scene.nativeBags and "coluna da bolsa visível com a bolsa desligada" or "coluna da bolsa ausente" })
-                end
+                result({ scene = scene.id, textSize = size, check = "bag_column", passed = found == not scene.nativeBags,
+                    detail = scene.nativeBags and "coluna da bolsa visível com a bolsa desligada" or "coluna da bolsa ausente" })
             end)
-            local hide = scene.hud and deps.Settings.Read("hideGameUI") == true and deps.Settings.Read("dialogEnabled") == true
-            local open = false
-            for _, state in pairs(before.bags) do if state.shown then open = true end end
-            if scene.nativeBags then
-                -- Bolsas da Blizzard abertas pelo jogador antes do autoteste: fora do pergaminho da loja.
-                if open then
-                    local touching = {}
-                    local paperRect = surface.paper and rectOf(surface.paper)
-                    for _, bag in ipairs(addon.NativeBags.Rects()) do
-                        local hit = paperRect and addon.LayoutCheck.Intersect(bag, paperRect)
-                        if hit and hit.width > addon.LayoutCheck.OVERLAP and hit.height > addon.LayoutCheck.OVERLAP then
-                            touching[#touching + 1] = string.format("%s (%.1f×%.1f)", bag.name, hit.width, hit.height)
-                        end
-                    end
-                    result({ scene = scene.id, textSize = size, check = "bags_clear", passed = paperRect ~= nil and #touching == 0,
-                        detail = paperRect and table.concat(touching, ", ") or "pergaminho sem medida" })
-                else
-                    skip({ scene = scene.id, textSize = size, check = "bags_clear", detail = "bolsas da Blizzard fechadas no início" })
-                end
-            end
-            if hide then
-                local failed = expectHUD(scene.id, size, before.hud, true)
-                result({ scene = scene.id, textSize = size, check = "hud_hidden", passed = #failed == 0, detail = table.concat(failed, ", ") })
-                if scene.merchant then
-                    -- Bolsa do NerdWow ligada: bolsas da Blizzard recolhidas. Desligada: visíveis, no alfa de antes.
-                    local check = scene.nativeBags and "bags_visible" or "bags_hidden"
-                    if open then
-                        failed = expectHUD(scene.id, size, before.bags, not scene.nativeBags)
-                        result({ scene = scene.id, textSize = size, check = check, passed = #failed == 0, detail = table.concat(failed, ", ") })
-                    else
-                        skip({ scene = scene.id, textSize = size, check = check, detail = "bolsas da Blizzard fechadas no início" })
-                    end
-                end
-            elseif scene.hud then
-                skip({ scene = scene.id, textSize = size, check = "hud_hidden", detail = "opção Ocultar a interface desligada" })
-            end
         end
+        if scene.hud then
+            local failed = expectHUD(scene.id, size, before.hud, true)
+            result({ scene = scene.id, textSize = size, check = "hud_hidden", passed = opened and #failed == 0,
+                detail = table.concat(failed, ", ") })
+        end
+        if scene.merchant then merchantChecks(scene, size, before, opened and surface or nil, prepared) end
         run.closing = true; controller.Close(); run.closing = false
         local closed = waitFor(function()
             local value = addon.ConversationView.Surface()
@@ -392,6 +587,7 @@ local function viewScene(scene)
         result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed,
             detail = not closed and table.concat(expectHUD(scene.id, size, before.hud, false), ", ") or nil })
         run.controller = nil
+        if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
     run.variant = nil
 end
@@ -399,30 +595,28 @@ end
 local function bagScene(scene)
     local deps, window = run.deps, addon.BagWindow
     useBag(scene)
-    if not window.Surface or not window.Surface() or deps.Settings.Read("bagEnabled") ~= true then
-        skip({ scene = scene.id, check = "bag_window", detail = "bolsa do NerdWow desligada ou ainda não criada" })
-        return
-    end
+    if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         deps.Settings.Set("textSize", size)
         wait(API.SETTLE)
-        local opened = window.Toggle(-1) and waitFor(function() local s = window.Surface(); return s and s.shown end, 3)
+        local opened = window.Toggle and window.Surface and window.Toggle(-1)
+            and waitFor(function() local s = window.Surface(); return s and s.shown end, 3)
         if not opened then
-            skip({ scene = scene.id, textSize = size, check = "bag_window", detail = "a janela recusou abrir (bolsas da Blizzard abertas ou atalho indisponível)" })
-            return
+            result({ scene = scene.id, textSize = size, check = "opened", passed = false, detail = "bolsa não abriu" })
+        else
+            run.bagOpened = true
+            wait(API.SETTLE * 3)
+            local surface = window.Surface()
+            result({ scene = scene.id, textSize = size, check = "opened", passed = surface and surface.shown == true })
+            result({ scene = scene.id, textSize = size, check = "native_bags_closed", passed = not anyNativeBag() })
+            if surface and surface.shown then
+                measure(scene.id, size, surface.root, surface.root)
+                window.Toggle(-1)
+            end
+            local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
+            run.bagOpened = not closed
+            result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
         end
-        run.bagOpened = true
-        wait(API.SETTLE * 3)
-        local surface = window.Surface()
-        result({ scene = scene.id, textSize = size, check = "opened", passed = surface.shown == true })
-        local native = global("IsAnyBagOpen")
-        local anyNative = type(native) == "function" and plain(native()) == true
-        result({ scene = scene.id, textSize = size, check = "native_bags_closed", passed = not anyNative })
-        measure(scene.id, size, surface.root, surface.root)
-        window.Toggle(-1)
-        local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
-        run.bagOpened = not closed
-        result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
     end
 end
 
@@ -440,32 +634,25 @@ local function body()
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
         { id = "bolsa", bag = true, bagEnabled = true },
     }
+    addon.ConfigurationUI.Close()
+    local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
+    if bag and bag.shown then bag.root:Hide() end
+    run.deps.Settings.Set("dialogEnabled", true)
+    run.deps.Settings.Set("hideGameUI", true)
     for _, scene in ipairs(scenes) do
-        -- Modo bolsas: só as cenas de comércio, primeiro, para que nada feche as bolsas antes delas.
-        if run.mode ~= "bolsas" or scene.merchant then
-            if scene.bag then bagScene(scene) else viewScene(scene) end
-            run.variant = nil
-        end
+        if scene.bag then bagScene(scene) else viewScene(scene) end
+        run.variant = nil
     end
 end
 
 -- Contrato com a composição -------------------------------------------------------------------
--- deps = { Settings, Store, Effects, Busy(), Report(status, summary) }
+-- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
 function API.Start(deps)
     if run then return nil, "self_test_running" end
+    if reloadPending then showReload(); return nil, "self_test_reload" end
     if addon.ConversationPlatform.InCombat() then return nil, "self_test_combat" end
     if deps.Busy() then return nil, "self_test_busy" end
-    -- Modo bolsas: as bolsas da Blizzard precisam estar abertas pelo jogador. O addon não as abre:
-    -- OpenAllBags vindo de addon contamina os botões de item (Ambiente-e-Validação.md, 0.15.4).
-    local mode = deps.Mode == "bolsas" and "bolsas" or nil
-    if mode and not anyNativeBag() then return nil, "self_test_bags_closed" end
-    -- CVar taintLog só é lida (nunca alterada): diz se esta execução pode deixar evidência de taint.
-    local taintLog
-    local cvars = global("C_CVar")
-    if type(cvars) == "table" and type(cvars.GetCVar) == "function" then
-        local ok, value = pcall(cvars.GetCVar, "taintLog")
-        taintLog = ok and tonumber(plain(value)) or nil
-    end
+    local taintLog = readTaintLog()
     local clientVersion, clientBuild, _, clientInterface = GetBuildInfo()
     local tocInterface = C_AddOns and C_AddOns.GetAddOnMetadata and tonumber(C_AddOns.GetAddOnMetadata(addonName, "Interface"))
     if not tocInterface and C_AddOns and type(C_AddOns.GetAddOnInterfaceVersion) == "function" then
@@ -477,15 +664,15 @@ function API.Start(deps)
     if not guard(true) then guard(false); return nil, "self_test_guard" end
     -- Daqui em diante a camada está visível: qualquer erro antes de a execução existir a desfaz.
     local started, fault = pcall(function()
+        prepareReload()
         local writer = deps.Store.Begin({ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
             clientInterface = tonumber(plain(clientInterface)), tocInterface = tocInterface,
             screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
             uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now(),
-            mode = mode, taintLog = taintLog })
+            taintLog = taintLog })
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
-        if build.passed == nil then writer.Skip({ scene = "geral", check = "interface_version", detail = build.detail })
-        else writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail }) end
-        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0, mode = mode }
+        writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail })
+        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
         run.co = coroutine.create(body)
     end)
     if not started then
@@ -503,4 +690,7 @@ function API.BlockedWrite() if run then run.blockedWrites = run.blockedWrites + 
 function API.Handle(event)
     local reason = INTERRUPTS[event]
     if run and reason then API.Abort(reason) end
+    if event == "PLAYER_LOGOUT" and contaminatedWriter then
+        contaminatedWriter.EndTaintSession(now(), readTaintLog())
+    end
 end

@@ -445,7 +445,10 @@ function View.New(newCallbacks)
             if entrance<.9 or not speech.IsComplete() or paperAnimating() or M.barFrom or M.fading then root:SetScript("OnUpdate",M.update) end
         end
     end,"OnShow"))
-    root:SetScript("OnHide",safe(function() root:SetScript("OnUpdate",nil); M.keyboard(false) end,"OnHide"))
+    root:SetScript("OnHide",safe(function()
+        root:SetScript("OnUpdate",nil); M.keyboard(false)
+        if addon.SelfTestAPI then addon.SelfTestAPI.InterfaceClosed() end
+    end,"OnHide"))
     handle={}
     function handle.Transition()
         shown=false; waiting=false; refreshPending=false; transitioning=true

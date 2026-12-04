@@ -24,6 +24,7 @@ function UI.Context()
 end
 function UI.IsOpen() return view and view.IsOpen() or false end
 function UI.Close() deadline=nil; if view then view.Hide() end end
+function UI.Surface() return view and view.Surface() end
 function UI.Refresh()
     if not UI.IsOpen() then return end
     safe(function()

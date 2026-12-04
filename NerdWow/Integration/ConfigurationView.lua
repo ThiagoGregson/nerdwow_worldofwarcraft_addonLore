@@ -546,7 +546,11 @@ function View.New(callbacks)
     end))
     root:SetScript("OnKeyUp",function() root:SetPropagateKeyboardInput(true) end)
     root:SetScript("OnMouseDown",function() menu:Hide() end)
-    root:SetScript("OnHide",function() root:SetScript("OnUpdate",nil); root:EnableKeyboard(false) end)
+    function v.Surface() return root end
+    root:SetScript("OnHide",function()
+        root:SetScript("OnUpdate",nil); root:EnableKeyboard(false)
+        if addon.SelfTestAPI then addon.SelfTestAPI.InterfaceClosed() end
+    end)
     root:SetScript("OnSizeChanged",safe(function() if root:IsShown() and not rendering then callbacks.Ready() end end))
     addon.FontAPI.Watch(safe(function() if root:IsShown() and not rendering then callbacks.Ready() end end,"configuration_fonts"),"configuration")
     return v

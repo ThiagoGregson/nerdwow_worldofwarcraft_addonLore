@@ -154,10 +154,10 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 
 `/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor e a bolsa com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
 
-- Use fora de combate, num lugar seguro, sem conversa, vendedor ou bolsa do NerdWow abertos.
+- Use fora de combate, num lugar seguro e sem interação real com NPC. O próprio teste abre as bolsas nativas para medir o comércio nas duas variantes.
 - **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.
 - Combate, uma conversa real ou troca de mapa também interrompem. Suas configurações voltam como estavam e nada é gravado no diário.
-- O chat mostra o resumo e as primeiras falhas. Para enviar o relatório completo junto com um [problema relatado](https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore/issues), use `/reload` depois do teste: ele fica gravado no mesmo arquivo do diário, numa parte separada.
+- Ao terminar, clique em **Recarregar** para sair da sessão de teste e gravar o relatório. O leitor `Tools\Read-NerdWowSelfTest.ps1` compara o relatório e os logs disponíveis. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
 
 ## O seu diário e a sua privacidade
 

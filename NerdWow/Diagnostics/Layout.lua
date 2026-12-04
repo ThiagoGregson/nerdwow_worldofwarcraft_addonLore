@@ -102,6 +102,15 @@ function Check.Evaluate(records, area)
                     out = outside(seen, area.paper)
                     if out then fail("off_paper", record, out) end
                 end
+                -- Fala, nome do NPC, dicas e botões da cena não podem tocar o pergaminho de fora.
+                if not record.paper and record.kind ~= "decor" and valid(area.paper) then
+                    local drawn = record.kind == "text" and valid(record.ink) and record.ink or seen
+                    if record.clip ~= nil then drawn = Check.Intersect(drawn, record.clip) end
+                    local hit = drawn and Check.Intersect(drawn, area.paper)
+                    if hit and hit.width > Check.OVERLAP and hit.height > Check.OVERLAP then
+                        fail("over_paper", record, string.format("sobre o pergaminho (%.1f×%.1f)", hit.width, hit.height))
+                    end
+                end
             end
         end
     end

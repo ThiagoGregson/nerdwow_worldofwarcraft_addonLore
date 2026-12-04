@@ -123,6 +123,8 @@ end
 -- Pergaminho de comércio: loja e bolsa em duas colunas de mesma largura, encostado à direita.
 -- Medidas do mockup aprovado (bolsa.html) em múltiplos do corpo do texto; a fala fica à esquerda.
 Presentation.DOCK = { column = 30, divider = 1.6, maximum = .64, right = .035, top = .115, bottom = .045 }
+-- Largura das faixas de cinema com a bolsa do NerdWow desligada (fração da tela).
+Presentation.BAR_NATIVE = .48
 function Presentation.Layout(width, height, lineWidth, typography, nativeBags)
     local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
     if not layout then return nil end
@@ -135,23 +137,21 @@ function Presentation.Layout(width, height, lineWidth, typography, nativeBags)
     local margin = height * D.right
     layout.dock = { left = width - margin - dockWidth, top = height * D.top, width = dockWidth,
         height = height * (1 - D.top - D.bottom), column = column, divider = divider, em = em }
-    if nativeBags then
-        -- Reserva toda a metade direita para as bolsas que o jogo ancora à direita.
-        local left = math.floor(margin)
-        layout.dock.left, layout.dock.width, layout.dock.divider = left, column, 0
-        layout.textWidth = math.min(layout.textWidth, width * .48 - left - 84 * t.unit)
-        layout.textLeft = left + 84 * t.unit
-        layout.contentWidth, layout.hintLeft = layout.textWidth + 84 * t.unit, true
-        layout.paperLeft, layout.paperTop = left, layout.dock.top
-        layout.paperWidth, layout.paperHeight = column, layout.dock.height
-        return layout
-    end
     layout.paperLeft, layout.paperTop = layout.dock.left, layout.dock.top
     layout.paperWidth, layout.paperHeight = column, layout.dock.height
-    -- Fala do vendedor à esquerda, na faixa inferior; atalhos no canto superior esquerdo.
+    -- Bolsa do NerdWow desligada: o pergaminho fica só com a coluna da loja, no mesmo lugar; a coluna
+    -- da bolsa fica livre para as bolsas que o jogo ancora à direita. As faixas de cinema cobrem só
+    -- a parte esquerda da tela (BAR_NATIVE), deixando a direita para essas bolsas.
+    layout.barWidth = width
+    if nativeBags then
+        layout.dock.width, layout.dock.divider = column, 0
+        layout.barWidth = width * Presentation.BAR_NATIVE
+    end
+    -- Fala do vendedor só na área livre à esquerda do pergaminho e dentro da faixa; atalhos no canto
+    -- superior esquerdo.
     local crest = 84 * t.unit
     local left = math.max(32 * s, width * .045) + crest
-    local available = layout.dock.left - 32 * s - left
+    local available = math.min(layout.dock.left, layout.barWidth) - 32 * s - left
     layout.textWidth = math.min(layout.textWidth, available)
     if layout.textWidth < 160 * s then return nil end
     layout.textLeft = left

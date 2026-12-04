@@ -141,11 +141,13 @@ end
 
 -- Proteção contra ação acidental: as telas de exemplo reaproveitam os renderizadores reais, cujos
 -- botões chamam compra, reparo e uso de item reais. Um frame comum (não seguro), invisível, cobre a
--- tela acima delas e recebe mouse, rolagem e teclado; qualquer entrada do jogador interrompe o
--- autoteste antes de chegar a esses botões. As teclas seguem para o jogo (propagação ligada).
+-- tela acima delas e recebe mouse, rolagem e teclado. A primeira entrada do jogador interrompe o
+-- autoteste e é consumida: nada chega aos botões nem aos atalhos do jogo (propagação desligada;
+-- com um frame de teclado visível que não propaga, o WorldFrame não dispara atalhos).
+-- SetPropagateKeyboardInput é #nocombat desde o 10.1.5: é chamada uma única vez, na criação, que só
+-- acontece em Start, fora de combate. Depois disso a camada só é mostrada ou escondida.
 local shield
-local function stopByPlayer(_, key)
-    if key == "PRINTSCREEN" then return end
+local function stopByPlayer()
     -- Proteção sem execução ativa (falha inesperada) some ao primeiro toque.
     if not run then if shield then pcall(shield.Hide, shield) end return end
     API.Abort("player_input")
@@ -164,9 +166,9 @@ local function guard(on)
             frame:EnableMouse(true)
             frame:EnableMouseWheel(true)
             frame:EnableKeyboard(true)
-            frame:SetPropagateKeyboardInput(true)
+            frame:SetPropagateKeyboardInput(false)
             frame:SetScript("OnMouseDown", stopByPlayer)
-            frame:SetScript("OnMouseWheel", function() stopByPlayer() end)
+            frame:SetScript("OnMouseWheel", stopByPlayer)
             frame:SetScript("OnKeyDown", stopByPlayer)
             shield = frame
         end)
@@ -414,15 +416,23 @@ function API.Start(deps)
     local width, height = GetPhysicalScreenSize()
     -- Proteção antes de gravar a execução: sem ela, nada é aberto e nada é registrado.
     if not guard(true) then guard(false); return nil, "self_test_guard" end
-    local writer = deps.Store.Begin({ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
-        clientInterface = tonumber(plain(clientInterface)), tocInterface = tocInterface,
-        screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
-        uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now() })
-    local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
-    if build.passed == nil then writer.Skip({ scene = "geral", check = "interface_version", detail = build.detail })
-    else writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail }) end
-    run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
-    run.co = coroutine.create(body)
+    -- Daqui em diante a camada está visível: qualquer erro antes de a execução existir a desfaz.
+    local started, fault = pcall(function()
+        local writer = deps.Store.Begin({ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
+            clientInterface = tonumber(plain(clientInterface)), tocInterface = tocInterface,
+            screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
+            uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now() })
+        local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
+        if build.passed == nil then writer.Skip({ scene = "geral", check = "interface_version", detail = build.detail })
+        else writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail }) end
+        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
+        run.co = coroutine.create(body)
+    end)
+    if not started then
+        if run then finish("internal_error") else guard(false) end
+        addon.DiagnosticAPI.Record("interface", "self_test_failed", addon.DiagnosticAPI.Capture(fault), { stage = "self_test" })
+        return nil, "internal_error"
+    end
     API.Resume(run.token)
     return true
 end

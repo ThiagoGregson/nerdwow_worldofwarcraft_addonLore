@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.15.0" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.15.1" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end
@@ -378,6 +378,24 @@ test("comércio recolhe a interface e as bolsas da Blizzard como as conversas e 
     open.ui.Enter({kind="merchant",npc={creatureID=777}}); open.tick(1)
     for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do equal(open.env[name].alpha,0) end
     equal(#open.records,0); open.ui.Leave(); open.tick(1); open.restored()
+end)
+
+-- D5 (0.15.1): regra vigente da 0.14.0 (Comércio.md, "Comércio com bolsas nativas"). Com a bolsa do
+-- NerdWow desligada, o comércio mantém o HUD e as bolsas da Blizzard visíveis. O autoteste no
+-- cliente espera o HUD escondido e reprova; a mudança da regra aguarda decisão do usuário. Ao
+-- decidir, ajuste este teste e a verificação hud_hidden do autoteste juntos.
+test("D5 pendente: comércio com a bolsa desligada mantém HUD e bolsas da Blizzard (regra 0.14.0)",function()
+    local s=fixture()
+    for _,name in ipairs({"ContainerFrame1","ContainerFrameCombinedBags"}) do
+        s.env[name]={alpha=.9,shown=true,SetAlpha=function(self,value) self.alpha=value end,GetAlpha=function(self) return self.alpha end,
+            IsShown=function(self) return self.shown end,Hide=function() error("bolsa da Blizzard escondida por Hide") end}
+    end
+    local before={}
+    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do before[name]=s.env[name].alpha end
+    s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
+    for name,alpha in pairs(before) do equal(s.env[name].alpha,alpha,name) end
+    for _,name in ipairs({"ContainerFrame1","ContainerFrameCombinedBags"}) do equal(s.env[name].alpha,.9,name) end
+    s.ui.Leave(); s.tick(1)
 end)
 
 test("trocas de momentos com fonte pendente conservam câmera HUD e recuperação",function()

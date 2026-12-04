@@ -11,19 +11,9 @@ local PERCENTS={80,100,140}
 local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
 -- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
 -- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
--- falha nova reprova. A correção é a próxima entrega: ao corrigir, remova a chave.
-local REPAIR='texto "Reparar tudo · 3[ícone] 12[ícone] 40[ícone]"'
-local KNOWN={
-    -- D1: bolsa desligada; a fala começa em dock.left+84u, dentro do pergaminho do vendedor
-    -- (MerchantPresentation.Layout com nativeBags), e fica sob o rodapé do pergaminho.
-    ['vendedor|overlap|texto "Dê uma olhada nas mercadorias."']=true,
-    ['vendedor|overlap|texto "Brabo Trançamar"']=true,
-    -- D2: bolsa desligada; as linhas de brilho medem width/2, mas a faixa inferior mede width*.48.
-    ["vendedor|off_screen|textura"]=true,
-    -- D3: botão de reparo limitado a inner*.5 sem ajuste do texto; a 140% em 1280x720 o rótulo não cabe.
-    ["vendedor|text_overflow|"..REPAIR]=true,
-    ["bolsa_vendedor|text_overflow|"..REPAIR]=true,
-}
+-- falha nova reprova; uma chave que deixa de se reproduzir também. D1 a D4 foram corrigidos na
+-- 0.15.1 e saíram daqui; D5 (HUD com a bolsa desligada) é regra, não geometria (Tests/Cinematic.lua).
+local KNOWN={}
 
 local function ratio(width,height) return core().SelfTest.Ratio(width,height) end
 

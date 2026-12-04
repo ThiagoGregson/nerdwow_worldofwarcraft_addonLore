@@ -183,7 +183,11 @@ local function selfTestClient(options)
             function frame:SetFrameStrata(value) self.strata=value end
             function frame:EnableMouseWheel(value) self.wheel=value end
             function frame:EnableKeyboard(value) self.keyboard=value end
-            function frame:SetPropagateKeyboardInput(value) self.propagate=value end
+            function frame:SetPropagateKeyboardInput(value)
+                -- Restrita em combate desde o 10.1.5: a camada só pode chamá-la fora de combate.
+                assert(not c.inCombat,"SetPropagateKeyboardInput em combate")
+                self.propagate=value; self.propagateCalls=(self.propagateCalls or 0)+1
+            end
             function frame:SetScript(event,callback) self.scripts[event]=callback end
             if options.brokenGuard then frame.SetFrameStrata=nil end
         end
@@ -310,8 +314,9 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- Proteção ativa: tela coberta, mouse, rolagem e teclado capturados, teclas repassadas ao jogo.
     local shield=assert(c.namespace.SelfTestAPI.Guard())
     equal(shield.shown,true); equal(shield.strata,"FULLSCREEN_DIALOG"); equal(shield.mouse,true); equal(shield.wheel,true)
-    equal(shield.keyboard,true); equal(shield.propagate,true); equal(shield.all,c.env.UIParent)
-    shield.scripts.OnKeyDown(shield,"PRINTSCREEN"); equal(c.namespace.SelfTestAPI.Running(),true)
+    -- Teclas consumidas pela camada: não chegam aos atalhos do jogo.
+    equal(shield.keyboard,true); equal(shield.propagate,false); equal(shield.all,c.env.UIParent)
+    equal(shield.propagateCalls,1)
     -- Um segundo pedido durante a execução é recusado; limpar também.
     c.command("autoteste"); assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_running,1,true))
     c.command("autoteste limpar"); assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_running,1,true))
@@ -320,7 +325,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.15.0")
+    equal(run.version,"0.15.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,18); equal(run.notes[#run.notes].check,"bag_window")
@@ -343,7 +348,7 @@ test("autoteste: combate interrompe, registra e restaura; Interface divergente r
     c.command("autoteste")
     equal(c.namespace.SelfTestAPI.Running(),true)
     c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED")
-    equal(c.namespace.SelfTestAPI.Running(),false)
+    equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
     local run=c.root().runs[1]
     equal(run.status,"interrupted"); equal(run.reason,"combat")
     equal(run.failures[1].check,"interface_version")
@@ -367,10 +372,36 @@ test("autoteste: combate interrompe, registra e restaura; Interface divergente r
     c.command("autoteste"); equal(c.namespace.SelfTestAPI.Running(),true)
     c.fire("GOSSIP_SHOW")
     equal(c.root().runs[1].reason,"interaction"); equal(c.namespace.SelfTestAPI.Guard().shown,false)
-    -- Proteção órfã (sem execução) some ao primeiro toque.
-    local shield=c.namespace.SelfTestAPI.Guard(); shield.shown=true
-    shield.scripts.OnMouseDown(shield,"LeftButton"); equal(shield.shown,false)
+    -- Proteção órfã (sem execução) some ao primeiro toque, inclusive tecla.
+    local shield=c.namespace.SelfTestAPI.Guard()
+    for _,input in ipairs({{"OnMouseDown","LeftButton"},{"OnKeyDown","ESCAPE"}}) do
+        shield.shown=true; shield.scripts[input[1]](shield,input[2]); equal(shield.shown,false)
+    end
     c.drainSelfTest()
+    -- A propagação foi ajustada uma única vez, na criação; nunca mais, nem em combate.
+    equal(shield.propagateCalls,1); equal(shield.propagate,false)
+end)
+
+test("camada de proteção some por erro durante a execução e por erro ao começar",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local settings=serialize(c.settings())
+    -- Erro dentro de um passo: relatório com internal_error, Diagnóstico e camada desfeita.
+    c.namespace.SelfTestFixtures.Gossip=function() error("fixture quebrada") end
+    c.command("autoteste"); c.drainSelfTest()
+    equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
+    equal(c.root().runs[1].status,"interrupted"); equal(c.root().runs[1].reason,"internal_error")
+    local recorded=false
+    for _,entry in ipairs(c.diagnostics().entries) do if entry.code=="self_test_failed" then recorded=true end end
+    assert(recorded,"self_test_failed no Diagnóstico")
+    equal(serialize(c.settings()),settings)
+    -- Erro antes de a execução existir: recusa, camada desfeita, nenhuma execução nova.
+    local runs=#c.root().runs
+    c.namespace.Wow.Version=function() error("versão indisponível") end
+    c.command("autoteste")
+    equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
+    assert(c.last():find(c.namespace.Text.selfTestReasons.internal_error,1,true),c.last())
+    equal(#c.root().runs,runs)
 end)
 
 test("autoteste não começa sem a proteção contra cliques e não grava execução",function()

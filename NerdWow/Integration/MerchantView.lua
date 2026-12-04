@@ -380,17 +380,23 @@ function View.New(parent, options)
             local duraHeight = foot(durability, duraText, "EBGaramond-Italic", t.note, MUTED, left + inner * .5, inner * .5)
             local buttonHeight = math.ceil(t.note * 1.8 + 6 * s)
             local caption = info.cost > 0 and addon.Text.merchantRepairAll .. " · " .. price({ money = info.cost }) or addon.Text.merchantRepairNone
-            local repairWidth = math.min(inner * .5, math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 18 * s))
+            -- Cabe na metade direita, sob a durabilidade; senão, ganha linha própria abaixo da bolsa de
+            -- moedas, com a largura do rótulo (até a largura interna), sem cortar o texto.
+            local repairNeeded = math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 18 * s)
+            local repairWide = repairNeeded > inner * .5
+            local repairWidth = math.min(repairWide and inner or inner * .5, repairNeeded)
+            local repairTop = duraHeight + 4 * s
+            if repairWide then repairTop = math.max(purseHeight, duraHeight) + 4 * s end
             chipButton(repair, caption, false, buttonHeight); repair:SetWidth(repairWidth)
             repair:SetEnabled(info.cost > 0); repair:SetAlpha(info.cost > 0 and 1 or .55)
-            repair:ClearAllPoints(); repair:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -left, -(footerY + duraHeight + 4 * s))
-            repairHeight = duraHeight + 4 * s + buttonHeight
+            repair:ClearAllPoints(); repair:SetPoint("TOPRIGHT", footer, "TOPRIGHT", -left, -(footerY + repairTop))
+            repairHeight = repairTop + buttonHeight
             if info.guild and info.cost > 0 then
                 local guildWidth = math.min(inner * .5, math.ceil(options.Width(addon.Text.merchantRepairGuild, "EBGaramond-Regular", t.note) + 18 * s))
                 chipButton(guild, addon.Text.merchantRepairGuild, false, buttonHeight); guild:SetWidth(guildWidth)
                 guild:ClearAllPoints()
                 -- Lado a lado quando os dois cabem à direita da bolsa de moedas; senão, um abaixo do outro.
-                if repairWidth + guildWidth + 6 * s <= inner * .55 then
+                if not repairWide and repairWidth + guildWidth + 6 * s <= inner * .55 then
                     guild:SetPoint("TOPRIGHT", repair, "TOPLEFT", -6 * s, 0)
                 else
                     guild:SetPoint("TOPRIGHT", repair, "BOTTOMRIGHT", 0, -4 * s)

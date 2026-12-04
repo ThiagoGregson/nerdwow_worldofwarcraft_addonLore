@@ -221,7 +221,8 @@ local function place()
     local subzoneWidth=fit(subzone,subzoneText,"EBGaramond-Regular",t.note,t.minimum,width*.3)
     color(subzone,model.theme.muted); subzone:SetJustifyH("CENTER")
     local zoneGroup=zoneWidth+(subzoneText~="" and subzoneWidth+12*s or 0)
-    local barWidth = model.nativeBags and width * .48 or width
+    -- Com a bolsa desligada, as faixas vêm do layout do comércio e deixam a direita para as bolsas do jogo.
+    local barWidth = layout.barWidth or width
     top:ClearAllPoints(); top:SetPoint("TOPLEFT", root); top:SetWidth(barWidth)
     bottom:ClearAllPoints(); bottom:SetPoint("BOTTOMLEFT", root); bottom:SetWidth(barWidth)
     zone:ClearAllPoints(); zone:SetPoint("TOPLEFT",root,"TOPLEFT",(barWidth-zoneGroup)/2,-6*s)
@@ -229,8 +230,7 @@ local function place()
     -- Comércio: atalhos no canto superior esquerdo, longe do pergaminho.
     local hintPoint,hintX=layout.hintLeft and "TOPLEFT" or "TOPRIGHT",layout.hintLeft and 48*s or -48*s
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+17*s)
-    local hintWidth=layout.hintLeft and math.max(1,(layout.dock and layout.dock.left or width)-96*s) or width*.65
-    if model.nativeBags then hintWidth = math.max(1, barWidth - 96 * s) end
+    local hintWidth=layout.hintLeft and math.max(1,math.min(layout.dock and layout.dock.left or width,barWidth)-96*s) or width*.65
     local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,hintWidth)
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
@@ -318,7 +318,8 @@ local function place()
     local ar,ag,ab=rgb(model.theme.accent)
     edgeLeft:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,0),CreateColor(ar,ag,ab,.6))
     edgeRight:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,.6),CreateColor(ar,ag,ab,0))
-    for _,edge in ipairs({edgeLeft,edgeRight}) do edge:SetSize(width/2,1) end
+    -- As linhas de brilho medem metade da faixa inferior, não da tela: ficam dentro dela.
+    for _,edge in ipairs({edgeLeft,edgeRight}) do edge:SetSize(barWidth/2,1) end
     addon.ThemeArt.Apply({crest,crestShadow},model.theme)
     crest:SetSize(56*u,56*u); crestShadow:SetSize(58*u,58*u)
     crest:ClearAllPoints(); crest:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left-84*u,boxes.headerTop)

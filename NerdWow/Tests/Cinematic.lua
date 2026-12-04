@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.15.1" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.15.3" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end
@@ -29,8 +29,12 @@ local function fixture(namespace,preferences)
         function f:SetShown(value) assert(not self.native,"Show/Hide nativo proibido"); self.shown=value end
         function f:Hide() self:SetShown(false) end
         function f:SetSize() end
-        function f:SetPoint() end
-        function f:SetAllPoints() end
+        function f:ClearAllPoints() self.points={} end
+        function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
+        function f:SetAllPoints(target) self.points={{"TOPLEFT",target,"TOPLEFT",0,0},{"BOTTOMRIGHT",target,"BOTTOMRIGHT",0,0}} end
+        function f:GetHeight() return 720 end
+        function f:GetWidth() return 1280 end
+        function f:GetEffectiveScale() return 1 end
         function f:SetFrameStrata(strata) self.strata=strata end
         function f:EnableMouse(enabled) assert(not self.native,"mouse nativo proibido"); self.mouse=enabled end
         function f:SetScript(name,callback) assert(not self.native,"script nativo proibido"); self.scripts[name]=callback end
@@ -85,6 +89,7 @@ local function fixture(namespace,preferences)
     if not n.Text then t.loadModule("Locales/ptBR.lua",n,env) end
     t.loadModule("Integration/Diagnostics.lua",n,env)
     n.DiagnosticAPI.Bind(function(entry) s.records[#s.records+1]=entry end)
+    t.loadModule("Integration/NativeBags.lua",n,env)
     t.loadModule("Integration/Cinematic.lua",n,env)
     s.ui=n.CinematicIntegration.New({Preferences=preferences or function() return clone(s.prefs) end})
     s.env=env
@@ -356,6 +361,31 @@ test("falha ao esconder aviso experimental vira diagnóstico sem erro de Lua",fu
     s.ui.Leave(true)
 end)
 
+-- D5 (0.15.3, decisão do usuário): com a bolsa do NerdWow desligada, o comércio recolhe o HUD como as
+-- conversas; só as bolsas da Blizzard ficam visíveis e clicáveis (vão no escudo de cliques).
+local function nativeBag(s,name,shown,rect)
+    s.env[name]={alpha=.9,shown=shown,rect=rect,SetAlpha=function(self,value) self.alpha=value end,GetAlpha=function(self) return self.alpha end,
+        IsShown=function(self) return self.shown end,IsVisible=function(self) return self.shown end,
+        GetRect=function(self) return self.rect[1],self.rect[2],self.rect[3],self.rect[4] end,GetEffectiveScale=function() return 1 end,
+        Hide=function() error("bolsa da Blizzard escondida por Hide") end,SetPoint=function() error("bolsa da Blizzard movida") end}
+    return s.env[name]
+end
+-- Ponto (x,y) em unidades do UIParent 1280×720 coberto por alguma parte visível do escudo.
+local function shielded(s,x,y)
+    local W,H=1280,720
+    for _,f in ipairs(s.frames) do
+        if f.mouse and f.shown then
+            local L,R,T,B
+            for _,p in ipairs(f.points or {}) do
+                local rx=p[3]:find("LEFT") and 0 or W
+                local ry=p[3]:find("TOP") and H or 0
+                if p[1]=="TOPLEFT" then L,T=rx+p[4],ry+p[5] else R,B=rx+p[4],ry+p[5] end
+            end
+            if L and x>=L and x<=R and y<=T and y>=B then return true end
+        end
+    end
+    return false
+end
 test("comércio recolhe a interface e as bolsas da Blizzard como as conversas e devolve tudo ao fechar",function()
     local s=fixture()
     -- Bolsas abertas pelo MerchantFrame_OnShow: alpha 0 e escudo de cliques, sem Hide nem CloseAllBags.
@@ -367,9 +397,7 @@ test("comércio recolhe a interface e as bolsas da Blizzard como as conversas e 
     for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame","ContainerFrame1","ContainerFrame6","ContainerFrameCombinedBags"}) do
         equal(s.env[name].alpha,0,name)
     end
-    local shield
-    for _,f in ipairs(s.frames) do if f.mouse then shield=f end end
-    assert(shield and shield.shown,"escudo de cliques ativo no comércio")
+    assert(shielded(s,900,200) and shielded(s,100,600),"escudo de cliques cobre a tela inteira no comércio")
     assert(s.store,"câmera continua conforme a opção")
     s.ui.Leave(); s.tick(1); s.restored()
     for _,name in ipairs({"ContainerFrame1","ContainerFrame6","ContainerFrameCombinedBags"}) do equal(s.env[name].alpha,.9,name) end
@@ -380,22 +408,52 @@ test("comércio recolhe a interface e as bolsas da Blizzard como as conversas e 
     equal(#open.records,0); open.ui.Leave(); open.tick(1); open.restored()
 end)
 
--- D5 (0.15.1): regra vigente da 0.14.0 (Comércio.md, "Comércio com bolsas nativas"). Com a bolsa do
--- NerdWow desligada, o comércio mantém o HUD e as bolsas da Blizzard visíveis. O autoteste no
--- cliente espera o HUD escondido e reprova; a mudança da regra aguarda decisão do usuário. Ao
--- decidir, ajuste este teste e a verificação hud_hidden do autoteste juntos.
-test("D5 pendente: comércio com a bolsa desligada mantém HUD e bolsas da Blizzard (regra 0.14.0)",function()
+test("D5: comércio com a bolsa desligada recolhe o HUD e deixa só as bolsas da Blizzard visíveis e clicáveis",function()
     local s=fixture()
-    for _,name in ipairs({"ContainerFrame1","ContainerFrameCombinedBags"}) do
-        s.env[name]={alpha=.9,shown=true,SetAlpha=function(self,value) self.alpha=value end,GetAlpha=function(self) return self.alpha end,
-            IsShown=function(self) return self.shown end,Hide=function() error("bolsa da Blizzard escondida por Hide") end}
-    end
-    local before={}
-    for _,name in ipairs({"MainActionBar","ChatFrame1","PlayerFrame"}) do before[name]=s.env[name].alpha end
+    local combined=nativeBag(s,"ContainerFrameCombinedBags",true,{840,85,430,238})
+    local closed=nativeBag(s,"ContainerFrame1",false,{0,0,10,10})
     s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
-    for name,alpha in pairs(before) do equal(s.env[name].alpha,alpha,name) end
-    for _,name in ipairs({"ContainerFrame1","ContainerFrameCombinedBags"}) do equal(s.env[name].alpha,.9,name) end
-    s.ui.Leave(); s.tick(1)
+    for _,name in ipairs({"MainActionBar","MainMenuBar","MicroMenu","MinimapCluster","ObjectiveTrackerFrame","ChatFrame1","PlayerFrame"}) do
+        equal(s.env[name].alpha,0,name)
+    end
+    equal(combined.alpha,.9); equal(closed.alpha,.9)
+    -- Escudo: cobre o resto da tela, com um vão exato sobre as bolsas.
+    assert(shielded(s,100,100) and shielded(s,1275,600) and shielded(s,900,400) and shielded(s,900,40),"escudo fora das bolsas")
+    assert(not shielded(s,900,200) and not shielded(s,1265,90),"bolsa da Blizzard coberta pelo escudo")
+    -- Outra bolsa abre e a Blizzard reposiciona: o vão acompanha no batimento seguinte.
+    combined.rect={700,85,430,238}; s.tick(.2)
+    assert(not shielded(s,750,200) and shielded(s,650,200),"vão acompanha as bolsas")
+    -- Ao fechar o vendedor tudo volta: HUD, bolsas no alfa de antes e escudo escondido.
+    s.ui.Leave(); s.tick(1); s.restored()
+    equal(combined.alpha,.9); equal(closed.alpha,.9)
+    for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
+end)
+
+test("D5: exceção das bolsas só vale no vendedor com a bolsa desligada, inclusive vindo de conversa",function()
+    -- Conversa (mesmo com nativeBags por engano) recolhe as bolsas.
+    local talk=fixture(); local bag=nativeBag(talk,"ContainerFrameCombinedBags",true,{840,85,430,238})
+    talk.ui.Enter({npc={creatureID=777},nativeBags=true}); talk.tick(1)
+    equal(bag.alpha,0); assert(talk.env.MainActionBar.alpha==0)
+    -- A conversa leva ao vendedor com a bolsa desligada: a cena continua e só as bolsas reaparecem.
+    talk.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); talk.tick(.2)
+    equal(bag.alpha,.9); equal(talk.env.MainActionBar.alpha,0); equal(talk.env.ChatFrame1.alpha,0)
+    assert(not shielded(talk,900,200),"bolsa clicável depois da troca")
+    talk.ui.Leave(); talk.tick(1); talk.restored(); equal(bag.alpha,.9); equal(#talk.records,0)
+    -- Vendedor com a bolsa ligada: bolsas recolhidas, como antes.
+    local on=fixture(); local other=nativeBag(on,"ContainerFrameCombinedBags",true,{840,85,430,238})
+    on.ui.Enter({kind="merchant",npc={creatureID=777}}); on.tick(1)
+    equal(other.alpha,0); assert(shielded(on,900,200),"bolsa ligada: escudo cobre a tela inteira")
+    on.ui.Leave(); on.tick(1); on.restored(); equal(other.alpha,.9)
+end)
+
+test("D5: combate com o vendedor aberto e a bolsa desligada devolve HUD e escudo como nas conversas",function()
+    local s=fixture(); local bag=nativeBag(s,"ContainerFrameCombinedBags",true,{840,85,430,238})
+    s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
+    equal(s.env.PlayerFrame.alpha,0)
+    s.combat=true; s.ui.Handle("PLAYER_REGEN_DISABLED"); s.tick(.3)
+    near(s.env.PlayerFrame.alpha,.73); near(s.env.MainActionBar.alpha,.73); equal(bag.alpha,.9)
+    for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
+    s.combat=false; s.ui.Leave(true); s.restored(); equal(bag.alpha,.9)
 end)
 
 test("trocas de momentos com fonte pendente conservam câmera HUD e recuperação",function()
@@ -463,7 +521,8 @@ end)
 test("falha ao criar animação restaura imediatamente em vez de deixar a câmera aplicada",function()
     local s=fixture(); local create=s.env.CreateFrame
     s.env.CreateFrame=function(kind,...)
-        if kind=="Frame" and #s.frames>=2 then error("update_frame_failed") end
+        -- Modelo e as quatro partes do escudo já existem: a falha cai no quadro de animação.
+        if kind=="Frame" and #s.frames>=5 then error("update_frame_failed") end
         return create(kind,...)
     end
     s.enter(); s.restored(); equal(#s.records,1)

@@ -27,7 +27,8 @@ function Cinematic.Plan(preferences,context)
     local safe=preferences.dialogEnabled==true and context.combat==false and context.vehicle==false
         and context.taxi==false and context.cinematic==false
     return {camera=safe and preferences.cameraEnabled==true and context.creature==true,
-        -- Comércio mantém a interface do jogo: vender exige as bolsas visíveis e clicáveis.
+        -- Vale também no comércio; com a bolsa do NerdWow desligada, a integração mantém só as
+        -- bolsas da Blizzard visíveis e clicáveis (Integration/Cinematic.lua).
         hide=safe and preferences.hideGameUI==true and context.hasUI==true,
         intensity=preferences.cameraIntensity or 3}
 end

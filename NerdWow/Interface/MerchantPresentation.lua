@@ -125,7 +125,10 @@ end
 Presentation.DOCK = { column = 30, divider = 1.6, maximum = .64, right = .035, top = .115, bottom = .045 }
 -- Largura das faixas de cinema com a bolsa do NerdWow desligada (fração da tela).
 Presentation.BAR_NATIVE = .48
-function Presentation.Layout(width, height, lineWidth, typography, nativeBags)
+-- Largura mínima da coluna da loja (em corpos de texto) quando as bolsas da Blizzard apertam o pergaminho.
+Presentation.NATIVE_MINIMUM = 24
+-- bagsLeft: borda esquerda das bolsas da Blizzard abertas (unidades do UIParent), só com a bolsa desligada.
+function Presentation.Layout(width, height, lineWidth, typography, nativeBags, bagsLeft)
     local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
     if not layout then return nil end
     local D, s, t = Presentation.DOCK, layout.scale, layout.typography
@@ -143,14 +146,26 @@ function Presentation.Layout(width, height, lineWidth, typography, nativeBags)
     -- da bolsa fica livre para as bolsas que o jogo ancora à direita. As faixas de cinema cobrem só
     -- a parte esquerda da tela (BAR_NATIVE), deixando a direita para essas bolsas.
     layout.barWidth = width
+    local crest = 84 * t.unit
+    local left = math.max(32 * s, width * .045) + crest
     if nativeBags then
         layout.dock.width, layout.dock.divider = column, 0
         layout.barWidth = width * Presentation.BAR_NATIVE
+        -- Bolsas da Blizzard abertas: o pergaminho termina um divisor antes delas. Primeiro ele anda para
+        -- a esquerda, até onde a fala ainda cabe; se não bastar, a coluna estreita até o mínimo.
+        local overflow = type(bagsLeft) == "number" and layout.dock.left + column - (bagsLeft - divider) or 0
+        if overflow > 0 then
+            local earliest = left + 192 * s
+            local shift = math.min(overflow, math.max(0, layout.dock.left - earliest))
+            local narrowed = math.max(math.floor(Presentation.NATIVE_MINIMUM * em), column - (overflow - shift))
+            layout.dock.left = layout.dock.left - shift
+            column = math.min(column, narrowed)
+            layout.dock.width, layout.dock.column = column, column
+            layout.paperLeft, layout.paperWidth = layout.dock.left, column
+        end
     end
     -- Fala do vendedor só na área livre à esquerda do pergaminho e dentro da faixa; atalhos no canto
     -- superior esquerdo.
-    local crest = 84 * t.unit
-    local left = math.max(32 * s, width * .045) + crest
     local available = math.min(layout.dock.left, layout.barWidth) - 32 * s - left
     layout.textWidth = math.min(layout.textWidth, available)
     if layout.textWidth < 160 * s then return nil end

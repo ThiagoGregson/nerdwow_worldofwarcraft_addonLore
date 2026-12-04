@@ -11,8 +11,8 @@ local PERCENTS={80,100,140}
 local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
 -- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
 -- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
--- falha nova reprova; uma chave que deixa de se reproduzir também. D1 a D4 foram corrigidos na
--- 0.15.1 e saíram daqui; D5 (HUD com a bolsa desligada) é regra, não geometria (Tests/Cinematic.lua).
+-- falha nova reprova; uma chave que deixa de se reproduzir também. D1 a D4 saíram daqui com a
+-- correção; D5 (HUD com a bolsa desligada) foi decidido e é coberto em Tests/Cinematic.lua.
 local KNOWN={}
 
 local function ratio(width,height) return core().SelfTest.Ratio(width,height) end
@@ -160,9 +160,19 @@ for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
         return s,surface.root,surface.paper
     end}
 end
-for _,spec in ipairs({{"vendedor",true},{"bolsa_vendedor",false}}) do
+-- Bolsas da Blizzard abertas com a bolsa desligada, pela regra de ContainerFrame.lua 12.1.5: canto
+-- inferior direito, x = largura das barras da direita + 10, y = 85; bolsa combinada de 10 colunas
+-- (10·37 + 9·5 + 15 = 430 de largura) na escala 1. Variante: duas barras verticais (2·45) e bolsas
+-- separadas em duas colunas de 178 com 11 entre elas.
+local NATIVE_BAGS={
+    vendedor=function(width) return {left=width-10-430,bottom=85,width=430,height=238} end,
+    vendedor_barras=function(width) local right=width-10-90; return {left=right-178*2-11,bottom=85,width=178*2+11,height=420} end,
+}
+for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedor",false}}) do
     scenes[#scenes+1]={id=spec[1],open=function(width,height,percent)
-        local s=t.merchant.shop(percent); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height); s.open()
+        local s=t.merchant.shop(percent); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height)
+        s.nativeBounds=NATIVE_BAGS[spec[1]] and NATIVE_BAGS[spec[1]](width) or nil
+        s.open()
         assert(s.reports==0,"vendedor sem falha de apresentação")
         local surface=s.n.ConversationView.Surface(); settle(surface.root)
         return s,surface.root,surface.paper
@@ -187,6 +197,10 @@ for _,scene in ipairs(scenes) do
                 local Layout=s.n.LayoutCheck or core().LayoutCheck
                 local records,rect=collect(s.r,root,paper,Layout)
                 assert(#records>0,"cena sem regiões "..scene.id)
+                -- Bolsas da Blizzard: controle fora do pergaminho; over_paper reprova se o tocarem.
+                if s.nativeBounds then
+                    records[#records+1]={name="bolsas da Blizzard",kind="control",rect=s.nativeBounds,paper=false}
+                end
                 local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper)}))
                 combinations=combinations+1
                 for _,failure in ipairs(found) do
@@ -204,5 +218,5 @@ end
 test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
     for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
 end)
-return string.format("Geometria offline: %d combinações (5 interfaces, 7 cenas, 3 telas, 3 tamanhos de texto); %d falhas novas, %d conhecidas.%s",
+return string.format("Geometria offline: %d combinações (5 interfaces, 8 cenas, 3 telas, 3 tamanhos de texto); %d falhas novas, %d conhecidas.%s",
     combinations,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")

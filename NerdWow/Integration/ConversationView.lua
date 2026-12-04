@@ -195,10 +195,18 @@ local function place()
     local layoutFor=model.kind=="merchant" and addon.MerchantPresentation.Layout
         or paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
     local t=addon.FontAPI.Scale(model.textSize)
-    layout=layoutFor(width,height,nil,t,model.nativeBags)
+    -- Comércio com a bolsa desligada: o pergaminho termina antes das bolsas da Blizzard abertas e se
+    -- refaz quando elas abrem, fecham ou se reposicionam.
+    local bagsLeft
+    if model.kind=="merchant" and model.nativeBags then
+        M.watchBags()
+        local bounds=addon.NativeBags.Bounds()
+        bagsLeft=bounds and bounds.left
+    end
+    layout=layoutFor(width,height,nil,t,model.nativeBags,bagsLeft)
     if not layout then return false end
     local s=layout.scale
-    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body),t,model.nativeBags)
+    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body),t,model.nativeBags,bagsLeft)
     local u=t.unit
     local widthText,left=layout.textWidth,layout.textLeft
     local titleText=model.npc and model.npc.title or ""
@@ -230,7 +238,9 @@ local function place()
     -- Comércio: atalhos no canto superior esquerdo, longe do pergaminho.
     local hintPoint,hintX=layout.hintLeft and "TOPLEFT" or "TOPRIGHT",layout.hintLeft and 48*s or -48*s
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+17*s)
-    local hintWidth=layout.hintLeft and math.max(1,math.min(layout.dock and layout.dock.left or width,barWidth)-96*s) or width*.65
+    -- A dica fica na faixa superior: só o pergaminho que invade essa faixa limita a largura dela.
+    local hintLimit=layout.dock and layout.dock.top<layout.top and layout.dock.left or width
+    local hintWidth=layout.hintLeft and math.max(1,math.min(hintLimit,barWidth)-96*s) or width*.65
     local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,hintWidth)
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
@@ -338,6 +348,13 @@ local function arrange()
     if ok then return value end
     if value.message=="font_pending" then return false,"font_pending" end
     addon.DiagnosticAPI.Raise(value,"interface_error")
+end
+function M.watchBags()
+    if M.bagsWatched then return end
+    M.bagsWatched=true
+    addon.NativeBags.Watch(safe(function()
+        if shown and model and model.kind=="merchant" and model.nativeBags then arrange() end
+    end,"native_bags"))
 end
 local function paperAnimating()
     return questPaper and model and model.kind=="quest" and questPaper.IsAnimating() or false

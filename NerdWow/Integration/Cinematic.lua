@@ -57,6 +57,9 @@ function Integration.New(options)
     local measured,measureTried,update,shield,lastZoom,preferences=nil,false,nil,nil,nil,nil
     local frames,reported={},{}
     local hudActive,hudAlpha=false,1
+    -- Comércio com a bolsa do NerdWow desligada: o HUD recolhe como nas conversas, mas as bolsas da
+    -- Blizzard (NativeBags) ficam no alfa original e o escudo de cliques deixa um vão sobre elas.
+    local keepBags,shieldHole=false,nil
     local names=addon.Cinematic.CVars()
     local function diagnose(stage,fault)
         if reported[stage] then return end
@@ -154,26 +157,50 @@ function Integration.New(options)
     end
     local function collectHUD()
         if boolean("InCombatLockdown")~=false then error("combat_cinematic") end
+        -- Escudo comum (não seguro) contra cliques no HUD invisível: quatro partes, para abrir um vão
+        -- sobre as bolsas da Blizzard quando elas ficam visíveis; sem vão, só a primeira cobre a tela.
         if not shield then
-            shield=CreateFrame("Frame",nil,UIParent); shield:SetAllPoints(UIParent)
-            shield:SetFrameStrata("HIGH"); shield:EnableMouse(true); shield:Hide()
+            shield={}
+            for index=1,4 do
+                local part=CreateFrame("Frame",nil,UIParent)
+                part:SetFrameStrata("HIGH"); part:EnableMouse(true); part:Hide()
+                shield[index]=part
+            end
         end
         local collected,seen={},{}
         for _,state in ipairs(frames) do collected[#collected+1]=state; seen[state.frame]=true end
-        local function collect(frame)
+        local function collect(frame,name)
             if not frame or seen[frame] then return end
             seen[frame]=true
             if frame.IsForbidden and plain(frame:IsForbidden()) then return end
             local alpha=plain(frame:GetAlpha())
             if not finite(alpha) or alpha<0 or alpha>1 then error("hud_alpha_unavailable") end
             if #collected>=128 then error("hud_frame_limit") end
-            collected[#collected+1]={frame=frame,alpha=alpha}
+            collected[#collected+1]={frame=frame,alpha=alpha,bag=addon.NativeBags.IsBag(name)}
         end
-        for _,name in ipairs(hudNames) do collect(global(name)) end
+        for _,name in ipairs(hudNames) do collect(global(name),name) end
         for i=1,10 do collect(global("ChatFrame"..i)); collect(global("ChatFrame"..i.."Tab")) end
-        for i=1,13 do collect(global("ContainerFrame"..i)) end
+        for _,name in ipairs(addon.NativeBags.NAMES) do collect(global(name),name) end
         frames=collected
         hudActive=true
+    end
+    local function placeShield(active)
+        local hole=active and keepBags and addon.NativeBags.Bounds() or nil
+        local key=hole and string.format("%.1f:%.1f:%.1f:%.1f",hole.left,hole.bottom,hole.width,hole.height) or "full"
+        if key~=shieldHole then
+            shieldHole=key
+            for _,part in ipairs(shield) do part:ClearAllPoints() end
+            if hole then
+                local right,top=hole.left+hole.width,hole.bottom+hole.height
+                shield[1]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",0,0); shield[1]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",hole.left,0)
+                shield[2]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",right,0); shield[2]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMRIGHT",0,0)
+                shield[3]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",hole.left,0); shield[3]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",right,top)
+                shield[4]:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",hole.left,hole.bottom); shield[4]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",right,0)
+            else
+                shield[1]:SetAllPoints(UIParent)
+            end
+        end
+        for index,part in ipairs(shield) do part:SetShown(active and (index==1 or hole~=nil)) end
     end
     local function hud(alpha,release)
         hudAlpha=alpha
@@ -182,11 +209,14 @@ function Integration.New(options)
         for _,state in ipairs(frames) do
             local ok,value=addon.DiagnosticAPI.Try(function()
                 if state.frame.IsForbidden and plain(state.frame:IsForbidden()) then error("hud_frame_forbidden") end
-                state.frame:SetAlpha(state.alpha*alpha)
+                state.frame:SetAlpha(state.alpha*((keepBags and state.bag and not release) and 1 or alpha))
             end)
             if not ok then fault=fault or value end
         end
-        if shield then shield:SetShown(not release and alpha<1 and #frames>0) end
+        if shield then
+            local placed,value=addon.DiagnosticAPI.Try(placeShield,not release and alpha<1 and #frames>0)
+            if not placed then fault=fault or value end
+        end
         if fault then addon.DiagnosticAPI.Raise(fault,"hud_restore_failed") end
         if release then frames={}; hudActive=false end
     end
@@ -236,20 +266,17 @@ function Integration.New(options)
         end
     end
     function v.Enter(input)
+        -- A exceção das bolsas vale só no comércio com a bolsa desligada, inclusive quando a conversa
+        -- já aberta leva ao vendedor (a cena continua; o batimento do HUD aplica a exceção).
+        keepBags=type(input)=="table" and input.kind=="merchant" and input.nativeBags==true
         if open then return end
         safe(function()
             open=true; model=input; measured=nil; measureTried=false; preferences=options.Preferences()
-            if input.nativeBags then
-                local visibleHUD = {}
-                for key, value in pairs(preferences) do visibleHUD[key] = value end
-                visibleHUD.hideGameUI = false
-                preferences = visibleHUD
-            end
             d.Enter()
         end)
     end
     function v.Leave(immediate)
-        open=false; model=nil; measureTried=false; measured=nil
+        open=false; model=nil; measureTried=false; measured=nil; keepBags=false
         safe(d.Close,immediate)
         if actor then actor:ClearModel() end
     end

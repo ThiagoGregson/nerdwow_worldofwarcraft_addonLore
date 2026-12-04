@@ -334,6 +334,8 @@ local function shop(percent,junkStacks)
         InCombat=function() return s.combat end,Sort=function() s.calls[#s.calls+1]={"sort"} end,
         SellJunk=function() s.calls[#s.calls+1]={"junk"} end,
         ShowBagTooltip=function(_,caption) s.bagTip=caption end,HideTooltip=function() s.bagTip=nil end}
+    -- Bolsas da Blizzard com a bolsa desligada: retângulo simulado (s.nativeBounds) e aviso de abrir/fechar.
+    n.NativeBags={Bounds=function() return s.nativeBounds end,Watch=function(callback) s.bagsChanged=callback end}
     p.env.CloseMerchant=function() s.calls[#s.calls+1]={"close"} end
     n.MerchantAPI={Buy=function(index,quantity) s.calls[#s.calls+1]={"buy",index,quantity} end,
         Buyback=function(index) s.calls[#s.calls+1]={"buyback",index} end,
@@ -396,6 +398,23 @@ local function shop(percent,junkStacks)
     end
     return s
 end
+
+test("bolsa desligada: o pergaminho termina antes das bolsas da Blizzard e se refaz quando elas abrem ou fecham",function()
+    local s=shop(); s.nativeBags=true; s.open(); equal(s.reports,0)
+    -- Sem a coluna da bolsa: o pergaminho é o pai da coluna da loja.
+    local dock=assert(s.region(function(text) return text:find(s.n.Text.merchantKicker,1,true)==1 end)).parent.parent
+    local function edges() local p=dock.points[1]; return p[4],p[4]+dock.width end
+    local left,right=edges()
+    assert(s.bagsChanged,"comércio acompanha abrir e fechar das bolsas da Blizzard")
+    -- Bolsas abertas a partir de x 760: o pergaminho anda para a esquerda e termina antes delas.
+    s.nativeBounds={left=760,bottom=85,width=510,height=300}; s.bagsChanged(); s.r.drain()
+    local movedLeft,movedRight=edges()
+    assert(movedLeft<left and movedRight<=760,string.format("pergaminho %.1f–%.1f sobre as bolsas em 760",movedLeft,movedRight))
+    equal(s.reports,0)
+    -- Bolsas fechadas: o pergaminho volta à posição da coluna da loja.
+    s.nativeBounds=nil; s.bagsChanged(); s.r.drain()
+    local backLeft,backRight=edges(); equal(backLeft,left); equal(backRight,right)
+end)
 
 test("janela de comércio fica na camada das conversas e compra por clique Shift Enter e Esc",function()
     local s=shop(); s.open(); equal(s.reports,0)

@@ -8,8 +8,7 @@ local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
 local HUD = { "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
     "ChatFrame1", "BagsBar", "MicroMenuContainer" }
-local BAGS = { "ContainerFrameCombinedBags", "ContainerFrame1", "ContainerFrame2", "ContainerFrame3",
-    "ContainerFrame4", "ContainerFrame5", "ContainerFrame6" }
+local BAGS = addon.NativeBags.NAMES
 local INTERRUPTS = { PLAYER_REGEN_DISABLED = "combat", PLAYER_LEAVING_WORLD = "world", CINEMATIC_START = "cinematic",
     PLAY_MOVIE = "cinematic", GOSSIP_SHOW = "interaction", QUEST_GREETING = "interaction", QUEST_DETAIL = "interaction",
     QUEST_PROGRESS = "interaction", QUEST_COMPLETE = "interaction", MERCHANT_SHOW = "interaction" }
@@ -325,17 +324,36 @@ local function viewScene(scene)
                 end
             end)
             local hide = scene.hud and deps.Settings.Read("hideGameUI") == true and deps.Settings.Read("dialogEnabled") == true
+            local open = false
+            for _, state in pairs(before.bags) do if state.shown then open = true end end
+            if scene.nativeBags then
+                -- Bolsas da Blizzard abertas pelo jogador antes do autoteste: fora do pergaminho da loja.
+                if open then
+                    local touching = {}
+                    local paperRect = surface.paper and rectOf(surface.paper)
+                    for _, bag in ipairs(addon.NativeBags.Rects()) do
+                        local hit = paperRect and addon.LayoutCheck.Intersect(bag, paperRect)
+                        if hit and hit.width > addon.LayoutCheck.OVERLAP and hit.height > addon.LayoutCheck.OVERLAP then
+                            touching[#touching + 1] = string.format("%s (%.1f×%.1f)", bag.name, hit.width, hit.height)
+                        end
+                    end
+                    result({ scene = scene.id, textSize = size, check = "bags_clear", passed = paperRect ~= nil and #touching == 0,
+                        detail = paperRect and table.concat(touching, ", ") or "pergaminho sem medida" })
+                else
+                    skip({ scene = scene.id, textSize = size, check = "bags_clear", detail = "bolsas da Blizzard fechadas no início" })
+                end
+            end
             if hide then
                 local failed = expectHUD(scene.id, size, before.hud, true)
                 result({ scene = scene.id, textSize = size, check = "hud_hidden", passed = #failed == 0, detail = table.concat(failed, ", ") })
-                if not scene.nativeBags and scene.merchant then
-                    local open = false
-                    for _, state in pairs(before.bags) do if state.shown then open = true end end
+                if scene.merchant then
+                    -- Bolsa do NerdWow ligada: bolsas da Blizzard recolhidas. Desligada: visíveis, no alfa de antes.
+                    local check = scene.nativeBags and "bags_visible" or "bags_hidden"
                     if open then
-                        failed = expectHUD(scene.id, size, before.bags, true)
-                        result({ scene = scene.id, textSize = size, check = "bags_hidden", passed = #failed == 0, detail = table.concat(failed, ", ") })
+                        failed = expectHUD(scene.id, size, before.bags, not scene.nativeBags)
+                        result({ scene = scene.id, textSize = size, check = check, passed = #failed == 0, detail = table.concat(failed, ", ") })
                     else
-                        skip({ scene = scene.id, textSize = size, check = "bags_hidden", detail = "bolsas da Blizzard fechadas no início" })
+                        skip({ scene = scene.id, textSize = size, check = check, detail = "bolsas da Blizzard fechadas no início" })
                     end
                 end
             elseif scene.hud then

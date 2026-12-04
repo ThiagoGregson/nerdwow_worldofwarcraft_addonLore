@@ -36,15 +36,19 @@ function Expect([object]$Result, [int]$Code, [string[]]$Patterns) {
     $script:passed++
 }
 
+# Evento sem tipo com texto que imita uma raiz: o leitor não pode confundi-lo com NerdWow_SelfTest.
+$brokenEvent = @'
+{
+["payload"] = { ["name"] = "NerdWow_SelfTest = { quebrado" },
+}, -- [1]
+'@
 # SavedVariables no formato que o WoW grava: chaves entre colchetes, `-- [n]` nas listas.
-function Saved([string]$Status, [string]$Failures, [string]$Diagnostics, [string]$Extra = '') {
+function Saved([string]$Status, [string]$Failures, [string]$Diagnostics, [string]$Extra = '', [string]$Events = $brokenEvent) {
     return @"
 NerdWow_Journal = {
 ["schemaVersion"] = 1,
 ["events"] = {
-{
-["payload"] = { ["name"] = "NerdWow_SelfTest = { quebrado" },
-}, -- [1]
+$Events
 },
 }
 NerdWow_Settings = {
@@ -154,7 +158,8 @@ try {
     $before = Snapshot $retail
     $result = Invoke-Reader @('-RetailPath', $retail)
     Expect $result 0 @('RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
-        'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'taint\.log: ausente', 'Tela 3440x1440 \(21:9\)',
+        'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: sem evidência\. A execução não registrou a CVar taintLog',
+        'Vendas registradas no diário depois do autoteste: 0', 'Tela 3440x1440 \(21:9\)',
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
         'Verificações: 120; aprovadas 117; reprovadas 2; ignoradas 1')
     Assert ((Snapshot $retail) -eq $before) 'O leitor alterou arquivos lidos'
@@ -177,7 +182,7 @@ try {
     Write-Fixture $toc "## Interface: 120107`n"
     (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started - 3600).UtcDateTime
     $result = Invoke-Reader @('-RetailPath', $retail)
-    Expect $result 0 @('anterior ao autoteste', 'RESULTADO: APROVADO')
+    Expect $result 0 @('1 linhas antigas citam NerdWow, anteriores ao autoteste', 'RESULTADO: APROVADO')
 
     # 4. Interrompido reprova e mostra o motivo.
     Write-Fixture $account (Saved 'interrupted' '' $oldError '["reason"] = "combat",')
@@ -200,6 +205,78 @@ try {
     (Get-Item -LiteralPath $account).LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-2)
     Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('Aviso: 2 contas', '22222222#1')
     Expect (Invoke-Reader @('-RetailPath', $retail, '-Account', '11111111#1')) 0 @('11111111#1', 'RESULTADO: APROVADO')
+
+    # 7. taintLog: desligado (sem evidência), ligado sem arquivo, ligado com arquivo recente sem NerdWow e ligado com NerdWow.
+    Remove-Item -LiteralPath $second -Force
+    Remove-Item -LiteralPath $taint -Force
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA\. taintLog estava desligado', 'RESULTADO: APROVADO')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log gravado: nenhuma ação bloqueada registrada')
+    Write-Fixture $taint "12/3 10:00:01.000  Other addon line`n"
+    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; taint\.log de .* sem linhas do NerdWow')
+    Write-Fixture $taint "12/3 10:00:00.000  Global variable X tainted by NerdWow`n"
+    (Get-Item -LiteralPath $taint).LastWriteTimeUtc = [DateTimeOffset]::FromUnixTimeSeconds($started + 60).UtcDateTime
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('Taint: REPROVADO \(taintLog 1 no início\); 1 linhas citam NerdWow', '1 linhas de taint citando NerdWow')
+    Remove-Item -LiteralPath $taint -Force
+
+    # 8. Modo bolsas, variante nas falhas e notas, e vendas do diário depois do autoteste, sem chave do personagem.
+    $variantFailure = @'
+{
+["scene"] = "vendedor",
+["variant"] = "desligada",
+["textSize"] = 100,
+["check"] = "bags_clear",
+["detail"] = "ContainerFrameCombinedBags (3.8\195\151238.0)",
+}, -- [1]
+'@
+    $sales = @"
+{
+["characterKey"] = "Player-1-ABCDEF",
+["id"] = "Player-1-ABCDEF:1",
+["sequence"] = 1,
+["timestamp"] = $($started - 10),
+["type"] = "MERCHANT_SALE",
+["payload"] = { ["item"] = { ["itemID"] = 1, ["name"] = "Antes" }, ["quantity"] = 1, ["value"] = { ["money"] = 5 }, ["method"] = "item" },
+}, -- [1]
+{
+["characterKey"] = "Player-1-ABCDEF",
+["id"] = "Player-1-ABCDEF:2",
+["sequence"] = 2,
+["timestamp"] = $($started + 120),
+["type"] = "MERCHANT_SALE",
+["payload"] = { ["item"] = { ["itemID"] = 2589, ["name"] = "Linho" }, ["quantity"] = 20, ["value"] = { ["money"] = 12345 }, ["method"] = "item",
+["npc"] = { ["name"] = "Brabo Tran\195\167amar", ["creatureID"] = 1257, ["source"] = "npc" } },
+}, -- [2]
+{
+["characterKey"] = "Player-1-ABCDEF",
+["id"] = "Player-1-ABCDEF:3",
+["sequence"] = 3,
+["timestamp"] = $($started + 130),
+["type"] = "MERCHANT_SALE",
+["payload"] = { ["item"] = { ["itemID"] = 3300, ["name"] = "Osso" }, ["quantity"] = 5, ["value"] = { ["money"] = 175 }, ["method"] = "junk",
+["npc"] = { ["name"] = "Outro Jogador" } },
+}, -- [3]
+{
+["characterKey"] = "Player-1-ABCDEF",
+["id"] = "Player-1-ABCDEF:4",
+["sequence"] = 4,
+["timestamp"] = $($started + 140),
+["type"] = "MERCHANT_PURCHASE",
+["payload"] = { ["item"] = { ["itemID"] = 4, ["name"] = "Compra" } },
+}, -- [4]
+"@
+    Write-Fixture $toc "## Interface: 120107`n## Version: 0.15.4`n"
+    Write-Fixture $account (Saved 'failed' $variantFailure $oldError '["mode"] = "bolsas", ["taintLog"] = 1,' $sales)
+    $result = Invoke-Reader @('-RetailPath', $retail)
+    Expect $result 1 @('Modo: bolsas', 'REPROVADO: vendedor · bolsa desligada · texto 100% · bags_clear',
+        'Vendas registradas no diário depois do autoteste: 2 \(versão do autoteste 0\.15\.0; TOC instalado 0\.15\.4\)',
+        'VENDA: .* · Linho ×20 · 1 o 23 p 45 c · clique na bolsa · vendedor Brabo Trançamar',
+        'VENDA: .* · Osso ×5 · 0 o 1 p 75 c · vender lixo')
+    Assert ($result.Text -notmatch 'Player-1-ABCDEF') 'O leitor mostrou a chave do personagem'
+    Assert ($result.Text -notmatch 'Outro Jogador') 'O leitor mostrou um nome sem creatureID de NPC'
+    Assert ($result.Text -notmatch 'Antes|Compra') 'O leitor mostrou venda anterior ou outro tipo de evento'
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

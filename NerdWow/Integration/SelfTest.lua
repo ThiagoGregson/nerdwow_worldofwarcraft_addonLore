@@ -122,8 +122,9 @@ local function snapshot(names)
 end
 
 -- Execução -----------------------------------------------------------------------------------
-local function result(input) if run then run.writer.Result(input) end end
-local function skip(input) if run then run.writer.Skip(input) end end
+-- Cada resultado leva a variante da bolsa da cena em andamento (run.variant), quando houver.
+local function result(input) if run then input.variant = input.variant or run.variant; run.writer.Result(input) end end
+local function skip(input) if run then input.variant = input.variant or run.variant; run.writer.Skip(input) end end
 local function wait(seconds)
     local token = run.token
     C_Timer.After(seconds, function() API.Resume(token) end)
@@ -268,9 +269,29 @@ local function measure(scene, size, root, paper, expect)
     if expect then expect(records) end
 end
 
+-- Preferência bagEnabled da cena, trocada temporariamente pelo mesmo caminho das Configurações;
+-- o valor original volta em cleanup, chave por chave. A variante vai para cada resultado.
+local function useBag(scene)
+    run.variant = nil
+    if scene.bagEnabled == nil then return end
+    local settings = run.deps.Settings
+    if settings.Read("bagEnabled") ~= scene.bagEnabled then
+        settings.Set("bagEnabled", scene.bagEnabled)
+        wait(API.SETTLE)
+    end
+    run.variant = addon.SelfTest.BAG_VARIANTS[scene.bagEnabled]
+end
+local function anyNativeBag() return #addon.NativeBags.Rects() > 0 end
+
 local function viewScene(scene)
     local deps, F = run.deps, addon.SelfTestFixtures
+    useBag(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        -- Modo bolsas: as bolsas abertas pelo jogador precisam continuar abertas até cada cena de comércio.
+        if run.mode == "bolsas" and scene.merchant then
+            result({ scene = scene.id, textSize = size, check = "bags_open", passed = anyNativeBag(),
+                detail = not anyNativeBag() and "bolsas da Blizzard fechadas antes da cena" or nil })
+        end
         local before = { hud = snapshot(HUD), bags = snapshot(BAGS) }
         local model = scene.model()
         local preferences = deps.Settings.Get(); preferences.textSize = size
@@ -280,7 +301,9 @@ local function viewScene(scene)
                 if value.kind == "merchant" then
                     local view, code = addon.MerchantPresentation.Build(value)
                     if not view then return nil, code end
-                    view.bagPreferences, view.nativeBags = deps.Settings.Get(), scene.nativeBags
+                    -- Mesma regra da composição (Bootstrap): a variante vem da preferência, não da cena.
+                    view.bagPreferences = deps.Settings.Get()
+                    view.nativeBags = view.bagPreferences.bagEnabled == false
                     if not view.nativeBags then
                         -- Conteúdo real das bolsas, só leitura: cada espaço corresponde ao item mostrado.
                         local raw = addon.BagAPI.Read()
@@ -370,10 +393,12 @@ local function viewScene(scene)
             detail = not closed and table.concat(expectHUD(scene.id, size, before.hud, false), ", ") or nil })
         run.controller = nil
     end
+    run.variant = nil
 end
 
 local function bagScene(scene)
     local deps, window = run.deps, addon.BagWindow
+    useBag(scene)
     if not window.Surface or not window.Surface() or deps.Settings.Read("bagEnabled") ~= true then
         skip({ scene = scene.id, check = "bag_window", detail = "bolsa do NerdWow desligada ou ainda não criada" })
         return
@@ -408,14 +433,19 @@ local function body()
         { id = "missao_oferta", hud = true, paper = true, model = function() return F.Quest("OFFER") end },
         { id = "missao_progresso", hud = true, paper = true, model = function() return F.Quest("PROGRESS") end },
         { id = "missao_conclusao", hud = true, paper = true, model = function() return F.Quest("COMPLETE") end },
-        { id = "vendedor", hud = true, paper = true, merchant = true, nativeBags = true,
+        -- Comércio nas duas variantes da preferência bagEnabled, independente do valor do jogador.
+        { id = "vendedor", hud = true, paper = true, merchant = true, nativeBags = true, bagEnabled = false,
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
-        { id = "bolsa_vendedor", hud = true, paper = true, merchant = true, nativeBags = false,
+        { id = "bolsa_vendedor", hud = true, paper = true, merchant = true, nativeBags = false, bagEnabled = true,
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
-        { id = "bolsa", bag = true },
+        { id = "bolsa", bag = true, bagEnabled = true },
     }
     for _, scene in ipairs(scenes) do
-        if scene.bag then bagScene(scene) else viewScene(scene) end
+        -- Modo bolsas: só as cenas de comércio, primeiro, para que nada feche as bolsas antes delas.
+        if run.mode ~= "bolsas" or scene.merchant then
+            if scene.bag then bagScene(scene) else viewScene(scene) end
+            run.variant = nil
+        end
     end
 end
 
@@ -425,6 +455,17 @@ function API.Start(deps)
     if run then return nil, "self_test_running" end
     if addon.ConversationPlatform.InCombat() then return nil, "self_test_combat" end
     if deps.Busy() then return nil, "self_test_busy" end
+    -- Modo bolsas: as bolsas da Blizzard precisam estar abertas pelo jogador. O addon não as abre:
+    -- OpenAllBags vindo de addon contamina os botões de item (Ambiente-e-Validação.md, 0.15.4).
+    local mode = deps.Mode == "bolsas" and "bolsas" or nil
+    if mode and not anyNativeBag() then return nil, "self_test_bags_closed" end
+    -- CVar taintLog só é lida (nunca alterada): diz se esta execução pode deixar evidência de taint.
+    local taintLog
+    local cvars = global("C_CVar")
+    if type(cvars) == "table" and type(cvars.GetCVar) == "function" then
+        local ok, value = pcall(cvars.GetCVar, "taintLog")
+        taintLog = ok and tonumber(plain(value)) or nil
+    end
     local clientVersion, clientBuild, _, clientInterface = GetBuildInfo()
     local tocInterface = C_AddOns and C_AddOns.GetAddOnMetadata and tonumber(C_AddOns.GetAddOnMetadata(addonName, "Interface"))
     if not tocInterface and C_AddOns and type(C_AddOns.GetAddOnInterfaceVersion) == "function" then
@@ -439,11 +480,12 @@ function API.Start(deps)
         local writer = deps.Store.Begin({ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
             clientInterface = tonumber(plain(clientInterface)), tocInterface = tocInterface,
             screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
-            uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now() })
+            uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now(),
+            mode = mode, taintLog = taintLog })
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
         if build.passed == nil then writer.Skip({ scene = "geral", check = "interface_version", detail = build.detail })
         else writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail }) end
-        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
+        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0, mode = mode }
         run.co = coroutine.create(body)
     end)
     if not started then

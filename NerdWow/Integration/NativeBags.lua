@@ -18,6 +18,7 @@ local function number(value)
     return value
 end
 local function call(frame, method)
+    if type(frame) ~= "table" then return nil end
     local fn = frame[method]
     if type(fn) ~= "function" then return nil end
     local ok, a, b, c, d = pcall(fn, frame)
@@ -30,7 +31,7 @@ function NativeBags.IsBag(name) return lookup[name] == true end
 -- Retângulos das bolsas visíveis. Valor secreto, erro ou frame ausente: a bolsa fica de fora.
 function NativeBags.Rects()
     local result = {}
-    local base = number(call(UIParent, "GetEffectiveScale")) or 1
+    local base = number(call(global("UIParent"), "GetEffectiveScale")) or 1
     for _, name in ipairs(NativeBags.NAMES) do
         local frame = global(name)
         if type(frame) == "table" and call(frame, "IsVisible") == true then

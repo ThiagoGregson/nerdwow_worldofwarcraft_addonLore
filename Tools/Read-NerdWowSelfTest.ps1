@@ -208,6 +208,17 @@ if (@(Get-Process -Name 'Wow', 'WowT', 'WowB' -ErrorAction SilentlyContinue).Cou
     Write-Output 'Aviso: o jogo está aberto. O WoW só grava SavedVariables no /reload, logout ou ao sair.'
 }
 
+function Format-Variant($Entry) {
+    $variant = Get-Field $Entry 'variant'
+    if ($variant) { return " · bolsa $variant" }
+    return ''
+}
+function Format-Money($Copper) {
+    if ($Copper -isnot [double]) { return '?' }
+    $value = [int64]$Copper
+    return ('{0} o {1} p {2} c' -f [math]::Floor($value / 10000), ([math]::Floor($value / 100) % 100), ($value % 100))
+}
+
 try {
     $selfTest = Read-LuaRoot $content 'NerdWow_SelfTest'
     $diagnostics = Read-LuaRoot $content 'NerdWow_Diagnostics'
@@ -234,19 +245,23 @@ Write-Output ("  NerdWow {0}; cliente {1} build {2}, Interface do cliente {3}, I
     (Get-Field $run 'clientVersion'), (Get-Field $run 'clientBuild'), (Format-Number (Get-Field $run 'clientInterface')), (Format-Number (Get-Field $run 'tocInterface')))
 Write-Output ("  Tela {0}x{1} ({2}); UIParent {3}x{4}, escala {5}" -f (Format-Number (Get-Field $run 'screenWidth')), (Format-Number (Get-Field $run 'screenHeight')),
     (Get-Field $run 'ratio'), (Format-Number (Get-Field $run 'uiWidth')), (Format-Number (Get-Field $run 'uiHeight')), (Format-Number (Get-Field $run 'uiScale')))
+if ((Get-Field $run 'mode') -eq 'bolsas') { Write-Output '  Modo: bolsas (comércio com as bolsas da Blizzard abertas pelo jogador)' }
 Write-Output ("  Verificações: {0}; aprovadas {1}; reprovadas {2}; ignoradas {3}" -f (Format-Number (Get-Field $counts 'checks')),
     (Format-Number (Get-Field $counts 'passed')), (Format-Number (Get-Field $counts 'failed')), (Format-Number (Get-Field $counts 'skipped')))
 if ($status -ne 'passed') { $problems.Add("autoteste $statusText") }
 foreach ($failure in @(Get-List (Get-Field $run 'failures'))) {
     $size = Get-Field $failure 'textSize'
-    Write-Output ("  REPROVADO: {0} · texto {1} · {2} · {3}{4}" -f (Get-Field $failure 'scene'), $(if ($null -ne $size) { "$(Format-Number $size)%" } else { '—' }),
+    Write-Output ("  REPROVADO: {0}{1} · texto {2} · {3} · {4}{5}" -f (Get-Field $failure 'scene'), (Format-Variant $failure),
+        $(if ($null -ne $size) { "$(Format-Number $size)%" } else { '—' }),
         (Get-Field $failure 'check'), $(if (Get-Field $failure 'region') { Get-Field $failure 'region' } else { '—' }),
         $(if (Get-Field $failure 'detail') { " · $(Get-Field $failure 'detail')" } else { '' }))
 }
 $dropped = Get-Field $run 'failuresDropped'
 if ($dropped -is [double] -and $dropped -gt 0) { Write-Output "  (+$(Format-Number $dropped) falhas além do limite gravado)" }
 foreach ($note in @(Get-List (Get-Field $run 'notes'))) {
-    Write-Output ("  ignorado: {0} · {1} · {2}" -f (Get-Field $note 'scene'), (Get-Field $note 'check'), (Get-Field $note 'detail'))
+    $size = Get-Field $note 'textSize'
+    Write-Output ("  ignorado: {0}{1}{2} · {3} · {4}" -f (Get-Field $note 'scene'), (Format-Variant $note),
+        $(if ($null -ne $size) { " · texto $(Format-Number $size)%" } else { '' }), (Get-Field $note 'check'), (Get-Field $note 'detail'))
 }
 
 # Interface: TOC instalado contra o que o cliente informou.
@@ -284,17 +299,58 @@ foreach ($entry in $recent) {
 }
 if ($recent.Count -gt 0) { $problems.Add("$($recent.Count) erros no Diagnóstico") }
 
-# taint.log: só existe com /console taintLog 1. Linhas que citam NerdWow, filtradas aqui.
+# Taint: o autoteste grava a CVar taintLog lida no início (0 desligado; 1 ou mais registra ações
+# bloqueadas e o taint que levou a elas). O cliente grava Logs\taint.log periodicamente e no logout
+# (warcraft.wiki.gg, CVar taintLog). Três situações: desligado (sem evidência), ligado sem linhas
+# do NerdWow depois do início (nada registrado) e ligado com linhas do NerdWow (reprovado).
+$taintSetting = Get-Field $run 'taintLog'
+$lines = @(); $fresh = $false; $taintItem = $null
 if (Test-Path -LiteralPath $TaintLogFile -PathType Leaf) {
     $taintItem = Get-Item -LiteralPath $TaintLogFile
     $lines = @(Get-Content -LiteralPath $TaintLogFile -Encoding UTF8 | Where-Object { $_ -match 'NerdWow' })
     $fresh = $started -is [double] -and $taintItem.LastWriteTime.ToUniversalTime() -ge [DateTimeOffset]::FromUnixTimeSeconds([int64]$started).UtcDateTime
-    Write-Output ("taint.log: {0} linhas citam NerdWow (arquivo de {1}{2})" -f $lines.Count, $taintItem.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss'),
-        $(if ($fresh) { '' } else { ', anterior ao autoteste' }))
+}
+$setting = if ($taintSetting -is [double]) { "taintLog $(Format-Number $taintSetting) no início" } else { 'taintLog não registrado nesta execução' }
+if ($lines.Count -gt 0 -and $fresh) {
+    Write-Output ("Taint: REPROVADO ({0}); {1} linhas citam NerdWow no taint.log de {2}" -f $setting, $lines.Count, $taintItem.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss'))
     foreach ($line in $lines | Select-Object -Last 10) { Write-Output "  TAINT: $line" }
-    if ($lines.Count -gt 0 -and $fresh) { $problems.Add("$($lines.Count) linhas de taint citando NerdWow") }
+    $problems.Add("$($lines.Count) linhas de taint citando NerdWow")
+} elseif ($taintSetting -isnot [double]) {
+    Write-Output 'Taint: sem evidência. A execução não registrou a CVar taintLog (relatório anterior à 0.15.4 ou CVar ilegível).'
+} elseif ($taintSetting -eq 0) {
+    Write-Output 'Taint: SEM EVIDÊNCIA. taintLog estava desligado no início do autoteste. Digite /console taintLog 1 antes do autoteste e do roteiro manual.'
+} elseif ($null -eq $taintItem) {
+    Write-Output "Taint: $setting; nenhum taint.log gravado: nenhuma ação bloqueada registrada. O cliente grava o arquivo periodicamente e no logout: leia depois de /reload ou de sair."
+} elseif (-not $fresh) {
+    Write-Output ("Taint: {0}; taint.log de {1}, anterior ao autoteste: nenhuma ação bloqueada registrada desde o início." -f $setting, $taintItem.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss'))
 } else {
-    Write-Output 'taint.log: ausente. Para registrar, use /console taintLog 1 no jogo, repita o roteiro e saia com /reload.'
+    Write-Output ("Taint: {0}; taint.log de {1} sem linhas do NerdWow: nenhuma ação bloqueada pelo NerdWow registrada." -f $setting, $taintItem.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss'))
+}
+if ($lines.Count -gt 0 -and -not $fresh) { Write-Output "  ($($lines.Count) linhas antigas citam NerdWow, anteriores ao autoteste)" }
+
+# Vendas manuais: eventos MERCHANT_SALE do diário depois do início do autoteste, só leitura. Mostra
+# hora, item, quantidade, valor, forma e o NPC vendedor; nunca a chave do personagem nem nomes de
+# jogadores. O diário não grava versão por evento: a versão mostrada é a do autoteste e a do TOC.
+$installedVersion = $null
+if (Test-Path -LiteralPath $AddOnTocFile -PathType Leaf) {
+    $versionLine = Get-Content -LiteralPath $AddOnTocFile -Encoding UTF8 | Where-Object { $_ -match '^##\s*Version:\s*(\S+)' } | Select-Object -First 1
+    if ($versionLine -and $versionLine -match '^##\s*Version:\s*(\S+)') { $installedVersion = $Matches[1] }
+}
+try { $journal = Read-LuaRoot $content 'NerdWow_Journal' } catch { $journal = $null; Write-Output "Vendas: diário ilegível ($($_.Exception.Message))." }
+if ($null -ne $journal) {
+    $sales = @(Get-List (Get-Field $journal 'events') | Where-Object {
+        (Get-Field $_ 'type') -eq 'MERCHANT_SALE' -and $started -is [double] -and (Get-Field $_ 'timestamp') -is [double] -and (Get-Field $_ 'timestamp') -ge $started })
+    Write-Output ("Vendas registradas no diário depois do autoteste: {0} (versão do autoteste {1}; TOC instalado {2})" -f $sales.Count,
+        (Get-Field $run 'version'), $(if ($installedVersion) { $installedVersion } else { '?' }))
+    foreach ($sale in $sales | Select-Object -Last 10) {
+        $payload = Get-Field $sale 'payload'
+        $item = Get-Field $payload 'item'; $npc = Get-Field $payload 'npc'
+        Write-Output ("  VENDA: {0} · {1} ×{2} · {3} · {4}{5}" -f (Format-Time (Get-Field $sale 'timestamp')), (Get-Field $item 'name'),
+            (Format-Number (Get-Field $payload 'quantity')), (Format-Money (Get-Field (Get-Field $payload 'value') 'money')),
+            $(if ((Get-Field $payload 'method') -eq 'junk') { 'vender lixo' } else { 'clique na bolsa' }),
+            $(if ((Get-Field $npc 'creatureID') -is [double] -and (Get-Field $npc 'name')) { " · vendedor $(Get-Field $npc 'name')" } else { '' }))
+    }
+    if ($sales.Count -eq 0) { Write-Output '  Nenhuma venda depois do autoteste. Venda um item no roteiro manual e saia com /reload.' }
 }
 
 Write-Output ''

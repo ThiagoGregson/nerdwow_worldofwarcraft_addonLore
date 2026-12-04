@@ -326,7 +326,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.15.3")
+    equal(run.version,"0.15.4")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,18); equal(run.notes[#run.notes].check,"bag_window")
@@ -403,6 +403,70 @@ test("camada de proteção some por erro durante a execução e por erro ao come
     equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
     assert(c.last():find(c.namespace.Text.selfTestReasons.internal_error,1,true),c.last())
     equal(#c.root().runs,runs)
+end)
+
+test("autoteste roda o comércio nas duas variantes da bolsa, informa a variante e devolve a preferência",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local original=c.settings().bagEnabled
+    local settings=serialize(c.settings())
+    -- taintLog só é lida: a CVar simulada não tem SetCVar, e qualquer escrita viraria erro interno.
+    c.env.C_CVar={GetCVar=function(name) if name=="taintLog" then return "1" end end}
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(run.taintLog,1); equal(run.mode,nil); assert(run.reason~="internal_error",tostring(run.reason))
+    local variants={}
+    for _,entry in ipairs(run.failures) do
+        if entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" then variants[entry.scene]=entry.variant
+        else equal(entry.variant,nil,"variante só no comércio: "..tostring(entry.scene)) end
+    end
+    equal(variants.vendedor,"desligada"); equal(variants.bolsa_vendedor,"ligada")
+    -- A preferência do jogador volta ao valor original, chave por chave.
+    equal(c.settings().bagEnabled,original); equal(serialize(c.settings()),settings)
+    for _,entry in ipairs(run.failures) do assert(entry.check~="settings_restored","preferências restauradas") end
+    -- Sem a CVar legível, o relatório deixa taintLog vazio.
+    c.env.C_CVar=nil
+    c.command("autoteste"); c.drainSelfTest()
+    equal(c.root().runs[1].taintLog,nil)
+end)
+
+test("autoteste bolsas exige as bolsas da Blizzard abertas pelo jogador e roda só o comércio",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local settings=serialize(c.settings())
+    -- Bolsas fechadas: recusa clara, nenhuma execução gravada e a proteção nem aparece.
+    c.command("autoteste bolsas")
+    equal(c.namespace.SelfTestAPI.Running(),false)
+    assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_bags_closed,1,true),c.last())
+    equal(#c.root().runs,0)
+    local shield=c.namespace.SelfTestAPI.Guard(); assert(not shield or not shield.shown,"proteção sem execução")
+    -- Bolsa combinada aberta pelo jogador: só leitura (o autoteste nunca abre nem fecha bolsas).
+    local bag={visible=true}
+    function bag:IsVisible() return self.visible end
+    function bag:IsShown() return self.visible end
+    function bag:GetAlpha() return 1 end
+    function bag:GetRect() return 840,85,430,238 end
+    function bag:GetEffectiveScale() return 1 end
+    c.env.ContainerFrameCombinedBags=bag
+    c.command("autoteste bolsas"); equal(c.namespace.SelfTestAPI.Running(),true)
+    c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(run.mode,"bolsas")
+    local opened=0
+    for _,entry in ipairs(run.failures) do
+        assert(entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" or entry.scene=="geral","só comércio: "..tostring(entry.scene))
+        if entry.check=="opened" then opened=opened+1 end
+        assert(entry.check~="bags_open","bolsas continuaram abertas até cada cena")
+    end
+    equal(opened,6)
+    equal(serialize(c.settings()),settings)
+    -- Bolsas fechadas no meio: cada cena de comércio seguinte registra bags_open reprovado.
+    c.command("autoteste bolsas"); bag.visible=false; c.drainSelfTest()
+    local closed=0
+    for _,entry in ipairs(c.root().runs[1].failures) do
+        if entry.check=="bags_open" then closed=closed+1; equal(entry.detail,"bolsas da Blizzard fechadas antes da cena") end
+    end
+    equal(closed,6)
 end)
 
 test("autoteste não começa sem a proteção contra cliques e não grava execução",function()

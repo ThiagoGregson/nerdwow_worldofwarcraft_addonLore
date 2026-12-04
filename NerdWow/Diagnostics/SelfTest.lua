@@ -7,6 +7,8 @@ local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20,
 addon.SelfTest = SelfTest
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
 SelfTest.TEXT_SIZES = { 80, 100, 140 }
+-- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
+SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 local STATUS = { running = true, passed = true, failed = true, interrupted = true }
 local SAFE_INTEGER = 9007199254740991
 
@@ -90,7 +92,9 @@ local function handle(root)
             screenHeight = dimension(info.screenHeight) and info.screenHeight or nil,
             uiWidth = dimension(info.uiWidth) and info.uiWidth or nil, uiHeight = dimension(info.uiHeight) and info.uiHeight or nil,
             uiScale = dimension(info.uiScale) and info.uiScale or nil,
-            startedAt = count(info.startedAt) and info.startedAt or nil }
+            startedAt = count(info.startedAt) and info.startedAt or nil,
+            -- Modo ("bolsas": bolsas da Blizzard abertas pelo jogador) e CVar taintLog lida no início (nil: ilegível).
+            mode = text(info.mode, 16), taintLog = count(info.taintLog) and info.taintLog or nil }
         run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
         table.insert(root.runs, 1, run)
         while #root.runs > SelfTest.MAX_RUNS do table.remove(root.runs) end
@@ -98,7 +102,7 @@ local function handle(root)
         local function entry(input)
             return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 check = text(input.check, 48), region = text(input.region, SelfTest.MAX_REGION),
-                detail = text(input.detail, SelfTest.MAX_TEXT) }
+                detail = text(input.detail, SelfTest.MAX_TEXT), variant = text(input.variant, 16) }
         end
         function writer.Result(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end

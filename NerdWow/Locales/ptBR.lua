@@ -4,7 +4,7 @@ local _, addon = ...
 addon.Text = {
     prefix = "|cff70c0ffNerdWow:|r ",
     status = "v%s | esquema %d | %d eventos | último: %s, %s",
-    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir o livro de Configurações, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow diagnostico para consultar os últimos registros ou /nerdwow autoteste para medir as janelas (autoteste limpar apaga o relatório).",
+    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir o livro de Configurações, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow diagnostico para consultar os últimos registros ou /nerdwow autoteste para medir as janelas (autoteste bolsas mede o comércio com as bolsas da Blizzard abertas por você; autoteste limpar apaga o relatório).",
     configNotReady="Configurações ainda não inicializadas.",
     configFailed="Não foi possível apresentar as Configurações. Consulte /nerdwow diagnostico; /nerdwow config permite tentar novamente.",
     configSaved="Configurações salvas automaticamente.",
@@ -39,6 +39,7 @@ addon.Text = {
         self_test_busy = "feche a conversa, o vendedor ou a bolsa do NerdWow antes de começar.",
         self_test_world = "aguarde o carregamento do personagem.",
         self_test_guard = "não foi possível proteger a tela contra cliques acidentais.",
+        self_test_bags_closed = "abra as bolsas da Blizzard antes (clique na mochila da barra de bolsas) e repita /nerdwow autoteste bolsas. O addon não as abre por código, porque isso contamina os botões de item.",
         combat = "combate iniciado", interaction = "conversa ou vendedor real aberto", world = "troca de mundo",
         cinematic = "cinemática iniciada", player_input = "clique, rolagem ou tecla durante o autoteste",
         internal_error = "erro interno; consulte /nerdwow diagnostico", unfinished = "execução anterior sem fim" },

@@ -222,6 +222,15 @@ try {
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA .*taintLog 0', 'RESULTADO: APROVADO')
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log disponível')
+    # 0.16.2: CVar ligada pelo autoteste, restauração após a recarga e recusa da API.
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0, ["taintLogApplied"] = 1, ["taintLogControl"] = "applied", ["taintLogRestored"] = "restored",')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 0 no início; ligado pelo autoteste em 1; valor original restaurado após a recarga; nenhum taint\.log disponível')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0, ["taintLogApplied"] = 1, ["taintLogControl"] = "applied",')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('ligado pelo autoteste em 1; restauração pendente até a próxima recarga')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0, ["taintLogControl"] = "refused:rejected",')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA .*não conseguiu ligar \(rejected\)\)\. A API recusou.*/console taintLog 1 a cada login')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Manter o registro de taint')
 
     $dirty = '["taintLog"] = 1, ["sessionContaminated"] = true, ["taintStartedAt"] = {0}, ["taintEndedAt"] = {1}, ["taintLogAtExit"] = 1,' -f ($started + 10), ($started + 100)
     Write-Fixture $account (Saved 'passed' '' $oldError $dirty)

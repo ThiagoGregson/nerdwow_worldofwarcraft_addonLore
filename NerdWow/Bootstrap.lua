@@ -329,6 +329,13 @@ Wow.RegisterCommand(function(message)
     Wow.Print(Text.help)
 end)
 
+-- Registro de taint: restaura o valor guardado pelo autoteste na sessão seguinte e aplica a opção do livro.
+local function taintLogSession()
+    if not selfTest or not settings then return end
+    local ok,fault=addon.DiagnosticAPI.Try(addon.SelfTestAPI.TaintLogSession,selfTest,settings)
+    if not ok then addon.DiagnosticAPI.Record("interface","taint_log_failed",fault,{stage="taint_log"}) end
+end
+
 Wow.Listen(function(event, loadedName, experience, money)
     currentGameEvent=event
     if event == "ADDON_LOADED" then
@@ -386,6 +393,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end
                 if changed.minimapHidden then minimap.Refresh() end
+                if changed.taintLogAlways then taintLogSession() end
                 local merchantOpen = merchantDialogs.GetCurrent() ~= nil
                 if changed.dialogEnabled or changed.merchantEnabled or merchantOpen and changed.bagEnabled then
                     cinema.Toggle()
@@ -417,6 +425,7 @@ Wow.Listen(function(event, loadedName, experience, money)
     if initialized then
         -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
         addon.SelfTestAPI.Handle(event)
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
         local effectEvent=effects and effects.Handle(event,loadedName)
         if event=="PLAYER_LEAVING_WORLD" then addon.ConfigurationUI.Close() else addon.ConfigurationUI.RefreshInfo() end
         -- Fim de combate só devolve atalhos/dica e restauração nativa pendente; nada reabre efeitos.

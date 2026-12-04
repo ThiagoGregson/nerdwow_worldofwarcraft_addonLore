@@ -334,6 +334,21 @@ $taintSetting = Get-Field $run 'taintLog'
 $setting = if ($taintSetting -is [double]) { "taintLog $(Format-Number $taintSetting) no início" } else { 'taintLog não registrado nesta execução' }
 $exitSetting = Get-Field $run 'taintLogAtExit'
 if ($exitSetting -is [double]) { $setting += ", $(Format-Number $exitSetting) ao sair da sessão do teste" }
+# 0.16.2: o autoteste tenta ligar a CVar por C_CVar.SetCVar e restaura o valor original após a recarga.
+$applied = Get-Field $run 'taintLogApplied'
+$control = Get-Field $run 'taintLogControl'
+$restored = Get-Field $run 'taintLogRestored'
+$effective = if ($applied -is [double]) { $applied } else { $taintSetting }
+if ($applied -is [double]) { $setting += "; ligado pelo autoteste em $(Format-Number $applied)" }
+elseif ($control -is [string] -and $control -like 'refused:*') { $setting += "; o autoteste não conseguiu ligar ($($control.Substring(8)))" }
+$restoreText = @{ restored = 'valor original restaurado após a recarga'; kept = 'mantido ligado pela opção do livro'; failed = 'restauração do valor original falhou' }
+if ($restored -is [string] -and $restoreText.ContainsKey($restored)) { $setting += "; $($restoreText[$restored])" }
+elseif ($applied -is [double]) { $setting += '; restauração pendente até a próxima recarga' }
+$passiveHint = if ($control -is [string] -and $control -like 'refused:*') {
+    'A API recusou a alteração: use /console taintLog 1 a cada login para a observação passiva.'
+} else {
+    'Para a observação passiva, ligue "Manter o registro de taint" no capítulo Avançado do livro ou use /console taintLog 1 a cada login.'
+}
 $dirty = (Get-Field $run 'sessionContaminated') -eq $true
 $dirtyStart = Get-Field $run 'taintStartedAt'
 $dirtyEnd = Get-Field $run 'taintEndedAt'
@@ -377,8 +392,8 @@ if ($unexpected.Count -gt 0) {
     Write-Output "Taint: REPROVADO ($setting); $($unexpected.Count) registros não atribuídos à abertura de bolsas do autoteste."
     foreach ($line in $unexpected | Select-Object -Last 10) { Write-Output "  TAINT: $line" }
     $problems.Add("$($unexpected.Count) registros inesperados de taint")
-} elseif ($taintSetting -isnot [double] -or $taintSetting -eq 0) {
-    Write-Output "Taint: SEM EVIDÊNCIA ($setting). Mantenha /console taintLog 1 ativo para a observação passiva."
+} elseif ($effective -isnot [double] -or $effective -eq 0) {
+    Write-Output "Taint: SEM EVIDÊNCIA ($setting). $passiveHint"
 } elseif ($files.Count -eq 0) {
     Write-Output "Taint: $setting; nenhum taint.log disponível."
 } else {

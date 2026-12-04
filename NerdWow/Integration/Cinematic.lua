@@ -157,8 +157,9 @@ function Integration.New(options)
     end
     local function collectHUD()
         if boolean("InCombatLockdown")~=false then error("combat_cinematic") end
-        -- Escudo comum (não seguro) contra cliques no HUD invisível: quatro partes, para abrir um vão
-        -- sobre as bolsas da Blizzard quando elas ficam visíveis; sem vão, só a primeira cobre a tela.
+        -- Escudo comum (não seguro) contra cliques no HUD invisível: peças que cobrem o complemento da
+        -- união das bolsas da Blizzard visíveis (mais peças são criadas sob demanda); sem vão, só a
+        -- primeira cobre a tela.
         if not shield then
             shield={}
             for index=1,4 do
@@ -184,23 +185,41 @@ function Integration.New(options)
         frames=collected
         hudActive=true
     end
+    -- Vão igual à união exata das bolsas visíveis: as peças cobrem o complemento (NativeBags.Cover),
+    -- refeitas no batimento quando as bolsas abrem, fecham ou mudam de lugar. Só frames comuns do NerdWow.
+    local function shieldPart()
+        local part=CreateFrame("Frame",nil,UIParent)
+        part:SetFrameStrata("HIGH"); part:EnableMouse(true); part:Hide()
+        shield[#shield+1]=part
+        return part
+    end
     local function placeShield(active)
-        local hole=active and keepBags and addon.NativeBags.Bounds() or nil
-        local key=hole and string.format("%.1f:%.1f:%.1f:%.1f",hole.left,hole.bottom,hole.width,hole.height) or "full"
+        local pieces
+        if active and keepBags then
+            local rects=addon.NativeBags.Rects()
+            if #rects>0 then pieces=addon.NativeBags.Cover(plain(UIParent:GetWidth()),plain(UIParent:GetHeight()),rects) end
+        end
+        local key="full"
+        if pieces then
+            local parts={}
+            for _,piece in ipairs(pieces) do parts[#parts+1]=string.format("%.1f:%.1f:%.1f:%.1f",piece.left,piece.bottom,piece.width,piece.height) end
+            key=table.concat(parts,"|")
+        end
         if key~=shieldHole then
             shieldHole=key
             for _,part in ipairs(shield) do part:ClearAllPoints() end
-            if hole then
-                local right,top=hole.left+hole.width,hole.bottom+hole.height
-                shield[1]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",0,0); shield[1]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",hole.left,0)
-                shield[2]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",right,0); shield[2]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMRIGHT",0,0)
-                shield[3]:SetPoint("TOPLEFT",UIParent,"TOPLEFT",hole.left,0); shield[3]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",right,top)
-                shield[4]:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",hole.left,hole.bottom); shield[4]:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",right,0)
+            if pieces then
+                for index,piece in ipairs(pieces) do
+                    local part=shield[index] or shieldPart()
+                    part:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",piece.left,piece.bottom+piece.height)
+                    part:SetPoint("BOTTOMRIGHT",UIParent,"BOTTOMLEFT",piece.left+piece.width,piece.bottom)
+                end
             else
                 shield[1]:SetAllPoints(UIParent)
             end
         end
-        for index,part in ipairs(shield) do part:SetShown(active and (index==1 or hole~=nil)) end
+        local used=pieces and #pieces or 1
+        for index,part in ipairs(shield) do part:SetShown(active and index<=used) end
     end
     local function hud(alpha,release)
         hudAlpha=alpha

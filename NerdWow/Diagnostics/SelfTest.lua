@@ -130,6 +130,11 @@ local function handle(root)
             run.taintEndedAt = count(at) and at or nil
             run.taintLogAtExit = count(setting) and setting or nil
         end
+        -- applied: valor gravado pelo autoteste na CVar taintLog; outcome: applied, already_on, unreadable ou refused:<motivo>.
+        function writer.TaintLogControl(applied, outcome)
+            run.taintLogApplied = count(applied) and applied or nil
+            run.taintLogControl = text(outcome, 24)
+        end
         function writer.Finish(reason, finishedAt)
             if run.status ~= "running" then return run.status end
             run.reason = text(reason, 48)
@@ -141,6 +146,13 @@ local function handle(root)
         return writer
     end
     function h.Latest() return copy(root.runs[1]) end
+    -- Valor original de taintLog guardado até a próxima sessão de interface (campo aditivo da raiz).
+    function h.HoldTaintLog(value) if count(value) then root.taintLogRestore = value end end
+    function h.HeldTaintLog() return count(root.taintLogRestore) and root.taintLogRestore or nil end
+    function h.ReleaseTaintLog(outcome)
+        root.taintLogRestore = nil
+        if root.runs[1] then root.runs[1].taintLogRestored = text(outcome, 16) end
+    end
     function h.Clear()
         local removed = #root.runs
         root.runs = {}

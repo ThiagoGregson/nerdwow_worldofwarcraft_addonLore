@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.16.1" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.16.2" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end
@@ -427,6 +427,21 @@ test("D5: comércio com a bolsa desligada recolhe o HUD e deixa só as bolsas da
     s.ui.Leave(); s.tick(1); s.restored()
     equal(combined.alpha,.9); equal(closed.alpha,.9)
     for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
+end)
+
+-- 0.16.2: o vão é a união exata, não o retângulo envolvente; o HUD escondido entre as bolsas fica coberto.
+test("vão do escudo segue a união exata de bolsas separadas e desalinhadas",function()
+    local s=fixture()
+    nativeBag(s,"ContainerFrame1",true,{1000,85,270,200})
+    local two=nativeBag(s,"ContainerFrame2",true,{700,300,250,150})
+    s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
+    assert(not shielded(s,1100,200) and not shielded(s,800,400),"bolsas livres para o clique")
+    assert(shielded(s,975,200) and shielded(s,975,400) and shielded(s,1100,400) and shielded(s,800,200),"vazios entre as bolsas cobertos")
+    assert(shielded(s,100,100) and shielded(s,1275,600),"resto da tela coberto")
+    -- Uma bolsa fecha: o vão dela some no batimento seguinte.
+    two.shown=false; s.tick(.2)
+    assert(shielded(s,800,400) and not shielded(s,1100,200),"bolsa fechada volta a ser coberta")
+    s.ui.Leave(); s.tick(1); s.restored()
 end)
 
 test("D5: exceção das bolsas só vale no vendedor com a bolsa desligada, inclusive vindo de conversa",function()

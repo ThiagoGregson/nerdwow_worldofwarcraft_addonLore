@@ -51,7 +51,7 @@ addon.Text = {
         minimapHidden = "visibilidade do botão", minimapAngle = "posição do botão", dialogEnabled = "interface de conversa",
         theme="tema das janelas",speechSpeed="velocidade da fala",numberHotkeys="atalhos numéricos",
         cameraEnabled="aproximação da câmera",cameraIntensity="intensidade do zoom",hideGameUI="recolhimento da interface",
-        merchantEnabled="janela de comércio" },
+        merchantEnabled="janela de comércio",taintLogAlways="registro de taint" },
     dialogNotReady = "Configuração de diálogo ainda não inicializada.",
     dialogEnabled = "Conversa em cinema ligada.",
     dialogDisabled = "Conversa em cinema desligada. A interface da Blizzard está disponível.",

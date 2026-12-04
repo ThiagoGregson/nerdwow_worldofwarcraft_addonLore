@@ -133,22 +133,35 @@ local function reactsToClick(frame)
     if enabled == nil then enabled = call(frame, "IsMouseEnabled") end
     return enabled == true
 end
+-- Botão de item: os das bolsas da Blizzard (pool "ItemButton" com ContainerFrameItemButtonTemplate,
+-- filhos diretos de cada ContainerFrame no 12.1.5) e os da BagView (mesmo template, dentro do pergaminho).
+-- ItemButton é declarado em XML sobre Button: GetObjectType pode responder "Button". O mixin do template
+-- expõe GetSlotAndBagID e GetBagID, que identificam o botão sem depender do nome do tipo.
+local function isItemButton(frame)
+    local kind = call(frame, "GetObjectType")
+    if kind == "ItemButton" or call(frame, "IsObjectType", "ItemButton") == true then return true end
+    return (kind == "Button" or kind == "CheckButton")
+        and (type(frame.GetSlotAndBagID) == "function" or type(frame.GetBagID) == "function")
+end
+-- Percorre os frames visíveis a partir das raízes. Recorte vem só de ScrollFrame ou DoesClipChildren:
+-- o retângulo medido é a parte que fica dentro da área visível.
 local function mouseFrames(roots, itemsOnly)
     local result, seen = {}, {}
     local function visit(frame, clip)
-        if seen[frame] or call(frame, "IsVisible") ~= true then return end
+        if type(frame) ~= "table" or seen[frame] or call(frame, "IsVisible") ~= true then return end
         seen[frame] = true
-        local rect = rectOf(frame)
+        local own = rectOf(frame)
+        local rect = own
         if clip and rect then rect = addon.LayoutCheck.Intersect(rect, clip) end
+        if itemsOnly and isItemButton(frame) or not itemsOnly and reactsToClick(frame) then
+            result[#result + 1] = { frame = frame, rect = rect, own = own, clickable = reactsToClick(frame),
+                alpha = call(frame, "GetEffectiveAlpha") or 1,
+                strata = STRATA[call(frame, "GetFrameStrata")], level = call(frame, "GetFrameLevel"),
+                clipped = clip ~= nil and hasArea(own) and not hasArea(rect) }
+        end
         if call(frame, "DoesClipChildren") == true or call(frame, "GetObjectType") == "ScrollFrame" then
             if not hasArea(rect) then return end
             clip = rect
-        end
-        local item = call(frame, "IsObjectType", "ItemButton") == true or call(frame, "GetObjectType") == "ItemButton"
-        if itemsOnly and item and (call(frame, "GetEffectiveAlpha") or 1) > .01 or not itemsOnly and reactsToClick(frame) then
-            result[#result + 1] = { frame = frame, rect = rect, clickable = reactsToClick(frame),
-                strata = STRATA[call(frame, "GetFrameStrata")], level = call(frame, "GetFrameLevel"),
-                clipped = clip and not hasArea(rect) }
         end
         for _, child in ipairs(list(frame, "GetChildren")) do visit(child, clip) end
     end
@@ -166,14 +179,32 @@ local function overlaps(a, b)
     local hit = a and b and addon.LayoutCheck.Intersect(a, b)
     return hit and hit.width > .5 and hit.height > .5
 end
-function API.CheckClicks(roots, blockers)
+-- Sem botão medível, o detalhe diz o que foi visto e por que cada candidato saiu da conta.
+-- `wider` (opcional) é varrido só nesse caso, para contar botões de item fora das raízes informadas.
+local function discarded(items, roots, wider)
+    local counts = { clipped = 0, mouse = 0, area = 0, alpha = 0, outside = 0 }
+    for _, item in ipairs(items) do
+        if item.clipped then counts.clipped = counts.clipped + 1
+        elseif not hasArea(item.own) then counts.area = counts.area + 1
+        elseif item.alpha <= .01 then counts.alpha = counts.alpha + 1
+        elseif not item.clickable then counts.mouse = counts.mouse + 1 end
+    end
+    for _, item in ipairs(wider and mouseFrames(wider, true) or {}) do
+        local inside = false
+        for _, root in ipairs(roots) do if ancestorOf(root, item.frame) then inside = true end end
+        if not inside then counts.outside = counts.outside + 1 end
+    end
+    return string.format("nenhum botão de item visível; vistos %d; descartados: recorte %d, sem mouse %d, sem área %d, transparentes %d, fora da raiz %d",
+        #items, counts.clipped, counts.mouse, counts.area, counts.alpha, counts.outside)
+end
+function API.CheckClicks(roots, blockers, wider)
     local items, mouse = mouseFrames(roots, true), mouseFrames(blockers, false)
     local visible = 0
     for _, item in ipairs(items) do
-        if not item.clipped then
+        if not item.clipped and hasArea(item.own) and item.alpha > .01 and item.clickable then
             visible = visible + 1
-            if not hasArea(item.rect) or not item.clickable or not item.strata or not item.level then
-                return false, "botão de item sem geometria, camada ou mouse"
+            if not hasArea(item.rect) or not item.strata or not item.level then
+                return false, "botão de item sem geometria ou camada"
             end
             for _, other in ipairs(mouse) do
                 if other.frame ~= item.frame and not ancestorOf(other.frame, item.frame)
@@ -186,7 +217,8 @@ function API.CheckClicks(roots, blockers)
             end
         end
     end
-    return visible > 0, visible == 0 and "nenhum botão de item visível" or nil
+    if visible == 0 then return false, discarded(items, roots, wider) end
+    return true
 end
 
 -- Divide a tela nas bordas dos retângulos. Em cada célula significativa, exatamente um
@@ -285,9 +317,42 @@ API.Guard = function() return shield end
 
 local function readTaintLog()
     local cvars = global("C_CVar")
-    if not cvars or type(cvars.GetCVar) ~= "function" then return end
+    if type(cvars) ~= "table" or type(cvars.GetCVar) ~= "function" then return end
     local ok, value = pcall(cvars.GetCVar, "taintLog")
     return ok and tonumber(plain(value)) or nil
+end
+-- taintLog. A documentação lida (warcraft.wiki.gg, CVar_taintLog e C_CVar.SetCVar; CVarDocumentation
+-- 12.1.5) não diz se a CVar é segura, nem se fica salva. A escrita usa só C_CVar.SetCVar, fora de
+-- combate e nunca por /console. O resultado vale pela releitura, e uma recusa fica registrada no relatório.
+local TAINT_ON = 1
+-- Verdadeiro só nesta sessão de Lua: a CVar fica ligada até a recarga e só é restaurada na sessão seguinte.
+local taintArmed = false
+local function writeTaintLog(value)
+    if addon.ConversationPlatform.InCombat() then return false, "combat" end
+    local cvars = global("C_CVar")
+    if type(cvars) ~= "table" or type(cvars.SetCVar) ~= "function" or type(cvars.GetCVar) ~= "function" then return false, "api" end
+    if type(cvars.GetCVarInfo) == "function" then
+        local ok, _, _, _, _, locked, _, readOnly = pcall(cvars.GetCVarInfo, "taintLog")
+        if ok and (plain(readOnly) == true or plain(locked) == true) then return false, "read_only" end
+    end
+    local ok, accepted = pcall(cvars.SetCVar, "taintLog", tostring(value))
+    if not ok then return false, "error" end
+    if readTaintLog() ~= value then return false, plain(accepted) == true and "unchanged" or "rejected" end
+    return true
+end
+-- Chamado na entrada no mundo, no fim do combate e ao mudar a opção do livro.
+function API.TaintLogSession(store, settings)
+    if not store or run or addon.ConversationPlatform.InCombat() then return end
+    local keep = settings ~= nil and settings.Read("taintLogAlways") == true
+    if keep then
+        local current = readTaintLog()
+        if current ~= nil and current < TAINT_ON then writeTaintLog(TAINT_ON) end
+    end
+    if taintArmed then return end
+    local original = store.HeldTaintLog()
+    if original == nil then return end
+    if keep then store.ReleaseTaintLog("kept"); return end
+    store.ReleaseTaintLog(writeTaintLog(original) and "restored" or "failed")
 end
 
 local function showReload()
@@ -504,7 +569,7 @@ local function merchantChecks(scene, size, before, surface, prepared)
     if solo then blockers[#blockers + 1] = solo.root end
     local clickable, detail
     if measured then
-        clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers)
+        clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers, { global("UIParent") })
     end
     record("bags_clickable", clickable, missing or detail)
     local expectedHole = scene.nativeBags and nativeRects or {}
@@ -692,6 +757,19 @@ function API.Start(deps)
             taintLog = taintLog })
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
         writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail })
+        -- Liga o registro de taint para cobrir esta execução; o original volta depois da recarga.
+        if taintLog == nil then
+            writer.TaintLogControl(nil, "unreadable")
+        elseif taintLog >= TAINT_ON then
+            writer.TaintLogControl(nil, "already_on")
+        else
+            local applied, why = writeTaintLog(TAINT_ON)
+            if applied then
+                taintArmed = true
+                if deps.Store.HeldTaintLog() == nil then deps.Store.HoldTaintLog(taintLog) end
+            end
+            writer.TaintLogControl(applied and TAINT_ON or nil, applied and "applied" or ("refused:" .. tostring(why)))
+        end
         run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
         run.co = coroutine.create(body)
     end)

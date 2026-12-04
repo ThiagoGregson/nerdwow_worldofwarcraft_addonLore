@@ -379,6 +379,69 @@ test("geometria do comércio detecta bloqueadores e vãos maiores que a união d
     assert(api.CheckShield(screen,{}, {node("Frame",ui,{l=0,b=0,w=100,h=100,click=true})}))
 end)
 
+-- 0.16.2: estrutura real das bolsas 12.1.5 (ContainerFrame.lua): o pool "ItemButton" do
+-- ContainerFrameItemButtonTemplate cria os botões como filhos diretos de cada ContainerFrame, e o tipo
+-- responde "Button"; o mixin expõe GetSlotAndBagID e GetBagID. A BagView usa o mesmo template.
+test("botões de item do 12.x: tipo Button do template, bolsa combinada e separadas, recorte real e diagnóstico",function()
+    local n,node,ui=collectorScene()
+    local api=n.SelfTestAPI
+    local function item(parent,props)
+        local b=node("Button",parent,props)
+        b.GetSlotAndBagID=function() return 1,0 end; b.GetBagID=function() return 0 end
+        return b
+    end
+    -- Combinada: filha do UIParent, botões no próprio frame. Um Button comum (sem o mixin) não conta.
+    local combined=node("Frame",ui,{l=840,b=85,w=430,h=238,click=true})
+    node("Button",combined,{l=840,b=300,w=20,h=20,click=true,level=12})
+    local ok,detail=api.CheckClicks({combined},{},{ui})
+    equal(ok,false); assert(detail:find("vistos 0",1,true),detail)
+    item(combined,{l=850,b=100,w=37,h=37,click=true,level=10})
+    assert(api.CheckClicks({combined},{}))
+    -- Separadas e desalinhadas: ContainerFrameContainer → ContainerFrame1 e ContainerFrame2.
+    local container=node("Frame",ui,{l=0,b=0,w=2560,h=1440})
+    local bag1=node("Frame",container,{l=1000,b=85,w=200,h=200}); item(bag1,{l=1010,b=100,w=37,h=37,click=true,level=10})
+    local bag2=node("Frame",container,{l=700,b=300,w=200,h=150}); item(bag2,{l=710,b=310,w=37,h=37,click=true,level=10})
+    assert(api.CheckClicks({bag1,bag2},{}))
+    -- Rolagem: botão parcialmente visível conta; só o que está inteiro fora da área visível é recorte.
+    local scroll=node("ScrollFrame",ui,{l=0,b=0,w=100,h=100}); local child=node("Frame",scroll,{l=0,b=-200,w=100,h=300})
+    local partial=item(child,{l=10,b=80,w=37,h=37,click=true,level=3})
+    assert(api.CheckClicks({scroll},{}))
+    partial.b=150
+    ok,detail=api.CheckClicks({scroll},{},{ui})
+    equal(ok,false); assert(detail:find("vistos 1",1,true) and detail:find("recorte 1",1,true),detail)
+    -- Sem mouse e sem área entram no diagnóstico; botões fora das raízes informadas também.
+    local box=node("Frame",ui,{l=0,b=0,w=50,h=50})
+    item(box,{l=1,b=1,w=37,h=37,click=false,level=1}); item(box,{l=1,b=1,w=0,h=37,click=true,level=1})
+    ok,detail=api.CheckClicks({box},{})
+    equal(ok,false)
+    assert(detail:find("vistos 2",1,true) and detail:find("sem mouse 1",1,true) and detail:find("sem área 1",1,true),detail)
+    local empty=node("Frame",ui,{l=0,b=0,w=10,h=10})
+    ok,detail=api.CheckClicks({empty},{},{ui})
+    equal(ok,false); assert(detail:find("fora da raiz 6",1,true),detail)
+    assert(#detail<=n.SelfTest.MAX_TEXT,"detalhe cabe no relatório")
+end)
+
+test("vão do escudo é a união exata das bolsas separadas, desalinhadas e sobrepostas",function()
+    local n,node,ui=collectorScene()
+    local screen=rect(0,0,1280,720)
+    local function parts(pieces)
+        local list={}
+        for _,p in ipairs(pieces) do list[#list+1]=node("Frame",ui,{l=p.left,b=p.bottom,w=p.width,h=p.height,click=true}) end
+        return list
+    end
+    local bags={rect(1000,85,270,200),rect(700,300,250,150),rect(1100,250,170,300)}
+    assert(n.SelfTestAPI.CheckShield(screen,bags,parts(assert(n.NativeBags.Cover(1280,720,bags)))))
+    -- O retângulo envolvente da 0.16.1 deixa um vão maior que a união e reprova.
+    local box=rect(700,85,570,465)
+    equal(n.SelfTestAPI.CheckShield(screen,bags,parts(n.NativeBags.Cover(1280,720,{box}))),false)
+    -- Bolsa saindo da tela é recortada; sem bolsas, uma peça cobre tudo; tela sem medida não gera peças.
+    local edge={rect(1200,-20,200,100)}
+    assert(n.SelfTestAPI.CheckShield(screen,{rect(1200,0,80,80)},parts(n.NativeBags.Cover(1280,720,edge))))
+    local whole=n.NativeBags.Cover(1280,720,{})
+    equal(#whole,1); equal(whole[1].width,1280); equal(whole[1].height,720)
+    equal(n.NativeBags.Cover(nil,720,bags),nil)
+end)
+
 -- O cliente simulado não desenha frames (sem UIParent): cada cena falha ao abrir e isso vira
 -- resultado do relatório. O teste prova o ciclo de vida: todas as cenas tentadas, falhas
 -- registradas, configurações restauradas, diário intacto e relatório limitado e serializável.
@@ -403,7 +466,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.16.1")
+    equal(run.version,"0.16.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21); equal(run.counts.skipped,0)
@@ -524,11 +587,11 @@ test("autoteste roda o comércio nas duas variantes da bolsa, informa a variante
     c.start(); c.flush()
     local original=c.settings().bagEnabled
     local settings=serialize(c.settings())
-    -- taintLog só é lida: a CVar simulada não tem SetCVar, e qualquer escrita viraria erro interno.
+    -- taintLog já ligado: nada é escrito (a CVar simulada nem tem SetCVar).
     c.env.C_CVar={GetCVar=function(name) if name=="taintLog" then return "1" end end}
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.taintLog,1); equal(run.mode,nil); assert(run.reason~="internal_error",tostring(run.reason))
+    equal(run.taintLog,1); equal(run.taintLogControl,"already_on"); equal(run.taintLogApplied,nil); equal(run.mode,nil); assert(run.reason~="internal_error",tostring(run.reason))
     local variants={}
     for _,entry in ipairs(run.failures) do
         if entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" then variants[entry.scene]=entry.variant
@@ -595,4 +658,54 @@ test("autoteste não começa sem a proteção contra cliques e não grava execu�
     equal(c.namespace.SelfTestAPI.Running(),false)
     assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_guard,1,true),c.last())
     equal(#c.root().runs,0)
+end)
+
+-- taintLog (0.16.2): C_CVar.SetCVar fora de combate, nunca /console. Liga no início, guarda o original
+-- na raiz do relatório, mantém até a recarga e restaura na sessão seguinte; a opção do livro mantém ligado.
+local function cvarClient(value,options)
+    options=options or {}
+    local c=selfTestClient()
+    c.cvar={taintLog=value}; c.sets={}
+    c.env.C_CVar={GetCVar=function(name) return c.cvar[name] end,
+        GetCVarInfo=function(name) return c.cvar[name],"0",false,false,options.readOnly==true,false,options.readOnly==true end,
+        SetCVar=function(name,v)
+            equal(name,"taintLog"); assert(not c.inCombat,"SetCVar em combate")
+            c.sets[#c.sets+1]=v
+            if options.refuse then return false end
+            c.cvar[name]=v; return true
+        end}
+    return c
+end
+test("autoteste liga o taintLog, guarda o original e restaura depois da recarga; a opção do livro mantém ligado",function()
+    local c=cvarClient("0"); c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(run.taintLog,0); equal(run.taintLogApplied,1); equal(run.taintLogControl,"applied")
+    equal(c.cvar.taintLog,"1"); equal(c.root().taintLogRestore,0)
+    -- Mesma sessão: nova entrada no mundo ou fim de combate não restauram antes da recarga.
+    c.fire("PLAYER_ENTERING_WORLD",false,false); c.fire("PLAYER_REGEN_ENABLED")
+    equal(c.cvar.taintLog,"1"); equal(run.taintLogRestored,nil)
+    -- Sessão seguinte: o valor original volta e o relatório registra.
+    local saved=roundtrip(c.root())
+    local after=cvarClient("1"); after.env.NerdWow_SelfTest=saved
+    after.start(); after.flush()
+    equal(after.cvar.taintLog,"0"); equal(saved.taintLogRestore,nil); equal(saved.runs[1].taintLogRestored,"restored")
+    -- Com a opção ligada, a CVar continua ligada e a restauração é dispensada.
+    local kept=cvarClient("1"); kept.env.NerdWow_SelfTest=roundtrip(c.root()); kept.settings().taintLogAlways=true
+    kept.start(); kept.flush()
+    equal(kept.cvar.taintLog,"1"); equal(#kept.sets,0); equal(kept.root().runs[1].taintLogRestored,"kept")
+    -- A opção liga o registro em toda entrada no mundo, fora de combate.
+    local fresh=cvarClient("0"); fresh.settings().taintLogAlways=true
+    fresh.inCombat=true; fresh.start(); equal(fresh.cvar.taintLog,"0")
+    fresh.inCombat=false; fresh.fire("PLAYER_REGEN_ENABLED"); equal(fresh.cvar.taintLog,"1")
+end)
+test("recusa da API ao taintLog fica registrada e nada é guardado para restaurar",function()
+    for _,case in ipairs({{{refuse=true},"refused:rejected",1},{{readOnly=true},"refused:read_only",0}}) do
+        local c=cvarClient("0",case[1]); c.start(); c.flush()
+        c.command("autoteste"); c.drainSelfTest()
+        local run=c.root().runs[1]
+        equal(run.taintLogApplied,nil); equal(run.taintLogControl,case[2]); equal(#c.sets,case[3])
+        equal(c.root().taintLogRestore,nil); equal(c.cvar.taintLog,"0")
+        assert(run.reason~="internal_error",tostring(run.reason))
+    end
 end)

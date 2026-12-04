@@ -58,6 +58,56 @@ function NativeBags.Bounds()
     return { left = left, bottom = bottom, width = right - left, height = top - bottom }
 end
 
+-- Complemento exato da união dos retângulos dentro da tela (0,0)-(width,height), em peças retangulares.
+-- A tela é cortada em faixas verticais nas bordas esquerda e direita das bolsas. Em cada faixa, os
+-- intervalos verticais sem bolsa viram peças. Faixas vizinhas com os mesmos intervalos se fundem.
+-- Bolsas separadas, desalinhadas ou sobrepostas dão o mesmo resultado: só a área delas fica livre.
+local EPSILON = .01
+function NativeBags.Cover(width, height, rects)
+    width, height = number(width), number(height)
+    if not width or not height or width <= 0 or height <= 0 then return nil end
+    local boxes, xs = {}, { 0, width }
+    for _, rect in ipairs(rects or {}) do
+        local left, bottom = math.max(0, rect.left), math.max(0, rect.bottom)
+        local right, top = math.min(width, rect.left + rect.width), math.min(height, rect.bottom + rect.height)
+        if right - left > EPSILON and top - bottom > EPSILON then
+            boxes[#boxes + 1] = { left = left, right = right, bottom = bottom, top = top }
+            xs[#xs + 1], xs[#xs + 2] = left, right
+        end
+    end
+    table.sort(xs)
+    local pieces, previous, previousKey = {}, {}, nil
+    for index = 2, #xs do
+        local x1, x2 = xs[index - 1], xs[index]
+        if x2 - x1 > EPSILON then
+            local spans = {}
+            for _, box in ipairs(boxes) do
+                if box.left <= x1 + EPSILON and box.right >= x2 - EPSILON then spans[#spans + 1] = { box.bottom, box.top } end
+            end
+            table.sort(spans, function(a, b) return a[1] < b[1] end)
+            local gaps, y = {}, 0
+            for _, span in ipairs(spans) do
+                if span[1] - y > EPSILON then gaps[#gaps + 1] = { y, span[1] } end
+                y = math.max(y, span[2])
+            end
+            if height - y > EPSILON then gaps[#gaps + 1] = { y, height } end
+            local parts = {}
+            for _, gap in ipairs(gaps) do parts[#parts + 1] = string.format("%.3f:%.3f", gap[1], gap[2]) end
+            local key = table.concat(parts, "|")
+            if key == previousKey then
+                for _, piece in ipairs(previous) do piece.width = x2 - piece.left end
+            else
+                previous, previousKey = {}, key
+                for _, gap in ipairs(gaps) do
+                    local piece = { left = x1, bottom = gap[1], width = x2 - x1, height = gap[2] - gap[1] }
+                    pieces[#pieces + 1] = piece; previous[#previous + 1] = piece
+                end
+            end
+        end
+    end
+    return pieces
+end
+
 -- Avisa quando as bolsas abrem ou fecham, no quadro seguinte, depois do reposicionamento da Blizzard.
 function NativeBags.Watch(callback)
     watchers[#watchers + 1] = callback

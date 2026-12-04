@@ -24,12 +24,18 @@
 - A bolsa mostra espaços livres, busca, **Organizar**, as bolsas equipadas, a sacola de suprimentos, nível dos itens, qualidade, pilhas, itens novos e lixo marcados, ouro e moedas.
 - Para vender, use o botão direito num item da bolsa. **Vender lixo** pede confirmação com a quantidade e o valor. Cada venda vai para a aba Recompra e para o diário.
 
+**Bolsa em pergaminho**
+- Os atalhos de bolsa do jogo (como **B**) abrem a bolsa do NerdWow no lugar das bolsas da Blizzard, no mesmo papel e tema do vendedor.
+- Botão direito usa ou equipa o item; nas bolsas equipadas, abre as atribuições. Busca, **Organizar**, sacola de suprimentos, nível, qualidade, itens novos e lixo marcados, como na bolsa do vendedor.
+- No capítulo **Bolsa** das Configurações: ligar ou desligar a bolsa, grade única ou por categorias, bolsas agrupadas ou individuais, tamanho dos espaços e limite de colunas. Desligada, o jogo volta a usar as bolsas da Blizzard.
+- Com o banco, o correio ou outra janela que abre as bolsas da Blizzard, a bolsa do NerdWow sai da frente.
+
 **Diário do personagem**
 - Registra automaticamente:
   - os **locais** por onde você passa;
   - as **missões** oferecidas, aceitas e concluídas, com os textos, os objetivos e a recompensa escolhida;
   - as **conversas** com NPCs e as opções que você escolhe;
-  - as **compras**, **recompras** e **reparos** em vendedores, com item, quantidade e custo, depois de o jogo confirmar a transação.
+  - as **compras**, **vendas**, **recompras** e **reparos** em vendedores, com item, quantidade e valor, depois de o jogo confirmar a transação.
 - Tudo é guardado no seu computador. Nada é enviado pela internet.
 
 **Botão no minimapa**
@@ -44,7 +50,7 @@
 
 ## Requisitos
 
-- World of Warcraft **Retail**, patch **12.1.5** (Midnight).
+- World of Warcraft **Retail**, patch **12.1.7** (Midnight).
 - Desative outros addons que substituem a janela de conversa (por exemplo, DialogueUI ou Immersion). Dois addons tentando controlar a mesma janela entram em conflito.
 
 ## Instalação
@@ -141,6 +147,17 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 | `/nerdwow dialogo` | Liga ou desliga o cinema e o pergaminho de missão |
 | `/nerdwow diagnostico` | Mostra os últimos erros registrados |
 | `/nerdwow fontes` | Testa as fontes do addon (para relatar problemas) |
+| `/nerdwow autoteste` | Confere as janelas do addon na sua tela (veja abaixo) |
+| `/nerdwow autoteste limpar` | Apaga o relatório do autoteste |
+
+### Autoteste das janelas
+
+`/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor e a bolsa com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
+
+- Use fora de combate, num lugar seguro, sem conversa, vendedor ou bolsa do NerdWow abertos.
+- **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.
+- Combate, uma conversa real ou troca de mapa também interrompem. Suas configurações voltam como estavam e nada é gravado no diário.
+- O chat mostra o resumo e as primeiras falhas. Para enviar o relatório completo junto com um [problema relatado](https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore/issues), use `/reload` depois do teste: ele fica gravado no mesmo arquivo do diário, numa parte separada.
 
 ## O seu diário e a sua privacidade
 
@@ -149,6 +166,7 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 - O jogo só grava esse arquivo quando você **sincroniza**, usa `/reload`, sai do personagem ou fecha o jogo. Se o jogo travar ou cair, os eventos ainda não gravados podem se perder.
 - Addons de WoW não têm acesso à internet: nenhuma informação sai do seu computador.
 - O diário guarda os **5000 eventos mais recentes**. Os mais antigos são descartados automaticamente.
+- O mesmo arquivo guarda, em partes separadas do diário, as suas Configurações, os erros registrados (`/nerdwow diagnostico`) e o relatório do autoteste. Os erros e o relatório têm tamanho limitado e não contêm falas nem nomes de NPCs reais.
 - Para apagar o diário, feche o jogo e exclua o arquivo `NerdWow.lua` dessa pasta.
 - A sincronização não funciona durante o combate. Saia do combate e tente de novo.
 

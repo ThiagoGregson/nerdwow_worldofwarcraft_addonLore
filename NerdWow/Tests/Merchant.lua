@@ -597,11 +597,15 @@ end)
 local function soloBag(percent)
     local s = shop(percent)
     local n, env = s.n, s.r.env
+    env._G, env.rawget = env, rawget
     s.bindings, s.callbacks, s.native = {}, {}, false
     local createFrame = env.CreateFrame
     env.CreateFrame = function(kind, name, parent, template)
         local frame = createFrame(kind, name, parent, template)
-        if name then env[name] = frame end
+        if name then
+            env[name] = frame
+            function frame:Click(button) self.scripts.OnClick(self, button) end
+        end
         if not parent then
             s.events = frame
             frame.RegisterEvent = function() end
@@ -615,7 +619,21 @@ local function soloBag(percent)
     env.IsAnyBagOpen = function() return s.native end
     env.ContainerFrame_AllowedToOpenBags = function() return true end
     env.UnitFactionGroup = function() return "Horde" end
-    env.GetBindingKey = function(action) return ({ TOGGLEALLBAGS = "B", TOGGLEBAG1 = "F9" })[action] end
+    s.keys = {
+        OPENALLBAGS = { "B", "CTRL-B", "SHIFT-PADFORWARD" }, TOGGLEBACKPACK = { "SHIFT-B", "F12" },
+        TOGGLEBAG1 = { "F8" }, TOGGLEBAG2 = { "F9" }, TOGGLEBAG3 = { "F10" }, TOGGLEBAG4 = { "F11" },
+        TOGGLEREAGENTBAG1 = { "ALT-B" },
+    }
+    env.GetBindingKey = function(action) return unpack(s.keys[action] or {}) end
+    env.GetBindingAction = function(key, overrides)
+        assert(overrides)
+        local binding = s.bindings[key]
+        if binding then return "CLICK " .. binding[1] .. ":" .. binding[2] end
+        for action, keys in pairs(s.keys) do
+            for _, assigned in ipairs(keys) do if assigned == key then return action end end
+        end
+        return ""
+    end
     env.ClearOverrideBindings = function()
         assert(not s.combat)
         s.bindings = {}
@@ -645,22 +663,29 @@ test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve o
     fire("PLAYER_ENTERING_WORLD")
     equal(#s.created, 36)
     local root = env[env.UISpecialFrames[1]]
-    local input = env[s.bindings.B[1]]
+    equal(s.bindings.B[1], "NerdWowBagWindowOPENALLBAGS")
+    equal(s.bindings["CTRL-B"][1], s.bindings.B[1])
+    local checks = n.BagWindow.CheckBindings(true)
+    equal(#checks, 10)
+    for _, check in ipairs(checks) do
+        equal(s.bindings[check.key][1], "NerdWowBagWindow" .. check.command)
+        equal(check.passed, true)
+    end
     s.combat = true
-    input.scripts.OnClick(input, s.bindings.B[2])
+    assert(n.BagWindow.ClickBinding("OPENALLBAGS"))
     assert(root:IsShown())
     equal(#s.created, 36)
     assert(slotButton(s, 0, 1))
     equal(assert(s.region(function(value) return value == n.Text.bagSort end)).parent.enabled, false)
     assert(s.region(function(value) return value == n.Text.bagCombat end))
-    input.scripts.OnClick(input, s.bindings.B[2])
+    assert(n.BagWindow.ClickBinding("OPENALLBAGS"))
     equal(root:IsShown(), false)
     s.combat = false
     fire("PLAYER_REGEN_ENABLED")
     assert(settings.Set("bagMode", "tabs"))
     s.r.drain()
-    local individual = env[s.bindings.F9[1]]
-    individual.scripts.OnClick(individual, s.bindings.F9[2])
+    local individual = env[s.bindings.F11[1]]
+    individual:Click(s.bindings.F11[2])
     assert(slotButton(s, 1, 1))
     equal(slotButton(s, 0, 1), nil)
     s.native = true
@@ -672,9 +697,19 @@ test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve o
     s.callbacks["ContainerFrame.CloseBag"]()
     s.r.drain()
     assert(s.bindings.B)
+    s.keys.OPENALLBAGS[2] = "ALT-I"
+    fire("UPDATE_BINDINGS")
+    equal(s.bindings["CTRL-B"], nil)
+    equal(s.bindings["ALT-I"][1], s.bindings.B[1])
+    s.bindings["ALT-I"] = nil
+    checks = n.BagWindow.CheckBindings(true)
+    equal(checks[2].key, "ALT-I"); equal(checks[2].command, "OPENALLBAGS"); equal(checks[2].passed, false)
     assert(settings.Set("bagEnabled", false))
     s.r.drain()
-    equal(s.bindings.B, nil)
+    equal(next(s.bindings), nil)
+    checks = n.BagWindow.CheckBindings(false)
+    equal(#checks, 10)
+    for _, check in ipairs(checks) do equal(check.passed, true) end
 end)
 
 test("marcas, contagem e comércio sem a bolsa integrada", function()

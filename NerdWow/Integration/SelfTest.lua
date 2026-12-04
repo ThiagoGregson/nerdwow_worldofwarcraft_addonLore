@@ -592,6 +592,25 @@ local function viewScene(scene)
     run.variant = nil
 end
 
+local function checkBagBindings()
+    if anyNativeBag() then
+        NerdWowSelfTestCloseNativeBags()
+        wait(API.SETTLE)
+    end
+    for _, enabled in ipairs({ true, false }) do
+        useBag({ bagEnabled = enabled })
+        local checks = addon.BagWindow.CheckBindings(enabled)
+        if not checks then
+            result({ scene = "bolsa", check = "bag_binding", passed = false, detail = "API de atalhos indisponível" })
+        end
+        for _, check in ipairs(checks or {}) do
+            result({ scene = "bolsa", check = "bag_binding", region = check.key, detail = check.command,
+                passed = check.passed })
+        end
+    end
+    run.variant = nil
+end
+
 local function bagScene(scene)
     local deps, window = run.deps, addon.BagWindow
     useBag(scene)
@@ -599,7 +618,7 @@ local function bagScene(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         deps.Settings.Set("textSize", size)
         wait(API.SETTLE)
-        local opened = window.Toggle and window.Surface and window.Toggle(-1)
+        local opened = window.ClickBinding and window.Surface and window.ClickBinding("OPENALLBAGS")
             and waitFor(function() local s = window.Surface(); return s and s.shown end, 3)
         if not opened then
             result({ scene = scene.id, textSize = size, check = "opened", passed = false, detail = "bolsa não abriu" })
@@ -611,7 +630,7 @@ local function bagScene(scene)
             result({ scene = scene.id, textSize = size, check = "native_bags_closed", passed = not anyNativeBag() })
             if surface and surface.shown then
                 measure(scene.id, size, surface.root, surface.root)
-                window.Toggle(-1)
+                window.ClickBinding("OPENALLBAGS")
             end
             local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
             run.bagOpened = not closed
@@ -639,6 +658,7 @@ local function body()
     if bag and bag.shown then bag.root:Hide() end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
+    checkBagBindings()
     for _, scene in ipairs(scenes) do
         if scene.bag then bagScene(scene) else viewScene(scene) end
         run.variant = nil

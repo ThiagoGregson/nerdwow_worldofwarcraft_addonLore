@@ -173,6 +173,16 @@ local function selfTestClient(options)
     c.env.coroutine=coroutine
     c.env.GetBuildInfo=function() return "12.1.7","99999","Dec 1 2026",options.clientInterface or 120107 end
     c.env.GetPhysicalScreenSize=function() return 1920,1080 end
+    c.env.GetBindingKey=function(command)
+        if command=="OPENALLBAGS" then return "B","CTRL-B" end
+    end
+    c.env.GetBindingAction=function(key,overrides)
+        equal(overrides,true)
+        if options.brokenBagBindings and (c.settings().bagEnabled and key=="B" or not c.settings().bagEnabled and key=="CTRL-B") then
+            return "OTHER"
+        end
+        return c.settings().bagEnabled and "CLICK NerdWowBagWindowOPENALLBAGS:LeftButton" or "OPENALLBAGS"
+    end
     local native = { visible = false }
     function native:IsVisible() return self.visible end
     function native:IsShown() return self.visible end
@@ -393,7 +403,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.16.0")
+    equal(run.version,"0.16.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21); equal(run.counts.skipped,0)
@@ -414,6 +424,33 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     equal(c.reloads,1)
     c.fire("PLAYER_LOGOUT")
     assert(run.taintEndedAt >= run.taintStartedAt)
+end)
+
+test("autoteste: relatório identifica tecla, comando e variante; cena clica no botão do atalho",function()
+    local c=selfTestClient({brokenBagBindings=true})
+    c.start(); c.flush()
+    local clicks, shown=0,false
+    local window=c.namespace.BagWindow
+    window.ClickBinding=function(command)
+        equal(command,"OPENALLBAGS")
+        equal(c.settings().bagEnabled,true)
+        clicks=clicks+1; shown=not shown
+        return true
+    end
+    window.Surface=function()
+        return {shown=shown,root=c.env.UIParent}
+    end
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    local failures={}
+    for _,failure in ipairs(run.failures) do
+        if failure.check=="bag_binding" then failures[#failures+1]=failure end
+    end
+    equal(#failures,2)
+    equal(failures[1].detail,"OPENALLBAGS"); equal(failures[1].region,"B"); equal(failures[1].variant,"ligada")
+    equal(failures[2].detail,"OPENALLBAGS"); equal(failures[2].region,"CTRL-B"); equal(failures[2].variant,"desligada")
+    equal(clicks,6)
+    equal(shown,false)
 end)
 
 test("autoteste: combate interrompe, registra e restaura; Interface divergente reprova",function()

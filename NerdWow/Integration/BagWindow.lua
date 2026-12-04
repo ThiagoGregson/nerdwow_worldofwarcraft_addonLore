@@ -2,10 +2,27 @@ local _, addon = ...
 local Window = {}
 addon.BagWindow = Window
 local NAME = "NerdWowBagWindow"
+-- Blizzard_FrameXML/Bindings_Standard.xml (Retail 12.1.7).
 local BINDINGS = {
-    TOGGLEALLBAGS = -1, TOGGLEBACKPACK = 0, TOGGLEBAG1 = 1, TOGGLEBAG2 = 2,
-    TOGGLEBAG3 = 3, TOGGLEBAG4 = 4, TOGGLEREAGENTBAG1 = 5,
+    { "OPENALLBAGS", -1 }, { "TOGGLEBACKPACK", 0 },
+    { "TOGGLEBAG1", 4 }, { "TOGGLEBAG2", 3 }, { "TOGGLEBAG3", 2 }, { "TOGGLEBAG4", 1 },
+    { "TOGGLEREAGENTBAG1", 5 },
 }
+local CLICK_BUTTON = "LeftButton"
+
+function Window.CheckBindings(enabled)
+    local getKey, getAction = rawget(_G, "GetBindingKey"), rawget(_G, "GetBindingAction")
+    if type(getKey) ~= "function" or type(getAction) ~= "function" then return nil end
+    local checks = {}
+    for _, binding in ipairs(BINDINGS) do
+        local command = binding[1]
+        local expected = enabled and ("CLICK " .. NAME .. command .. ":" .. CLICK_BUTTON) or command
+        for _, key in ipairs({ getKey(command) }) do
+            checks[#checks + 1] = { command = command, key = key, passed = getAction(key, true) == expected }
+        end
+    end
+    return checks
+end
 
 function Window.Initialize(settings)
     if not addon.BagAPI.Available() or not EventRegistry or not SetOverrideBindingClick then return end
@@ -101,12 +118,12 @@ function Window.Initialize(settings)
             bag.Hide(); selected = nil
             if addon.SelfTestAPI then addon.SelfTestAPI.InterfaceClosed() end
         end)
-        for command, id in pairs(BINDINGS) do
-            local name = NAME .. command
-            local input = CreateFrame("Button", name, UIParent)
+        for _, binding in ipairs(BINDINGS) do
+            local command, id = binding[1], binding[2]
+            local input = CreateFrame("Button", NAME .. command, UIParent)
             input:RegisterForClicks("LeftButtonUp")
             input:SetScript("OnClick", function() toggle(id) end)
-            buttons[command] = name
+            buttons[command] = input
         end
         addon.FontAPI.Watch(function()
             if root:IsShown() then safe(function() layout(read()) end, "bag_fonts")() end
@@ -117,9 +134,10 @@ function Window.Initialize(settings)
         bindingsDirty = false
         ClearOverrideBindings(events)
         if not settings.Read("bagEnabled") or nativeOpen() then return end
-        for command, name in pairs(buttons) do
+        for _, binding in ipairs(BINDINGS) do
+            local command = binding[1]
             for _, key in ipairs({ GetBindingKey(command) }) do
-                SetOverrideBindingClick(events, false, key, name, "LeftButton")
+                SetOverrideBindingClick(events, false, key, NAME .. command, CLICK_BUTTON)
             end
         end
     end
@@ -147,8 +165,12 @@ function Window.Initialize(settings)
         bindingsDirty = true
         schedule()
     end
-    -- Contrato do autoteste: o mesmo caminho do atalho (com todas as suas guardas) e inspeção da janela.
-    function Window.Toggle(id) if root then toggle(id) return true end return false end
+    function Window.ClickBinding(command)
+        local input = buttons[command]
+        if not input then return false end
+        input:Click(CLICK_BUTTON)
+        return true
+    end
     function Window.Surface() if root then return { root = root, shown = root:IsShown() } end end
     for _, event in ipairs({ "ContainerFrame.OpenBag", "ContainerFrame.CloseBag" }) do
         EventRegistry:RegisterCallback(event, nativeChanged, events)

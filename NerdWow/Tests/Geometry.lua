@@ -1,13 +1,17 @@
 -- Camada offline da validação visual: executa o renderizador real sobre a superfície simulada,
 -- resolve as âncoras gravadas em retângulos de UIParent e aplica Diagnostics/Layout.lua, as
 -- mesmas regras do autoteste no cliente. Métricas de fonte da simulação são aproximadas
--- (largura média de 0,58 em para Cinzel e 0,45 em para EB Garamond/nativas, linha de 1,4 em):
+-- (largura média medida na Noto Sans: 0,53 em no negrito e seminegrito, 0,50 no regular, 0,47 no
+-- itálico e 0,45 nas nativas; linha de 1,4 em):
 -- a margem de LayoutCheck (0,5 unidade ou 1% da caixa) só absorve arredondamento. A confirmação
 -- exata da largura e do truncamento fica com /nerdwow autoteste no cliente (camada 3).
 local t=...
-local test,core=t.test,t.core
+local test,core,equal=t.test,t.core,t.equal
 local SCREENS={{1280,720},{1920,1080},{3440,1440}}
 local PERCENTS={80,100,140}
+-- Temas: toda combinação roda no Neutro (o único claro) e num escuro em rodízio; nove combinações
+-- por cena cobrem os cinco escuros (Quel'Thalas, Aliança, Horda, Druida e Caçador).
+local LIGHT,DARK="neutral",{"quelthalas","alliance","horde","druid","hunter"}
 local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
 -- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
 -- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
@@ -142,17 +146,17 @@ end
 
 -- Cenas: abrem o renderizador real em uma tela e tamanho de texto e devolvem raiz e pergaminho.
 local scenes={
-    {id="conversa",open=function(width,height,percent)
+    {id="conversa",open=function(width,height,percent,theme)
         local s=t.parchment.conversationScene(); s.r.parent:SetSize(width,height)
-        local input=assert(s.n.Conversation.Build(s.source)); s.n.Conversation.Configure(input,{textSize=percent})
+        local input=assert(s.n.Conversation.Build(s.source)); s.n.Conversation.Configure(input,{textSize=percent,themeAuto=false,theme=theme})
         assert(s.view.Show(input)); s.view.Complete()
         local surface=s.n.ConversationView.Surface(); settle(surface.root)
         return s,surface.root,nil
     end},
 }
 for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
-    scenes[#scenes+1]={id="missao_"..({OFFER="oferta",PROGRESS="progresso",COMPLETE="conclusao"})[moment],open=function(width,height,percent)
-        local s=t.parchment.scene(moment); s.preferences={textSize=percent}; s.completable=moment=="PROGRESS"
+    scenes[#scenes+1]={id="missao_"..({OFFER="oferta",PROGRESS="progresso",COMPLETE="conclusao"})[moment],open=function(width,height,percent,theme)
+        local s=t.parchment.scene(moment); s.preferences={textSize=percent,themeAuto=false,theme=theme}; s.completable=moment=="PROGRESS"
         s.r.parent:SetSize(width,height)
         s.c.Refresh(); s.c.Complete()
         local surface=s.n.ConversationView.Surface(); settle(surface.root)
@@ -169,8 +173,8 @@ local NATIVE_BAGS={
     vendedor_barras=function(width) local right=width-10-90; return {left=right-178*2-11,bottom=85,width=178*2+11,height=420} end,
 }
 for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedor",false}}) do
-    scenes[#scenes+1]={id=spec[1],open=function(width,height,percent)
-        local s=t.merchant.shop(percent); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height)
+    scenes[#scenes+1]={id=spec[1],open=function(width,height,percent,theme)
+        local s=t.merchant.shop(percent,nil,theme); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height)
         s.nativeBounds=NATIVE_BAGS[spec[1]] and NATIVE_BAGS[spec[1]](width) or nil
         s.open()
         assert(s.reports==0,"vendedor sem falha de apresentação")
@@ -178,8 +182,8 @@ for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedo
         return s,surface.root,surface.paper
     end}
 end
-scenes[#scenes+1]={id="bolsa",open=function(width,height,percent)
-    local s=t.merchant.soloBag(percent); s.r.parent:SetSize(width,height)
+scenes[#scenes+1]={id="bolsa",open=function(width,height,percent,theme)
+    local s=t.merchant.soloBag(percent,theme); s.r.parent:SetSize(width,height)
     s.fire("PLAYER_ENTERING_WORLD")
     local input=s.r.env[s.bindings.B[1]]; input.scripts.OnClick(input,s.bindings.B[2]); s.r.drain()
     local surface=s.n.BagWindow.Surface()
@@ -187,13 +191,20 @@ scenes[#scenes+1]={id="bolsa",open=function(width,height,percent)
     return s,surface.root,surface.root
 end}
 
-local lines,failures,known,combinations,hit={},0,0,0,{}
+local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 for _,scene in ipairs(scenes) do
     test("geometria offline de "..scene.id.." em três telas e três tamanhos de texto",function()
         local unexpected={}
+        local turn=0
         for _,screen in ipairs(SCREENS) do
             for _,percent in ipairs(PERCENTS) do
-                local s,root,paper=scene.open(screen[1],screen[2],percent)
+              turn=turn+1
+              for _,theme in ipairs({LIGHT,DARK[(turn-1)%#DARK+1]}) do
+                local s,root,paper=scene.open(screen[1],screen[2],percent,theme)
+                local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
+                local applied=surface and surface.theme
+                assert(applied==theme,scene.id..": tema aplicado "..tostring(applied).." em vez de "..theme)
+                themesSeen[theme]=true
                 local Layout=s.n.LayoutCheck or core().LayoutCheck
                 local records,rect=collect(s.r,root,paper,Layout)
                 assert(#records>0,"cena sem regiões "..scene.id)
@@ -205,18 +216,23 @@ for _,scene in ipairs(scenes) do
                 combinations=combinations+1
                 for _,failure in ipairs(found) do
                     local key=scene.id.."|"..failure.check.."|"..failure.region
-                    local line=string.format("%s · %dx%d (%s) · texto %d%% · %s · %s · %s",scene.id,screen[1],screen[2],
-                        ratio(screen[1],screen[2]),percent,failure.check,failure.region,failure.detail)
+                    local line=string.format("%s · %dx%d (%s) · texto %d%% · tema %s · %s · %s · %s",scene.id,screen[1],screen[2],
+                        ratio(screen[1],screen[2]),percent,theme,failure.check,failure.region,failure.detail)
                     if KNOWN[key] then known=known+1; hit[key]=true; lines[#lines+1]="  conhecido: "..line
                     else failures=failures+1; unexpected[#unexpected+1]=line; lines[#lines+1]="  REPROVADO: "..line end
                 end
+              end
             end
         end
         assert(#unexpected==0,"geometria reprovada:\n"..table.concat(unexpected,"\n"))
     end)
 end
+test("geometria offline percorre os seis temas (Neutro claro e os cinco escuros)",function()
+    equal(themesSeen[LIGHT],true)
+    for _,key in ipairs(DARK) do assert(themesSeen[key],"tema sem cobertura na geometria: "..key) end
+end)
 test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
     for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
 end)
-return string.format("Geometria offline: %d combinações (5 interfaces, 8 cenas, 3 telas, 3 tamanhos de texto); %d falhas novas, %d conhecidas.%s",
+return string.format("Geometria offline: %d combinações (5 interfaces, 8 cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e um escuro em rodízio, 6 temas cobertos); %d falhas novas, %d conhecidas.%s",
     combinations,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")

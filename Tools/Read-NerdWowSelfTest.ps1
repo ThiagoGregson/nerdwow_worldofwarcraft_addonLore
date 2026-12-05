@@ -208,10 +208,20 @@ if (@(Get-Process -Name 'Wow', 'WowT', 'WowB' -ErrorAction SilentlyContinue).Cou
     Write-Output 'Aviso: o jogo está aberto. O WoW só grava SavedVariables no /reload, logout ou ao sair.'
 }
 
+# Nomes dos seis temas (Temas.md); o relatório grava a chave.
+$themeNames = @{ quelthalas = "Quel'Thalas"; alliance = 'Aliança'; horde = 'Horda'; neutral = 'Neutro'; druid = 'Druida'; hunter = 'Caçador' }
+function Format-Theme($Key) {
+    if (-not $Key) { return $null }
+    if ($themeNames.ContainsKey([string]$Key)) { return $themeNames[[string]$Key] }
+    return [string]$Key
+}
 function Format-Variant($Entry) {
+    $text = ''
     $variant = Get-Field $Entry 'variant'
-    if ($variant) { return " · bolsa $variant" }
-    return ''
+    if ($variant) { $text += " · bolsa $variant" }
+    $theme = Get-Field $Entry 'theme'
+    if ($theme) { $text += " · tema $(Format-Theme $theme)" }
+    return $text
 }
 try {
     $selfTest = Read-LuaRoot $content 'NerdWow_SelfTest'
@@ -241,6 +251,10 @@ Write-Output ("  Tela {0}x{1} ({2}); UIParent {3}x{4}, escala {5}" -f (Format-Nu
     (Get-Field $run 'ratio'), (Format-Number (Get-Field $run 'uiWidth')), (Format-Number (Get-Field $run 'uiHeight')), (Format-Number (Get-Field $run 'uiScale')))
 Write-Output ("  Verificações: {0}; aprovadas {1}; reprovadas {2}; ignoradas {3}" -f (Format-Number (Get-Field $counts 'checks')),
     (Format-Number (Get-Field $counts 'passed')), (Format-Number (Get-Field $counts 'failed')), (Format-Number (Get-Field $counts 'skipped')))
+$themes = @(Get-List (Get-Field $run 'themes'))
+if ($themes.Count -gt 0) {
+    Write-Output ("  Temas exercitados ({0}): {1}" -f $themes.Count, (($themes | ForEach-Object { Format-Theme $_ }) -join ', '))
+}
 if ($status -ne 'passed') { $problems.Add("autoteste $statusText") }
 foreach ($failure in @(Get-List (Get-Field $run 'failures'))) {
     $size = Get-Field $failure 'textSize'

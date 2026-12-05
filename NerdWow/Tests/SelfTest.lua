@@ -466,10 +466,21 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.16.2")
+    equal(run.version,"0.17.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21); equal(run.counts.skipped,0)
+    -- Seis temas exercitados: Neutro (claro) na primeira abertura de cada cena, escuros em rodízio nas demais.
+    local themes={}
+    for _,key in ipairs(run.themes) do themes[key]=true end
+    for _,key in ipairs(c.namespace.DialogueThemes.ORDER) do assert(themes[key],"tema não exercitado: "..key) end
+    for _,failure in ipairs(run.failures) do
+        if failure.check=="opened" then
+            assert(failure.theme,"falha de abertura sem tema")
+            if failure.textSize==80 then equal(failure.theme,"neutral") else assert(failure.theme~="neutral") end
+        end
+    end
+    assert(c.find("Temas exercitados (6)"),"resumo dos temas no chat")
     equal(run.sessionContaminated,true); assert(run.taintStartedAt)
     equal(c.opened,6); equal(c.closed,6)
     equal(c.reloadWindow.shown,true); equal(c.reloads,0)

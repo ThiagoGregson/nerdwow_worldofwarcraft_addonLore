@@ -17,7 +17,7 @@ local merchantPaper
 local refreshPending=false
 local transitioning=false
 -- Barra exibida versus meta medida; troca de tamanho interpola em vez de saltar.
-local M={barElapsed=0,fading=false,fadeElapsed=0,combat=false,content={}}
+local M={barElapsed=0,fading=false,fadeElapsed=0,combat=false,content={},masked=false}
 local function rgb(hex)
     return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
 end
@@ -29,8 +29,8 @@ local function tint(object,hex,alpha)
     local r,g,b=rgb(hex)
     object:SetVertexColor(r,g,b,alpha or 1)
 end
-local function font(object,file,size)
-    local _,ready=addon.FontAPI.Apply(object,file,size)
+local function font(object,role,size)
+    local _,ready=addon.FontAPI.Apply(object,role,size)
     if not ready then error("font_pending",0) end
     object:SetShadowColor(0,0,0,.9)
     object:SetShadowOffset(0,-1)
@@ -106,9 +106,9 @@ local function button(index)
     return b
 end
 -- A medição tem uma região própria mostrada (alpha zero), nunca Hide().
-local function textWidth(text,file,size,requireMetric)
+local function textWidth(text,role,size,requireMetric)
     -- Never reuse a pending FontString for another font/size.
-    local key=file..":"..string.format("%.9g",size)
+    local key=role..":"..string.format("%.9g",size)
     local meter=measures[key]
     if not meter then
         if #measureOrder>=128 then
@@ -119,7 +119,7 @@ local function textWidth(text,file,size,requireMetric)
         end
         measures[key]=meter; measureOrder[#measureOrder+1]=key
     end
-    font(meter,file,size)
+    font(meter,role,size)
     meter:SetText(text)
     local width
     if requireMetric then
@@ -132,24 +132,24 @@ local function textWidth(text,file,size,requireMetric)
     local _,characters=text:gsub("[^\128-\191]","")
     return characters*size*.55
 end
-local function textHeight(object,text,file,size,width)
-    font(object,file,size)
+local function textHeight(object,text,role,size,width)
+    font(object,role,size)
     object:SetSpacing(layout.typography.gap)
     object:SetWidth(width); object:SetHeight(100000); object:SetText(text); object:Show()
     local height=object:GetStringHeight()
     if type(height)~="number" or height<=0 or height==math.huge then
         local lines=0
         for part in (text.."\n"):gmatch("([^\n]*)\n") do
-            lines=lines+math.max(1,math.ceil(textWidth(part,file,size)/width))
+            lines=lines+math.max(1,math.ceil(textWidth(part,role,size)/width))
         end
         height=math.max(1,lines)*size*1.45
     end
     object:SetHeight(math.max(size*1.45,height)+2*layout.scale)
     return object:GetHeight()
 end
-local function fit(object,text,file,size,minimum,maximum)
-    while size>minimum and textWidth(text,file,size)>maximum do size=math.max(minimum,size-layout.scale) end
-    if textWidth(text,file,size)>maximum then
+local function fit(object,text,role,size,minimum,maximum)
+    while size>minimum and textWidth(text,role,size)>maximum do size=math.max(minimum,size-layout.scale) end
+    if textWidth(text,role,size)>maximum then
         local ends={}
         for index=1,#text do
             local nextByte=text:byte(index+1)
@@ -158,15 +158,15 @@ local function fit(object,text,file,size,minimum,maximum)
         local low,high=0,#ends
         while low<high do
             local mid=math.ceil((low+high)/2)
-            if textWidth(text:sub(1,ends[mid]).."...",file,size)<=maximum then low=mid else high=mid-1 end
+            if textWidth(text:sub(1,ends[mid]).."...",role,size)<=maximum then low=mid else high=mid-1 end
         end
         text=text:sub(1,ends[low] or 0).."..."
     end
     object:SetWordWrap(false); object:SetNonSpaceWrap(false)
     -- Give the client the available box, not a tight natural-width box that can
     -- acquire an automatic ellipsis after glyph metrics or pixel rounding settle.
-    local used=math.min(maximum,math.max(1,math.ceil(textWidth(text,file,size)+size*.15+4*layout.scale)))
-    local height=textHeight(object,text,file,size,used)
+    local used=math.min(maximum,math.max(1,math.ceil(textWidth(text,role,size)+size*.15+4*layout.scale)))
+    local height=textHeight(object,text,role,size,used)
     return used,height
 end
 local function reveal(text)
@@ -206,27 +206,30 @@ local function place()
     layout=layoutFor(width,height,nil,t,model.nativeBags,bagsLeft)
     if not layout then return false end
     local s=layout.scale
-    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body),t,model.nativeBags,bagsLeft)
+    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"speech",t.speech),t,model.nativeBags,bagsLeft)
     local u=t.unit
     local widthText,left=layout.textWidth,layout.textLeft
     local titleText=model.npc and model.npc.title or ""
     local titleSpace=titleText~="" and math.min(widthText*.36,
-        math.ceil(textWidth(titleText,"EBGaramond-Italic",t.note)+t.note*.15+4*s)+14*u) or 0
+        math.ceil(textWidth(titleText,"caption",t.caption)+t.caption*.15+4*s)+14*u) or 0
     name:ClearAllPoints(); name:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left,layout.bottom-18*s)
     local nameWidth,nameHeight=fit(name,model.npc and model.npc.name or addon.Text.cinemaUnknownNPC,
-        "Cinzel-Bold",layout.nameSize,t.minimum,widthText-titleSpace)
+        "name",layout.nameSize,t.minimum,widthText-titleSpace)
     color(name,model.theme.glow)
     title:ClearAllPoints(); title:SetPoint("TOPLEFT",name,"TOPRIGHT",14*u,-3*s)
-    local _,titleHeight=fit(title,titleText,"EBGaramond-Italic",t.note,t.minimum,math.max(1,widthText-nameWidth-14*u))
+    local _,titleHeight=fit(title,titleText,"caption",t.caption,t.minimum,math.max(1,widthText-nameWidth-14*u))
     color(title,model.theme.muted)
     local header=math.max(nameHeight,titleText~="" and titleHeight+3*s or 0)
     zone:ClearAllPoints(); zone:SetPoint("TOP",root,"TOP",0,-6*s)
+    -- Na conversa o local usa o tamanho de abertura; no comércio a dica de atalhos divide a faixa
+    -- superior com ele, e o local volta ao tamanho de seção para não encostar nela.
+    local zoneRole=layout.hintLeft and "heading" or "opening"
     local zoneWidth=fit(zone,model.location and model.location.zone or addon.Text.cinemaUnknownLocation,
-        "Cinzel-Regular",layout.zoneSize,t.minimum,width*.4)
+        zoneRole,layout.hintLeft and t.heading or layout.zoneSize,t.minimum,width*.4)
     color(zone,model.theme.glow,.85); zone:SetJustifyH("CENTER")
     subzone:ClearAllPoints(); subzone:SetPoint("TOP",zone,"BOTTOM",0,-1*s)
     local subzoneText=model.location and model.location.subZone or ""
-    local subzoneWidth=fit(subzone,subzoneText,"EBGaramond-Regular",t.note,t.minimum,width*.3)
+    local subzoneWidth=fit(subzone,subzoneText,"note",t.note,t.minimum,width*.3)
     color(subzone,model.theme.muted); subzone:SetJustifyH("CENTER")
     local zoneGroup=zoneWidth+(subzoneText~="" and subzoneWidth+12*s or 0)
     -- Com a bolsa desligada, as faixas vêm do layout do comércio e deixam a direita para as bolsas do jogo.
@@ -241,10 +244,10 @@ local function place()
     -- A dica fica na faixa superior: só o pergaminho que invade essa faixa limita a largura dela.
     local hintLimit=layout.dock and layout.dock.top<layout.top and layout.dock.left or width
     local hintWidth=layout.hintLeft and math.max(1,math.min(hintLimit,barWidth)-96*s) or width*.65
-    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"EBGaramond-Regular",t.note,t.minimum,hintWidth)
+    local _,hintHeight=fit(hint,addon.Conversation.Hint(model,not speech.IsComplete(),M.locked()),"note",t.note,t.minimum,hintWidth)
     hint:ClearAllPoints(); hint:SetPoint(hintPoint,root,hintPoint,hintX,-layout.top+hintHeight+4*s)
     color(hint,model.theme.muted,.8)
-    font(exit.label,"Cinzel-Regular",t.heading); color(exit.label,model.theme.muted)
+    font(exit.label,"heading",t.heading); color(exit.label,model.theme.muted)
     exit:SetSize(28*s,28*s); exit:ClearAllPoints(); exit:SetPoint("TOPRIGHT",root,"TOPLEFT",barWidth-14*s,-6*s)
     exit.label:SetWordWrap(false)
     scroll:SetWidth(widthText); child:SetWidth(widthText)
@@ -257,7 +260,7 @@ local function place()
         object:SetWordWrap(true); object:SetNonSpaceWrap(true); object:SetSpacing(t.gap)
         object:ClearAllPoints(); object:SetPoint("TOPLEFT",child,"TOPLEFT",0,-speechHeight)
         color(object,model.theme.subtitle)
-        speechHeight=speechHeight+textHeight(object,part.text,"EBGaramond-Regular",layout.speechSize,widthText)
+        speechHeight=speechHeight+textHeight(object,part.text,"speech",layout.speechSize,widthText)
         if index<#paragraphData then speechHeight=speechHeight+layout.speechSize*.32 end
     end
     for index=#paragraphData+1,#paragraphs do paragraphs[index]:Hide() end
@@ -269,27 +272,27 @@ local function place()
         local tokenCallbacks=callbacks
         b:SetScript("OnClick",safe(function() tokenCallbacks.Choose(index) end))
         local text=entry.text and entry.text:find("%S") and entry.text or addon.Text.cinemaUnknownOption
-        local numberSize=t.note
+        local numberSize=t.number
         local diameter=numberSize*1.6
         local labelLeft=diameter+28*u
-        local itemWidth=math.min(widthText,math.max(110*s,textWidth(text,"EBGaramond-Regular",layout.optionSize)+labelLeft+12*s))
+        local itemWidth=math.min(widthText,math.max(110*s,textWidth(text,"body",layout.optionSize)+labelLeft+12*s))
         if x>0 and x+itemWidth>widthText then x=0; y=y-rowHeight-7*s; rowHeight=0 end
         b:ClearAllPoints(); b:SetPoint("TOPLEFT",optionChild,"TOPLEFT",x,y)
         b.label:ClearAllPoints(); b.label:SetPoint("TOPLEFT",b,"TOPLEFT",labelLeft,-3*s)
         b.label:SetWordWrap(true); b.label:SetNonSpaceWrap(true)
         color(b.label,entry.enabled and model.theme.option or model.theme.muted,entry.enabled and 1 or .6)
-        local itemHeight=math.max(diameter+8*s,textHeight(b.label,text,"EBGaramond-Regular",layout.optionSize,itemWidth-labelLeft-6*s)+8*s)
+        local itemHeight=math.max(diameter+8*s,textHeight(b.label,text,"body",layout.optionSize,itemWidth-labelLeft-6*s)+8*s)
         b:SetSize(itemWidth,itemHeight)
         for _,circle in ipairs({b.ring,b.fill}) do circle:ClearAllPoints(); circle:SetPoint("TOPLEFT",b,"TOPLEFT",0,-4*s) end
         b.ring:SetSize(diameter,diameter); tint(b.ring,model.theme.accent,.75)
         b.fill:SetSize(diameter-2*s,diameter-2*s); b.fill:ClearAllPoints(); b.fill:SetPoint("CENTER",b.ring,"CENTER",0,0)
         tint(b.fill,model.theme.night)
-        font(b.number,"Cinzel-Regular",numberSize); color(b.number,model.theme.accent)
+        font(b.number,"number",numberSize); color(b.number,model.theme.accent)
         b.number:SetWordWrap(false); b.number:SetText(tostring(index)); b.number:SetJustifyH("CENTER"); b.number:SetJustifyV("MIDDLE")
         b.number:ClearAllPoints(); b.number:SetPoint("CENTER",b.ring,"CENTER",0,0); b.number:SetSize(diameter,diameter)
         b.icon:ClearAllPoints(); b.icon:SetPoint("TOPLEFT",b,"TOPLEFT",diameter+8*u,-6*u); b.icon:SetSize(16*u,16*u)
         b.symbol:ClearAllPoints(); b.symbol:SetPoint("TOPLEFT",b,"TOPLEFT",diameter+8*u,-4*u); b.symbol:SetSize(20*u,t.heading*1.5)
-        font(b.symbol,"Cinzel-Bold",t.heading); b.symbol:SetWordWrap(false)
+        font(b.symbol,"heading",t.heading); b.symbol:SetWordWrap(false)
         color(b.symbol,entry.kind=="active" and model.theme.muted or model.theme.secondary)
         if entry.kind=="conversation" and entry.icon then
             b.icon:SetTexture(entry.icon); b.icon:Show(); b.symbol:Hide()
@@ -314,10 +317,10 @@ local function place()
     optionScroll:ClearAllPoints(); optionScroll:SetPoint("BOTTOMLEFT",root,"BOTTOMLEFT",left,boxes.optionBottom)
     optionScroll:SetHeight(boxes.optionHeight)
     more:ClearAllPoints(); more:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left,boxes.speechBottom-2*s)
-    font(more,"EBGaramond-Regular",t.note); color(more,model.theme.muted,.8)
+    font(more,"note",t.note); color(more,model.theme.muted,.8)
     more:SetSize(widthText,t.note*1.6); more:SetWordWrap(false)
     optionsMore:ClearAllPoints(); optionsMore:SetPoint("BOTTOMLEFT",root,"BOTTOMLEFT",left,18*s)
-    font(optionsMore,"EBGaramond-Regular",t.note); color(optionsMore,model.theme.muted,.8)
+    font(optionsMore,"note",t.note); color(optionsMore,model.theme.muted,.8)
     optionsMore:SetSize(widthText,t.note*1.6); optionsMore:SetWordWrap(false)
     scroll:UpdateScrollChildRect(); optionScroll:UpdateScrollChildRect()
     scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(),scroll:GetVerticalScrollRange()))
@@ -331,6 +334,14 @@ local function place()
     -- As linhas de brilho medem metade da faixa inferior, não da tela: ficam dentro dela.
     for _,edge in ipairs({edgeLeft,edgeRight}) do edge:SetSize(barWidth/2,1) end
     addon.ThemeArt.Apply({crest,crestShadow},model.theme)
+    -- Só o brasão redondo recebe a máscara circular; os demais aparecem inteiros, sem recorte.
+    local round=model.theme.roundCrest==true
+    if round~=M.masked then
+        for _,object in ipairs({crest,crestShadow}) do
+            if round then object:AddMaskTexture(M.mask) else object:RemoveMaskTexture(M.mask) end
+        end
+        M.masked=round
+    end
     crest:SetSize(56*u,56*u); crestShadow:SetSize(58*u,58*u)
     crest:ClearAllPoints(); crest:SetPoint("TOPLEFT",root,"BOTTOMLEFT",left-84*u,boxes.headerTop)
     crestShadow:ClearAllPoints(); crestShadow:SetPoint("CENTER",crest,"CENTER",0,-2*s)
@@ -402,8 +413,7 @@ function View.New(newCallbacks)
     edgeLeft:SetColorTexture(1,1,1,1); edgeRight:SetColorTexture(1,1,1,1)
     edgeLeft:SetPoint("TOPLEFT",bottom,"TOPLEFT",0,1); edgeRight:SetPoint("TOPRIGHT",bottom,"TOPRIGHT",0,1)
     crestShadow,crest=texture(root,"ARTWORK"),texture(root,"OVERLAY")
-    local mask=root:CreateMaskTexture(nil,"ARTWORK"); mask:SetTexture(CIRCLE); mask:SetAllPoints(crest)
-    crest:AddMaskTexture(mask); crestShadow:AddMaskTexture(mask)
+    M.mask=root:CreateMaskTexture(nil,"ARTWORK"); M.mask:SetTexture(CIRCLE); M.mask:SetAllPoints(crest)
     name,title,zone,subzone,hint=label(root),label(root),label(root),label(root),label(root)
     scroll=CreateFrame("ScrollFrame",nil,root); child=CreateFrame("Frame",nil,scroll)
     scroll:SetScrollChild(child); scroll:EnableMouseWheel(true)
@@ -508,8 +518,8 @@ function View.New(newCallbacks)
         if input.kind=="quest" then questPaper.Prepare(initial.typography) end
         -- Start the sizes needed by this layout together, so a missing asset has
         -- one verification window instead of a separate wait for every label.
-        for _,file in ipairs({"Cinzel-Bold","EBGaramond-Italic","Cinzel-Regular","EBGaramond-Regular"}) do
-            addon.FontAPI.Prepare(file,initial.typography.body)
+        for _,role in ipairs(addon.FontAPI.Roles()) do
+            addon.FontAPI.Prepare(role,initial.typography.body)
         end
         shown=true; preparing=true
         root:SetAlpha(0); root:Show(); scroll:Show(); optionScroll:Show(); preparing=false
@@ -596,13 +606,14 @@ function View.New(newCallbacks)
     return handle
 end
 -- Contrato de inspeção, somente leitura, usado pelo autoteste (/nerdwow autoteste): frames
--- próprios da cena e se ela já terminou de abrir. Não altera estado nem callbacks.
+-- próprios da cena, o tema aplicado e se ela já terminou de abrir. Não altera estado nem callbacks.
 function View.Surface()
     if not root then return nil end
     local paper
     if model and model.kind=="quest" and questPaper then paper=questPaper.Surface()
     elseif model and model.kind=="merchant" and merchantPaper then paper=merchantPaper.Surface() end
     return {root=root,paper=paper,shown=shown==true,kind=model and model.kind or nil,
+        theme=model and model.theme and model.theme.key or nil,
         settled=shown==true and not preparing and not waiting and not refreshPending and entrance>=.9
             and speech~=nil and speech.IsComplete() and not paperAnimating() and not M.barFrom and not M.fading}
 end

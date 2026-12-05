@@ -532,12 +532,16 @@ local function renderer(n,asynchronous)
             return true
         end
         local function naturalWidth(text)
-            if state.glyphWidths and state.glyphWidths[text] and f.font and f.font:find("Cinzel-Bold",1,true) then
+            if state.glyphWidths and state.glyphWidths[text] and f.font and f.font:find("NotoSans-Bold",1,true) then
                 return state.glyphWidths[text]*(f.size or 16)
             end
             -- Ícone embutido (|T...|t) ocupa um glifo da linha, como no cliente.
             local _,characters=(text or ""):gsub("|T.-|t","M"):gsub("[^\128-\191]","")
-            local ratio=f.font and f.font:find("Cinzel",1,true) and .58 or .45
+            -- Largura média medida na Noto Sans (em): negrito e seminegrito .53, regular .50,
+            -- itálico .47; fontes nativas .45.
+            local font=f.font or ""
+            local ratio=(font:find("NotoSans-Bold",1,true) or font:find("NotoSans-SemiBold",1,true)) and .53
+                or font:find("NotoSans-Regular",1,true) and .50 or font:find("NotoSans-Italic",1,true) and .47 or .45
             return characters*(f.size or 16)*ratio*(f.metricFactor or 1)
         end
         function f:GetUnboundedStringWidth()
@@ -603,11 +607,11 @@ test("false com GetFont embutido confirmado não é recusa nem dispara alternati
     delayed(r,.5,true,1)
     n.DiagnosticAPI.Bind(function(value) records[#records+1]=value end)
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    local path,ready=n.FontAPI.Apply(object,"Cinzel-Bold",21)
+    local path,ready=n.FontAPI.Apply(object,"title",21)
     equal(path,nil); equal(ready,false)
     r.advance(.1)
-    path,ready=n.FontAPI.Apply(object,"Cinzel-Bold",21)
-    equal(ready,true); equal(object:GetFont(),path); assert(path:find("Cinzel-Bold.ttf",1,true))
+    path,ready=n.FontAPI.Apply(object,"title",21)
+    equal(ready,true); equal(object:GetFont(),path); assert(path:find("NotoSans-Bold.ttf",1,true))
     r.drain(); equal(#records,0)
     for _,call in ipairs(r.fontCalls) do assert(call.path:find("NerdWow\\Fonts\\",1,true)) end
 end)
@@ -703,12 +707,12 @@ test("não aplicação persistente usa alternativa só depois da janela de verif
     r.rejectFont=function(path) return path:find("NerdWow\\Fonts\\",1,true)~=nil end
     n.DiagnosticAPI.Bind(function(value) records[#records+1]=value end)
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    local path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",21)
+    local path,ready=n.FontAPI.Apply(object,"body",21)
     equal(path,nil); equal(ready,false)
     for _=1,40 do r.advance(.1) end
     equal(#records,0); equal(#r.fontCalls,1)
     r.drain()
-    path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",21)
+    path,ready=n.FontAPI.Apply(object,"body",21)
     equal(path,"Fonts\\ARIALN.TTF"); equal(ready,true); equal(object:GetFont(),path)
     equal(#records,1); equal(records[1].code,"font_fallback")
     assert(records[1].message:find("; applied=false",1,true))
@@ -719,9 +723,9 @@ test("recusa embutida e nativa após espera usa objeto nativo com diagnóstico e
     local n=core(); local r=renderer(n,true); local records={}; r.badFont=true
     n.DiagnosticAPI.Bind(function(value) records[#records+1]=value end)
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    equal(select(2,n.FontAPI.Apply(object,"Cinzel-Bold",21)),false)
+    equal(select(2,n.FontAPI.Apply(object,"title",21)),false)
     r.drain()
-    local path,ready=n.FontAPI.Apply(object,"Cinzel-Bold",21)
+    local path,ready=n.FontAPI.Apply(object,"title",21)
     equal(ready,true); equal(path,object:GetFont()); equal(object.fontObject,r.env.GameFontNormal)
     equal(#records,1); equal(records[1].code,"font_fallback_failed")
     assert(records[1].message:find("recovered=true",1,true))
@@ -766,13 +770,14 @@ test("fallback adiado conclui o cinema sem ciclo de retry e nova conversa recupe
         View=n.ConversationView,Platform=p.api,Report=function() reports=reports+1 end})
     c.Refresh(); equal(p.root.alpha,0)
     for _=1,55 do r.advance(.1) end
-    equal(reports,0); equal(dialogRoot(r).shown,true); equal(p.root.alpha,0); equal(#records,4)
+    -- Um registro por face usada na conversa: regular, itálico e seminegrito (o negrito é dos títulos).
+    equal(reports,0); equal(dialogRoot(r).shown,true); equal(p.root.alpha,0); equal(#records,3)
     for _,region in ipairs(r.regions) do
         if region.kind=="FontString" then assert(region.font=="Fonts\\FRIZQT__.TTF" or region.font=="Fonts\\ARIALN.TTF") end
     end
     r.drain(); equal(#r.timers,0)
     r.rejectFont=nil; c.Refresh(); r.drain()
-    equal(reports,0); equal(dialogRoot(r).shown,true); equal(#records,4)
+    equal(reports,0); equal(dialogRoot(r).shown,true); equal(#records,3)
     for _,region in ipairs(r.regions) do
         if region.kind=="FontString" then assert(region.font:find("NerdWow\\Fonts\\",1,true)) end
     end
@@ -809,9 +814,9 @@ test("GetFont restrito não é sucesso nem prova de recusa e conserva a causa",f
     r.env.issecretvalue=function(value) return value==secret end
     r.getFont=function() return secret,21,"" end
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    equal(select(2,n.FontAPI.Apply(object,"Cinzel-Regular",21)),false)
+    equal(select(2,n.FontAPI.Apply(object,"heading",21)),false)
     r.drain()
-    local ok,fault=n.DiagnosticAPI.Try(n.FontAPI.Apply,object,"Cinzel-Regular",21)
+    local ok,fault=n.DiagnosticAPI.Try(n.FontAPI.Apply,object,"heading",21)
     equal(ok,false); assert(fault.message:find("restricted_font_result",1,true)); assert(fault.stack)
     local native=false
     for _,call in ipairs(r.fontCalls) do if call.path=="Fonts\\FRIZQT__.TTF" then native=true end end
@@ -822,15 +827,15 @@ test("identidade compara caminho normalizado tamanho e flags em vez de confiar e
     local n=core(); local r=renderer(n,true)
     r.getFont=function(object) return object.font:gsub("\\","/"):upper(),object.size,object.flags or "" end
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    local path,ready=n.FontAPI.Apply(object,"Cinzel-Regular",21)
-    equal(ready,true); assert(path:find("Cinzel-Regular.ttf",1,true))
+    local path,ready=n.FontAPI.Apply(object,"heading",21)
+    equal(ready,true); assert(path:find("NotoSans-SemiBold.ttf",1,true))
     r.drain()
     n=core(); r=renderer(n,true)
     r.getFont=function(object) return object.font,12,"OUTLINE" end
     object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    path,ready=n.FontAPI.Apply(object,"Cinzel-Regular",21)
+    path,ready=n.FontAPI.Apply(object,"heading",21)
     equal(ready,false); equal(path,nil)
-    r.drain(); path,ready=n.FontAPI.Apply(object,"Cinzel-Regular",21)
+    r.drain(); path,ready=n.FontAPI.Apply(object,"heading",21)
     equal(ready,true); equal(path,"Fonts\\FRIZQT__.TTF") -- native object has a usable final font.
 end)
 
@@ -977,7 +982,7 @@ test("todos os rótulos inclusive fechar têm fonte antes do primeiro texto e ma
     end
     assert(exitLabel,"botão de fechar deve preservar o glifo aprovado")
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
-    assert(exitLabel.font:find("Cinzel-Regular.ttf",1,true))
+    assert(exitLabel.font:find("NotoSans-SemiBold.ttf",1,true))
     for _, region in ipairs(r.regions) do
         if region.kind=="FontString" then assert(region.font:find("NerdWow\\Fonts\\",1,true)) end
     end
@@ -1048,22 +1053,22 @@ test("layout aplica fontes sem contorno com flags vazias e não faz aquecimento 
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
     local found=false
     for _,call in ipairs(r.fontCalls) do
-        if call.path=="Interface\\AddOns\\NerdWow\\Fonts\\Cinzel-Bold.ttf" and call.size==21 then found=true end
+        if call.path=="Interface\\AddOns\\NerdWow\\Fonts\\NotoSans-SemiBold.ttf" and call.size==21 then found=true end
     end
     assert(found)
     for _, call in ipairs(r.fontCalls) do equal(call.flags,""); assert(call.size>=8) end
 end)
 
-test("recusa só de Cinzel Bold troca o nome pela fonte nativa e preserva as demais",function()
+test("recusa só da Noto Sans SemiBold troca o nome pela fonte nativa e preserva as demais",function()
     local n=core(); local r=renderer(n); local records={}
     n.DiagnosticAPI.Bind(function(entry) records[#records+1]=entry end)
-    r.rejectFont=function(path) return path:find("Cinzel-Bold.ttf",1,true)~=nil end
+    r.rejectFont=function(path) return path:find("NotoSans-SemiBold.ttf",1,true)~=nil end
     local view=n.ConversationView.New({Error=function() error("view failure") end})
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
     local found=false
     for _, region in ipairs(r.regions) do
         if region.text=="Arquivista Velann" then equal(region.font,"Fonts\\FRIZQT__.TTF"); found=true end
-        if region.text=="Guardiã dos registros" then assert(region.font:find("EBGaramond-Italic.ttf",1,true)) end
+        if region.text=="Guardiã dos registros" then assert(region.font:find("NotoSans-Italic.ttf",1,true)) end
     end
     assert(found); equal(#records,1); equal(records[1].code,"font_fallback")
     assert(records[1].message:find("success=false",1,true))
@@ -1097,19 +1102,19 @@ test("fallback é registrado uma vez por arquivo na sessão sem impedir nova ten
     r.rejectFont=function(path) return path:find("NerdWow\\Fonts\\",1,true)~=nil end
     local view=n.ConversationView.New({Error=function() error("view failure") end})
     for _=1,3 do equal(view.Show(assert(n.Conversation.Build(model()))),true); view.Hide() end
-    equal(#records,4)
+    equal(#records,3)
     r.rejectFont=nil
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
     for _, region in ipairs(r.regions) do
         if region.kind=="FontString" then assert(region.font:find("NerdWow\\Fonts\\",1,true)) end
     end
-    equal(#records,4)
+    equal(#records,3)
 end)
 
 test("exceção na fonte embutida usa alternativa e conserva a causa e a pilha",function()
     local n=core(); local r=renderer(n); local records={}
     n.DiagnosticAPI.Bind(function(entry) records[#records+1]=entry end)
-    r.rejectFont=function(path) if path:find("Cinzel-Bold.ttf",1,true) then error("font_asset_error") end end
+    r.rejectFont=function(path) if path:find("NotoSans-SemiBold.ttf",1,true) then error("font_asset_error") end end
     local view=n.ConversationView.New({Error=function() error("view failure") end})
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
     equal(#records,1); equal(records[1].code,"font_fallback")
@@ -1121,7 +1126,7 @@ test("fallback mantém altura proporcional e mínimo de oito com flags vazias",f
     r.rejectFont=function(path) return path:find("NerdWow\\Fonts\\",1,true)~=nil end
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
     for _, size in ipairs({4,21,31.5}) do
-        n.FontAPI.Apply(object,"EBGaramond-Regular",size)
+        n.FontAPI.Apply(object,"body",size)
         equal(object.font,"Fonts\\ARIALN.TTF"); equal(object.size,math.max(8,size))
         local native=r.fontCalls[#r.fontCalls]
         equal(native.size,math.max(8,size)); equal(native.flags,"")
@@ -1363,7 +1368,7 @@ test("SetFont recusado em todas as fontes conserva cinema pelo objeto nativo",fu
     c.Refresh(); equal(reports,0); equal(p.root.alpha,0)
     equal(r.frames[1].shown,true); equal(r.frames[1].keyboard,true)
     assert(r.frames[1].scripts.OnUpdate)
-    equal(#records,4)
+    equal(#records,3) -- uma por face usada na conversa
     for _,record in ipairs(records) do equal(record.code,"font_fallback_failed") end
     assert(records[1].message:find("fallbackSuccess=false",1,true))
     assert(records[1].message:find("recovered=true",1,true)); c.Close()
@@ -1413,13 +1418,14 @@ end)
 test("arquivo confirmado compartilha prontidão em todos os tamanhos sem sondas adicionais",function()
     local n=core(); local r=renderer(n,true)
     n.FontAPI.Preload(); r.advance(.2); equal(#r.fontCalls,4)
-    for _,name in ipairs({"Cinzel-Regular","Cinzel-Bold","EBGaramond-Regular","EBGaramond-Italic"}) do
+    for _,pair in ipairs({{"heading","NotoSans-SemiBold"},{"title","NotoSans-Bold"},{"body","NotoSans-Regular"},{"caption","NotoSans-Italic"}}) do
+        local role,file=pair[1],pair[2]
         for _,size in ipairs({8,13.5,26,63}) do
             local before=#r.fontCalls
-            equal(n.FontAPI.Prepare(name,size),true); equal(#r.fontCalls,before)
+            equal(n.FontAPI.Prepare(role,size),true); equal(#r.fontCalls,before)
             local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-            local path,ready=n.FontAPI.Apply(object,name,size)
-            equal(ready,true); equal(object.size,size); assert(path:find(name,1,true))
+            local path,ready=n.FontAPI.Apply(object,role,size)
+            equal(ready,true); equal(object.size,size); assert(path:find(file,1,true))
         end
         -- Only the sixteen real regions, never extra probes by size.
     end
@@ -1435,14 +1441,14 @@ test("região sem confirmação no tamanho novo usa fallback e retoma sem reload
     r.fontBehavior=function(path,size,_,region)
         if region==object and path:find("NerdWow\\Fonts\\",1,true) and blocked then return {delay=30} end
     end
-    local path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",16)
+    local path,ready=n.FontAPI.Apply(object,"body",16)
     equal(path,"Fonts\\ARIALN.TTF"); equal(ready,true); equal(#records,1)
     r.advance(5.1) -- the old region job was terminal here, poisoning every Render.
-    path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",16)
+    path,ready=n.FontAPI.Apply(object,"body",16)
     equal(path,"Fonts\\ARIALN.TTF"); equal(ready,true)
     blocked=false; r.advance(2)
-    path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",16)
-    assert(path:find("EBGaramond-Regular.ttf",1,true)); equal(ready,true); equal(#records,1)
+    path,ready=n.FontAPI.Apply(object,"body",16)
+    assert(path:find("NotoSans-Regular.ttf",1,true)); equal(ready,true); equal(#records,1)
     r.drain(); equal(#r.timers,0)
 end)
 
@@ -1452,14 +1458,14 @@ test("retry de região tem orçamento finito e nova interação reinicia tentati
     local blocked=true
     r.rejectFont=function(path,size) return blocked and size==26 and path:find("NerdWow\\Fonts\\",1,true)~=nil end
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    equal(n.FontAPI.Apply(object,"Cinzel-Bold",26),"Fonts\\FRIZQT__.TTF")
+    equal(n.FontAPI.Apply(object,"title",26),"Fonts\\FRIZQT__.TTF")
     r.drain(); equal(#r.timers,0)
     local before=#r.fontCalls
-    for _=1,8 do equal(n.FontAPI.Apply(object,"Cinzel-Bold",26),"Fonts\\FRIZQT__.TTF") end
+    for _=1,8 do equal(n.FontAPI.Apply(object,"title",26),"Fonts\\FRIZQT__.TTF") end
     equal(#r.fontCalls,before)
     blocked=false; n.FontAPI.Retry()
-    assert(n.FontAPI.Apply(object,"Cinzel-Bold",26):find("Cinzel-Bold.ttf",1,true))
-    equal(n.FontAPI.Prepare("Cinzel-Bold",48),true)
+    assert(n.FontAPI.Apply(object,"title",26):find("NotoSans-Bold.ttf",1,true))
+    equal(n.FontAPI.Prepare("title",48),true)
 end)
 
 test("sonda sem confirmação retenta automaticamente mantendo fallback até confirmar arquivo",function()
@@ -1467,12 +1473,12 @@ test("sonda sem confirmação retenta automaticamente mantendo fallback até con
     r.rejectFont=function(path) return blocked and path:find("NerdWow\\Fonts\\",1,true)~=nil end
     n.FontAPI.Watch(function() changes=changes+1 end)
     local object=r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    equal(select(2,n.FontAPI.Apply(object,"Cinzel-Regular",26)),false)
+    equal(select(2,n.FontAPI.Apply(object,"heading",26)),false)
     for _=1,51 do r.advance(.1) end
-    equal(n.FontAPI.Apply(object,"Cinzel-Regular",26),"Fonts\\FRIZQT__.TTF")
+    equal(n.FontAPI.Apply(object,"heading",26),"Fonts\\FRIZQT__.TTF")
     blocked=false; r.drain()
-    assert(changes>0); assert(n.FontAPI.Apply(object,"Cinzel-Regular",26):find("Cinzel-Regular.ttf",1,true))
-    equal(n.FontAPI.Prepare("Cinzel-Regular",48),true); equal(#r.timers,0)
+    assert(changes>0); assert(n.FontAPI.Apply(object,"heading",26):find("NotoSans-SemiBold.ttf",1,true))
+    equal(n.FontAPI.Prepare("heading",48),true); equal(#r.timers,0)
 end)
 test("EditBox recusa nil mas FontAPI fornece flags vazias nos widgets reais simulados",function()
     local n=core(); local r=renderer(n,true)
@@ -1483,9 +1489,9 @@ test("EditBox recusa nil mas FontAPI fornece flags vazias nos widgets reais simu
     equal(label:SetFont("Fonts\\ARIALN.TTF",16,nil),true)
     n.FontAPI.Preload(); r.advance(.2)
     for _,object in ipairs({edit,label}) do
-        local path,ready=n.FontAPI.Apply(object,"EBGaramond-Regular",26.6666667)
+        local path,ready=n.FontAPI.Apply(object,"body",26.6666667)
         equal(ready,true); equal(path,object:GetFont()); equal(object.flags,"")
-        assert(path:find("EBGaramond-Regular.ttf",1,true)); equal(object.size,26.6666667)
+        assert(path:find("NotoSans-Regular.ttf",1,true)); equal(object.size,26.6666667)
     end
     r.drain(); equal(#r.timers,0)
 end)
@@ -1496,14 +1502,14 @@ test("objeto nativo de emergência não altera global e falha de API sem fonte c
     n.FontAPI.Preload(); r.advance(.2)
     local edit=r.env.CreateFrame("EditBox",nil,r.parent)
     r.rejectFont=function(_,_,_,object) return object==edit end
-    local path,ready=n.FontAPI.Apply(edit,"EBGaramond-Regular",16)
+    local path,ready=n.FontAPI.Apply(edit,"body",16)
     equal(ready,true); equal(path,"Fonts\\FRIZQT__.TTF"); equal(edit.fontObject,r.env.GameFontNormal)
     equal(next(r.env.GameFontNormal),nil); equal(#records,1)
     assert(records[1].message:find("fontObjectSuccess=true; recovered=true",1,true))
     -- A broken native object API and no current font are a different failure.
     r.fontObjectError=true
     edit=r.env.CreateFrame("EditBox",nil,r.parent)
-    local ok,fault=n.DiagnosticAPI.Try(n.FontAPI.Apply,edit,"EBGaramond-Regular",16)
+    local ok,fault=n.DiagnosticAPI.Try(n.FontAPI.Apply,edit,"body",16)
     equal(ok,false); assert(fault.message:find("native_font_object_error",1,true)); assert(fault.stack)
     r.drain()
 end)

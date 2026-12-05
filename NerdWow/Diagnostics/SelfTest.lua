@@ -9,6 +9,15 @@ SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_con
 SelfTest.TEXT_SIZES = { 80, 100, 140 }
 -- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
+-- Temas (Temas.md): a primeira abertura de cada cena usa o Neutro, o único tema claro; as demais
+-- usam os escuros em rodízio contínuo, e as sete cenas cobrem os cinco escuros.
+SelfTest.THEME_LIGHT = "neutral"
+SelfTest.THEME_DARK = { "quelthalas", "alliance", "horde", "druid", "hunter" }
+-- sizeIndex: posição do tamanho de texto na cena (1 = primeiro); turn: contador de aberturas escuras.
+function SelfTest.ThemeFor(sizeIndex, turn)
+    if sizeIndex == 1 then return SelfTest.THEME_LIGHT end
+    return SelfTest.THEME_DARK[((turn or 1) - 1) % #SelfTest.THEME_DARK + 1]
+end
 local STATUS = { running = true, passed = true, failed = true, interrupted = true }
 local SAFE_INTEGER = 9007199254740991
 
@@ -102,7 +111,8 @@ local function handle(root)
         local function entry(input)
             return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 check = text(input.check, 48), region = text(input.region, SelfTest.MAX_REGION),
-                detail = text(input.detail, SelfTest.MAX_TEXT), variant = text(input.variant, 16) }
+                detail = text(input.detail, SelfTest.MAX_TEXT), variant = text(input.variant, 16),
+                theme = text(input.theme, 16) }
         end
         function writer.Result(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
@@ -118,6 +128,15 @@ local function handle(root)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.counts.skipped = run.counts.skipped + 1
             if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input) end
+            return true
+        end
+        -- Temas exercitados nesta execução, sem repetição e na ordem de uso (campo aditivo).
+        function writer.Theme(key)
+            key = text(key, 16)
+            if not key then return false end
+            run.themes = run.themes or {}
+            for _, seen in ipairs(run.themes) do if seen == key then return true end end
+            if #run.themes < 12 then run.themes[#run.themes + 1] = key end
             return true
         end
         function writer.MarkContaminated(at)

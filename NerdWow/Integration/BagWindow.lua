@@ -29,6 +29,7 @@ function Window.Initialize(settings)
     local api = addon.BagAPI
     local events = CreateFrame("Frame")
     local root, bag, placePaper, selected, meter
+    local appliedTheme -- chave do tema da última abertura (inspeção do autoteste)
     local buttons = {}
     local ready, queued, bindingsDirty = false, false, true
     local function safe(fn, stage)
@@ -81,11 +82,11 @@ function Window.Initialize(settings)
         root:ClearAllPoints()
         root:SetPoint("TOPLEFT", UIParent, "TOPLEFT", dock.left + dock.column + dock.divider, -top)
         root:SetSize(dock.column, available)
-        placePaper(dock.column, available, scale)
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
-        local theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, preferences.theme)
+        local theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(preferences))
+        placePaper(dock.column, available, scale, theme); appliedTheme = theme.key
         bag.Place({ bag = model, typography = typography, scale = scale, width = dock.column, height = available, x = 0,
-            seal = addon.MerchantView.Seal(theme), accent = theme.accent, mode = "solo", preferences = preferences,
+            theme = theme, seal = addon.MerchantView.Seal(theme), accent = theme.accent, mode = "solo", preferences = preferences,
             selected = initialBag })
     end
     local toggle = safe(function(id)
@@ -171,7 +172,7 @@ function Window.Initialize(settings)
         input:Click(CLICK_BUTTON)
         return true
     end
-    function Window.Surface() if root then return { root = root, shown = root:IsShown() } end end
+    function Window.Surface() if root then return { root = root, shown = root:IsShown(), theme = appliedTheme } end end
     for _, event in ipairs({ "ContainerFrame.OpenBag", "ContainerFrame.CloseBag" }) do
         EventRegistry:RegisterCallback(event, nativeChanged, events)
     end
@@ -195,7 +196,7 @@ function Window.Initialize(settings)
     settings.Subscribe(function(keys)
         for _, key in ipairs(keys) do
             if key == "bagEnabled" then bindingsDirty = true end
-            if key:match("^bag") or key == "theme" or key == "textSize" then schedule() end
+            if key:match("^bag") or key == "theme" or key == "themeAuto" or key == "textSize" then schedule() end
         end
     end)
 end

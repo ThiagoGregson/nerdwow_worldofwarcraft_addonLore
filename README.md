@@ -123,7 +123,7 @@ Durante o comércio, os controles e as bolsas do jogo ficam recolhidos como nas 
 
 Abra o livro com `/nerdwow config`, pelo botão direito no minimapa ou em **Opções → AddOns → NerdWow**. Clique em um capítulo ou use as setas para cima e para baixo; **Esc** fecha.
 
-No livro, você pode mostrar ou ocultar o botão, escolher um tema automático ou fixo, ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
+No livro, você pode mostrar ou ocultar o botão, ligar o **Tema automático** (pela zona e, fora dela, pela facção do NPC) ou escolher um dos seis temas (Quel'Thalas, Aliança, Horda, Neutro, Druida e Caçador; escolher um desliga o automático), ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
 
 Em **Geral → Tamanho do texto**, ajuste de **80% a 140%**, em passos de 5%. A escala comum mantém a leitura proporcional entre conversa, pergaminho e livro, considerando a altura física da tela e a escala de interface. O padrão é **100%** e faz parte de **Restaurar padrões**.
 
@@ -184,7 +184,7 @@ Isso acontece logo depois de uma atualização do jogo. Na lista de AddOns, marq
 
 ## Créditos
 
-- Fonte **Cinzel**, de Natanael Gama, e fonte **EB Garamond**, de Georg Duffner e Octavio Pardo. As duas são distribuídas sob a SIL Open Font License, incluída na pasta `NerdWow/Fonts`.
+- Fonte **Noto Sans** (regular, itálico, seminegrito e negrito), do Google e dos autores do projeto Noto, distribuída sob a SIL Open Font License, incluída na pasta `NerdWow/Fonts`.
 - Inspirado na experiência do addon DialogueUI, de Peterodox. Nenhum código ou arte dele foi usado.
 
 ## Direitos

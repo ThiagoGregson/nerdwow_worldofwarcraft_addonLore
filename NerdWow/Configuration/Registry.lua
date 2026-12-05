@@ -38,7 +38,8 @@ function Registry.New(schema)
             or spec.soon~=nil and type(spec.soon)~="boolean" or spec.readOnly~=nil and type(spec.readOnly)~="boolean" then return nil,"invalid_option" end
         if spec.description~=nil and type(spec.description)~="string" or spec.inverted~=nil and type(spec.inverted)~="boolean"
             or spec.protected~=nil and type(spec.protected)~="boolean"
-            or spec.visibleWhen~=nil and not identifier(spec.visibleWhen) then return nil,"invalid_option" end
+            or spec.visibleWhen~=nil and not identifier(spec.visibleWhen)
+            or spec.turnsOff~=nil and not identifier(spec.turnsOff) then return nil,"invalid_option" end
         if options[chapter][spec.id] then return nil,"duplicate_option" end
         local soon=spec.soon or chapters[chapter].soon
         if not soon and not spec.field and kinds[spec.kind]~=true and not spec.readOnly then return nil,"option_binding_missing" end
@@ -55,6 +56,9 @@ function Registry.New(schema)
         if spec.field and (spec.action or spec.valueKey) then return nil,"option_binding_conflict" end
         if spec.kind~="action" and spec.action then return nil,"option_binding_conflict" end
         if spec.inverted and spec.kind~="switch" then return nil,"option_field_type" end
+        -- turnsOff: chave booleana que a escolha desliga (ex.: escolher um tema desliga o automático).
+        if spec.turnsOff and (not spec.field or not schema.Describe(spec.turnsOff)
+            or schema.Describe(spec.turnsOff).type~="boolean") then return nil,"option_field_type" end
         local value=copy(spec); value.soon=soon or false
         value.readOnly=value.readOnly or value.kind=="info" or value.kind=="indicator"
         options[chapter][spec.id]=value; return true

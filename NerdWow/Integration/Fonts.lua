@@ -5,14 +5,16 @@ local BASE = "Interface\\AddOns\\NerdWow\\Fonts\\"
 local TITLE, BODY = "Fonts\\FRIZQT__.TTF", "Fonts\\ARIALN.TTF"
 local SAMPLE = "Áurea memória de Azeroth: Wimm, Vila Norte, 0123456789."
 local INTERVAL, CHECKS = .1, 50
+-- Fonte única da interface: Noto Sans (OFL), um arquivo por face. Os módulos pedem papéis
+-- (Typography.Roles); só este adaptador conhece os arquivos.
 local files = {
-    {name="Cinzel-Regular",fallback=TITLE}, {name="Cinzel-Bold",fallback=TITLE},
-    {name="EBGaramond-Regular",fallback=BODY}, {name="EBGaramond-Italic",fallback=BODY},
+    {face="regular",name="NotoSans-Regular",fallback=BODY}, {face="italic",name="NotoSans-Italic",fallback=BODY},
+    {face="semibold",name="NotoSans-SemiBold",fallback=TITLE}, {face="bold",name="NotoSans-Bold",fallback=TITLE},
 }
 local embedded, reported, profiles = {},{},{}
 local applications = setmetatable({}, {__mode="k"})
 local preloaded, frame, changed, probes, testGeneration = false,nil,{}, {},0
-for _, file in ipairs(files) do file.path=BASE..file.name..".ttf"; embedded[file.name]=file end
+for _, file in ipairs(files) do file.path=BASE..file.name..".ttf"; embedded[file.face]=file end
 local function restricted(value)
     if issecretvalue and issecretvalue(value) then error("restricted_font_result") end
     return value
@@ -177,7 +179,7 @@ end
 local function profile(file)
     local state=profiles[file.name]
     if not state then
-        state={object=invisible(),attempts=0}
+        state={object=invisible(),attempts=0,file=file}
         profiles[file.name]=state; start(file,state)
     end
     return state
@@ -187,16 +189,27 @@ function Fonts.Preload()
     preloaded=true
     for _,file in ipairs(files) do profile(file) end
 end
-function Fonts.Prepare(name,size)
-    if not embedded[name] or not positive(size) then error("font_unavailable") end
-    local state=profile(embedded[name])
+local function fileFor(role)
+    local face=addon.Typography.Face(role)
+    return face and embedded[face] or nil
+end
+-- Papéis conhecidos (para aquecer todas as faces de uma vez).
+function Fonts.Roles()
+    local result={}
+    for _,spec in ipairs(addon.Typography.Roles()) do result[#result+1]=spec.role end
+    return result
+end
+function Fonts.Prepare(role,size)
+    local file=fileFor(role)
+    if not file or not positive(size) then error("font_unavailable") end
+    local state=profile(file)
     return state.loaded or state.fallback or false
 end
 function Fonts.Retry()
-    for name,state in pairs(profiles) do
+    for _,state in pairs(profiles) do
         if not state.loaded then
             state.attempts=0; state.ticket=nil
-            if state.job.done then start(embedded[name],state) end
+            if state.job.done then start(state.file,state) end
         end
     end
     for object,app in pairs(applications) do
@@ -211,8 +224,8 @@ function Fonts.UseFallback(reason)
 end
 -- The singleton renderer replaces its callback instead of accumulating listeners.
 function Fonts.Watch(callback,key) changed[key or "conversation"]=callback end
-function Fonts.Apply(object,name,size)
-    local file=embedded[name]
+function Fonts.Apply(object,role,size)
+    local file=fileFor(role)
     if not file or not positive(size) then error("font_unavailable") end
     size=math.max(8,size)
     local state=profile(file)
@@ -254,7 +267,7 @@ function Fonts.Test(report)
     testGeneration=testGeneration+1
     local token=testGeneration
     local controls={}
-    for _,file in ipairs(files) do controls[#controls+1]=file end
+    for _,file in ipairs(files) do controls[#controls+1]={name=file.name,path=file.path} end
     controls[#controls+1]={name="Friz Quadrata (nativa)",path=TITLE}
     controls[#controls+1]={name="Arial Narrow (nativa)",path=BODY}
     local flags={{},{value=""},{value="OUTLINE"}}

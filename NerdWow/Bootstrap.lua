@@ -273,9 +273,15 @@ Wow.RegisterCommand(function(message)
                 local counts=summary.counts
                 Wow.Print(string.format(Text.selfTestDone,Text.selfTestStatus[status] or status,counts.checks,counts.passed,counts.failed,counts.skipped))
                 if summary.reason then Wow.Print(Text.selfTestReasons[summary.reason] or summary.reason) end
+                if summary.themes and #summary.themes>0 then
+                    local names={}
+                    for _,key in ipairs(summary.themes) do names[#names+1]=addon.DialogueThemes.NAMES[key] or key end
+                    Wow.Print(string.format(Text.selfTestThemes,#names,table.concat(names,", ")))
+                end
                 for index=1,math.min(3,#summary.failures) do
                     local failure=summary.failures[index]
-                    Wow.Print(string.format(Text.selfTestFailure,failure.scene or "?",tostring(failure.textSize or "—"),
+                    local scene=(failure.scene or "?")..(failure.theme and " ("..(addon.DialogueThemes.NAMES[failure.theme] or failure.theme)..")" or "")
+                    Wow.Print(string.format(Text.selfTestFailure,scene,tostring(failure.textSize or "—"),
                         failure.check or "?",addon.DiagnosticAPI.ChatText(failure.region or failure.detail or "")))
                 end
                 Wow.Print(Text.selfTestNext)
@@ -398,7 +404,7 @@ Wow.Listen(function(event, loadedName, experience, money)
                 if changed.dialogEnabled or changed.merchantEnabled or merchantOpen and changed.bagEnabled then
                     cinema.Toggle()
                 else
-                    if changed.theme or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
+                    if changed.theme or changed.themeAuto or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
                     if merchantOpen and (changed.bagGrid or changed.bagMode or changed.bagSlotSize or changed.bagColumns
                         or changed.bagItemLevel or changed.bagNewItems or changed.bagJunkMark) then cinema.Update() end
                 end

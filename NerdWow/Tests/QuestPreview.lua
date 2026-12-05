@@ -68,7 +68,7 @@ local function draw(s)
                 id,clip.x,viewportHeight-clip.y-clip.h,clip.w,clip.h)
             local shape
             if (object.kind=="FontString" or object.kind=="EditBox") and object.text and object.text~="" then
-                local family=(object.font or ""):match("([^\\]+)%.ttf$") or "EBGaramond-Regular"
+                local family=(object.font or ""):match("([^\\]+)%.ttf$") or "NotoSans-Regular"
                 shape=string.format('<foreignObject x="%g" y="%g" width="%g" height="%g"><div xmlns="http://www.w3.org/1999/xhtml" style="width:100%%;height:100%%;overflow:hidden;font-family:%s;font-size:%gpx;line-height:%gpx;color:%s;white-space:%s;text-align:%s;%s">%s</div></foreignObject>',
                     b.x,y,b.w,b.h,family,object.size or 16,(object.size or 16)*1.4+(object.spacing or 0),
                     rgba(object.textColor or {1,1,1}),object.wrap==false and "pre" or "pre-wrap",
@@ -99,11 +99,11 @@ local function draw(s)
         ..table.concat(defs)..string.format('</defs><rect width="%g" height="%g" fill="#24352d"/>',viewportWidth,viewportHeight)..table.concat(output)..'</svg>'
 end
 local styles={}
-for _,name in ipairs({"Cinzel-Regular","Cinzel-Bold","EBGaramond-Regular","EBGaramond-Italic"}) do
+for _,name in ipairs({"NotoSans-Regular","NotoSans-Italic","NotoSans-SemiBold","NotoSans-Bold"}) do
     styles[#styles+1]='@font-face{font-family:'..name..';src:url("file:///'..fonts..'/'..name..'.ttf");}'
 end
 local html={'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>NerdWow · revisão externa 2.2</title><style>',
-    table.concat(styles),'body{margin:0;padding:22px;background:#151416;color:#e8d8b4;font:16px EBGaramond-Regular}main{width:1280px;margin:auto}h2{font:18px Cinzel-Regular;margin:20px 0 10px}svg{display:block;width:1280px;height:720px;border:1px solid #514330}</style><main><p>Revisão externa do renderer Lua · geometria real da simulação; métricas e bitmaps nativos aproximados. Não é captura do Retail.</p>'}
+    table.concat(styles),'body{margin:0;padding:22px;background:#151416;color:#e8d8b4;font:16px NotoSans-Regular}main{width:1280px;margin:auto}h2{font:18px NotoSans-SemiBold;margin:20px 0 10px}svg{display:block;width:1280px;height:720px;border:1px solid #514330}</style><main><p>Revisão externa do renderer Lua · geometria real da simulação; métricas e bitmaps nativos aproximados. Não é captura do Retail.</p>'}
 local talk=fixtures.conversationScene()
 local talkRoot=talk.open(); talk.view.Complete(); talkRoot.scripts.OnUpdate(talkRoot,1)
 html[#html+1]='<h2>GOSSIP · Fábio</h2>'..draw(talk)
@@ -123,7 +123,7 @@ for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
     if moment=="COMPLETE" then s.c.Choose(2) end
     html[#html+1]='<h2>'..moment..'</h2>'..draw(s)
 end
--- Advance widths from the bundled Cinzel Bold hmtx; the rest remains approximate.
+-- Largura forçada do título em negrito (Noto Sans Bold); o resto continua aproximado.
 for _,moment in ipairs({"PROGRESS","COMPLETE"}) do
     local s=fixtures.scene(moment)
     s.source.quest.title="PROCURA-SE: Tiago Ciríaco"
@@ -181,13 +181,13 @@ if configuration then
         if chapter=="Avançado" then s.select("Ver registros") end
         html[#html+1]='<h2>Livro · '..chapter..'</h2>'..draw(s)
     end
-    for _,theme in ipairs({"horde","quelthalas","neutral"}) do
-        local s=configuration.scene(); s.version=configuration.version; s.source={moment="BOOK"..theme}; s.settings.Set("theme",theme); s.open()
+    for _,theme in ipairs({"horde","quelthalas","neutral","druid","hunter"}) do
+        local s=configuration.scene(); s.version=configuration.version; s.source={moment="BOOK"..theme}; s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.open()
         html[#html+1]='<h2>Livro · '..theme..'</h2>'..draw(s)
     end
-    for _,theme in ipairs({"alliance","horde","quelthalas","neutral"}) do
+    for _,theme in ipairs({"alliance","horde","quelthalas","neutral","druid","hunter"}) do
         local s=configuration.scene(); s.version=configuration.version; s.source={moment="HOVER"..theme}
-        s.settings.Set("theme",theme); s.open()
+        s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.open()
         local chapter=s.button("Diálogo"); chapter.scripts.OnEnter(chapter)
         local toggle=s.control("minimap","Button"); toggle.scripts.OnEnter(toggle)
         local close=s.button("Fechar"); close.scripts.OnEnter(close)

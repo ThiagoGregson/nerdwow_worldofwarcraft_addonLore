@@ -656,7 +656,7 @@ test("evento oculta nativa antes do defer e troca conversa missão conversa sob 
     s.r.advance(0); s.root().scripts.OnUpdate(s.root(),1)
     local top,bottom=s.r.regions[1],s.r.regions[2]; local topHeight=top.height
     s.r.fontBehavior=function(path,size)
-        if path:find("Cinzel-Bold",1,true) and size==s.n.FontAPI.Scale().title then return {delay=.45} end
+        if path:find("NotoSans-Bold",1,true) and size==s.n.FontAPI.Scale().title then return {delay=.45} end
     end
     local gossipStart=#s.p.root.alphaHistory+1
     s.c.Choose(1); equal(s.p.root.alpha,0); equal(s.p.action,"SelectAvailableQuest")
@@ -737,8 +737,8 @@ test("arquivo de fonte pronto não espera novamente por tamanho com SetFont fals
     s.c.Handle("QUEST_DETAIL"); r.advance(0)
     equal(s.reports,0); assert(s.button("Aceitar")); equal(s.p.env.QuestFrame.alpha,0)
     equal(s.root().shown,true); equal(r.now,.1)
-    local path,ready=s.n.FontAPI.Apply(r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal"),"Cinzel-Bold",63)
-    equal(ready,true); assert(path:find("Cinzel-Bold",1,true))
+    local path,ready=s.n.FontAPI.Apply(r.parent:CreateFontString(nil,"OVERLAY","GameFontNormal"),"title",63)
+    equal(ready,true); assert(path:find("NotoSans-Bold",1,true))
     s.c.Close(); r.drain()
 end)
 
@@ -754,7 +754,7 @@ test("arquivo pronto dispensa sonda por tamanho e verifica identidade da região
         equal(s.p.env.QuestFrame.alpha,0)
         -- No new-size probe can defer the entire presentation. Actual zero text
         -- metrics still receive the renderer's bounded layout retry.
-        equal(s.n.FontAPI.Prepare("Cinzel-Bold",27),true)
+        equal(s.n.FontAPI.Prepare("title",27),true)
         for _=1,17 do r.advance(.1) end
         equal(s.reports,0); assert(s.button("Aceitar")); s.c.Close(); r.drain()
     end
@@ -875,7 +875,7 @@ test("capitular insegura deixa primeiro parágrafo integral sem perda nem retic�
             local apply=s.n.FontAPI.Apply
             s.n.FontAPI.Apply=function(object,name,size)
                 local a,b=apply(object,name,size)
-                if name=="Cinzel-Bold" and size==s.n.FontAPI.Scale().initial then object.GetUnboundedStringWidth=function() error("cap metric unavailable") end end
+                if name=="initial" and size==s.n.FontAPI.Scale().initial then object.GetUnboundedStringWidth=function() error("cap metric unavailable") end end
                 return a,b
             end
         end
@@ -926,7 +926,7 @@ test("recuperação de fonte na missão conserva fala seleção e animação",fu
     local s=scene("COMPLETE",true); s.n.FontAPI.Preload(); s.r.advance(.2)
     s.source.quest.rewardText="A memória dos nomes que você trouxe será preservada nos tomos da biblioteca. Obrigada por retornar."
     local blocked=true
-    s.r.rejectFont=function(path,size) return blocked and size==s.n.FontAPI.Scale().title and path:find("Cinzel-Bold",1,true)~=nil end
+    s.r.rejectFont=function(path,size) return blocked and size==s.n.FontAPI.Scale().title and path:find("NotoSans-Bold",1,true)~=nil end
     s.c.Refresh(); s.c.Choose(2)
     local root=s.root(); root.scripts.OnUpdate(root,.15)
     local before={}
@@ -939,7 +939,7 @@ test("recuperação de fonte na missão conserva fala seleção e animação",fu
     blocked=false; s.r.advance(1.1)
     equal(root.scripts.OnUpdate,update); equal(root.alpha,alpha); equal(s.button("Concluir").enabled,true)
     for region,text in pairs(before) do equal(region.text,text) end
-    assert(s.text(s.source.quest.title).font:find("Cinzel-Bold.ttf",1,true))
+    assert(s.text(s.source.quest.title).font:find("NotoSans-Bold.ttf",1,true))
     equal(s.p.env.QuestFrame.alpha,0); equal(s.reports,0); equal(#s.calls,0)
     s.c.Close(); s.r.drain()
 end)

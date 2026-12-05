@@ -62,7 +62,7 @@ test("barreira preserva mensagem textual e stack antes de desenrolar a pilha",fu
     c.namespace.DiagnosticAPI.Record("interface","interface_error",fault,{gameEvent="GOSSIP_SHOW",stage="show"},
         {moment="GOSSIP",npc={creatureID=197}})
     local saved=recent(c)
-    equal(saved.message,fault.message); equal(saved.stack,fault.stack); equal(saved.version,"0.16.2")
+    equal(saved.message,fault.message); equal(saved.stack,fault.stack); equal(saved.version,"0.17.0")
     equal(saved.context.gameEvent,"GOSSIP_SHOW"); equal(saved.context.moment,"GOSSIP"); equal(saved.context.creatureID,197)
     equal(saved.timestamp,c.time)
 end)
@@ -292,7 +292,7 @@ test("comando fontes cobre dezoito combinações e persiste resultados sem mudar
         local slot=(index-5)%3
         local key=call.path..":"..slot; assert(not combinations[key]); combinations[key]=true; paths[call.path]=true
         local entry=c.diagnostics().entries[index-4]
-        equal(entry.code,"font_test"); equal(entry.category,"interface"); equal(entry.version,"0.16.2")
+        equal(entry.code,"font_test"); equal(entry.category,"interface"); equal(entry.version,"0.17.0")
         equal(entry.context.gameEvent,"COMMAND_FONTES"); equal(entry.context.stage,"font_probe")
         equal(call.flags,slot==2 and "OUTLINE" or "")
         assert(entry.message:find("font="..call.path.."; flags="..flags.."; size=21; success=true",1,true))
@@ -313,7 +313,7 @@ end)
 test("teste de fontes distingue flags recusadas e exceções sem aplicar fallback ou interromper combinações",function()
     local c=client(); c.start()
     c.rejectFont=function(path,size,flags)
-        if flags=="OUTLINE" and path:find("Cinzel-Bold",1,true) then error("probe_original_error") end
+        if flags=="OUTLINE" and path:find("NotoSans-Bold",1,true) then error("probe_original_error") end
         return flags==""
     end
     c.command("fontes")
@@ -328,7 +328,7 @@ test("teste de fontes distingue flags recusadas e exceções sem aplicar fallbac
         else assert(entry.message:find("success=true",1,true)) end
     end
     equal(rejected,12); equal(exceptions,1)
-    assert(c.messages[3]:find('nil=false (verificando) | ""=false (verificando) | OUTLINE=erro',1,true))
+    assert(c.messages[5]:find('nil=false (verificando) | ""=false (verificando) | OUTLINE=erro',1,true))
 end)
 
 test("teste repete chamadas reais reutiliza probe oculto e respeita retenção existente",function()

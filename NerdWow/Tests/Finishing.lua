@@ -77,10 +77,11 @@ end)
 
 -- 2. Brasões -------------------------------------------------------------------
 
-test("tema Neutro declara estandarte e todos os temas têm brasão e reservas definidas",function()
+test("seis temas declaram os brasões nativos confirmados na 12.1.7 e reservas definidas",function()
     local themes=core().DialogueThemes
-    equal(themes.Resolve(nil,nil,"neutral").crest,132487)
-    equal(#themes.Crests(),4)
+    local expected={quelthalas=255126,alliance=516949,horde=516953,neutral=616345,druid=1389453,hunter=1389454}
+    for key,crest in pairs(expected) do equal(themes.Resolve(nil,nil,key).crest,crest) end
+    equal(#themes.Crests(),6)
     for _,entry in ipairs(themes.Crests()) do assert(entry.crest~=nil and entry.crest~="",entry.key) end
     equal(themes.CREST_RESERVES[1],132487); equal(themes.CREST_RESERVES[2],134400)
 end)
@@ -88,26 +89,26 @@ end)
 test("brasão ausente usa a reserva verificada e nunca deixa o selo vazio",function()
     local n=core(); local r=renderer(n); local recorded={}
     n.DiagnosticAPI.Bind(function(entry) recorded[#recorded+1]=entry end)
-    r.missingTextures={["Interface\\FriendsFrame\\PlusManz-Horde"]=true}
+    r.missingTextures={[516953]=true}
     local view=n.ConversationView.New({Error=function(fault) error(fault) end})
     equal(view.Show(assert(n.Conversation.Build(gossip("Saudações.")))),true)
-    assert(textured(r,132487),"reserva não aplicada"); equal(textured(r,"Interface\\FriendsFrame\\PlusManz-Horde"),nil)
+    assert(textured(r,132487),"reserva não aplicada"); equal(textured(r,516953),nil)
     equal(#recorded,1); equal(recorded[1].code,"theme_crest_missing"); equal(recorded[1].context.field,"crest.horde")
     view.Transition(); view.Show(assert(n.Conversation.Build(gossip("De novo."))))
     equal(#recorded,1) -- uma vez por tema na sessão
-    n=core(); r=renderer(n); r.missingTextures={[132487]=true,[134400]=true}
+    n=core(); r=renderer(n); r.missingTextures={[616345]=true,[132487]=true,[134400]=true}
     view=n.ConversationView.New({Error=function(fault) error(fault) end})
     local neutral=gossip("Saudações."); neutral.npc={name="Viajante"}
     equal(view.Show(assert(n.Conversation.Build(neutral))),true)
     -- Sem nenhum arquivo confirmado, a última reserva definida ainda é aplicada.
     local calls={}
-    local fake={SetTexture=function(_,asset) calls[#calls+1]=asset; return false end}
+    local fake={SetTexture=function(_,asset) calls[#calls+1]=asset; return false end,SetTexCoord=function() end}
     equal(n.ThemeArt.Apply({fake},n.DialogueThemes.Resolve(nil,nil,"neutral")),134400)
     equal(calls[#calls],134400)
 end)
 
 test("verificação de carregamento confere os brasões de todos os temas uma vez",function()
-    local c=client(); c.missingTextures={["Interface\\FriendsFrame\\PlusManz-Alliance"]=true}
+    local c=client(); c.missingTextures={[516949]=true}
     c.start()
     local missing=entries(c,"theme_crest_missing")
     equal(#missing,1); equal(missing[1].context.field,"crest.alliance")

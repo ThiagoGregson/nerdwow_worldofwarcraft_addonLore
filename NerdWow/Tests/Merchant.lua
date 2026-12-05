@@ -313,7 +313,7 @@ test("venda pelas bolsas e Vender lixo confirmados pelo jogo entram no diário c
 end)
 
 -- Janela no renderer: pergaminho, filtros, quantidade, Esc e escala -------------------------------
-local function shop(percent,junkStacks)
+local function shop(percent,junkStacks,theme)
     local n=core(); local p=t.surfaces.platform(n); local r=t.surfaces.renderer(n)
     t.loadModule("Integration/BagView.lua",n,r.env)
     t.loadModule("Integration/MerchantView.lua",n,r.env)
@@ -344,7 +344,7 @@ local function shop(percent,junkStacks)
         HideTooltip=function(owner) if s.tip and s.tip.owner==owner then s.tip=nil end end,
         ShiftDown=function() return s.shift end}
     s.c=n.ConversationController.New({GetModel=function() return s.model end,IsEnabled=function() return true end,
-        GetPreferences=function() return {textSize=percent or 100} end,
+        GetPreferences=function() return {textSize=percent or 100,themeAuto=not theme,theme=theme} end,
         Prepare=function(value)
             local view=n.MerchantPresentation.Build(value)
             if view then
@@ -594,8 +594,8 @@ end)
 
 -- Bolsa sozinha: BagWindow real sobre a superfície simulada, com vínculos, eventos e bolsas da
 -- Blizzard controláveis (s.bindings, s.callbacks, s.native). Reutilizada por Tests/Geometry.lua.
-local function soloBag(percent)
-    local s = shop(percent)
+local function soloBag(percent, theme)
+    local s = shop(percent, nil, theme)
     local n, env = s.n, s.r.env
     env._G, env.rawget = env, rawget
     s.bindings, s.callbacks, s.native = {}, {}, false
@@ -649,6 +649,7 @@ local function soloBag(percent)
     t.loadModule("Integration/BagWindow.lua", n, env)
     s.settings = n.Settings.Open(nil)
     if percent then assert(s.settings.Set("textSize", percent)) end
+    if theme then assert(s.settings.Set("themeAuto", false)); assert(s.settings.Set("theme", theme)) end
     n.BagWindow.Initialize(s.settings)
     function s.fire(event)
         s.events.scripts.OnEvent(s.events, event)

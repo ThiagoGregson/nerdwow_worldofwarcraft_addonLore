@@ -48,7 +48,7 @@ function Conversation.Key(key, typing)
 end
 function Conversation.Configure(view,preferences)
     preferences=preferences or {}
-    view.theme=addon.DialogueThemes.Resolve(view.location,view.npc,preferences.theme)
+    view.theme=addon.DialogueThemes.Resolve(view.location,view.npc,addon.DialogueThemes.Fixed(preferences))
     view.speechSpeed=preferences.speechSpeed or Conversation.DEFAULT_SPEED
     view.numberHotkeys=preferences.numberHotkeys~=false
     view.textSize=preferences.textSize or 100
@@ -67,7 +67,7 @@ function Conversation.Layout(width,height,lineWidth,typography)
     return { scale=scale, width=width, height=height, top=height*.09, bottom=height*Conversation.MINIMUM_BAR,
         maximumBottom=height*Conversation.MAXIMUM_BAR, textWidth=textWidth, textLeft=(width-textWidth)/2,
         contentWidth=textWidth+84*typography.unit, speechSize=speechSize,typography=typography,
-        optionSize=typography.body, nameSize=typography.heading, zoneSize=typography.heading }
+        optionSize=typography.body, nameSize=typography.name, zoneSize=typography.opening }
 end
 function Conversation.Arrange(layout,header,speech,options)
     local s=layout.scale

@@ -7,7 +7,9 @@ local View = {}
 addon.BagView = View
 local ART = { unknownItem = "Interface\\Icons\\INV_Misc_QuestionMark", border = "Interface\\Common\\WhiteIconFrame" }
 local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff", "00ccff" }
-local INK, MUTED, REAGENT = "2a1d12", "6e5942", "3f7a4c"
+-- Tokens comuns aos seis temas (Temas.md); papel, selo e destaque chegam pelo tema em Place.
+local SHARED = addon.DialogueThemes.Resolve()
+local INK, MUTED, REAGENT, LINE = SHARED.paperInk, SHARED.paperInkMuted, SHARED.reagent, SHARED.paperLine
 local NATIVE = 37
 local function rgb(hex)
     return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
@@ -32,14 +34,14 @@ function View.New(parent, options)
         object:SetJustifyH("LEFT"); object:SetJustifyV("TOP"); object:SetWordWrap(true); object:SetNonSpaceWrap(true)
         return object
     end
-    local function font(object, file, size, hex, alpha)
-        options.Font(object, file, size)
+    local function font(object, role, size, hex, alpha)
+        options.Font(object, role, size)
         object:SetShadowOffset(0, 0)
         local r, g, bl = rgb(hex or INK); object:SetTextColor(r, g, bl, alpha or 1)
     end
     local function textButton(owner)
         local btn = CreateFrame("Button", nil, owner); btn:RegisterForClicks("LeftButtonUp")
-        btn.fill = solid(btn, "70412a", 0); btn.fill:SetAllPoints()
+        btn.fill = solid(btn, LINE, 0); btn.fill:SetAllPoints()
         btn.label = label(btn); btn.label:SetJustifyH("CENTER"); btn.label:SetWordWrap(false)
         return btn
     end
@@ -49,22 +51,22 @@ function View.New(parent, options)
     w.free:SetJustifyH("RIGHT"); w.free:SetWordWrap(false)
     w.search = CreateFrame("EditBox", nil, col)
     w.search:SetAutoFocus(false); w.search:SetMultiLine(false); w.search:EnableMouse(true); w.search:SetMaxLetters(64)
-    w.search.line = solid(w.search, "70412a", .5); w.search.line:SetPoint("BOTTOMLEFT"); w.search.line:SetPoint("BOTTOMRIGHT")
+    w.search.line = solid(w.search, LINE, .5); w.search.line:SetPoint("BOTTOMLEFT"); w.search.line:SetPoint("BOTTOMRIGHT")
     w.search.placeholder = label(w.search); w.search.placeholder:SetWordWrap(false)
     w.sort = textButton(col)
     w.barHint = label(col); w.barHint:SetWordWrap(false)
-    w.rule = solid(col, "70412a", .5, "ARTWORK")
+    w.rule = solid(col, LINE, .5, "ARTWORK")
     w.grid = CreateFrame("Frame", nil, col); w.grid:EnableMouseWheel(true)
     w.band = CreateFrame("Frame", nil, col); w.more = label(w.band); w.more:SetWordWrap(false); w.more:SetJustifyH("RIGHT")
     w.footer = CreateFrame("Frame", nil, col); w.footer:SetFrameLevel(w.grid:GetFrameLevel() + 12); w.footer:EnableMouse(true)
-    w.footerTint = solid(w.footer, "dfcba3", .93); w.footerTint:SetAllPoints()
-    w.footerRule = solid(w.footer, "9b7b49", .25, "ARTWORK"); w.footerRule:SetPoint("TOPLEFT"); w.footerRule:SetPoint("TOPRIGHT")
+    w.footerTint = solid(w.footer, SHARED.paperFooter, .93); w.footerTint:SetAllPoints()
+    w.footerRule = solid(w.footer, SHARED.paperRule, .25, "ARTWORK"); w.footerRule:SetPoint("TOPLEFT"); w.footerRule:SetPoint("TOPRIGHT")
     w.purse, w.currencies, w.hint = label(w.footer), label(w.footer), label(w.footer)
     w.junk = textButton(w.footer)
     -- Confirmação do "Vender lixo", dentro da coluna e acima da grade.
     w.box = CreateFrame("Frame", nil, col); w.box:Hide(); w.box:EnableMouse(true); w.box:SetFrameLevel(w.footer:GetFrameLevel() + 4)
-    w.boxTint = solid(w.box, "efe2c2", 1); w.boxTint:SetAllPoints()
-    w.boxRule = solid(w.box, "70412a", .55, "ARTWORK"); w.boxRule:SetPoint("TOPLEFT"); w.boxRule:SetPoint("TOPRIGHT")
+    w.boxTint = solid(w.box, SHARED.paperBox, 1); w.boxTint:SetAllPoints()
+    w.boxRule = solid(w.box, LINE, .55, "ARTWORK"); w.boxRule:SetPoint("TOPLEFT"); w.boxRule:SetPoint("TOPRIGHT")
     w.boxKicker, w.boxCount, w.boxTotal, w.boxWarn, w.boxNote = label(w.box), label(w.box), label(w.box), label(w.box), label(w.box)
     w.cancel, w.confirm = textButton(w.box), textButton(w.box)
 
@@ -85,8 +87,8 @@ function View.New(parent, options)
                 layoutAll()
             end
         end, "bag_bar"))
-        bar.frame = solid(bar, "8a6c44", 1); bar.frame:SetAllPoints()
-        bar.fill = solid(bar, "2c1d12", 1, "BORDER"); bar.icon = bar:CreateTexture(nil, "ARTWORK")
+        bar.frame = solid(bar, SHARED.meterFrame, 1); bar.frame:SetAllPoints()
+        bar.fill = solid(bar, SHARED.meterWell, 1, "BORDER"); bar.icon = bar:CreateTexture(nil, "ARTWORK")
         bar.mark = solid(bar, REAGENT, 1, "OVERLAY")
         bar:SetScript("OnEnter", safe(function()
             st.hl = bar.bagID; layoutAll()
@@ -151,7 +153,7 @@ function View.New(parent, options)
         if not button then return nil end
         -- O template fixa frameLevel="10"; o botão sobe acima do papel e fica abaixo do rodapé e da confirmação.
         button:SetID(slot); button:SetFrameLevel(w.grid:GetFrameLevel() + 4)
-        local skin = { bg = solid(button, "2a2018", .9, "BACKGROUND", -7), reagent = solid(button, REAGENT, 1, "ARTWORK") }
+        local skin = { bg = solid(button, SHARED.slot, .9, "BACKGROUND", -7), reagent = solid(button, REAGENT, 1, "ARTWORK") }
         skin.reagent:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2); skin.reagent:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
         skin.reagent:SetHeight(3); skin.bg:SetAllPoints(button)
         skin.level = label(button, "OVERLAY"); skin.level:SetWordWrap(false)
@@ -203,10 +205,10 @@ function View.New(parent, options)
                 elseif not isNew and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
             end
             local level = preferences.bagItemLevel ~= false and item.equipment and item.level and tostring(item.level) or ""
-            if level ~= "" then font(skin.level, "Cinzel-Regular", 10, "ffe9a8") end
+            if level ~= "" then font(skin.level, "number", st.context.t.number, SHARED.itemLevel) end
             skin.level:SetText(level); shown(skin.level, level ~= "")
         else
-            skin.bg:SetColorTexture(.24, .16, .08, .16)
+            do local r, g, bl = rgb(SHARED.slotEmpty); skin.bg:SetColorTexture(r, g, bl, .16) end
             if button.icon then button.icon:SetTexture(nil); button.icon:Hide() end
             shown(button.Count, false); shown(button.IconBorder, false); shown(button.JunkIcon, false); shown(button.NewItemTexture, false)
             if button.newitemglowAnim and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
@@ -220,35 +222,35 @@ function View.New(parent, options)
     local function head(c)
         local t, em, left, inner, model = c.t, c.em, c.left, c.inner, st.model
         local y = 1.6 * em
-        local function place(object, value, file, size, hex, x, width)
-            font(object, file, size, hex)
+        local function place(object, value, role, size, hex, x, width)
+            font(object, role, size, hex)
             object:ClearAllPoints(); object:SetPoint("TOPLEFT", col, "TOPLEFT", x or left, -y)
-            return options.Height(object, value, file, size, width or inner)
+            return options.Height(object, value, role, size, width or inner)
         end
         local kicker = model.owner and string.format(addon.Text.bagKicker, model.owner) or addon.Text.bagKickerUnknown
-        y = y + place(w.kicker, kicker, "EBGaramond-Italic", t.note, c.seal) + 2 * c.s
+        y = y + place(w.kicker, kicker, "caption", t.caption, c.seal) + 2 * c.s
         local freeText = string.format(addon.Text.bagFree, model.main.free, model.main.total)
-        local freeWidth = math.ceil(options.Width(freeText, "EBGaramond-Regular", t.note) + 4)
-        local titleHeight = place(w.title, addon.Text.bagTitle, "Cinzel-Bold", t.title, "352416", left, inner - freeWidth - 8 * c.s)
-        font(w.free, "EBGaramond-Regular", t.note, MUTED); w.free:SetText(freeText)
+        local freeWidth = math.ceil(options.Width(freeText, "note", t.note) + 4)
+        local titleHeight = place(w.title, addon.Text.bagTitle, "title", t.title, SHARED.paperInkStrong, left, inner - freeWidth - 8 * c.s)
+        font(w.free, "note", t.note, MUTED); w.free:SetText(freeText)
         w.free:ClearAllPoints(); w.free:SetPoint("BOTTOMRIGHT", col, "TOPLEFT", left + inner, -(y + titleHeight))
         w.free:SetSize(freeWidth, t.note * 1.5)
         y = y + titleHeight + .6 * em
         -- Busca e Organizar
         local fieldHeight = math.ceil(t.body * 1.7 + 4 * c.s)
         local sortCaption = addon.Text.bagSort
-        local sortWidth = math.ceil(options.Width(sortCaption, "EBGaramond-Regular", t.note) + 1.2 * em)
-        font(w.sort.label, "EBGaramond-Regular", t.note, INK); w.sort.label:SetText(sortCaption)
+        local sortWidth = math.ceil(options.Width(sortCaption, "note", t.note) + 1.2 * em)
+        font(w.sort.label, "note", t.note, INK); w.sort.label:SetText(sortCaption)
         w.sort:SetSize(sortWidth, fieldHeight); w.sort.label:ClearAllPoints(); w.sort.label:SetAllPoints(w.sort)
         local combat = actions.InCombat()
         w.sort:SetEnabled(not combat); w.sort:SetAlpha(combat and .5 or 1); w.sort.fill:SetAlpha(.12)
         w.sort:ClearAllPoints(); w.sort:SetPoint("TOPRIGHT", col, "TOPLEFT", left + inner, -y); w.sort:Show()
         local searchWidth = inner - sortWidth - .6 * em
-        font(w.search, "EBGaramond-Regular", t.body, INK)
+        font(w.search, "body", t.body, INK)
         w.search:ClearAllPoints(); w.search:SetPoint("TOPLEFT", col, "TOPLEFT", left, -y); w.search:SetSize(searchWidth, fieldHeight)
         w.search.line:SetHeight(math.max(1, c.s))
         if not w.search:HasFocus() and (w.search:GetText() or "") ~= (st.text or "") then w.search:SetText(st.text or "") end
-        font(w.search.placeholder, "EBGaramond-Italic", t.body, MUTED, .7)
+        font(w.search.placeholder, "italic", t.italic, MUTED, .7)
         w.search.placeholder:SetText((st.text or "") == "" and addon.Text.bagSearch or "")
         w.search.placeholder:ClearAllPoints(); w.search.placeholder:SetPoint("LEFT", w.search, "LEFT", 0, 0)
         w.search.placeholder:SetSize(searchWidth, fieldHeight)
@@ -265,17 +267,19 @@ function View.New(parent, options)
             bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", edge, -edge); bar.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge, edge)
             bar.icon:ClearAllPoints(); bar.icon:SetPoint("TOPLEFT", bar, "TOPLEFT", edge * 2, -edge * 2)
             bar.icon:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge * 2, edge * 2); bar.icon:SetTexture(bag.icon or ART.unknownItem)
-            bar.frame:SetColorTexture(rgb((st.hl == bag.id or st.preferences.bagMode == "tabs" and st.selected == bag.id) and c.accent or (bag.reagent and REAGENT or "8a6c44")))
+            bar.frame:SetColorTexture(rgb((st.hl == bag.id or st.preferences.bagMode == "tabs" and st.selected == bag.id) and c.accent or (bag.reagent and REAGENT or SHARED.meterFrame)))
             bar.mark:ClearAllPoints(); bar.mark:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", edge, edge)
             bar.mark:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -edge, edge); bar.mark:SetHeight(edge * 2); shown(bar.mark, bag.reagent)
             bar:Show()
             x = x + barSize + .35 * em
         end
         for index = #model.bags + 1, #w.bars do w.bars[index]:Hide() end
-        font(w.barHint, "EBGaramond-Italic", t.note, MUTED)
+        font(w.barHint, "caption", t.caption, MUTED)
         w.barHint:ClearAllPoints(); w.barHint:SetPoint("LEFT", col, "TOPLEFT", left + x + .2 * em, -(y + barSize / 2))
-        w.barHint:SetSize(math.max(1, inner - x - .2 * em), t.note * 1.5)
-        w.barHint:SetText(inner - x > 6 * em and addon.Text.bagBarHint or "")
+        local hintRoom = math.max(1, inner - x - .2 * em)
+        w.barHint:SetSize(hintRoom, t.caption * 1.5)
+        -- A dica só aparece inteira: medida na fonte real, some quando não cabe ao lado das barras.
+        w.barHint:SetText(options.Width(addon.Text.bagBarHint, "caption", t.caption) <= hintRoom and addon.Text.bagBarHint or "")
         y = y + barSize + .5 * em
         w.rule:ClearAllPoints(); w.rule:SetPoint("TOPLEFT", col, "TOPLEFT", left, -y); w.rule:SetSize(inner, math.max(1, c.s))
         c.listTop = y + .5 * em
@@ -283,18 +287,18 @@ function View.New(parent, options)
     local function foot(c)
         local t, em, left, inner, model = c.t, c.em, c.left, c.inner, st.model
         local y = .6 * em
-        local function place(object, value, file, size, hex, x, width)
-            font(object, file, size, hex)
+        local function place(object, value, role, size, hex, x, width)
+            font(object, role, size, hex)
             object:ClearAllPoints(); object:SetPoint("TOPLEFT", w.footer, "TOPLEFT", x or left, -y)
-            return options.Height(object, value, file, size, width or inner)
+            return options.Height(object, value, role, size, width or inner)
         end
         local purseWidth = inner * .5
-        local purseHeight = place(w.purse, options.Price({ money = model.money or 0 }), "EBGaramond-Regular", t.body, INK, left, purseWidth)
+        local purseHeight = place(w.purse, options.Price({ money = model.money or 0 }), "body", t.body, INK, left, purseWidth)
         local parts = {}
         for _, currency in ipairs(model.currencies) do
             parts[#parts + 1] = (currency.icon and "|T" .. tostring(currency.icon) .. ":0:0:0:0|t " or "") .. tostring(currency.quantity)
         end
-        local currencyHeight = place(w.currencies, table.concat(parts, "   "), "EBGaramond-Regular", t.note, MUTED, left + purseWidth, inner - purseWidth)
+        local currencyHeight = place(w.currencies, table.concat(parts, "   "), "note", t.note, MUTED, left + purseWidth, inner - purseWidth)
         w.currencies:SetJustifyH("RIGHT")
         y = y + math.max(purseHeight, currencyHeight) + .4 * em
         local plan = Bag.JunkPlan(model)
@@ -303,22 +307,22 @@ function View.New(parent, options)
             local count = plan.count == 1 and addon.Text.bagJunkItem or string.format(addon.Text.bagJunkItems, plan.count)
             local caption = addon.Text.bagJunk .. " · " .. count .. (plan.value > 0 and " · " .. options.Price({ money = plan.value }) or "")
             local height = math.ceil(t.note * 1.8 + 6 * c.s)
-            font(w.junk.label, "EBGaramond-Regular", t.note, plan.enabled and "f7ecd4" or INK)
+            font(w.junk.label, "note", t.note, plan.enabled and SHARED.onSeal or INK)
             w.junk.label:SetText(caption)
-            local width = math.min(inner, math.ceil(options.Width(caption, "EBGaramond-Regular", t.note) + 1.2 * em))
+            local width = math.min(inner, math.ceil(options.Width(caption, "note", t.note) + 1.2 * em))
             w.junk:SetSize(width, height); w.junk.label:ClearAllPoints(); w.junk.label:SetAllPoints(w.junk)
-            w.junk.fill:SetColorTexture(rgb(plan.enabled and "573321" or "ab9674"))
+            w.junk.fill:SetColorTexture(rgb(plan.enabled and c.seal or c.theme.paperDisabled))
             w.junk.fill:SetAlpha(plan.enabled and 1 or .32); w.junk:SetEnabled(plan.enabled); w.junk:SetAlpha(1)
             w.junk:ClearAllPoints(); w.junk:SetPoint("TOPLEFT", w.footer, "TOPLEFT", left, -y); w.junk:Show()
             y = y + height + .4 * em
         else w.junk:Hide() end
         local hint = actions.InCombat() and addon.Text.bagCombat
             or (st.mode == "merchant" and addon.Text.bagHintMerchant or addon.Text.bagHintSolo)
-        y = y + place(w.hint, hint, "EBGaramond-Italic", t.note, MUTED) + .6 * em
+        y = y + place(w.hint, hint, "caption", t.caption, MUTED) + .6 * em
         local height = math.ceil(y + .4 * em)
         w.footer:ClearAllPoints(); w.footer:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 0); w.footer:SetSize(c.width, height)
         w.footerRule:SetHeight(math.max(1, c.s))
-        font(w.more, "EBGaramond-Italic", t.note, "786148"); w.more:SetText(addon.Text.cinemaMore)
+        font(w.more, "caption", t.caption, SHARED.paperInkFaint); w.more:SetText(addon.Text.cinemaMore)
         w.more:SetWidth(inner)
         local hintHeight = math.max(t.note * 1.6, w.more:GetStringHeight())
         local bandHeight = math.ceil(hintHeight + .3 * em)
@@ -354,7 +358,7 @@ function View.New(parent, options)
             if line.kind == "group" then
                 groupIndex = groupIndex + 1
                 local g = w.groups[groupIndex]
-                font(g.name, "Cinzel-Regular", t.note, MUTED); font(g.free, "EBGaramond-Regular", t.note, MUTED)
+                font(g.name, "number", t.number, MUTED); font(g.free, "note", t.note, MUTED)
                 local caption = line.bag and bagName(line.bag) or addon.Text.bagCategories[line.group] or addon.Text.bagReagent
                 g.name:SetText(caption:upper())
                 g.free:SetText(line.free and string.format(addon.Text.bagReagentFree, line.free) or "")
@@ -385,26 +389,26 @@ function View.New(parent, options)
         local t, em, inner, plan = c.t, c.em, c.inner, c.plan
         local by, left = .8 * em, .9 * em
         local boxInner = inner - 2 * left
-        local function text(object, value, file, size, hex)
-            font(object, file, size, hex)
+        local function text(object, value, role, size, hex)
+            font(object, role, size, hex)
             object:ClearAllPoints(); object:SetPoint("TOPLEFT", w.box, "TOPLEFT", left, -by)
-            return options.Height(object, value, file, size, boxInner)
+            return options.Height(object, value, role, size, boxInner)
         end
         w.box:Show()
-        by = by + text(w.boxKicker, addon.Text.bagJunkTitle, "EBGaramond-Italic", t.note, c.seal) + 2 * c.s
+        by = by + text(w.boxKicker, addon.Text.bagJunkTitle, "caption", t.caption, c.seal) + 2 * c.s
         local count = plan.count == 1 and addon.Text.bagJunkItem or string.format(addon.Text.bagJunkItems, plan.count)
-        by = by + text(w.boxCount, count, "Cinzel-Bold", t.heading, INK) + .4 * em
-        by = by + text(w.boxTotal, addon.Text.merchantTotal .. ": " .. options.Price({ money = plan.value }), "EBGaramond-Regular", t.body, INK) + .4 * em
+        by = by + text(w.boxCount, count, "heading", t.heading, INK) + .4 * em
+        by = by + text(w.boxTotal, addon.Text.merchantTotal .. ": " .. options.Price({ money = plan.value }), "body", t.body, INK) + .4 * em
         if plan.overflow then
             w.boxWarn:Show()
-            by = by + text(w.boxWarn, string.format(addon.Text.bagJunkOverflow, addon.Merchant.MAX_BUYBACK), "EBGaramond-Italic", t.note, "b0281e") + .4 * em
+            by = by + text(w.boxWarn, string.format(addon.Text.bagJunkOverflow, addon.Merchant.MAX_BUYBACK), "caption", t.caption, SHARED.paperAlert) + .4 * em
         else w.boxWarn:SetText(""); w.boxWarn:Hide() end
-        by = by + text(w.boxNote, addon.Text.bagJunkNote, "EBGaramond-Italic", t.note, MUTED) + .6 * em
+        by = by + text(w.boxNote, addon.Text.bagJunkNote, "caption", t.caption, MUTED) + .6 * em
         local actionHeight = math.ceil(t.note * 1.9 + 6 * c.s)
         local actionWidth = math.floor((boxInner - .5 * em) / 2)
         for _, pair in ipairs({ { w.cancel, addon.Text.merchantCancel, false }, { w.confirm, addon.Text.bagJunkConfirm, true } }) do
             local btn = pair[1]
-            font(btn.label, "EBGaramond-Regular", t.note, pair[3] and "f7ecd4" or INK); btn.label:SetText(pair[2])
+            font(btn.label, "note", t.note, pair[3] and SHARED.onSeal or INK); btn.label:SetText(pair[2])
             btn:SetSize(actionWidth, actionHeight); btn.label:ClearAllPoints(); btn.label:SetAllPoints(btn)
             btn.fill:SetAlpha(pair[3] and .78 or .1); btn:Show()
         end
@@ -421,7 +425,7 @@ function View.New(parent, options)
         head(c); foot(c); grid(c); panel(c)
     end
 
-    -- input = { bag = modelo, typography, scale, width, height, x, seal, accent, mode = "merchant"|"solo" }
+    -- input = { bag = modelo, typography, scale, width, height, x, theme, seal, accent, mode = "merchant"|"solo" }
     function b.Place(input)
         local model = input.bag
         if type(model) ~= "table" then b.Hide(); return end
@@ -439,7 +443,11 @@ function View.New(parent, options)
         local em = input.typography.body
         st.context = { t = input.typography, s = input.scale, em = em, width = input.width, height = input.height, x = input.x,
             left = math.floor(1.6 * em), inner = input.width - math.floor(1.6 * em) - math.floor(2 * em),
-            seal = input.seal or "3f5a4c", accent = input.accent or "c9a15a" }
+            theme = input.theme or SHARED }
+        local theme = st.context.theme
+        st.context.seal, st.context.accent = input.seal or theme.seal, input.accent or theme.accent
+        local function tint(object, hex, alpha) local r, g, bl = rgb(hex); object:SetColorTexture(r, g, bl, alpha) end
+        tint(w.footerTint, theme.paperFooter, .93); tint(w.boxTint, theme.paperBox, 1)
         st.active = true; col:Show()
         layoutAll()
     end

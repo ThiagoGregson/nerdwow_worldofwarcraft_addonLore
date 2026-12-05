@@ -31,7 +31,7 @@ end
 local function lineLimit(r,n,size)
     local meter=r.parent:CreateFontString()
     meter:SetPoint("TOPLEFT",r.parent,"TOPLEFT",0,0); meter:SetSize(100000,100000); meter:Show()
-    n.FontAPI.Apply(meter,"EBGaramond-Regular",size)
+    n.FontAPI.Apply(meter,"body",size)
     meter:SetText(n.Conversation.LINE_SAMPLE)
     return meter:GetUnboundedStringWidth()
 end
@@ -42,13 +42,33 @@ test("escala pura por altura física mantém piso e proporções em cinco resolu
         local p=assert(n.Typography.Build(size[2],scale,percent))
         local body=(3+size[2]/72)*percent/100
         near(p.body*scale,body); near(p.note*scale,math.max(13,body*.85))
-        near(p.heading/p.body,1.05); near(p.title/p.body,1.4); near(p.speech/p.body,1.1)
+        -- Escala única: pequeno .85 (piso 13), normal 1, médio 1.15, grande 1.3, abertura 1.6.
+        near(p.heading/p.body,1); near(p.speech/p.body,1); near(p.italic/p.body,1)
+        near(p.name/p.body,1.15); near(p.title/p.body,1.3); near(p.opening/p.body,1.6)
+        near(p.number,p.note); near(p.caption,p.note); near(p.small,p.note)
         near(p.initial/p.body,2); near(p.unit*18,p.body)
-        for _,role in ipairs({"note","body","speech","heading","title","initial"}) do assert(p[role]*scale>=13-.00001) end
+        for _,spec in ipairs(n.Typography.Roles()) do
+            assert(p[spec.role]*scale>=13-.00001); near(p[spec.role],p[spec.step])
+        end
     end end end
     near(n.Typography.Build(1080,1).body,18); near(n.Typography.Build(1440,1).body,23)
     near(n.Typography.Build(2160,1).body,33)
     local low=n.Typography.Build(720,1,80); equal(low.body,13); equal(low.note,13)
+end)
+
+test("papéis tipográficos são definidos num só lugar com face e degrau válidos",function()
+    local n=t.core(); local faces={regular=true,italic=true,semibold=true,bold=true}
+    local roles=n.Typography.Roles(); equal(#roles,11)
+    for _,spec in ipairs(roles) do
+        assert(faces[spec.face],spec.role); assert(n.Typography.STEPS[spec.step],spec.role)
+        equal(n.Typography.Face(spec.role),spec.face)
+    end
+    equal(n.Typography.Face("Cinzel-Bold"),nil); equal(n.Typography.Face("title"),"bold"); equal(n.Typography.Face("body"),"regular")
+    -- O adaptador recusa papel desconhecido (nome de arquivo não é mais aceito).
+    local r=t.surfaces.renderer(n); local object=r.parent:CreateFontString()
+    local ok,fault=n.DiagnosticAPI.Try(n.FontAPI.Apply,object,"NotoSans-Regular",18)
+    equal(ok,false); assert(fault.message:find("font_unavailable",1,true))
+    roles[1].face="corrompido"; equal(n.Typography.Roles()[1].face,"bold")
 end)
 
 test("tipografia rejeita parâmetros inválidos sem consultar APIs globais",function()
@@ -209,7 +229,9 @@ test("brasão ícone de item e interruptor acompanham texto sem escalar a janela
     local model=assert(s.n.Conversation.Build(s.source)); s.n.Conversation.Configure(model,{textSize=80})
     assert(s.view.Show(model)); s.view.Complete(); finish(s.r.frames[1])
     local crest
-    for _,region in ipairs(s.r.regions) do if region.mask then crest=region end end
+    -- O brasão é a textura com um dos FileDataID declarados (a máscara redonda só vale nos redondos).
+    local crests={}; for _,entry in ipairs(s.n.DialogueThemes.Crests()) do crests[entry.crest]=true end
+    for _,region in ipairs(s.r.regions) do if crests[region.texture] and region.width then crest=region end end
     assert(crest); local before=crest.width; local windowWidth=s.r.frames[1]:GetWidth()
     s.view.Configure({textSize=140}); near(crest.width/before,140/80); equal(s.r.frames[1]:GetWidth(),windowWidth); s.view.Hide()
     s=t.parchment.scene("COMPLETE"); viewport(s.r,{3440,1440},.8); s.preferences={textSize=80}

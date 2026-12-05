@@ -14,7 +14,7 @@ local function fixture(namespace,preferences)
     local env=setmetatable({},{__index=_G}); env._G=env
     env.issecretvalue=function(value) return value==s.secret end
     env.GetServerTime=function() return 1795200000 end
-    env.C_AddOns={GetAddOnMetadata=function() return "0.16.2" end}
+    env.C_AddOns={GetAddOnMetadata=function() return "0.17.0" end}
     local function frame(name,native)
         local f={name=name,alpha=1,shown=true,scripts={},native=native,protected=native,history={}}
         function f:GetAlpha() if s.secretAlpha==self then return s.secret end; return self.alpha end

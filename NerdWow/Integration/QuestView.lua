@@ -6,11 +6,8 @@ local ART={paperAtlas="QuestBG-Parchment",circle="Interface\\CHARACTERFRAME\\Tem
     unknownItem="Interface\\Icons\\INV_Misc_QuestionMark",book="Interface\\Icons\\INV_Misc_Book_09",
     coins={"Interface\\MoneyFrame\\UI-GoldIcon","Interface\\MoneyFrame\\UI-SilverIcon","Interface\\MoneyFrame\\UI-CopperIcon"}}
 local QUALITY={"9d9d9d","ffffff","1eff00","0070dd","a335ee","ff8000","e6cc80","00ccff","00ccff"}
-local SEAL={alliance="2d4f86",horde="7a2214",quelthalas="9e2a35",neutral="3f5a4c"}
 local function prepare(typography)
-    for _,file in ipairs({"Cinzel-Bold","EBGaramond-Regular","EBGaramond-Italic","Cinzel-Regular"}) do
-        addon.FontAPI.Prepare(file,typography.body)
-    end
+    for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,typography.body) end
 end
 function View.Preload(width,height)
     local layout=addon.QuestPresentation.Layout(width,height)
@@ -36,13 +33,14 @@ function View.New(parent,options)
     local q,labels,items,actions,markers,coins={},{},{},{},{},{}
     local model,layout,elapsed,selected,active=nil,nil,0,nil,false
     local contentHeight,t=1,nil
+    local ink=addon.DialogueThemes.Resolve()
     local labelIndex,itemIndex=0,0
     local root=CreateFrame("Frame",nil,parent); root:Hide(); root:EnableMouse(false)
     local clip=CreateFrame("ScrollFrame",nil,root)
     local paper=CreateFrame("Frame",nil,clip); clip:SetScrollChild(paper)
     local ornaments=CreateFrame("Frame",nil,root); ornaments:SetAllPoints(root)
     ornaments:SetFrameLevel(paper:GetFrameLevel()+5); ornaments:EnableMouse(false)
-    local base=solid(paper,"e8d8b4"); base:SetAllPoints()
+    local base=solid(paper,ink.paper); base:SetAllPoints()
     local grain=texture(paper)
     if type(C_Texture)=="table" and type(C_Texture.GetAtlasInfo)=="function"
         and C_Texture.GetAtlasInfo(ART.paperAtlas) then
@@ -61,12 +59,12 @@ function View.New(parent,options)
     local band=CreateFrame("Frame",nil,paper); band:EnableMouse(false)
     footer:SetFrameLevel(scroll:GetFrameLevel()+3); band:SetFrameLevel(scroll:GetFrameLevel()+3)
     local bandHeight,hintHeight=24,16
-    local footerTint=solid(footer,"dfcba3",.93); footerTint:SetAllPoints()
-    local footerRule=solid(footer,"9b7b49",.25); footerRule:SetPoint("TOPLEFT"); footerRule:SetPoint("TOPRIGHT")
-    local function font(object,file,size,hex,alpha)
-        options.Font(object,file,size)
+    local footerTint=solid(footer,ink.paperFooter,.93); footerTint:SetAllPoints()
+    local footerRule=solid(footer,ink.paperRule,.25); footerRule:SetPoint("TOPLEFT"); footerRule:SetPoint("TOPRIGHT")
+    local function font(object,role,size,hex,alpha)
+        options.Font(object,role,size)
         object:SetShadowOffset(0,0)
-        local r,g,b=rgb(hex or "2a1d12"); object:SetTextColor(r,g,b,alpha or 1)
+        local r,g,b=rgb(hex or ink.paperInk); object:SetTextColor(r,g,b,alpha or 1)
     end
     local function makeLabel(parentFrame)
         local object=parentFrame:CreateFontString(nil,"OVERLAY","GameFontNormal")
@@ -77,31 +75,31 @@ function View.New(parent,options)
     local note=makeLabel(footer)
     local more=makeLabel(band)
     local book=texture(footer,"ARTWORK"); book:SetTexture(ART.book)
-    local ruleLeft,ruleRight=solid(child,"70412a",.6),solid(child,"70412a",.6)
-    local diamond=solid(child,"70412a",.7,"ARTWORK"); diamond:SetRotation(math.pi/4)
-    local sealOuter=circle(ornaments,"4e251a")
-    local sealInner=circle(ornaments,"9e2a35")
-    local sealRim=circle(ornaments,"e8b777",.28)
-    local sealCenter=circle(ornaments,"9e2a35")
+    local ruleLeft,ruleRight=solid(child,ink.paperLine,.6),solid(child,ink.paperLine,.6)
+    local diamond=solid(child,ink.paperLine,.7,"ARTWORK"); diamond:SetRotation(math.pi/4)
+    local sealOuter=circle(ornaments,ink.sealDark)
+    local sealInner=circle(ornaments,ink.seal)
+    local sealRim=circle(ornaments,ink.sealRim,.28)
+    local sealCenter=circle(ornaments,ink.seal)
     local sealCrest=texture(ornaments,"OVERLAY")
     local rods={}
     for index=1,2 do
         local rod=CreateFrame("Frame",nil,ornaments)
-        rod.wood=gradient(rod,"VERTICAL",{.16,.08,.03,1},{.47,.31,.16,1}); rod.wood:SetAllPoints()
-        rod.highlight=solid(rod,"bb8d54",.5,"ARTWORK"); rod.highlight:SetPoint("TOPLEFT",rod,"TOPLEFT",0,-3)
+        rod.wood=solid(rod,"ffffff"); rod.wood:SetAllPoints()
+        rod.highlight=solid(rod,ink.rodLight,.5,"ARTWORK"); rod.highlight:SetPoint("TOPLEFT",rod,"TOPLEFT",0,-3)
         rod.highlight:SetPoint("TOPRIGHT",rod,"TOPRIGHT",0,-3)
-        rod.bottom=solid(rod,"23150c",.65,"ARTWORK"); rod.bottom:SetPoint("BOTTOMLEFT"); rod.bottom:SetPoint("BOTTOMRIGHT")
+        rod.bottom=solid(rod,ink.rodDark,.65,"ARTWORK"); rod.bottom:SetPoint("BOTTOMLEFT"); rod.bottom:SetPoint("BOTTOMRIGHT")
         rod.caps={}
         for side=1,2 do
-            local outer=circle(rod,"3c2915")
-            local inner=circle(rod,"c9a15a")
-            local shine=circle(rod,"f2ddb0",.6)
+            local outer=circle(rod,ink.rodDark)
+            local inner=circle(rod,ink.secondary)
+            local shine=circle(rod,ink.rodShine,.6)
             rod.caps[side]={outer,inner,shine}
         end
         rods[index]=rod
     end
-    local track=solid(paper,"70412a",.12,"ARTWORK")
-    local thumb=solid(paper,"70412a",.6,"ARTWORK")
+    local track=solid(paper,ink.paperLine,.12,"ARTWORK")
+    local thumb=solid(paper,ink.paperLine,.6,"ARTWORK")
     local function scrollHint()
         local range=scroll:GetVerticalScrollRange()
         more:SetText(range>1 and (scroll:GetVerticalScroll()<range-1 and addon.Text.cinemaMore or addon.Text.cinemaPrevious) or "")
@@ -118,40 +116,40 @@ function View.New(parent,options)
             scroll:GetVerticalScroll()-delta*42*layout.scale)))
         scrollHint()
     end,"quest_scroll"))
-    local function text(value,file,size,x,y,width,hex,alpha)
+    local function text(value,role,size,x,y,width,hex,alpha)
         labelIndex=labelIndex+1
         local object=labels[labelIndex]
         if not object then object=makeLabel(child); labels[labelIndex]=object end
         object:SetWordWrap(true); object:SetNonSpaceWrap(true)
         object:ClearAllPoints(); object:SetPoint("TOPLEFT",child,"TOPLEFT",x,-y)
-        font(object,file,size,hex,alpha); object:SetSpacing(t.gap)
-        local height=options.Height(object,value,file,size,width)
+        font(object,role,size,hex,alpha); object:SetSpacing(t.gap)
+        local height=options.Height(object,value,role,size,width)
         -- The shared measuring helper sets the cinematic shadow; ink has none.
         object:SetShadowOffset(0,0)
         return height,object
     end
     local function section(value,y,width)
-        local height=text(value,"Cinzel-Bold",t.heading,0,y,width,SEAL[model.theme.key])
+        local height=text(value,"heading",t.heading,0,y,width,ink.seal)
         return y+height+7*layout.scale
     end
     local function itemRow(index)
         local b=items[index]
         if b then return b end
         b=CreateFrame("Button",nil,child); b:RegisterForClicks("LeftButtonUp")
-        b.background=solid(b,"70412a",.065); b.background:SetAllPoints()
-        b.light=solid(b,"9e2a35",.14,"ARTWORK"); b.light:SetAllPoints(); b.light:SetAlpha(0)
+        b.background=solid(b,ink.paperLine,.065); b.background:SetAllPoints()
+        b.light=solid(b,ink.seal,.14,"ARTWORK"); b.light:SetAllPoints(); b.light:SetAlpha(0)
         b.border=solid(b,"ffffff",1,"ARTWORK")
         b.icon=texture(b,"OVERLAY")
         b.name=makeLabel(b); b.quantity=makeLabel(b); b.number=makeLabel(b); b.count=makeLabel(b)
         b.edges={}
-        for edge=1,4 do b.edges[edge]=solid(b,"9e2a35",.85,"OVERLAY") end
+        for edge=1,4 do b.edges[edge]=solid(b,ink.seal,.85,"OVERLAY") end
         items[index]=b
         return b
     end
     local function placeItems(list,kind,y,width,choose)
         local s=layout.scale
         local u=t.unit
-        local sr,sg,sb=rgb(SEAL[model.theme.key])
+        local sr,sg,sb=rgb(ink.seal)
         local columns=width>=340*u and 2 or 1
         local cardWidth=(width-(columns-1)*9*s)/columns
         local rowHeight,column=0,0
@@ -159,20 +157,21 @@ function View.New(parent,options)
             itemIndex=itemIndex+1
             local b=itemRow(itemIndex); b.item,b.source,b.choiceValue=item,kind,choose and item.index or nil
             b.light:SetColorTexture(sr,sg,sb,.14)
+            local lr,lg,lb=rgb(ink.paperLine); b.background:SetColorTexture(lr,lg,lb,.065)
             for _,edge in ipairs(b.edges) do edge:SetColorTexture(sr,sg,sb,.85) end
             b:Show(); b:ClearAllPoints(); b:SetPoint("TOPLEFT",child,"TOPLEFT",column*(cardWidth+9*s),-y)
             b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT",b,"TOPLEFT",47*u,-8*u)
             local quality=QUALITY[(item.quality or 1)+1] or "ffffff"
             local r,g,blue=rgb(quality)
-            font(b.name,"EBGaramond-Regular",t.body)
+            font(b.name,"body",t.body)
             b.name:SetTextColor(r*.52,g*.52,blue*.52,1)
-            local height=options.Height(b.name,item.name or addon.Text.questUnknownItem,"EBGaramond-Regular",t.body,cardWidth-57*u)
+            local height=options.Height(b.name,item.name or addon.Text.questUnknownItem,"body",t.body,cardWidth-57*u)
             b.name:SetShadowOffset(0,0)
             local count=addon.QuestPresentation.ItemCount(item,kind=="required")
             b.count:ClearAllPoints(); b.count:SetPoint("TOPLEFT",b,"TOPLEFT",47*u,-8*u-height)
-            font(b.count,"EBGaramond-Regular",t.note,"6e5942")
+            font(b.count,"note",t.note,ink.paperInkMuted)
             if count~="" then
-                height=height+options.Height(b.count,count,"EBGaramond-Regular",t.note,cardWidth-57*u)
+                height=height+options.Height(b.count,count,"note",t.note,cardWidth-57*u)
                 b.count:SetShadowOffset(0,0)
             else b.count:SetText("") end
             b:SetSize(cardWidth,math.max(48*u,height+16*u))
@@ -181,12 +180,12 @@ function View.New(parent,options)
             b.icon:ClearAllPoints(); b.icon:SetPoint("CENTER",b.border,"CENTER",0,0); b.icon:SetSize(31*u,31*u)
             b.icon:SetTexture(item.icon or ART.unknownItem)
             b.icon:SetTexCoord(.06,.94,.06,.94)
-            font(b.quantity,"EBGaramond-Regular",t.note,"ffffff")
+            font(b.quantity,"note",t.note,"ffffff")
             b.quantity:SetShadowOffset(1,-1)
             b.quantity:ClearAllPoints(); b.quantity:SetPoint("BOTTOMRIGHT",b.icon,"BOTTOMRIGHT",-1*s,1*s)
             b.quantity:SetSize(30*u,t.note*1.6); b.quantity:SetJustifyH("RIGHT")
             b.quantity:SetText(item.quantity and item.quantity>1 and tostring(item.quantity) or "")
-            font(b.number,"Cinzel-Bold",t.note,"2a1d12")
+            font(b.number,"number",t.number,ink.paperInk)
             b.number:ClearAllPoints(); b.number:SetPoint("TOPLEFT",b,"TOPLEFT",5*s,7*s)
             b.number:SetSize(26*u,t.note*1.6); b.number:SetText(choose and tostring(position) or "")
             b.number:SetWordWrap(false)
@@ -215,7 +214,7 @@ function View.New(parent,options)
             local b=actions[index]
             if not b then
                 b=CreateFrame("Button",nil,footer); b:RegisterForClicks("LeftButtonUp")
-                b.fill=solid(b,"9e2a35"); b.fill:SetAllPoints()
+                b.fill=solid(b,ink.seal); b.fill:SetAllPoints()
                 b.light=solid(b,"ffffff",.13,"ARTWORK"); b.light:SetPoint("TOPLEFT",b,"TOPLEFT",1,-1)
                 b.light:SetPoint("TOPRIGHT",b,"TOPRIGHT",-1,-1); b.light:SetHeight(1)
                 b.label=makeLabel(b); b.label:SetPoint("CENTER",b,"CENTER",0,0)
@@ -224,12 +223,12 @@ function View.New(parent,options)
                 b:SetScript("OnLeave",options.Safe(function() b:SetAlpha(b.allowed and 1 or .4) end))
                 actions[index]=b
             end
-            local r,g,blue=rgb(SEAL[model.theme.key])
+            local r,g,blue=rgb(ink.seal)
             b.fill:SetColorTexture(r,g,blue,spec.ghost and .09 or 1)
             b:Show(); b:SetSize(math.min(210*s,(layout.paperWidth-78*s-12*s)/#specs),35*s)
-            font(b.label,"Cinzel-Bold",t.heading,spec.ghost and "352416" or "f7ecd4")
+            font(b.label,"heading",t.heading,spec.ghost and ink.paperInkStrong or ink.onSeal)
             b.label:SetWordWrap(true)
-            local height=options.Height(b.label,spec.text,"Cinzel-Bold",t.heading,b:GetWidth()-8*s)
+            local height=options.Height(b.label,spec.text,"heading",t.heading,b:GetWidth()-8*s)
             b.label:SetShadowOffset(0,0); buttonHeight=math.max(buttonHeight,height+8*s)
             b.allowed=spec.enabled; b:SetEnabled(spec.enabled); b:SetAlpha(spec.enabled and 1 or .4)
             local token=options.Callbacks()
@@ -248,10 +247,10 @@ function View.New(parent,options)
         end
         local width=layout.paperWidth-78*s
         local noteText=addon.QuestPresentation.Note(model)
-        font(note,"EBGaramond-Italic",t.note,"786148"); note:SetWordWrap(true)
+        font(note,"caption",t.caption,ink.paperInkFaint); note:SetWordWrap(true)
         local noteHeight=t.note*1.6
         if noteText~="" then
-            noteHeight=math.max(noteHeight,options.Height(note,noteText,"EBGaramond-Italic",t.note,width-19*s))
+            noteHeight=math.max(noteHeight,options.Height(note,noteText,"caption",t.caption,width-19*s))
             note:SetShadowOffset(0,0)
         else note:SetText(""); note:SetSize(width-19*s,noteHeight) end
         local buttonBottom=math.max(29*s,9*s+noteHeight+4*s)
@@ -296,6 +295,25 @@ function View.New(parent,options)
         local s=layout.scale
         local u=t.unit
         q.Prepare(t)
+        ink=model.theme
+        local function tint(object,hex,alpha) local r,g,b=rgb(hex); object:SetColorTexture(r,g,b,alpha) end
+        local function vertex(object,hex,alpha) local r,g,b=rgb(hex); object:SetVertexColor(r,g,b,alpha) end
+        tint(base,ink.paper,1); tint(footerTint,ink.paperFooter,.93); tint(footerRule,ink.paperRule,.25)
+        tint(track,ink.paperLine,.12); tint(thumb,ink.paperLine,.6)
+        local lr,lg,lb=rgb(ink.paperLine)
+        for _,pair in ipairs({{shadeLeft,"HORIZONTAL",.48,0},{shadeRight,"HORIZONTAL",0,.48},
+            {shadeTop,"VERTICAL",0,.28},{shadeBottom,"VERTICAL",.28,0}}) do
+            pair[1]:SetGradient(pair[2],CreateColor(lr*.75,lg*.75,lb*.75,pair[3]),CreateColor(lr*.75,lg*.75,lb*.75,pair[4]))
+        end
+        local dr,dg,db=rgb(ink.rodDark); local wr,wg,wb=rgb(ink.rod)
+        for _,rod in ipairs(rods) do
+            rod.wood:SetGradient("VERTICAL",CreateColor(dr,dg,db,1),CreateColor(wr,wg,wb,1))
+            tint(rod.highlight,ink.rodLight,.5); tint(rod.bottom,ink.rodDark,.65)
+            for _,cap in ipairs(rod.caps) do
+                vertex(cap[1],ink.rodDark,1); vertex(cap[2],ink.secondary,1); vertex(cap[3],ink.rodShine,.6)
+            end
+        end
+        vertex(sealOuter,ink.sealDark,1); vertex(sealRim,ink.sealRim,.28)
         root:Show(); root:ClearAllPoints(); root:SetPoint("TOPLEFT",parent,"TOPLEFT",layout.paperLeft,-layout.paperTop)
         root:SetSize(layout.paperWidth,layout.paperHeight)
         clip:ClearAllPoints(); clip:SetPoint("TOPLEFT",root,"TOPLEFT",0,0); clip:SetWidth(layout.paperWidth)
@@ -305,7 +323,7 @@ function View.New(parent,options)
         shadeTop:SetSize(layout.paperWidth,24*s); shadeTop:SetPoint("TOPLEFT",paper,"TOPLEFT",0,0)
         shadeBottom:SetSize(layout.paperWidth,24*s); shadeBottom:SetPoint("BOTTOMLEFT",paper,"BOTTOMLEFT",0,0)
         local width=layout.paperWidth-78*s
-        local proseWidth=math.min(width,options.Width(addon.Conversation.LINE_SAMPLE,"EBGaramond-Regular",t.body))
+        local proseWidth=math.min(width,options.Width(addon.Conversation.LINE_SAMPLE,"body",t.body))
         footer:ClearAllPoints(); footer:SetPoint("BOTTOMLEFT",paper,"BOTTOMLEFT",0,0)
         footer:SetSize(layout.paperWidth,87*s); footerRule:SetHeight(1*s)
         scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT",paper,"TOPLEFT",39*s,-29*s)
@@ -324,8 +342,9 @@ function View.New(parent,options)
                 cap[3]:SetPoint("TOPLEFT",cap[2],"TOPLEFT",3*s,-2*s); cap[3]:SetSize(8*s,5*s)
             end
         end
-        local sealHex=SEAL[model.theme.key]
+        local sealHex=ink.seal
         local r,g,b=rgb(sealHex)
+        local pr,pg,pb=rgb(ink.paper)
         for _,object in ipairs({ruleLeft,ruleRight,diamond}) do object:SetColorTexture(r,g,b,.55) end
         for _,object in ipairs({sealInner,sealCenter}) do object:SetVertexColor(r,g,b,1) end
         sealOuter:SetPoint("TOPRIGHT",root,"TOPRIGHT",-24*s,-7*s); sealOuter:SetSize(57*u,57*u)
@@ -333,15 +352,15 @@ function View.New(parent,options)
         sealRim:SetPoint("CENTER",sealOuter,"CENTER",0,1*u); sealRim:SetSize(41*u,41*u)
         sealCenter:SetPoint("CENTER",sealOuter,"CENTER",0,1*u); sealCenter:SetSize(37*u,37*u)
         addon.ThemeArt.Apply({sealCrest},model.theme); sealCrest:SetPoint("CENTER",sealOuter,"CENTER",0,1*s)
-        sealCrest:SetSize(25*u,25*u); sealCrest:SetVertexColor(.95,.83,.57,.9)
+        sealCrest:SetSize(25*u,25*u); do local cr,cg,cb=rgb(ink.sealRim); sealCrest:SetVertexColor(cr,cg,cb,.9) end
         labelIndex,itemIndex=0,0
         local y=0
-        y=y+text(model.paper.kind or addon.Text.questKinds[model.moment],"EBGaramond-Italic",t.note,0,y,width-45*s,sealHex)+4*s
+        y=y+text(model.paper.kind or addon.Text.questKinds[model.moment],"caption",t.caption,0,y,width-45*s,sealHex)+4*s
         if model.npc then
             local byline=(model.npc.name or "")..(model.npc.title and " · "..model.npc.title or "")
-            if byline~="" then y=y+text(byline,"EBGaramond-Italic",t.note,0,y,width,"6e5942")+5*s end
+            if byline~="" then y=y+text(byline,"caption",t.caption,0,y,width,ink.paperInkMuted)+5*s end
         end
-        y=y+text(model.paper.title,"Cinzel-Bold",t.title,0,y,width,"352416")+11*s
+        y=y+text(model.paper.title,"title",t.title,0,y,width,ink.paperInkStrong)+11*s
         for _,object in ipairs({ruleLeft,ruleRight,diamond}) do object:Show(); object:ClearAllPoints() end
         ruleLeft:SetPoint("TOPLEFT",child,"TOPLEFT",0,-y); ruleLeft:SetSize(width/2-15*s,1*s)
         ruleRight:SetPoint("TOPRIGHT",child,"TOPRIGHT",0,-y); ruleRight:SetSize(width/2-15*s,1*s)
@@ -350,14 +369,14 @@ function View.New(parent,options)
         for index,part in ipairs(addon.Conversation.Paragraphs(model.paper.text)) do
             local drop,rest=nil,part.text
             if index==1 then drop,rest=addon.QuestPresentation.Drop(part.text) end
-            local dropWidth=drop and options.Width(drop,"Cinzel-Bold",t.initial,true)
+            local dropWidth=drop and options.Width(drop,"initial",t.initial,true)
             local capWidth=type(dropWidth)=="number" and dropWidth>0 and dropWidth<math.huge
                 and math.max(t.initial*.8,math.ceil(dropWidth+4*u)) or nil
             local inset=capWidth and capWidth+7*u
             if inset and (inset>proseWidth*.35 or proseWidth-inset<170*u) then inset=nil end
             local before=labelIndex
             if inset then
-                local _,dropObject=text(drop,"Cinzel-Bold",t.initial,0,y,capWidth,sealHex)
+                local _,dropObject=text(drop,"initial",t.initial,0,y,capWidth,sealHex)
                 dropObject:SetWordWrap(false); dropObject:SetNonSpaceWrap(false)
                 local ok,actual=pcall(dropObject.GetUnboundedStringWidth,dropObject)
                 if not ok or issecretvalue and issecretvalue(actual)
@@ -376,7 +395,7 @@ function View.New(parent,options)
                 while position<=#rest do
                     local _,finish=rest:find("%S+%s*",position)
                     if not finish then break end
-                    if options.Width(rest:sub(lineStart,finish),"EBGaramond-Regular",t.body)>proseWidth-inset then
+                    if options.Width(rest:sub(lineStart,finish),"body",t.body)>proseWidth-inset then
                         if lines==need then split=position-1; break end
                         lines=lines+1; lineStart=position
                     end
@@ -384,42 +403,42 @@ function View.New(parent,options)
                 end
                 if not split and lines==need then split=#rest end
                 if split then
-                    local headHeight,headObject=text(rest:sub(1,split),"EBGaramond-Regular",t.body,inset,y,proseWidth-inset)
+                    local headHeight,headObject=text(rest:sub(1,split),"body",t.body,inset,y,proseWidth-inset)
                     if headHeight+t.gap<capMeasured then headObject:Hide(); labelIndex=labelIndex-1; split=nil
                     else
                         dropObject:SetHeight(math.max(capMeasured,dropObject:GetStringHeight()))
                         y=y+headHeight
-                        if split<#rest then y=y+text(rest:sub(split+1),"EBGaramond-Regular",t.body,0,y,proseWidth) end
+                        if split<#rest then y=y+text(rest:sub(split+1),"body",t.body,0,y,proseWidth) end
                     end
                 end
                 if not split then dropObject:Hide(); labelIndex=before end
             end
-            if not split then y=y+text(part.text,"EBGaramond-Regular",t.body,0,y,proseWidth) end
+            if not split then y=y+text(part.text,"body",t.body,0,y,proseWidth) end
             y=y+13*s
         end
         if model.paper.objectiveText and model.paper.objectiveText~="" or #model.paper.objectives>0 then
             y=section(addon.Text.questObjectives,y+4*s,width)
             if model.paper.objectiveText and model.paper.objectiveText~="" then
-                y=y+text(model.paper.objectiveText,"EBGaramond-Regular",t.body,0,y,proseWidth)+8*s
+                y=y+text(model.paper.objectiveText,"body",t.body,0,y,proseWidth)+8*s
             end
             for index,objective in ipairs(model.paper.objectives) do
                 local marker=markers[index]
                 if not marker then
-                    marker={solid(child,sealHex,.7,"ARTWORK"),solid(child,"e8d8b4",1,"ARTWORK")}
+                    marker={solid(child,sealHex,.7,"ARTWORK"),solid(child,ink.paper,1,"ARTWORK")}
                     for _,object in ipairs(marker) do object:SetRotation(math.pi/4) end
                     markers[index]=marker
                 end
                 marker[1]:Show(); marker[1]:ClearAllPoints()
                 marker[1]:SetColorTexture(r,g,b,.7)
                 marker[1]:SetPoint("TOPLEFT",child,"TOPLEFT",1*s,-y-7*s); marker[1]:SetSize(7*s,7*s)
-                marker[2]:ClearAllPoints(); marker[2]:SetPoint("CENTER",marker[1],"CENTER",0,0)
+                marker[2]:SetColorTexture(pr,pg,pb,1); marker[2]:ClearAllPoints(); marker[2]:SetPoint("CENTER",marker[1],"CENTER",0,0)
                 marker[2]:SetSize(4*s,4*s); marker[2]:SetAlpha(objective.finished and 0 or 1); marker[2]:Show()
                 local caption,count=addon.QuestPresentation.Objective(objective)
-                local reserve=count~="" and math.max(50*s,options.Width(count,"Cinzel-Regular",t.note)+4*s) or 0
-                local height=text(caption,"EBGaramond-Regular",t.body,17*s,y,width-21*s-reserve,
-                    objective.finished and "8b7964" or "352416")
+                local reserve=count~="" and math.max(50*s,options.Width(count,"number",t.number)+4*s) or 0
+                local height=text(caption,"body",t.body,17*s,y,width-21*s-reserve,
+                    objective.finished and ink.paperInkFaint or ink.paperInkStrong)
                 if count~="" then
-                    local countHeight=text(count,"Cinzel-Regular",t.note,width-reserve,y+3*s,reserve,"6e5942")
+                    local countHeight=text(count,"number",t.number,width-reserve,y+3*s,reserve,ink.paperInkMuted)
                     height=math.max(height,countHeight)
                 end
                 y=y+height+5*s
@@ -456,8 +475,8 @@ function View.New(parent,options)
                     coins[index]:ClearAllPoints(); coins[index]:SetPoint("TOPLEFT",child,"TOPLEFT",x,-y-4*s)
                     coins[index]:SetSize(16*u,16*u)
                     local caption=tostring(value).." "..addon.Text.questCoins[index]
-                    local used=options.Width(caption,"EBGaramond-Regular",t.body)+3*s
-                    local lineHeight=text(caption,"EBGaramond-Regular",t.body,x+20*s,y,used,"6a4b13")
+                    local used=options.Width(caption,"body",t.body)+3*s
+                    local lineHeight=text(caption,"body",t.body,x+20*s,y,used,ink.paperGold)
                     height=math.max(height,lineHeight)
                     x=x+20*s+used+12*s
                 elseif coins[index] then coins[index]:Hide() end
@@ -468,7 +487,7 @@ function View.New(parent,options)
         end
         if model.paper.experience and model.paper.experience>0 then
             y=y+text(string.format(addon.Text.questExperience,tostring(model.paper.experience)),
-                "EBGaramond-Regular",t.body,0,y,width,"6e5942")+5*s
+                "body",t.body,0,y,width,ink.paperInkMuted)+5*s
         end
         for index=labelIndex+1,#labels do labels[index]:Hide() end
         for index=itemIndex+1,#items do items[index]:Hide() end
@@ -476,7 +495,7 @@ function View.New(parent,options)
         contentHeight=math.max(1,y+12*s+t.line*.5)
         -- Measure in the final fonts at the final width before choosing height.
         -- All resizing happens in this layout pass, without replaying opening.
-        font(more,"EBGaramond-Italic",t.note,"786148")
+        font(more,"caption",t.caption,ink.paperInkFaint)
         more:SetWordWrap(false); more:SetNonSpaceWrap(false); more:SetWidth(width)
         hintHeight=t.note*1.6
         for _,caption in ipairs({addon.Text.cinemaMore,addon.Text.cinemaPrevious}) do
@@ -486,7 +505,7 @@ function View.New(parent,options)
         end
         more:SetText(""); more:SetHeight(hintHeight)
         bandHeight=math.max(24*s,hintHeight+8*s); band:SetSize(width,bandHeight)
-        font(note,"EBGaramond-Italic",t.note,"786148")
+        font(note,"caption",t.caption,ink.paperInkFaint)
         note:ClearAllPoints(); note:SetPoint("BOTTOMLEFT",footer,"BOTTOMLEFT",58*s,9*s); note:SetSize(width-19*s,16*s)
         note:SetWordWrap(false)
         book:ClearAllPoints(); book:SetPoint("BOTTOMLEFT",footer,"BOTTOMLEFT",39*s,9*s); book:SetSize(13*u,13*u)

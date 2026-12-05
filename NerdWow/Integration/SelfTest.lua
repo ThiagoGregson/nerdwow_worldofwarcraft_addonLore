@@ -260,8 +260,21 @@ function API.CheckShield(screen, bags, parts)
 end
 
 -- Execução -----------------------------------------------------------------------------------
--- Cada resultado leva a variante da bolsa da cena em andamento (run.variant), quando houver.
-local function result(input) if run then input.variant = input.variant or run.variant; run.writer.Result(input) end end
+-- Cada resultado leva a variante da bolsa (run.variant) e o tema (run.theme) da abertura em andamento.
+local function result(input)
+    if run then input.variant = input.variant or run.variant; input.theme = input.theme or run.theme; run.writer.Result(input) end
+end
+-- Tema da abertura: Neutro na primeira de cada cena, escuros em rodízio nas demais (SelfTest.ThemeFor).
+local function useTheme(sizeIndex)
+    if sizeIndex > 1 then run.darkTurn = (run.darkTurn or 0) + 1 end
+    run.theme = addon.SelfTest.ThemeFor(sizeIndex, run.darkTurn)
+    run.writer.Theme(run.theme)
+    return run.theme
+end
+local function checkTheme(scene, size, applied)
+    result({ scene = scene, textSize = size, check = "theme", passed = applied == run.theme,
+        detail = applied ~= run.theme and ("aplicado " .. tostring(applied)) or nil })
+end
 local function wait(seconds)
     local token = run.token
     C_Timer.After(seconds, function() API.Resume(token) end)
@@ -580,7 +593,8 @@ end
 local function viewScene(scene)
     local deps, F = run.deps, addon.SelfTestFixtures
     useBag(scene)
-    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme(sizeIndex)
         local prepared
         if scene.merchant then
             if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
@@ -589,6 +603,7 @@ local function viewScene(scene)
         local before = { hud = snapshot(HUD), bags = snapshot(BAGS) }
         local model = scene.model()
         local preferences = deps.Settings.Get(); preferences.textSize = size
+        preferences.themeAuto = false; preferences.theme = theme
         local controller = addon.ConversationController.New({ GetModel = function() return run and model or nil end,
             IsEnabled = function() return run ~= nil end, GetPreferences = function() return preferences end,
             Prepare = function(value)
@@ -626,6 +641,7 @@ local function viewScene(scene)
         result({ scene = scene.id, textSize = size, check = "opened", passed = opened and surface ~= nil and call(surface.root, "IsVisible") == true,
             detail = not opened and string.format("não estabilizou em %d s", API.TIMEOUT) or nil })
         if opened and surface then
+            checkTheme(scene.id, size, surface.theme)
             if scene.paper then
                 result({ scene = scene.id, textSize = size, check = "paper_visible", passed = call(surface.paper, "IsVisible") == true })
             end
@@ -654,7 +670,7 @@ local function viewScene(scene)
         run.controller = nil
         if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
-    run.variant = nil
+    run.variant = nil; run.theme = nil
 end
 
 local function checkBagBindings()
@@ -680,8 +696,10 @@ local function bagScene(scene)
     local deps, window = run.deps, addon.BagWindow
     useBag(scene)
     if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
-    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        deps.Settings.Set("textSize", size)
+    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme(sizeIndex)
+        -- Tema fixo pelo mesmo caminho das Configurações; o valor original volta em cleanup.
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
         wait(API.SETTLE)
         local opened = window.ClickBinding and window.Surface and window.ClickBinding("OPENALLBAGS")
             and waitFor(function() local s = window.Surface(); return s and s.shown end, 3)
@@ -693,6 +711,7 @@ local function bagScene(scene)
             local surface = window.Surface()
             result({ scene = scene.id, textSize = size, check = "opened", passed = surface and surface.shown == true })
             result({ scene = scene.id, textSize = size, check = "native_bags_closed", passed = not anyNativeBag() })
+            checkTheme(scene.id, size, surface and surface.theme)
             if surface and surface.shown then
                 measure(scene.id, size, surface.root, surface.root)
                 window.ClickBinding("OPENALLBAGS")
@@ -726,7 +745,7 @@ local function body()
     checkBagBindings()
     for _, scene in ipairs(scenes) do
         if scene.bag then bagScene(scene) else viewScene(scene) end
-        run.variant = nil
+        run.variant = nil; run.theme = nil
     end
 end
 

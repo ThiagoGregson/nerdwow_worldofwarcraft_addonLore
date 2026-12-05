@@ -29,7 +29,7 @@ function UI.Refresh()
     if not UI.IsOpen() then return end
     safe(function()
         local location,character=UI.Context()
-        local theme=addon.DialogueThemes.Resolve(location,character,services.Settings.Read("theme"))
+        local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
         local ready=view.Render(book.Snapshot(),theme)
         if ready then deadline=nil
         elseif not deadline then

@@ -145,28 +145,27 @@ try {
         }
     }
     Assert (-not (Test-Path -LiteralPath (Join-Path $destination 'Fonts\Unlisted.ttf'))) 'Fonte não declarada copiada'
-    Assert ([IO.File]::ReadAllText((Join-Path $destination 'Fonts\OFL-Cinzel.txt')).Contains('SIL OPEN FONT LICENSE')) 'OFL Cinzel ausente'
-    Assert ([IO.File]::ReadAllText((Join-Path $destination 'Fonts\OFL-EBGaramond.txt')).Contains('SIL OPEN FONT LICENSE')) 'OFL EB Garamond ausente'
+    Assert ([IO.File]::ReadAllText((Join-Path $destination 'Fonts\OFL-NotoSans.txt')).Contains('SIL Open Font License')) 'OFL Noto Sans ausente'
     $passed++
 
     # O manifesto governa também a remoção de fontes, sem espelhar Fonts inteira.
-    Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc.Replace(', Fonts\Cinzel-Bold.ttf',''))
+    Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc.Replace(', Fonts\NotoSans-Bold.ttf',''))
     $assetPruned = & $deploy -SourcePath $source -AddOnsPath $addOns
-    Assert ($assetPruned.Removed.Count -eq 1 -and $assetPruned.Removed[0] -eq 'Fonts\Cinzel-Bold.ttf') 'Fonte fora do manifesto não removida'
+    Assert ($assetPruned.Removed.Count -eq 1 -and $assetPruned.Removed[0] -eq 'Fonts\NotoSans-Bold.ttf') 'Fonte fora do manifesto não removida'
     Write-Fixture (Join-Path $source 'NerdWow.toc') $toc
     & $deploy -SourcePath $source -AddOnsPath $addOns | Out-Null
     Assert ((Snapshot $destination) -eq $stableDestination) 'Restauração do manifesto de fontes divergiu'
     $passed++
 
-    $fontPath = Join-Path $source 'Fonts\Cinzel-Regular.ttf'
+    $fontPath = Join-Path $source 'Fonts\NotoSans-Regular.ttf'
     Remove-Item -LiteralPath $fontPath
     Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'Arquivo de execução não encontrado'
-    Copy-Item -LiteralPath (Join-Path $realSource 'Fonts\Cinzel-Regular.ttf') -Destination $fontPath
-    foreach ($bad in @('Fonts\..\outside.ttf','Fonts\Run.ps1','Other\Cinzel.ttf')) {
-        Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc.Replace('Fonts\Cinzel-Regular.ttf',$bad))
+    Copy-Item -LiteralPath (Join-Path $realSource 'Fonts\NotoSans-Regular.ttf') -Destination $fontPath
+    foreach ($bad in @('Fonts\..\outside.ttf','Fonts\Run.ps1','Other\NotoSans.ttf')) {
+        Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc.Replace('Fonts\NotoSans-Regular.ttf',$bad))
         Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'Entrada de execução inválida'
     }
-    Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc + "`n## X-NerdWow-Assets: Fonts\Cinzel-Regular.ttf`n")
+    Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc + "`n## X-NerdWow-Assets: Fonts\NotoSans-Regular.ttf`n")
     Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'Metadado X-NerdWow-Assets duplicado'
     Write-Fixture (Join-Path $source 'NerdWow.toc') $toc
     Expect-Failure { & $deploy -SourcePath (Join-Path $fixtureRoot 'missing\NerdWow') -AddOnsPath $addOns } 'Origem não encontrada'

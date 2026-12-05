@@ -51,6 +51,12 @@ function Art.Apply(textures, theme)
         if not chosen then chosen = reserves[#reserves]; first:SetTexture(chosen) end
     end
     for index = 2, #textures do textures[index]:SetTexture(chosen) end
+    -- Recorte do brasão nativo (Temas.md): só quando o asset do próprio tema foi aceito.
+    local coords = chosen == (theme and theme.crest) and theme.crestCoords or nil
+    for _, texture in ipairs(textures) do
+        if coords then texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+        else texture:SetTexCoord(0, 1, 0, 1) end
+    end
     return chosen
 end
 -- Verificação de recursos de todos os temas, uma vez por sessão; devolve os que usarão reserva.

@@ -58,11 +58,17 @@ function Get-UnicodeGlyph([byte[]]$Bytes, [int]$CodePoint) {
     }
     return 0
 }
-foreach ($name in @('Cinzel-Regular','Cinzel-Bold','EBGaramond-Regular','EBGaramond-Italic')) {
+# Glifos do português e da pontuação usada nos textos: acentos, til, cedilha, aspas curvas,
+# travessão, meia-risca, reticências, ponto médio e o sinal de multiplicação.
+$required = @(0xD7, 0xB7, 0x2014, 0x2013, 0x2026, 0x201C, 0x201D, 0x2018, 0x2019) +
+    @([int[]][char[]]'áéíóúâêôãõàçÁÉÍÓÚÂÊÔÃÕÀÇ')
+foreach ($name in @('NotoSans-Regular','NotoSans-Italic','NotoSans-SemiBold','NotoSans-Bold')) {
     $fontBytes = [IO.File]::ReadAllBytes((Join-Path $addonRoot ('Fonts\' + $name + '.ttf')))
-    if ((Get-UnicodeGlyph $fontBytes 0xD7) -eq 0) { throw "Fonte sem U+00D7: $name" }
+    foreach ($codePoint in $required) {
+        if ((Get-UnicodeGlyph $fontBytes $codePoint) -eq 0) { throw ('Fonte sem U+{0:X4}: {1}' -f $codePoint, $name) }
+    }
 }
-Write-Output 'Fontes: U+00D7 confirmado nos quatro TTF (cmap Unicode, glifo diferente de .notdef).'
+Write-Output ('Fontes: {0} glifos do português e da pontuação confirmados nos quatro TTF da Noto Sans (cmap Unicode, glifo diferente de .notdef).' -f $required.Count)
 if (-not (Test-Path -LiteralPath $LuaDll -PathType Leaf)) {
     throw 'Runtime não encontrado. Informe -LuaDll com uma DLL Lua 5.1 de 64 bits instalada.'
 }

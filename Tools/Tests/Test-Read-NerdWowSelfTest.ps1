@@ -269,6 +269,12 @@ try {
     Expect $result 1 @('REPROVADO: vendedor · bolsa desligada · texto 100% · bags_clear')
     Assert ($result.Text -notmatch 'VENDA|diário ilegível') 'O leitor interpretou o diário'
 
+    # Tema da abertura na falha e temas exercitados na execução (campos aditivos da 0.17.0).
+    $themeFailure = '{ ["scene"] = "bolsa_vendedor", ["variant"] = "ligada", ["theme"] = "druid", ["textSize"] = 140, ["check"] = "overlap" },'
+    Write-Fixture $account (Saved 'failed' $themeFailure $oldError '["taintLog"] = 1, ["themes"] = { "neutral", "quelthalas", "alliance", "horde", "druid", "hunter" },')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('REPROVADO: bolsa_vendedor · bolsa ligada · tema Druida · texto 140% · overlap',
+        "Temas exercitados \(6\): Neutro, Quel'Thalas, Aliança, Horda, Druida, Caçador")
+
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {
     $absoluteFixture = [IO.Path]::GetFullPath($fixtureRoot)

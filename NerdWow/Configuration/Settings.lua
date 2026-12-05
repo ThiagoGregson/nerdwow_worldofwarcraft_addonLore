@@ -2,7 +2,7 @@ local _, addon = ...
 local Settings = { VERSION=1 }
 addon.Settings = Settings
 
-local definitions,order={},{}
+local definitions,order,migrations={},{},{}
 local function copy(value)
     if type(value)~="table" then return value end
     local result={}; for key,item in pairs(value) do result[key]=copy(item) end
@@ -60,10 +60,17 @@ function Settings.Validate(key,value)
     if not valid(spec,value) then return nil,"invalid_setting" end
     return true
 end
+-- Conversão de um formato antigo de campo do próprio dono, aplicada em Open antes da validação.
+-- Cada migração é idempotente e só toca campos registrados pelo mesmo dono; não gera aviso.
+function Settings.RegisterMigration(migrate)
+    if type(migrate)~="function" then return nil,"invalid_migration" end
+    migrations[#migrations+1]=migrate; return true
+end
 Settings.Register("schemaVersion",{type="number",default=Settings.VERSION,min=Settings.VERSION,max=Settings.VERSION,step=1})
 function Settings.Open(saved)
     local root,repaired=saved,{}
     if type(root)~="table" then root={}; if saved~=nil then repaired[1]="root" end end
+    for _,migrate in ipairs(migrations) do migrate(root) end
     for _,key in ipairs(order) do
         if not valid(definitions[key],root[key]) then
             if root[key]~=nil then repaired[#repaired+1]=key end

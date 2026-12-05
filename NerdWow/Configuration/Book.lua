@@ -51,7 +51,9 @@ function Book.New(options)
         local spec=r.Option(chapter,id)
         if not spec or not spec.field or not enabled(spec) then return nil,"option_disabled" end
         if spec.inverted then if type(value)~="boolean" then return nil,"invalid_setting" end; value=not value end
-        return settings.Set(spec.field,value)
+        local ok,code=settings.Set(spec.field,value)
+        if ok and spec.turnsOff then settings.Set(spec.turnsOff,false) end
+        return ok,code
     end
     function book.Activate(id)
         local spec=r.Option(chapter,id)

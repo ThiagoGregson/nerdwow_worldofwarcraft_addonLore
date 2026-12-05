@@ -57,18 +57,30 @@ end
 test("esquema declarativo migra valores 0.7.2 sem avisar campos ausentes nem perder extras",function()
     local n=t.core(); local legacy={schemaVersion=1,minimapHidden=true,minimapAngle=358.5,dialogEnabled=false,extension={keep="sim"}}
     local h,root,repaired=n.Settings.Open(legacy)
-    equal(root,legacy); equal(#repaired,0); equal(h.Read("theme"),"auto"); equal(h.Read("speechSpeed"),60); equal(h.Read("numberHotkeys"),true)
+    equal(root,legacy); equal(#repaired,0); equal(h.Read("themeAuto"),true); equal(h.Read("theme"),"neutral"); equal(h.Read("speechSpeed"),60); equal(h.Read("numberHotkeys"),true)
     equal(root.minimapHidden,true); equal(root.minimapAngle,358.5); equal(root.dialogEnabled,false); equal(root.extension.keep,"sim")
     local _,resumed,issues=n.Settings.Open(t.roundtrip(root)); equal(t.serialize(resumed),t.serialize(root)); equal(#issues,0)
+end)
+test("theme legado da 0.16 migra sem aviso para themeAuto e tema fixo",function()
+    for _,case in ipairs({{"auto",true,"neutral"},{"horde",false,"horde"},{"druid",false,"druid"}}) do
+        local n=t.core(); local legacy={schemaVersion=1,theme=case[1],extension={keep="sim"}}
+        local h,root,repaired=n.Settings.Open(legacy)
+        equal(#repaired,0); equal(h.Read("themeAuto"),case[2]); equal(h.Read("theme"),case[3]); equal(root.extension.keep,"sim")
+        local _,resumed,issues=n.Settings.Open(t.roundtrip(root)); equal(t.serialize(resumed),t.serialize(root)); equal(#issues,0)
+    end
+    -- Valor legado inválido continua sendo reparado (com aviso), como antes.
+    local n=t.core(); local h,_,repaired=n.Settings.Open({schemaVersion=1,theme="automatic"})
+    equal(#repaired,1); equal(repaired[1],"theme"); equal(h.Read("theme"),"neutral"); equal(h.Read("themeAuto"),true)
 end)
 test("descritores validam todos os limites escolhas e booleanos sem mutação inválida",function()
     local n=t.core(); local h,root=n.Settings.Open(nil)
     for _,pair in ipairs({{"speechSpeed",19},{"speechSpeed",121},{"speechSpeed",60.5},{"speechSpeed",0/0},
-        {"speechSpeed",math.huge},{"speechSpeed","60"},{"theme","automatic"},{"theme",false},{"numberHotkeys",1},{"dialogEnabled","false"}}) do
+        {"speechSpeed",math.huge},{"speechSpeed","60"},{"theme","automatic"},{"theme","auto"},{"theme",false},{"themeAuto","true"},{"numberHotkeys",1},{"dialogEnabled","false"}}) do
         local before=t.serialize(root); local ok,code=h.Set(pair[1],pair[2]); equal(ok,nil); equal(code,"invalid_setting"); equal(t.serialize(root),before)
     end
     for _,speed in ipairs({20,60,120}) do assert(h.Set("speechSpeed",speed)); equal(h.Read("speechSpeed"),speed) end
-    for _,key in ipairs({"auto","quelthalas","alliance","horde","neutral"}) do assert(h.Set("theme",key)) end
+    for _,key in ipairs({"quelthalas","alliance","horde","neutral","druid","hunter"}) do assert(h.Set("theme",key)) end
+    assert(h.Set("themeAuto",false)); assert(h.Set("themeAuto",true))
     local before=t.serialize(root); equal(h.Set("unknown",true),nil); equal(h.Toggle("speechSpeed"),nil); equal(t.serialize(root),before)
 end)
 test("recuperação genérica altera somente campo inválido com padrão descrito uma vez",function()
@@ -78,7 +90,7 @@ test("recuperação genérica altera somente campo inválido com padrão descrit
         local h,_,issues=n.Settings.Open(root); equal(#issues,1); equal(issues[1],key)
         equal(h.Read(key),n.Settings.Describe(key).default); equal(root.minimapAngle,17); equal(root.dialogEnabled,false)
     end
-    local spec=n.Settings.Describe("theme"); spec.values[1].value="corromper"; equal(n.Settings.Describe("theme").values[1].value,"auto")
+    local spec=n.Settings.Describe("theme"); spec.values[1].value="corromper"; equal(n.Settings.Describe("theme").values[1].value,"quelthalas")
 end)
 test("novos campos recebem validação texto e restauração pela mesma via sem código de janela",function()
     local n=t.core(); local s=n.Settings
@@ -110,7 +122,7 @@ test("catálogo contém oito capítulos e placeholders inativos sem campos de et
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
-    local fields=r.Fields(); equal(#fields,19)
+    local fields=r.Fields(); equal(#fields,20)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -130,7 +142,7 @@ test("restaurar exige confirmação e afeta só campos editáveis do livro prese
     h.Subscribe(function(keys) batches=batches+1; equal(#keys,4) end)
     local before=t.serialize(root); b.RequestReset(); equal(t.serialize(root),before); assert(confirm)
     confirm(); equal(batches,1); equal(root.minimapAngle,17); equal(root.extension,"guardar")
-    equal(root.theme,"auto"); equal(root.speechSpeed,60); equal(root.numberHotkeys,true); equal(root.minimapHidden,false)
+    equal(root.theme,"neutral"); equal(root.themeAuto,true); equal(root.speechSpeed,60); equal(root.numberHotkeys,true); equal(root.minimapHidden,false)
 end)
 test("temas fixos prevalecem e automático mantém zona facção e neutro por contexto",function()
     local themes=t.core().DialogueThemes
@@ -138,6 +150,36 @@ test("temas fixos prevalecem e automático mantém zona facção e neutro por co
     equal(themes.Resolve({mapID=2395},{faction="Alliance"},"auto").key,"quelthalas")
     equal(themes.Resolve({mapID=84},{faction="Alliance"},"auto").key,"alliance")
     equal(themes.Resolve(nil,{faction="Horde"},"auto").key,"horde"); equal(themes.Resolve(nil,nil,"auto").key,"neutral")
+    for _,fixed in ipairs({"druid","hunter"}) do equal(themes.Resolve({mapID=2395},{faction="Horde"},fixed).key,fixed) end
+    -- Zonas próprias vencem a facção do NPC: Clareira da Lua, Bosque Onírico e Tenda Tirocerto.
+    for _,pair in ipairs({{80,"druid"},{747,"druid"},{1468,"druid"},{739,"hunter"},{110,"quelthalas"},{2393,"quelthalas"}}) do
+        equal(themes.Resolve({mapID=pair[1]},{faction="Alliance"}).key,pair[2])
+    end
+end)
+test("seis temas como dados: tokens completos, tom, brasão e preferência fixa",function()
+    local themes=t.core().DialogueThemes
+    equal(#themes.ORDER,6); equal(#themes.Crests(),6)
+    local keys={"tone","accent","secondary","glow","seal","paper","paperShade","rod","rodDark","panel","panel2","frameLight",
+        "frame","frameDark","ink","inkSoft","inkDim","highlight","panelGlow","sap","onHighlight","crest","paperInk",
+        "paperInkStrong","paperInkSoft","paperInkMuted","paperInkFaint","paperLine","paperRule","paperAlert","onSeal",
+        "rodShine","paperGold","paperFooter","paperBox","paperDisabled","sealDark","sealRim","rodLight","night"}
+    local light,dark=0,0
+    for _,key in ipairs(themes.ORDER) do
+        local theme=themes.Resolve(nil,nil,key); equal(theme.key,key); equal(theme.name,themes.NAMES[key])
+        for _,field in ipairs(keys) do
+            assert(theme[field]~=nil,key.."."..field)
+            if type(theme[field])=="string" and field~="tone" then assert(theme[field]:match("^%x%x%x%x%x%x$"),key.."."..field) end
+        end
+        if theme.tone=="light" then light=light+1 else dark=dark+1 end
+        -- Resolve devolve cópias: alterar o resultado não contamina o próximo.
+        theme.seal="000000"; if theme.crestCoords then theme.crestCoords[2]=9 end
+        local again=themes.Resolve(nil,nil,key); assert(again.seal~="000000")
+        if again.crestCoords then assert(again.crestCoords[2]<1) end
+    end
+    equal(light,1); equal(dark,5)
+    equal(themes.Fixed({themeAuto=true,theme="horde"}),nil); equal(themes.Fixed({themeAuto=false,theme="horde"}),"horde")
+    equal(themes.Fixed({themeAuto=false,theme="auto"}),nil); equal(themes.Fixed({theme="druid"}),"druid"); equal(themes.Fixed(nil),nil)
+    equal(themes.Mix("000000","ffffff",0),"000000"); equal(themes.Mix("000000","ffffff",1),"ffffff")
 end)
 test("velocidade declarada altera fala e mudança durante reprodução preserva prefixo e fração",function()
     local n=t.core(); local text=string.rep("Memorias de Azeroth. ",100)
@@ -173,7 +215,7 @@ test("controles do livro alteram os campos genéricos e seleção de tema atuali
     equal(s.root.speechSpeed,95); equal(speed.output.text,"95"); equal(speed.mouse,true)
     local keys=s.control("numbers","Button"); keys.scripts.OnClick(keys); equal(s.root.numberHotkeys,false)
     s.select("Geral"); local select=s.control("theme","Button"); select.scripts.OnClick(select)
-    local horde=s.button("Horda"); horde.scripts.OnClick(horde); equal(s.root.theme,"horde")
+    local horde=s.button("Horda"); equal(s.root.themeAuto,true); horde.scripts.OnClick(horde); equal(s.root.theme,"horde"); equal(s.root.themeAuto,false)
     equal(#s.records,0)
 end)
 test("restauração visual confirma ou cancela sem tocar ângulo e controles futuros ficam inativos",function()
@@ -264,7 +306,7 @@ test("preferências atualizam pergaminho aberto sem reiniciar fala animação ou
         if visible(region) and region.text and #region.text>1 and s.source.quest.rewardText:sub(1,#region.text)==region.text then prefix=region.text end
     end
     assert(prefix)
-    local fill=s.button("Concluir").fill.fill; assert(math.abs(fill[1]-122/255)<.001)
+    local fill=s.button("Concluir").fill.fill; assert(math.abs(fill[1]-140/255)<.001)
     s.preferences={theme="alliance",speechSpeed=120,numberHotkeys=true}; s.c.Configure()
     equal(root.scripts.OnUpdate,update); equal(root.alpha,alpha); equal(s.button("Concluir").enabled,true)
     local same=false; for _,region in ipairs(s.r.regions) do if region.text==prefix then same=true end end; assert(same)
@@ -279,7 +321,7 @@ test("tema automático do livro acompanha zona e facção e tema fixo ignora mud
     end
     local first=seal(); s.map=2395; s.n.ConfigurationUI.RefreshInfo(); local zone=seal(); assert(zone[1]~=first[1])
     s.map=84; s.faction="Horde"; s.n.ConfigurationUI.RefreshInfo(); local faction=seal(); assert(faction[1]~=zone[1])
-    s.settings.Set("theme","neutral"); local fixed=t.serialize(seal()); s.map=2395; s.n.ConfigurationUI.RefreshInfo(); equal(t.serialize(seal()),fixed)
+    s.settings.Set("themeAuto",false); s.settings.Set("theme","neutral"); local fixed=t.serialize(seal()); s.map=2395; s.n.ConfigurationUI.RefreshInfo(); equal(t.serialize(seal()),fixed)
     s.n.ConfigurationUI.Close()
 end)
 
@@ -353,7 +395,7 @@ test("acesso real da composição aplica preferências e lê contadores sem alte
     callbacks.Select("general"); callbacks.Write("theme","horde"); equal(theme.key,"horde"); equal(cinema.view.theme.key,"horde")
     callbacks.Write("minimap",false); equal(c.button.shown,false)
     callbacks.Select("journal"); equal(snapshot.options[1].value,#c.saved().events); equal(snapshot.options[2].value,#c.saved().events)
-    callbacks.Reset(); equal(c.settings().theme,"horde"); confirm(); equal(c.settings().theme,"auto"); equal(c.settings().minimapAngle,76)
+    callbacks.Reset(); equal(c.settings().theme,"horde"); equal(c.settings().themeAuto,false); confirm(); equal(c.settings().theme,"neutral"); equal(c.settings().themeAuto,true); equal(c.settings().minimapAngle,76)
     equal(t.serialize(c.saved()),before)
     callbacks.Action("sync"); equal(shown,false); equal(c.popupRequests,1); c.respond(false); equal(c.reloads,0)
     c.command("config"); equal(shown,true); c.fire("PLAYER_LEAVING_WORLD"); equal(shown,false)
@@ -392,7 +434,7 @@ test("botão direito reabre renderer real após verificação terminal sem reloa
     equal(s.n.ConfigurationUI.IsOpen(),true); assert(s.region("Geral"))
     s.n.ConfigurationUI.Close(); blocked=false
     c.buttonEvent("OnMouseUp","RightButton",true); root=s.frame(); if root.scripts.OnUpdate then root.scripts.OnUpdate(root,1) end
-    equal(s.n.ConfigurationUI.IsOpen(),true); assert(s.region("Geral").font:find("Cinzel-Bold.ttf",1,true))
+    equal(s.n.ConfigurationUI.IsOpen(),true); assert(s.region("Geral").font:find("NotoSans-Bold.ttf",1,true))
     equal(c.reloads,0); equal(c.popupRequests,0); s.r.drain(); equal(#s.r.timers,0)
 end)
 
@@ -408,9 +450,9 @@ test("falha real de Render descarta view e próxima abertura cria livro limpo",f
     assert(not s.region(s.n.Text.configLoading)); equal(s.n.ConfigurationUI.IsOpen(),true)
 end)
 
-test("hover de índice linhas botões e interruptores tem contraste nos quatro temas",function()
-    for _,theme in ipairs({"alliance","horde","quelthalas","neutral"}) do
-        local s=scene(); s.settings.Set("theme",theme); s.open()
+test("hover de índice linhas botões e interruptores tem contraste nos seis temas",function()
+    for _,theme in ipairs({"alliance","horde","quelthalas","neutral","druid","hunter"}) do
+        local s=scene(); s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.open()
         local chosen=s.button("Geral"); local nextChapter=s.button("Diálogo")
         equal(chosen.feedback.selected,true); equal(nextChapter.feedback.selected,false)
         nextChapter.scripts.OnEnter(nextChapter)
@@ -452,7 +494,7 @@ test("hover não habilita em breve e seleção sublinhada conserva destaque",fun
     end
     s.n.ConfigurationUI.Close()
 end)
-test("Personagem e Sobre abrem com EB Garamond em EditBox estrita em proporções e escalas",function()
+test("Personagem e Sobre abrem com Noto Sans em EditBox estrita em proporções e escalas",function()
     for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440},{6400/3,1200}}) do
         for _,scale in ipairs({.64,.8,1,1.25}) do
             local s=scene(); s.r.parent:SetSize(size[1]/scale,size[2]/scale)
@@ -462,7 +504,7 @@ test("Personagem e Sobre abrem com EB Garamond em EditBox estrita em proporçõe
                 local ids=chapter=="Personagem" and {"name","title"} or {"github"}
                 for _,id in ipairs(ids) do
                     local edit=assert(s.control(id,"EditBox"))
-                    assert(edit.font:find("EBGaramond-Regular.ttf",1,true)); equal(edit.flags,"")
+                    assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit.flags,"")
                     equal(edit.enabled,chapter=="Sobre"); equal(edit.size,s.n.FontAPI.Scale().body)
                     assert(edit:GetText()~=""); assert(visible(edit))
                 end
@@ -524,13 +566,13 @@ test("ambas fontes recusadas ou com erro conservam capítulos por objeto nativo 
         if mode=="error" then assert(s.records[1].message:find("editbox_font_original",1,true)); assert(s.records[1].stack) end
         equal(s.n.ConfigurationUI.IsOpen(),true); assert(not s.region(s.n.Text.configLoading))
         local text=edit:GetText(); rejected=false; s.r.advance(1.1)
-        assert(edit.font:find("EBGaramond-Regular.ttf",1,true)); equal(edit:GetText(),text); equal(edit:HasFocus(),true)
-        s.select("Personagem"); assert(s.control("name","EditBox").font:find("EBGaramond-Regular.ttf",1,true))
+        assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit:GetText(),text); equal(edit:HasFocus(),true)
+        s.select("Personagem"); assert(s.control("name","EditBox").font:find("NotoSans-Regular.ttf",1,true))
         s.n.ConfigurationUI.Close(); s.open(); s.select("Sobre"); equal(s.n.ConfigurationUI.IsOpen(),true)
         equal(#s.records,1); s.r.drain(); equal(#s.r.timers,0)
     end
 end)
-test("SetFont false em EditBox com identidade EB Garamond confirmada não usa fallback",function()
+test("SetFont false em EditBox com identidade Noto Sans confirmada não usa fallback",function()
     local s=scene(true); s.n.FontAPI.Preload(); s.r.advance(.2)
     s.r.fontBehavior=function(path,_,flags,object)
         if object.kind=="EditBox" and path:find("NerdWow\\Fonts\\",1,true) then
@@ -539,11 +581,11 @@ test("SetFont false em EditBox com identidade EB Garamond confirmada não usa fa
     end
     s.open(); s.select("Personagem")
     for _,id in ipairs({"name","title"}) do
-        local field=assert(s.control(id,"EditBox")); assert(field.font:find("EBGaramond-Regular.ttf",1,true))
+        local field=assert(s.control(id,"EditBox")); assert(field.font:find("NotoSans-Regular.ttf",1,true))
         equal(field.enabled,false); equal(field.fontObject,nil)
     end
     s.select("Sobre"); local field=assert(s.control("github","EditBox"))
-    assert(field.font:find("EBGaramond-Regular.ttf",1,true)); equal(field.enabled,true)
+    assert(field.font:find("NotoSans-Regular.ttf",1,true)); equal(field.enabled,true)
     s.r.drain(); equal(#s.records,0); equal(s.n.ConfigurationUI.IsOpen(),true)
     s.n.ConfigurationUI.Close()
 end)

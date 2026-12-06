@@ -135,7 +135,7 @@ test("livro acomoda papéis e controles nos extremos em cinco resoluções e esc
                     assert(-region.points[1][5]+region.height<=region.parent.height)
                 end
             end
-            local close=assert(s.button("Fechar")); local restore=assert(s.button("Restaurar padrões"))
+            local close=assert(s.button("Voltar ao jogo")); local restore=assert(s.button("Restaurar padrões"))
             assert(restore.points[1][4]+restore.width<=close.points[1][4])
             assert(close.points[1][5]+close.height<=close.parent.height)
         end

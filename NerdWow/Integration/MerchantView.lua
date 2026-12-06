@@ -8,7 +8,6 @@ local ART = { paperAtlas = "QuestBG-Parchment", unknownItem = "Interface\\Icons\
     circle = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask",
     coins = { "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon", "Interface\\MoneyFrame\\UI-CopperIcon" } }
 -- Cores de qualidade legíveis sobre o papel claro.
-local QUALITY = { [0] = "6b6b6b", "2a1d12", "1d6e12", "0b4f9e", "6b2a9e", "a65300", "8a6d2b", "0a6f92", "0a6f92" }
 -- Tinta e linhas do papel são tokens comuns aos seis temas (Temas.md); o que muda por tema
 -- (papel, varetas, selo) é re-tingido a cada Place.
 local SHARED = addon.DialogueThemes.Resolve()
@@ -93,9 +92,11 @@ function View.Paper(dock)
     ornaments:SetFrameLevel(dock:GetFrameLevel() + 40)
     local rods = { rod(ornaments), rod(ornaments) }
     -- theme: tokens do tema resolvido; ausente vale o Neutro.
-    return function(width, height, s, theme)
+    -- alpha: opacidade das peças, só no fundo do papel (texto e varetas continuam inteiros).
+    return function(width, height, s, theme, alpha)
         theme = theme or SHARED
-        tint(base, theme.paper, 1)
+        alpha = alpha or 1
+        tint(base, theme.paper, alpha); grain:SetAlpha(.48 * alpha)
         local lr, lg, lb = rgb(theme.paperLine)
         lr, lg, lb = lr * .75, lg * .75, lb * .75
         shadeLeft:SetGradient("HORIZONTAL", CreateColor(lr, lg, lb, .42), CreateColor(lr, lg, lb, 0))
@@ -460,7 +461,7 @@ function View.New(parent, options)
             b.icon:ClearAllPoints(); b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -4 * s); b.icon:SetSize(iconSize, iconSize)
             b.icon:SetTexture(entry.icon or ART.unknownItem)
             if entry.unusable then b.icon:SetVertexColor(1, .3, .3, 1) else b.icon:SetVertexColor(1, 1, 1, 1) end
-            local nameHex = entry.unusable and RED or QUALITY[entry.quality or 1] or INK
+            local nameHex = entry.unusable and RED or addon.ItemQuality.Paper(entry.quality or 1, INK)
             font(b.name, "body", t.body, nameHex)
             b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT", b, "TOPLEFT", textLeft, -3 * s)
             local caption = entry.name .. (entry.count and entry.count > 1 and " " .. string.format(addon.Text.merchantSoldQuantity, entry.count) or "")
@@ -511,7 +512,7 @@ function View.New(parent, options)
             end
             by = by + boxText(boxKicker, panel.confirmOnly and addon.Text.merchantConfirmTitle or addon.Text.merchantQuantityTitle,
                 "caption", t.caption, seal) + 2 * s
-            by = by + boxText(boxName, item.name, "heading", t.heading, item.usable and (QUALITY[item.quality or 1] or INK) or RED) + 8 * s
+            by = by + boxText(boxName, item.name, "heading", t.heading, item.usable and addon.ItemQuality.Paper(item.quality or 1, INK) or RED) + 8 * s
             local control = math.ceil(t.heading * 1.6 + 4 * s)
             if panel.confirmOnly then
                 minus:Hide(); plus:Hide()
@@ -548,7 +549,10 @@ function View.New(parent, options)
     end
     local function layoutDock(s, seal)
         local d = layout.dock
-        dock:ClearAllPoints(); dock:SetPoint("TOPLEFT", parent, "TOPLEFT", d.left, -d.top); dock:SetSize(d.width, d.height)
+        -- Escala da peça: o deslocamento da âncora fica na medida do próprio pergaminho.
+        local k = d.scale or 1
+        dock:SetScale(k)
+        dock:ClearAllPoints(); dock:SetPoint("TOPLEFT", parent, "TOPLEFT", d.left / k, -d.top / k); dock:SetSize(d.width, d.height)
         root:ClearAllPoints(); root:SetPoint("TOPLEFT", dock, "TOPLEFT", 0, 0); root:SetSize(d.column, d.height)
         -- Divisória: dois filetes na cor do selo e um losango no centro.
         local r, g, b = rgb(seal)
@@ -565,7 +569,7 @@ function View.New(parent, options)
         divider.diamond:SetPoint("CENTER", dock, "TOPLEFT", center, -d.height / 2); divider.diamond:SetSize(diamond, diamond)
         divider.center:ClearAllPoints(); divider.center:SetPoint("CENTER", divider.diamond, "CENTER", 0, 0)
         divider.center:SetSize(math.max(1, diamond - 3 * s), math.max(1, diamond - 3 * s))
-        placePaper(d.width, d.height, s, model.theme)
+        placePaper(d.width, d.height, s, model.theme, d.alpha)
         tint(divider.center, model.theme.paper, 1)
         tint(footerTint, model.theme.paperFooter, .93); tint(boxTint, model.theme.paperBox, 1)
     end

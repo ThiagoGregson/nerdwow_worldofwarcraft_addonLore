@@ -192,8 +192,6 @@ local function place()
     local viewport=dimensions()
     local width,height=viewport.viewportWidth,viewport.viewportHeight
     local paperKind=model.kind=="quest" or model.kind=="merchant"
-    local layoutFor=model.kind=="merchant" and addon.MerchantPresentation.Layout
-        or paperKind and addon.QuestPresentation.Layout or addon.Conversation.Layout
     local t=addon.FontAPI.Scale(model.textSize)
     -- Comércio com a bolsa desligada: o pergaminho termina antes das bolsas da Blizzard abertas e se
     -- refaz quando elas abrem, fecham ou se reposicionam.
@@ -203,10 +201,18 @@ local function place()
         local bounds=addon.NativeBags.Bounds()
         bagsLeft=bounds and bounds.left
     end
-    layout=layoutFor(width,height,nil,t,model.nativeBags,bagsLeft)
+    -- Pergaminho e comércio recebem a camada de peças do perfil (lugar, escala e opacidade).
+    local function layoutFor(line)
+        if model.kind=="merchant" then
+            return addon.MerchantPresentation.Layout(width,height,line,t,model.nativeBags,bagsLeft,model.pieces)
+        end
+        if paperKind then return addon.QuestPresentation.Layout(width,height,line,t,model.pieces) end
+        return addon.Conversation.Layout(width,height,line,t)
+    end
+    layout=layoutFor(nil)
     if not layout then return false end
     local s=layout.scale
-    layout=layoutFor(width,height,textWidth(addon.Conversation.LINE_SAMPLE,"speech",t.speech),t,model.nativeBags,bagsLeft)
+    layout=layoutFor(textWidth(addon.Conversation.LINE_SAMPLE,"speech",t.speech))
     local u=t.unit
     local widthText,left=layout.textWidth,layout.textLeft
     local titleText=model.npc and model.npc.title or ""
@@ -326,8 +332,10 @@ local function place()
     scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(),scroll:GetVerticalScrollRange()))
     optionScroll:SetVerticalScroll(math.min(optionScroll:GetVerticalScroll(),optionScroll:GetVerticalScrollRange()))
     scrollHint()
+    -- Opacidade das peças: só o fundo das faixas; nome, fala e opções continuam inteiros.
     local r,g,b=rgb(model.theme.night)
-    top:SetColorTexture(r,g,b,1); bottom:SetColorTexture(r,g,b,1)
+    local barAlpha=addon.Conversation.BarAlpha(model)
+    top:SetColorTexture(r,g,b,barAlpha); bottom:SetColorTexture(r,g,b,barAlpha)
     local ar,ag,ab=rgb(model.theme.accent)
     edgeLeft:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,0),CreateColor(ar,ag,ab,.6))
     edgeRight:SetGradient("HORIZONTAL",CreateColor(ar,ag,ab,.6),CreateColor(ar,ag,ab,0))

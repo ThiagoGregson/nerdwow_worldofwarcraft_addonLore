@@ -3,6 +3,8 @@ local UI={}
 addon.ConfigurationUI=UI
 local services,book,view,deadline,canvas
 local flags,fontReport={},{}
+-- Rascunho do código de layout e o último resultado do capítulo Perfis (só nesta sessão).
+local profileState={code="",status=""}
 local function fail(fault,stage)
     deadline=nil
     if view then pcall(view.Hide); view=nil end
@@ -30,7 +32,10 @@ function UI.Refresh()
     safe(function()
         local location,character=UI.Context()
         local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
-        local ready=view.Render(book.Snapshot(),theme)
+        local snapshot=book.Snapshot()
+        -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
+        snapshot.selectCode=UI.TakeExport()
+        local ready=view.Render(snapshot,theme)
         if ready then deadline=nil
         elseif not deadline then
             local ticket={}; deadline=ticket
@@ -46,6 +51,11 @@ function UI.Refresh()
         end
     end,"configuration_layout")()
 end
+-- Capítulo pelo identificador (autoteste); o livro precisa estar aberto.
+function UI.Select(id)
+    if not UI.IsOpen() then return false end
+    book.Select(id); UI.Refresh(); return true
+end
 function UI.RefreshInfo()
     UI.Refresh()
 end
@@ -55,6 +65,7 @@ function UI.Open()
         addon.FontAPI.Retry()
         if not view then
             view=addon.ConfigurationView.New({Select=function(id) addon.FontAPI.Retry(); book.Select(id); UI.Refresh() end,
+                EditMode=function() return UI.EditMode() end,
                 Move=function(delta) addon.FontAPI.Retry(); book.Move(delta); UI.Refresh() end,
                 Write=function(id,value) return book.Write(id,value) end,
                 Action=function(id) return book.Activate(id) end,
@@ -78,9 +89,95 @@ local function diagnosticText()
     end
     return #lines>0 and table.concat(lines,"\n\n") or addon.Text.diagnosticsEmpty
 end
+-- Resultado de uma operação de perfil, mostrado no próprio capítulo.
+local function status(ok,code,message)
+    flags.profileStatus=true
+    if ok then profileState.status=message or ""
+    else profileState.status=addon.Text.profileErrors[code] or tostring(code) end
+    return ok,code
+end
+function UI.EditMode()
+    if not addon.EditMode then return nil,"edit_mode_unavailable" end
+    return addon.EditMode.Open()
+end
+local function profileInfo(key)
+    local profiles=services.Profiles
+    if not profiles then return nil end
+    if key=="profiles.active" or key=="profiles.name" then return profiles.Active() end
+    if key=="profiles.list" then
+        local values={}
+        for _,name in ipairs(profiles.List()) do values[#values+1]={value=name,text=name} end
+        return values
+    end
+    if key=="profiles.owner" then return profiles.IsOwn() and "own" or "shared" end
+    if key=="profiles.owners" then
+        return {{value="own",text=addon.Text.profileOwners.own},{value="shared",text=addon.Text.profileOwners.shared}}
+    end
+    if key=="profiles.renamable" or key=="profiles.deletable" then return profiles.Active()~=addon.Profiles.DEFAULT end
+    if key=="profiles.code" then return profileState.code end
+    if key=="profiles.status" then return profileState.status end
+end
+local function profileWrite(key,value)
+    local profiles=services.Profiles
+    if not profiles then return nil,"profile_unknown" end
+    if key=="profiles.code" then
+        if type(value)~="string" then return nil,"invalid_setting" end
+        profileState.code=value; return true
+    end
+    if key=="profiles.use" then
+        local ok,code=profiles.Use(value)
+        return status(ok,code,string.format(addon.Text.profileApplied,tostring(value)))
+    end
+    if key=="profiles.owner" then
+        local ok,code
+        if value=="own" then ok,code=profiles.Own() else ok,code=profiles.Shared() end
+        return status(ok,code,string.format(addon.Text.profileApplied,profiles.Active()))
+    end
+    if key=="profiles.rename" then
+        local ok,code=profiles.Rename(value)
+        return status(ok,code,string.format(addon.Text.profileApplied,profiles.Active()))
+    end
+    return nil,"unknown_field"
+end
+local function profileAction(operation,argument)
+    local profiles=services.Profiles
+    if not profiles then return nil,"profile_unknown" end
+    local ok,code
+    if operation=="export" then
+        profileState.code=profiles.Export(); flags.profileStatus=true; profileState.status=addon.Text.profileExported
+        flags.profileExport=true
+        return true
+    elseif operation=="import" then
+        ok,code=profiles.Import(profileState.code)
+        return status(ok,code,string.format(addon.Text.profileImported,profiles.Active()))
+    elseif operation=="preset" then
+        ok,code=profiles.Preset(argument)
+        local title=argument
+        for _,preset in ipairs(addon.Profiles.PRESETS) do if preset.id==argument then title=preset.title end end
+        return status(ok,code,string.format(addon.Text.profilePreset,title))
+    elseif operation=="create" then ok,code=profiles.Create()
+    elseif operation=="copy" then ok,code=profiles.Copy()
+    elseif operation=="restore" then ok,code=profiles.Restore()
+    elseif operation=="delete" then ok,code=profiles.Delete()
+    else return nil,"unknown_action" end
+    return status(ok,code,string.format(addon.Text.profileApplied,profiles.Active()))
+end
+-- Pedido de seleção do código exportado (o livro seleciona o campo uma vez para Ctrl+C).
+function UI.TakeExport()
+    local value=flags.profileExport==true; flags.profileExport=nil; return value
+end
 function UI.Initialize(options)
     services=options
     local actions={
+        -- Toda operação de perfil refaz o livro: o resultado aparece no próprio capítulo.
+        Profile=function(operation,argument)
+            local ok,code=profileAction(operation,argument); UI.Refresh(); return ok,code
+        end,
+        EditMode=UI.EditMode,
+        ResetPieces=function()
+            if not services.Profiles then return nil,"profile_unknown" end
+            return services.Profiles.SetPieces({})
+        end,
         Sync=function() UI.Close(); addon.Wow.RequestSync(); return true end,
         Diagnostics=function() flags.records=true; UI.Refresh(); return true end,
         Fonts=function()
@@ -101,8 +198,17 @@ function UI.Initialize(options)
             if key=="about.site" then return "gregson.com.br" end
             if key=="about.github" then return "https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore" end
             if key=="about.credits" then return addon.Text.configCredits end
+            if key:find("^profiles%.") then return profileInfo(key) end
             return options.ReadInfo(key)
         end,
+        WriteInfo=function(key,value)
+            local ok,code=profileWrite(key,value)
+            -- A digitação no campo do código não refaz o livro (o EditBox mantém foco e cursor).
+            if key~="profiles.code" then UI.Refresh() end
+            return ok,code
+        end,
+        AfterReset=function() if services.Profiles then services.Profiles.SetPieces({}) end end,
+        ConfirmAction=function(kind,callback) if view then view.Confirm(callback,kind) end end,
         Action=function(id) return addon.ConfigurationCatalog.RunAction(id,actions) end,
         ConfirmReset=function(callback) if view then view.Confirm(callback) end end})
     safe(UI.Register,"configuration_register")()

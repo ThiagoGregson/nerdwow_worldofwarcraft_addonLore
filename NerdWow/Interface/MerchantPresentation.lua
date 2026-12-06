@@ -128,18 +128,48 @@ Presentation.BAR_NATIVE = .48
 -- Largura mínima da coluna da loja (em corpos de texto) quando as bolsas da Blizzard apertam o pergaminho.
 Presentation.NATIVE_MINIMUM = 24
 -- bagsLeft: borda esquerda das bolsas da Blizzard abertas (unidades do UIParent), só com a bolsa desligada.
-function Presentation.Layout(width, height, lineWidth, typography, nativeBags, bagsLeft)
-    local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
+-- Pergaminho do comércio com as duas colunas, no lugar padrão (origem no canto superior esquerdo).
+function Presentation.Dock(width, height, typography)
+    local layout = addon.Conversation.Layout(width, height, nil, typography)
     if not layout then return nil end
-    local D, s, t = Presentation.DOCK, layout.scale, layout.typography
+    local D, t = Presentation.DOCK, layout.typography
     local em = t.body
     local divider = math.ceil(D.divider * em)
     local column = math.floor(D.column * em)
     if 2 * column + divider > width * D.maximum then column = math.floor((width * D.maximum - divider) / 2) end
     local dockWidth = 2 * column + divider
-    local margin = height * D.right
-    layout.dock = { left = width - margin - dockWidth, top = height * D.top, width = dockWidth,
+    return { left = width - height * D.right - dockWidth, top = height * D.top, width = dockWidth,
         height = height * (1 - D.top - D.bottom), column = column, divider = divider, em = em }
+end
+-- Área em que o comércio pode andar: à esquerda fica a fala do vendedor (o mesmo mínimo do recuo
+-- diante das bolsas da Blizzard); acima, a faixa de cinema.
+function Presentation.DockArea(width, height, typography)
+    local layout = addon.Conversation.Layout(width, height, nil, typography)
+    if not layout then return nil end
+    local s, t = layout.scale, layout.typography
+    return { left = math.max(32 * s, width * .045) + 84 * t.unit + 192 * s, top = height * .1,
+        right = width - 8 * s, bottom = height * .97 }
+end
+addon.Pieces.Register({ id = "merchant", title = "Comércio", chapter = "dialogue", anchor = "TOPRIGHT", pair = "quest",
+    bounds = Presentation.Dock, area = Presentation.DockArea })
+
+-- pieces (opcional): {layout, general} da conversa. dock.left/dock.top são o lugar efetivo na tela;
+-- larguras e alturas ficam na medida do próprio pergaminho, que a vista escala por dock.scale.
+function Presentation.Layout(width, height, lineWidth, typography, nativeBags, bagsLeft, pieces)
+    local layout = addon.Conversation.Layout(width, height, lineWidth, typography)
+    if not layout then return nil end
+    local s, t = layout.scale, layout.typography
+    local em = t.body
+    layout.dock = Presentation.Dock(width, height, t)
+    layout.dock.scale, layout.dock.alpha = 1, 1
+    if pieces then
+        local placed = addon.Pieces.Place("merchant", width, height, t, pieces.layout, pieces.general)
+        if placed then
+            layout.dock.left, layout.dock.top, layout.dock.scale, layout.dock.alpha = placed.left, placed.top, placed.scale, placed.alpha
+        end
+    end
+    local k = layout.dock.scale
+    local column, divider = layout.dock.column, layout.dock.divider
     layout.paperLeft, layout.paperTop = layout.dock.left, layout.dock.top
     layout.paperWidth, layout.paperHeight = column, layout.dock.height
     -- Bolsa do NerdWow desligada: o pergaminho fica só com a coluna da loja, no mesmo lugar; a coluna
@@ -153,11 +183,11 @@ function Presentation.Layout(width, height, lineWidth, typography, nativeBags, b
         layout.barWidth = width * Presentation.BAR_NATIVE
         -- Bolsas da Blizzard abertas: o pergaminho termina um divisor antes delas. Primeiro ele anda para
         -- a esquerda, até onde a fala ainda cabe; se não bastar, a coluna estreita até o mínimo.
-        local overflow = type(bagsLeft) == "number" and layout.dock.left + column - (bagsLeft - divider) or 0
+        local overflow = type(bagsLeft) == "number" and layout.dock.left + column * k - (bagsLeft - divider * k) or 0
         if overflow > 0 then
             local earliest = left + 192 * s
             local shift = math.min(overflow, math.max(0, layout.dock.left - earliest))
-            local narrowed = math.max(math.floor(Presentation.NATIVE_MINIMUM * em), column - (overflow - shift))
+            local narrowed = math.max(math.floor(Presentation.NATIVE_MINIMUM * em), column - (overflow - shift) / k)
             layout.dock.left = layout.dock.left - shift
             column = math.min(column, narrowed)
             layout.dock.width, layout.dock.column = column, column

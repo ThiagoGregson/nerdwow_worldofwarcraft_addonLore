@@ -197,7 +197,27 @@ local function discarded(items, roots, wider)
     return string.format("nenhum botão de item visível; vistos %d; descartados: recorte %d, sem mouse %d, sem área %d, transparentes %d, fora da raiz %d",
         #items, counts.clipped, counts.mouse, counts.area, counts.alpha, counts.outside)
 end
-function API.CheckClicks(roots, blockers, wider)
+-- Identificação de um frame no detalhe da falha: rótulo da raiz bloqueadora que o contém (`names`,
+-- frame → rótulo), tipo, nome, camada, nível e retângulo em unidades do UIParent.
+local STRATA_NAMES = {}
+for name, order in pairs(STRATA) do STRATA_NAMES[order] = name end
+local function owner(frame, names)
+    local node = frame
+    while node and names do
+        if names[node] then return names[node] end
+        node = call(node, "GetParent")
+    end
+end
+local function describe(entry, names, fallback)
+    local frame = entry.frame
+    local rect = entry.rect or entry.own
+    local where = rect and string.format("%.0f,%.0f %.0f×%.0f", rect.left, rect.bottom, rect.width, rect.height) or "sem medida"
+    local name = call(frame, "GetName") or call(call(frame, "GetParent"), "GetName")
+    return string.format("%s (%s%s, %s %s, %s)", owner(frame, names) or fallback, call(frame, "GetObjectType") or "?",
+        name and " " .. name or "", entry.strata and STRATA_NAMES[entry.strata] or "camada ?", tostring(entry.level or "?"), where)
+end
+-- `names` (opcional): rótulos das raízes bloqueadoras, para o detalhe dizer qual peça cobre o botão.
+function API.CheckClicks(roots, blockers, wider, names)
     local items, mouse = mouseFrames(roots, true), mouseFrames(blockers, false)
     local visible = 0
     for _, item in ipairs(items) do
@@ -212,7 +232,8 @@ function API.CheckClicks(roots, blockers, wider)
                     and (not other.strata or other.strata > item.strata or other.strata == item.strata
                         and (not other.level or other.level >= item.level))
                     and (not other.rect and not other.clipped or overlaps(item.rect, other.rect)) then
-                    return false, (call(other.frame, "GetName") or "frame NerdWow") .. " sobre botão de item"
+                    return false, describe(other, names, "frame NerdWow") .. " sobre botão de item "
+                        .. describe(item, nil, "da bolsa")
                 end
             end
         end
@@ -436,6 +457,10 @@ local function cleanup()
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root) end
+    if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
+    pcall(addon.ConfigurationUI.Close)
+    -- Posições das peças do perfil em uso voltam como estavam.
+    if run.pieces and run.deps.Profiles then pcall(run.deps.Profiles.SetPieces, run.pieces) end
     -- Configurações do usuário voltam ao valor salvo no início, chave por chave.
     local settings = run.deps.Settings
     for key, value in pairs(run.settings) do
@@ -571,18 +596,24 @@ local function merchantChecks(scene, size, before, surface, prepared)
             missing or (not paper and "pergaminho sem medida") or table.concat(touching, ", "))
     end
     local parts = run.deps.Effects.ShieldParts()
-    local blockers = {}
-    for _, part in ipairs(parts) do blockers[#blockers + 1] = part end
-    if surface and surface.root then blockers[#blockers + 1] = surface.root end
-    local book = addon.ConfigurationUI.Surface()
-    if book then blockers[#blockers + 1] = book end
-    local minimap = run.deps.MinimapSurface()
-    if minimap then blockers[#blockers + 1] = minimap end
+    local blockers, names = {}, {}
+    local function block(frame, label)
+        if not frame then return end
+        blockers[#blockers + 1] = frame; names[frame] = label
+    end
+    for index, part in ipairs(parts) do block(part, "escudo " .. index) end
+    if surface then
+        block(surface.root, "conversa")
+        if surface.paper then names[surface.paper] = "pergaminho" end
+    end
+    block(addon.ConfigurationUI.Surface(), "livro")
+    block(run.deps.MinimapSurface(), "botão do minimapa")
     local solo = addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if solo then blockers[#blockers + 1] = solo.root end
+    if solo then block(solo.root, "bolsa sozinha") end
     local clickable, detail
     if measured then
-        clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers, { global("UIParent") })
+        clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers,
+            { global("UIParent") }, names)
     end
     record("bags_clickable", clickable, missing or detail)
     local expectedHole = scene.nativeBags and nativeRects or {}
@@ -723,6 +754,73 @@ local function bagScene(scene)
     end
 end
 
+-- Livro de Configurações: cada tamanho de texto com o tema da vez, nos capítulos Geral e Perfis.
+local function bookScene(scene)
+    local deps, UI = run.deps, addon.ConfigurationUI
+    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme(sizeIndex)
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        local opened = UI.Open() and waitFor(function() local root = UI.Surface(); return root and call(root, "IsVisible") == true end, 3)
+        result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
+        if opened then
+            for _, chapter in ipairs({ "general", "profiles" }) do
+                UI.Select(chapter); wait(API.SETTLE * 3)
+                measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
+            end
+        end
+        UI.Close()
+        local closed = waitFor(function() local root = UI.Surface(); return not (root and call(root, "IsVisible")) end, 3)
+        result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
+    end
+end
+
+-- Modo de edição: contornos dentro da tela, arrasto preso na área e dois cliques restaurando.
+-- O arrasto é simulado pela própria função (sem entrada do jogador); nada protegido é tocado.
+local function editScene(scene)
+    local deps, E = run.deps, addon.EditMode
+    if not deps.Profiles then
+        result({ scene = scene.id, check = "opened", passed = false, detail = "perfis indisponíveis" }); return
+    end
+    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme(sizeIndex)
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        deps.Settings.Set("gridSnap", true); deps.Settings.Set("pairMove", true)
+        deps.Profiles.SetPieces({})
+        local opened = E.Open(true) and waitFor(function() local s = E.Surface(); return s and s.shown end, 3)
+        result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
+        if opened then
+            wait(API.SETTLE)
+            local screen = rectOf(UIParent) or { left = 0, bottom = 0, width = 0, height = 0 }
+            local outside, count = {}, 0
+            for id, ghost in pairs(E.Surface().ghosts) do
+                count = count + 1
+                local rect = rectOf(ghost)
+                if not rect or rect.left < -1 or rect.bottom < -1 or rect.left + rect.width > screen.width + 1
+                    or rect.bottom + rect.height > screen.height + 1 then outside[#outside + 1] = id end
+            end
+            result({ scene = scene.id, textSize = size, check = "edit_outlines", passed = count > 0 and #outside == 0,
+                detail = count == 0 and "nenhum contorno" or table.concat(outside, ", ") })
+            -- Arrasto muito além do limite: o contorno fica dentro da área do pergaminho.
+            E.Begin("quest"); E.Move(-99999, 99999); wait(API.SETTLE)
+            local ghost = E.Surface().ghosts.quest
+            local rect = ghost and rectOf(ghost)
+            local area = addon.QuestPresentation.PaperArea(screen.width, screen.height)
+            local inside = rect and rect.left >= area.left - 1 and screen.height - (rect.bottom + rect.height) >= area.top - 1
+            result({ scene = scene.id, textSize = size, check = "edit_drag_limit", passed = inside == true,
+                detail = not inside and "contorno fora da área" or nil })
+            E.Finish()
+            local moved = deps.Profiles.Pieces().quest ~= nil
+            E.Restore("quest")
+            local restored = deps.Profiles.Pieces().quest == nil and deps.Profiles.Pieces().merchant == nil
+            result({ scene = scene.id, textSize = size, check = "edit_restore", passed = moved and restored,
+                detail = not moved and "arrasto não gravou" or not restored and "dois cliques não restauraram" or nil })
+        end
+        E.Close()
+        local closed = waitFor(function() local s = E.Surface(); return not (s and s.shown) end, 3)
+        result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
+    end
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -736,6 +834,8 @@ local function body()
         { id = "bolsa_vendedor", hud = true, paper = true, merchant = true, nativeBags = false, bagEnabled = true,
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
         { id = "bolsa", bag = true, bagEnabled = true },
+        { id = "livro", book = true },
+        { id = "edicao", edit = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -744,7 +844,10 @@ local function body()
     run.deps.Settings.Set("hideGameUI", true)
     checkBagBindings()
     for _, scene in ipairs(scenes) do
-        if scene.bag then bagScene(scene) else viewScene(scene) end
+        if scene.bag then bagScene(scene)
+        elseif scene.book then bookScene(scene)
+        elseif scene.edit then editScene(scene)
+        else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end
 end
@@ -789,7 +892,8 @@ function API.Start(deps)
             end
             writer.TaintLogControl(applied and TAINT_ON or nil, applied and "applied" or ("refused:" .. tostring(why)))
         end
-        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0 }
+        run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0,
+            pieces = deps.Profiles and deps.Profiles.Pieces() or nil }
         run.co = coroutine.create(body)
     end)
     if not started then

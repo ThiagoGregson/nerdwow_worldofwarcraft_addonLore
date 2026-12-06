@@ -2,12 +2,14 @@
 ## Title: NerdWow
 ## Notes: Diário de eventos do personagem para o Nerd-Wow.
 ## Author: Greg
-## Version: 0.17.0
+## Version: 0.18.0
 ## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest
 ## AddonCompartmentFunc: NerdWow_OnAddonCompartmentClick
 ## X-NerdWow-Assets: Fonts\NotoSans-Regular.ttf, Fonts\NotoSans-Italic.ttf, Fonts\NotoSans-SemiBold.ttf, Fonts\NotoSans-Bold.ttf, Fonts\OFL-NotoSans.txt, Fonts\SOURCES.txt
 
 Locales\ptBR.lua
+Interface\ItemQuality.lua
+Interface\Pieces.lua
 Dialogue\Quest.lua
 Dialogue\QuestSession.lua
 Dialogue\Gossip.lua
@@ -25,6 +27,7 @@ Diagnostics\Layout.lua
 Diagnostics\SelfTest.lua
 Diagnostics\SelfTestFixtures.lua
 Configuration\Settings.lua
+Configuration\Profiles.lua
 Minimap\Button.lua
 Interface\Themes.lua
 Interface\Typography.lua
@@ -39,6 +42,7 @@ Interface\ConversationOptions.lua
 Interface\CinematicOptions.lua
 Configuration\BagOptions.lua
 Configuration\PlannedOptions.lua
+Configuration\ProfileOptions.lua
 Journal\Options.lua
 Diagnostics\Options.lua
 Configuration\AboutOptions.lua
@@ -65,6 +69,7 @@ Integration\MerchantView.lua
 Integration\BagWindow.lua
 Integration\ConversationView.lua
 Integration\ConfigurationView.lua
+Integration\EditMode.lua
 Integration\Configuration.lua
 Integration\SelfTest.lua
 Bootstrap.lua

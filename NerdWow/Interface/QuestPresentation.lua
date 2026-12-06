@@ -154,14 +154,35 @@ function Quest.Note(view)
     if moments[kind]==view.moment and addon.Text.questRecorded[kind] then return addon.Text.questRecorded[kind] end
     return view.moment=="COMPLETE" and addon.Text.questWillRecord or ""
 end
-function Quest.Layout(width,height,lineWidth,typography)
+-- Lugar padrão do pergaminho e área em que ele pode andar (Peças-e-Perfis.md): à esquerda, fica
+-- espaço para a fala (o mínimo de Quest.Layout); acima, a faixa de cinema com o local e os atalhos.
+function Quest.Paper(width,height)
+    local s=math.min(width/1280,height/720)
+    local paperWidth=math.min(width*.37,490*s)
+    return {left=width-width*.045-paperWidth,top=height*.12,width=paperWidth,height=height*.82}
+end
+function Quest.PaperArea(width,height)
+    local s=math.min(width/1280,height/720)
+    return {left=340*s,top=height*.1,right=width-8*s,bottom=height*.97}
+end
+addon.Pieces.Register({id="quest",title="Pergaminho de missão",chapter="dialogue",anchor="TOPRIGHT",pair="merchant",
+    bounds=Quest.Paper,area=Quest.PaperArea})
+-- pieces (opcional): {layout, general} da conversa (Conversation.Configure). Sem ele, o lugar padrão.
+-- paperLeft/paperTop são o lugar efetivo na tela; paperWidth/paperHeight ficam na medida do próprio
+-- pergaminho, que a vista escala por paperScale.
+function Quest.Layout(width,height,lineWidth,typography,pieces)
     local layout=addon.Conversation.Layout(width,height,lineWidth,typography)
     if not layout then return nil end
     local s=layout.scale
-    layout.paperWidth=math.min(width*.37,490*s)
-    layout.paperLeft=width-width*.045-layout.paperWidth
-    layout.paperTop=height*.12
-    layout.paperHeight=height*.82
+    local paper=Quest.Paper(width,height)
+    layout.paperWidth,layout.paperLeft,layout.paperTop,layout.paperHeight=paper.width,paper.left,paper.top,paper.height
+    layout.paperScale,layout.paperAlpha=1,1
+    if pieces then
+        local placed=addon.Pieces.Place("quest",width,height,layout.typography,pieces.layout,pieces.general)
+        if placed then
+            layout.paperLeft,layout.paperTop,layout.paperScale,layout.paperAlpha=placed.left,placed.top,placed.scale,placed.alpha
+        end
+    end
     layout.paperMaximum=layout.paperHeight
     local available=layout.paperLeft-32*s
     layout.textWidth=math.min(layout.textWidth,available-110*s)

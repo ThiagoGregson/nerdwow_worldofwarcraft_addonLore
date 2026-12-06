@@ -6,7 +6,6 @@ local _, addon = ...
 local View = {}
 addon.BagView = View
 local ART = { unknownItem = "Interface\\Icons\\INV_Misc_QuestionMark", border = "Interface\\Common\\WhiteIconFrame" }
-local QUALITY = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff", "00ccff" }
 -- Tokens comuns aos seis temas (Temas.md); papel, selo e destaque chegam pelo tema em Place.
 local SHARED = addon.DialogueThemes.Resolve()
 local INK, MUTED, REAGENT, LINE = SHARED.paperInk, SHARED.paperInkMuted, SHARED.reagent, SHARED.paperLine
@@ -194,7 +193,7 @@ function View.New(parent, options)
             end
             if button.IconBorder then
                 local quality = item.quality or 1
-                if quality >= 2 then button.IconBorder:SetTexture(ART.border); button.IconBorder:SetVertexColor(rgb(QUALITY[quality] or "ffffff")) end
+                if quality >= 2 then button.IconBorder:SetTexture(ART.border); button.IconBorder:SetVertexColor(rgb(addon.ItemQuality.Color(quality))) end
                 shown(button.IconBorder, quality >= 2)
             end
             shown(button.JunkIcon, item.junk and preferences.bagJunkMark ~= false)

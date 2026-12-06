@@ -363,6 +363,10 @@ test("geometria do comércio detecta bloqueadores e vãos maiores que a união d
     assert(api.CheckClicks({bag},{paper,part,bag}))
     part.w=90
     equal(api.CheckClicks({bag},{paper,part}),false)
+    -- O detalhe diz qual peça cobre o botão, com tipo, camada e retângulo dos dois.
+    local _,blocked=api.CheckClicks({bag},{paper,part},nil,{[part]="escudo 1"})
+    assert(blocked:find("^escudo 1 %(Frame, HIGH"),blocked)
+    assert(blocked:find("sobre botão de item",1,true),blocked)
     part.strata="LOW"
     assert(api.CheckClicks({bag},{part}))
     slot.click=false
@@ -466,10 +470,10 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.17.0")
+    equal(run.version,"0.18.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
-    equal(opened,21); equal(run.counts.skipped,0)
+    equal(opened,27); equal(run.counts.skipped,0) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
     -- Seis temas exercitados: Neutro (claro) na primeira abertura de cada cena, escuros em rodízio nas demais.
     local themes={}
     for _,key in ipairs(run.themes) do themes[key]=true end

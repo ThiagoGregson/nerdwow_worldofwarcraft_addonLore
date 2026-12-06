@@ -21,6 +21,8 @@ local function core()
         pairs = pairs, ipairs = ipairs, table = table, tonumber = tonumber, tostring = tostring, pcall = pcall, error = error }, {
         __index = function(_, key) error("Global proibida no núcleo: " .. key) end,
     })
+    loadModule("Interface/ItemQuality.lua", namespace, environment)
+    loadModule("Interface/Pieces.lua", namespace, environment)
     loadModule("Dialogue/Quest.lua", namespace, environment)
     loadModule("Dialogue/QuestSession.lua", namespace, environment)
     loadModule("Dialogue/Gossip.lua", namespace, environment)
@@ -42,9 +44,10 @@ local function core()
     loadModule("Diagnostics/SelfTest.lua", namespace, environment)
     loadModule("Diagnostics/SelfTestFixtures.lua", namespace, environment)
     loadModule("Configuration/Settings.lua", namespace, environment)
+    loadModule("Configuration/Profiles.lua", namespace, environment)
     loadModule("Minimap/Button.lua", namespace, environment)
     for _,path in ipairs({"Configuration/Registry.lua","Configuration/GeneralOptions.lua","Interface/ConversationOptions.lua","Interface/CinematicOptions.lua",
-        "Configuration/BagOptions.lua","Configuration/PlannedOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
+        "Configuration/BagOptions.lua","Configuration/PlannedOptions.lua","Configuration/ProfileOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
         "Configuration/Catalog.lua","Configuration/Book.lua"}) do loadModule(path,namespace,environment) end
     return namespace
 end
@@ -656,9 +659,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.17.0")
+    equal(metadata.Version, "0.18.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
-    equal(#order, 61)
+    equal(#order, 66)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -693,7 +696,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.17.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.18.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -955,6 +958,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
     local root = { schemaVersion = 1, minimapHidden = true, minimapAngle = 12.5, dialogEnabled = true,
         themeAuto=true,theme="neutral",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
+        interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,
         taintLogAlways=false, extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
@@ -1213,7 +1217,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.17.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.18.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1305,6 +1309,9 @@ configurationFixtures.version=metadata.Version
 local typographySuite=assert(loadstring(sources["Tests/Typography.lua"],"@Tests/Typography.lua"))
 typographySuite({test=test,equal=equal,core=core,client=client,serialize=serialize,roundtrip=roundtrip,
     surfaces=surfaces,parchment=parchmentFixtures,configuration=configurationFixtures})
+local piecesSuite=assert(loadstring(sources["Tests/Pieces.lua"],"@Tests/Pieces.lua"))
+piecesSuite({test=test,equal=equal,core=core,client=client,serialize=serialize,roundtrip=roundtrip,
+    surfaces=surfaces,configuration=configurationFixtures})
 local cinematicSuite=assert(loadstring(sources["Tests/Cinematic.lua"],"@Tests/Cinematic.lua"))
 cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,parchment=parchmentFixtures,configuration=configurationFixtures,A=A})

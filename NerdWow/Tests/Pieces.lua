@@ -1,0 +1,330 @@
+-- Peças, perfis, código de layout, modo de edição e o livro no visual do mockup (Fase 3.0b).
+local t=...
+local test,equal=t.test,t.equal
+local function near(actual,expected,message)
+    assert(math.abs(actual-expected)<.001,(message or "valor").." "..tostring(actual).." ~= "..tostring(expected))
+end
+local W,H=1920,1080
+local function box() return {left=10,top=10,width=100,height=50} end
+
+test("registro de peças valida, entrega cópias e só reconhece pares mútuos",function()
+    local P=t.core().Pieces
+    equal(P.Register({id="x"}),nil)
+    equal(select(2,P.Register({id="quest",title="Outra",chapter="dialogue",anchor="TOPRIGHT",bounds=box})),"duplicate_piece")
+    equal(select(2,P.Register({id="solo",title="Só",chapter="general",anchor="MIDDLE",bounds=box})),"invalid_piece")
+    equal(select(2,P.Register({id="solo",title="Só",chapter="general",anchor="CENTER",bounds=box,pair="solo"})),"invalid_piece_pair")
+    equal(select(2,P.Register({id="solo",title="Só",chapter="general",anchor="CENTER",bounds=box,scale=3})),"invalid_piece")
+    assert(P.Register({id="solo",title="Só",chapter="general",anchor="CENTER",bounds=box,pair="quest"}))
+    equal(P.Partner("quest"),"merchant"); equal(P.Partner("merchant"),"quest"); equal(P.Partner("solo"),nil)
+    local spec=P.Get("quest"); spec.title="alterado"; equal(P.Get("quest").title,"Pergaminho de missão")
+    local ids={}; for _,item in ipairs(P.List()) do ids[#ids+1]=item.id end
+    equal(table.concat(ids,","),"conversation,quest,merchant,solo")
+    equal(P.Get("conversation").movable,false); equal(P.Get("quest").movable,true); equal(P.Get("quest").hideable,false)
+end)
+
+test("camada do perfil descarta valores fora do formato e preserva peças desconhecidas",function()
+    local P=t.core().Pieces
+    local clean=P.Clean({quest={x=5,y=0/0,scale=9,alpha=.5,shown="sim"},futura={x=-3},["1ruim"]={x=1},longe={x=500},merchant="texto"})
+    equal(clean.quest.x,5); equal(clean.quest.y,nil); equal(clean.quest.scale,nil); equal(clean.quest.alpha,.5); equal(clean.quest.shown,nil)
+    equal(clean.futura.x,-3); equal(clean["1ruim"],nil); equal(clean.longe,nil); equal(clean.merchant,nil)
+    equal(next(P.Clean("x")),nil)
+end)
+
+test("lugar da peça escala na âncora, cabe na área e aplica escala e opacidade gerais",function()
+    local n=t.core(); local P=n.Pieces
+    local paper=n.QuestPresentation.Paper(W,H); local area=n.QuestPresentation.PaperArea(W,H)
+    local placed=P.Place("quest",W,H,nil,{},{scale=100,alpha=100})
+    near(placed.left,paper.left); near(placed.top,paper.top); near(placed.width,paper.width); equal(placed.scale,1); equal(placed.alpha,1)
+    equal(placed.x,0); equal(placed.y,0)
+    -- Escala menor: a âncora (canto superior direito) fica parada.
+    local small=P.Place("quest",W,H,nil,{},{scale=80,alpha=60})
+    near(small.left+small.width,paper.left+paper.width); near(small.top,paper.top); near(small.scale,.8); near(small.alpha,.6)
+    -- Escala maior que a área: diminui até caber.
+    local big=P.Place("quest",W,H,nil,{quest={scale=2}},{scale=120})
+    assert(big.scale<2*1.2); assert(big.top>=area.top-.001 and big.top+big.height<=area.bottom+.001)
+    -- Deslocamento além da área: preso na borda e o x efetivo devolvido.
+    local far=P.Place("quest",W,H,nil,{quest={x=-100,y=100}},{})
+    near(far.left,area.left); near(far.top,area.top); assert(far.x>-100 and far.x<0); assert(far.y>0 and far.y<100)
+    -- Peça fixa ignora deslocamento e escala; a opacidade vale.
+    local bar=P.Place("conversation",W,H,nil,{conversation={x=30,scale=1.5,alpha=.5}},{scale=120,alpha=100})
+    equal(bar.left,0); equal(bar.scale,1); near(bar.alpha,.5)
+    equal(P.Place("quest",0,H,nil,{}),nil); equal(P.Place("ausente",W,H,nil,{}),nil)
+end)
+
+test("arrasto encaixa na grade, respeita a área, move o par e dois cliques restauram",function()
+    local n=t.core(); local P=n.Pieces; local unit=H/100
+    local layout,changed=P.Drag("quest",W,H,nil,{},{},0,0,-50,12,{snap=true,pair=true})
+    equal(layout.quest.x,-5); equal(layout.quest.y,1); equal(#changed,2); equal(changed[2],"merchant")
+    equal(layout.merchant.x,-5); equal(layout.merchant.y,1)
+    local free=P.Drag("quest",W,H,nil,{},{},0,0,-50,0,{snap=false,pair=false})
+    near(free.quest.x,-50/unit); equal(free.merchant,nil)
+    -- Arrasto muito além do limite grava o lugar efetivo, dentro da área.
+    local limit=P.Drag("quest",W,H,nil,{},{},0,0,-99999,99999,{snap=true})
+    local placed=P.Place("quest",W,H,nil,limit,{})
+    local area=n.QuestPresentation.PaperArea(W,H)
+    near(placed.left,area.left); near(placed.top,area.top); assert(math.abs(limit.quest.x)<=P.LIMIT)
+    equal(P.Drag("conversation",W,H,nil,{},{},0,0,10,10),nil)
+    -- O que não é posição (escala, opacidade) sobrevive ao arrasto e à restauração.
+    local kept=P.Drag("quest",W,H,nil,{quest={alpha=.5}},{},0,0,-50,0,{snap=true})
+    equal(kept.quest.alpha,.5)
+    local restored=P.Restore(kept,"quest",{pair=true}); equal(restored.quest.x,nil); equal(restored.quest.alpha,.5)
+    local both=P.Restore(layout,"merchant",{pair=true}); equal(next(both),nil)
+    local single=P.Restore(layout,"quest",{pair=false}); equal(single.quest,nil); equal(single.merchant.x,-5)
+end)
+
+local function profileScene()
+    local n=t.core(); local handle,root=n.Settings.Open(nil)
+    local manager=n.Profiles.Open(root,handle); local events={}
+    handle.Subscribe(function(keys) for _,key in ipairs(keys) do events[#events+1]=key end end)
+    return n,handle,root,manager,events
+end
+
+test("migração aditiva cria o Padrão a partir das configurações atuais e limpa perfis corrompidos",function()
+    local n=t.core()
+    local legacy={schemaVersion=1,minimapAngle=40,theme="horde",themeAuto=false,textSize=120,extension={keep=true},
+        profiles={["Bom"]={values={interfaceScale=90,theme="inexistente"},pieces={quest={x=3}}},["ruim|nome"]={values={}},["Outro"]="texto"},
+        profileByCharacter={["Player-1"]="Bom",["Player-2"]="Sumiu",[3]="Bom"}}
+    local handle,root=n.Settings.Open(legacy)
+    local manager=n.Profiles.Open(root,handle)
+    equal(root.minimapAngle,40); equal(root.extension.keep,true)
+    equal(root.profiles["Padrão"].values.theme,"horde"); equal(root.profiles["Padrão"].values.textSize,120)
+    equal(root.profiles["Bom"].values.interfaceScale,90); equal(root.profiles["Bom"].values.theme,nil); equal(root.profiles["Bom"].pieces.quest.x,3)
+    equal(root.profiles["ruim|nome"],nil); equal(root.profiles["Outro"],nil)
+    equal(root.profileByCharacter["Player-1"],"Bom"); equal(root.profileByCharacter["Player-2"],nil); equal(root.profileByCharacter[3],nil)
+    equal(table.concat(manager.List(),","),"Padrão,Bom")
+    -- Personagem ligado ao perfil "Bom": os valores dele entram de uma vez; o que falta vem do padrão.
+    assert(manager.Bind("Player-1","Thrall")); equal(manager.Active(),"Bom"); equal(handle.Read("interfaceScale"),90)
+    equal(handle.Read("theme"),"neutral"); equal(handle.Read("textSize"),100); equal(root.minimapAngle,40)
+    -- Reabrir a raiz salva não repara nada nem perde perfis.
+    local _,again,issues=n.Settings.Open(t.roundtrip(root)); equal(#issues,0); n.Profiles.Migrate(again)
+    equal(again.profiles["Bom"].pieces.quest.x,3)
+end)
+
+test("perfis criam copiam renomeiam apagam e restauram sem tocar o que não é de perfil",function()
+    local n,handle,root,m,events=profileScene()
+    root.minimapAngle=12; handle.Set("dialogEnabled",false)
+    assert(m.Bind("Player-7","Jaina")); equal(m.Active(),"Padrão"); equal(m.Character(),"Jaina")
+    handle.Set("theme","horde"); equal(root.profiles["Padrão"].values.theme,"horde")
+    m.SetPieces({quest={x=-5}}); equal(events[#events],"pieces")
+    assert(m.Create()); equal(m.Active(),"Perfil"); equal(handle.Read("theme"),"neutral"); equal(next(m.Pieces()),nil)
+    assert(m.Create()); equal(m.Active(),"Perfil 2")
+    assert(m.Use("Padrão")); equal(handle.Read("theme"),"horde"); equal(m.Pieces().quest.x,-5)
+    assert(m.Copy()); equal(m.Active(),"Padrão (cópia)"); equal(handle.Read("theme"),"horde"); equal(m.Pieces().quest.x,-5)
+    equal(select(2,m.Rename("Perfil")),"profile_exists"); equal(select(2,m.Rename("a:b")),"profile_name_invalid")
+    equal(select(2,m.Rename(string.rep("x",33))),"profile_name_invalid")
+    assert(m.Rename("  Raide  ")); equal(m.Active(),"Raide"); equal(root.profileByCharacter["Player-7"],"Raide")
+    handle.Set("interfaceScale",110); equal(root.profiles["Raide"].values.interfaceScale,110)
+    assert(m.Restore()); equal(handle.Read("interfaceScale"),100); equal(handle.Read("theme"),"neutral"); equal(next(m.Pieces()),nil)
+    assert(m.Delete()); equal(m.Active(),"Padrão"); equal(root.profiles["Raide"],nil); equal(root.profileByCharacter["Player-7"],"Padrão")
+    equal(select(2,m.Delete()),"profile_default"); equal(select(2,m.Rename("Outro")),"profile_default")
+    equal(select(2,m.Use("Inexistente")),"profile_unknown")
+    -- Nada fora dos campos de perfil mudou.
+    equal(root.minimapAngle,12); equal(root.dialogEnabled,false)
+    -- Perfil próprio do personagem e volta ao Padrão da conta.
+    assert(m.Own()); equal(m.Active(),"Jaina"); equal(m.IsOwn(),true); assert(m.Shared()); equal(m.IsOwn(),false)
+    -- Limite de perfis.
+    while #m.List()<n.Profiles.MAX do assert(m.Create()) end
+    equal(select(2,m.Create()),"profile_limit"); equal(select(2,m.Copy()),"profile_limit")
+end)
+
+test("perfis prontos aplicam só chaves existentes, mantêm o tema e o Curandeiro fica em breve",function()
+    local _,handle,_,m=profileScene()
+    handle.Set("themeAuto",false); handle.Set("theme","druid"); handle.Set("textSize",120); m.SetPieces({quest={x=4}})
+    assert(m.Preset("compact")); equal(handle.Read("interfaceScale"),90); equal(handle.Read("theme"),"druid")
+    equal(handle.Read("themeAuto"),false); equal(handle.Read("textSize"),100); equal(next(m.Pieces()),nil)
+    assert(m.Preset("clean")); equal(handle.Read("pieceAlpha"),60); equal(handle.Read("interfaceScale"),100)
+    equal(select(2,m.Preset("healer")),"profile_preset_soon"); equal(handle.Read("pieceAlpha"),60)
+    equal(select(2,m.Preset("ausente")),"profile_preset_unknown")
+    local available={}; for _,preset in ipairs(m.Presets()) do available[preset.id]=preset.available end
+    equal(available.default,true); equal(available.compact,true); equal(available.clean,true); equal(available.healer,false)
+end)
+
+test("código de layout faz ida e volta, valida versão soma e valores e nunca executa o texto",function()
+    local n,handle,root,m=profileScene()
+    handle.Set("interfaceScale",85); handle.Set("theme","hunter"); handle.Set("themeAuto",false); m.SetPieces({quest={x=-7.25,y=3},merchant={x=-7.25}})
+    local code=m.Export(); assert(code:match("^NW1:.+:%x%x%x%x$")); assert(#code<=n.Profiles.CODE_MAX)
+    local values,pieces=n.Profiles.Decode(code)
+    equal(values.interfaceScale,85); equal(values.theme,"hunter"); equal(values.themeAuto,false); equal(pieces.quest.x,-7.25); equal(pieces.quest.y,3)
+    -- Outro personagem importa: aplica tudo de uma vez.
+    assert(m.Create()); equal(handle.Read("theme"),"neutral")
+    assert(m.Import("  "..code.."\n")); equal(handle.Read("interfaceScale"),85); equal(handle.Read("theme"),"hunter"); equal(m.Pieces().quest.x,-7.25)
+    -- Códigos ruins: nada muda.
+    local before=t.serialize(root)
+    local body=code:match("^NW1:(.*):%x%x%x%x$")
+    local function sum(text) local s=0; for i=1,#text do s=(s*31+text:byte(i))%65536 end; return string.format("%04x",s) end
+    for _,case in ipairs({{"","code_empty"},{"   ","code_empty"},{"olá","code_invalid"},{"NW1:sem soma","code_invalid"},
+        {"NW9:"..body..":"..sum(body),"code_version"},{"NW1:"..body:sub(1,-3)..":"..sum(body),"code_damaged"},
+        {"NW1:interfaceScale=999:"..sum("interfaceScale=999"),"code_invalid"},
+        {"NW1:theme=os.exit:"..sum("theme=os.exit"),"code_invalid"},
+        {"NW1:@quest=500,0:"..sum("@quest=500,0"),"code_invalid"},
+        {"NW1:"..string.rep("a",5000)..":0000","code_invalid"}}) do
+        local ok,code2=m.Import(case[1]); equal(ok,nil); equal(code2,case[2]); equal(t.serialize(root),before)
+    end
+    equal(select(2,n.Profiles.Decode(nil)),"code_invalid")
+    -- Campo desconhecido (de uma versão mais nova) é ignorado sem falhar.
+    local future="campoFuturo=1;interfaceScale=95"
+    assert(m.Import("NW1:"..future..":"..sum(future))); equal(handle.Read("interfaceScale"),95); equal(root.campoFuturo,nil)
+end)
+
+-- Modo de edição sobre o renderer de teste (frames comuns; nenhum protegido).
+local function editScene(size)
+    local s=t.configuration.scene(); size=size or {W,H}; s.r.parent:SetSize(size[1],size[2])
+    return s,s.n.EditMode
+end
+local function inside(frame,width,height)
+    local x,y=frame.points[1][4],-frame.points[1][5]
+    return x>=-.001 and y>=-.001 and x+frame.width<=width+.001 and y+frame.height<=height+.001
+end
+
+test("modo de edição abre fora de combate, fecha o livro e mostra contornos nomeados dentro da tela",function()
+    for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440},{1280,720}}) do
+        local s,E=editScene(size)
+        s.combat=true; equal(E.Open(),false); equal(s.messages[#s.messages],s.n.Text.editCombat); equal(E.IsOpen(),false)
+        s.combat=false; s.open(); assert(E.Open()); equal(s.n.ConfigurationUI.IsOpen(),false); equal(E.IsOpen(),true)
+        equal(s.messages[#s.messages],s.n.Text.editOpened)
+        local surface=E.Surface(); equal(surface.root.strata,"FULLSCREEN_DIALOG"); equal(surface.root.mouse,false)
+        assert(surface.ghosts.quest and surface.ghosts.merchant); equal(surface.ghosts.conversation,nil)
+        for id,ghost in pairs(surface.ghosts) do assert(inside(ghost,size[1],size[2]),"contorno fora da tela: "..id) end
+        assert(s.region("Pergaminho de missão")); assert(s.region("Comércio")); assert(s.button("Concluir"))
+        assert(inside(surface.toolbar,size[1],size[2]) or surface.toolbar.points[1][1]=="TOP")
+        local done=s.button("Concluir"); done.scripts.OnClick(done); equal(E.IsOpen(),false); equal(#s.records,0)
+    end
+end)
+
+test("arrasto do modo de edição respeita limites, encaixe e par e dois cliques devolvem ao lugar",function()
+    local s,E=editScene(); assert(E.Open())
+    local quest=E.Surface().ghosts.quest; local area=s.n.QuestPresentation.PaperArea(W,H)
+    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-99999,99999)
+    near(quest.points[1][4],area.left,"limite esquerdo"); near(-quest.points[1][5],area.top,"limite superior")
+    equal(next(s.profiles.Pieces()),nil) -- nada gravado durante o arrasto
+    quest.scripts.OnMouseUp(quest)
+    local saved=s.profiles.Pieces(); assert(saved.quest.x<0 and saved.quest.y>0); assert(saved.merchant)
+    quest.scripts.OnDoubleClick(quest); equal(next(s.profiles.Pieces()),nil)
+    -- Encaixe de 1 unidade e o par desligado.
+    s.settings.Set("pairMove",false)
+    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0); quest.scripts.OnMouseUp(quest)
+    equal(s.profiles.Pieces().quest.x,-5); equal(s.profiles.Pieces().merchant,nil)
+    s.settings.Set("gridSnap",false)
+    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0); quest.scripts.OnMouseUp(quest)
+    near(s.profiles.Pieces().quest.x,-5-50/(H/100))
+    local grid=s.button(s.n.Text.editGridOff); assert(grid); grid.scripts.OnClick(grid); equal(s.root.gridSnap,true)
+    E.Close(); equal(#s.records,0)
+end)
+
+test("combate fecha o modo de edição salvando o arrasto e Esc sai sem engolir outras teclas",function()
+    local s,E=editScene(); assert(E.Open())
+    local quest=E.Surface().ghosts.quest
+    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0)
+    s.combat=true; E.Handle("PLAYER_REGEN_DISABLED")
+    equal(E.IsOpen(),false); equal(s.messages[#s.messages],s.n.Text.editCombatLeft); equal(s.profiles.Pieces().quest.x,-5)
+    equal(E.Surface().root.shown,false)
+    -- Em combate, nada abre; fim de combate não reabre.
+    equal(E.Open(),false); E.Handle("PLAYER_REGEN_ENABLED"); equal(E.IsOpen(),false)
+    s.combat=false; assert(E.Open()); local root=E.Surface().root
+    root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true); equal(E.IsOpen(),true)
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(root.propagate,false); equal(E.IsOpen(),false)
+    assert(E.Open()); E.Handle("PLAYER_LEAVING_WORLD"); equal(E.IsOpen(),false); equal(#s.records,0)
+end)
+
+test("livro abre o modo de edição pelo rodapé e Voltar posições limpa só as peças do perfil",function()
+    local s,E=editScene(); s.profiles.SetPieces({quest={x=-5}}); s.settings.Set("theme","horde"); s.open()
+    local edit=s.button("Modo de edição"); edit.scripts.OnClick(edit); equal(E.IsOpen(),true); equal(s.n.ConfigurationUI.IsOpen(),false)
+    E.Close(); s.open(); s.select("Voltar posições"); equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"horde")
+    s.profiles.SetPieces({quest={x=-5}}); s.select("Restaurar padrões"); s.select("Restaurar")
+    equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"neutral")
+    s.select("Abrir"); equal(E.IsOpen(),true); E.Close(); equal(#s.records,0)
+end)
+
+test("capítulo Perfis troca cria apaga e leva o layout por código com mensagens claras",function()
+    local s=t.configuration.scene(); assert(s.profiles.Bind("Player-9","Thrall")); s.open(); s.select("Perfis")
+    assert(s.region("PERFIL EM USO") or s.region("Perfil em uso")); assert(s.region("Compacto")); assert(s.region("Curandeiro em grupo"))
+    local delete=s.control("delete","Button"); equal(delete.enabled,false)
+    -- Exportar seleciona o código para Ctrl+C.
+    s.select("Copiar meu layout"); local code=s.control("code","EditBox"); assert(code.text:find("^NW1:")); equal(code.highlighted,true)
+    assert(s.region(s.n.Text.profileExported)); code:ClearFocus()
+    -- Código inválido: mensagem clara e nada muda.
+    code:SetText("não é código"); code.scripts.OnTextChanged(code,true); s.select("Usar o código")
+    assert(s.region(s.n.Text.profileErrors.code_invalid)); equal(s.root.interfaceScale,100)
+    -- Código de outra pessoa.
+    local other=s.n.Profiles.Encode({interfaceScale=90,theme="horde",themeAuto=false},{quest={x=-5,y=2}})
+    code=s.control("code","EditBox"); code:SetText(other); code.scripts.OnTextChanged(code,true); s.select("Usar o código")
+    equal(s.root.interfaceScale,90); equal(s.root.theme,"horde"); equal(s.profiles.Pieces().quest.x,-5)
+    -- Perfil pronto em cartão; o em breve não executa.
+    s.select("Tela limpa"); equal(s.root.pieceAlpha,60)
+    local healer=s.control("preset_healer","Button"); equal(healer.enabled,false); healer.scripts.OnClick(healer)
+    -- Criar, renomear com Enter, apagar com confirmação.
+    s.select("Criar"); equal(s.profiles.Active(),"Perfil"); assert(s.region(string.format(s.n.Text.profileApplied,"Perfil")))
+    local name=s.control("name","EditBox"); equal(name.enabled,true); name:SetFocus(); name:SetText("Raide")
+    name.scripts.OnTextChanged(name,true); equal(s.profiles.Active(),"Perfil") -- só grava no Enter
+    name.scripts.OnEnterPressed(name); equal(s.profiles.Active(),"Raide")
+    s.select("Apagar"); assert(s.region("Apagar o perfil?")); s.select("Cancelar"); equal(s.profiles.Active(),"Raide")
+    s.select("Apagar"); s.select("Apagar"); equal(s.profiles.Active(),"Padrão"); equal(s.root.profiles["Raide"],nil)
+    -- Perfil próprio por seleção segmentada.
+    s.select("Perfil próprio"); equal(s.profiles.Active(),"Thrall"); equal(s.profiles.IsOwn(),true)
+    s.select("Padrão da conta"); equal(s.profiles.Active(),"Padrão")
+    equal(#s.records,0); s.n.ConfigurationUI.Close()
+end)
+
+test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e Esc fecha",function()
+    local s=t.configuration.scene(); local root=s.open()
+    root.scripts.OnKeyDown(root,"TAB"); equal(root.propagate,false)
+    local scale=s.control("interfaceScale","Slider"); equal(scale.feedback.focus,true)
+    root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.interfaceScale,105)
+    root.scripts.OnKeyDown(root,"LEFT"); root.scripts.OnKeyDown(root,"LEFT"); equal(s.root.interfaceScale,95)
+    root.scripts.OnKeyDown(root,"TAB"); root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.textSize,105)
+    -- Interruptor: Enter alterna; setas escolhem desligado/ligado.
+    local switch
+    for _=1,10 do
+        root.scripts.OnKeyDown(root,"TAB")
+        local auto=s.control("themeAuto","Button"); if auto and auto.feedback.focus then switch=auto; break end
+    end
+    assert(switch); root.scripts.OnKeyDown(root,"ENTER"); equal(s.root.themeAuto,false)
+    root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.themeAuto,true)
+    -- Seleção segmentada: setas trocam a escolha.
+    root.scripts.OnKeyDown(root,"TAB"); root.scripts.OnKeyDown(root,"RIGHT")
+    assert(s.root.theme~="neutral" or s.root.themeAuto==false)
+    -- Tecla alheia continua no jogo; Esc fecha.
+    root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true)
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.n.ConfigurationUI.IsOpen(),false); equal(#s.records,0)
+end)
+
+-- Geometria do livro: seis temas × 80, 100 e 140% em três telas; nada sai do papel, nada é cortado.
+test("livro do mockup acomoda capítulos rodapé e carimbo nos seis temas em 80 100 e 140",function()
+    local visible=t.configuration.visible
+    local count=0
+    for _,theme in ipairs({"alliance","horde","quelthalas","neutral","druid","hunter"}) do
+        for _,percent in ipairs({80,100,140}) do
+            for _,size in ipairs({{1920,1080},{3440,1440},{1280,720}}) do
+                local s=t.configuration.scene(); s.r.parent:SetSize(size[1],size[2])
+                s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.settings.Set("textSize",percent)
+                s.open()
+                for _,chapter in ipairs({"Geral","Bolsa","Diálogo","Perfis","Sobre"}) do
+                    s.select(chapter); equal(s.n.ConfigurationUI.IsOpen(),true)
+                    for _,region in ipairs(s.r.regions) do
+                        if region.kind=="FontString" and region.text and region.text~="" and visible(region) and region.wrap~=false then
+                            assert(region:GetHeight()+.01>=region:GetStringHeight(),"texto cortado: "..region.text.." "..theme.." "..percent)
+                        end
+                    end
+                    for _,frame in ipairs(s.r.frames) do
+                        if frame.parent and frame.parent.spec and visible(frame) and frame.points[1] and frame.points[1][2]==frame.parent then
+                            assert(frame.points[1][4]+frame.width<=frame.parent.width+.01,"controle passa da linha: "..tostring(frame.parent.spec.id))
+                        end
+                    end
+                    local back=assert(s.button("Voltar ao jogo")); local reset=assert(s.button("Restaurar padrões")); local edit=assert(s.button("Modo de edição"))
+                    assert(edit.points[1][4]+edit.width<=reset.points[1][4]+.01); assert(reset.points[1][4]+reset.width<=back.points[1][4]+.01)
+                    assert(back.points[1][4]+back.width<=back.parent.width+.01,"rodapé passa do papel "..theme.." "..percent)
+                    assert(-back.points[1][5]+back.height<=back.parent.height+.01)
+                end
+                equal(#s.records,0); s.n.ConfigurationUI.Close(); count=count+1
+            end
+        end
+    end
+    equal(count,54)
+end)
+
+test("comando editar abre o modo de edição pelo cliente e ajuda cita o comando",function()
+    -- O cliente falso tem frames mínimos: aqui vale o roteamento; a abertura real é coberta na cena do livro.
+    local c=t.client(); local opens=0; c.namespace.EditMode.Open=function() opens=opens+1; return true end
+    c.start(); c.command("editar"); c.command(" EDITAR "); equal(opens,2)
+    c.command("ajuda"); assert(c.messages[#c.messages]:find("/nerdwow editar",1,true))
+end)

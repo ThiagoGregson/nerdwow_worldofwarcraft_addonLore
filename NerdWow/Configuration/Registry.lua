@@ -27,7 +27,8 @@ function Registry.New(schema)
     function r.RegisterChapter(spec)
         if type(spec)~="table" or not identifier(spec.id) or type(spec.title)~="string" or spec.title==""
             or type(spec.description)~="string" or type(spec.order)~="number" or spec.order~=spec.order
-            or math.abs(spec.order)==math.huge or spec.soon~=nil and type(spec.soon)~="boolean" then return nil,"invalid_chapter" end
+            or math.abs(spec.order)==math.huge or spec.soon~=nil and type(spec.soon)~="boolean"
+            or spec.part~=nil and (type(spec.part)~="string" or spec.part=="") then return nil,"invalid_chapter" end
         if chapters[spec.id] then return nil,"duplicate_chapter" end
         chapters[spec.id]=copy(spec); options[spec.id]={}; return true
     end
@@ -40,9 +41,19 @@ function Registry.New(schema)
             or spec.protected~=nil and type(spec.protected)~="boolean"
             or spec.visibleWhen~=nil and not identifier(spec.visibleWhen)
             or spec.turnsOff~=nil and not identifier(spec.turnsOff) then return nil,"invalid_option" end
+        -- Grupo da página (título com filete), dados de serviço (writeKey/choicesKey/availableKey),
+        -- cartão (style="card"), texto de várias linhas, gravação só ao confirmar e confirmação antes da ação.
+        if spec.group~=nil and (type(spec.group)~="string" or spec.group=="")
+            or spec.writeKey~=nil and not identifier(spec.writeKey) or spec.choicesKey~=nil and not identifier(spec.choicesKey)
+            or spec.availableKey~=nil and not identifier(spec.availableKey) or spec.confirm~=nil and not identifier(spec.confirm)
+            or spec.style~=nil and spec.style~="card" or spec.multiline~=nil and type(spec.multiline)~="boolean"
+            or spec.commit~=nil and type(spec.commit)~="boolean" then return nil,"invalid_option" end
+        if spec.writeKey and spec.kind~="select" and spec.kind~="text" or spec.choicesKey and spec.kind~="select"
+            or spec.style and spec.kind~="action" or spec.multiline and spec.kind~="text" then return nil,"option_binding_conflict" end
         if options[chapter][spec.id] then return nil,"duplicate_option" end
         local soon=spec.soon or chapters[chapter].soon
-        if not soon and not spec.field and kinds[spec.kind]~=true and not spec.readOnly then return nil,"option_binding_missing" end
+        if not soon and not spec.field and not spec.writeKey and kinds[spec.kind]~=true and not spec.readOnly then return nil,"option_binding_missing" end
+        if spec.kind=="select" and not spec.field and not soon and not spec.choicesKey then return nil,"option_field_limits" end
         if spec.field then
             local field=schema.Describe(spec.field)
             if not field then return nil,"unknown_field" end
@@ -53,7 +64,7 @@ function Registry.New(schema)
         if spec.kind=="action" and not identifier(spec.action) then return nil,"option_action_missing" end
         if spec.kind=="action" and not soon and not actions[spec.action] then return nil,"unknown_action" end
         if spec.valueKey and not identifier(spec.valueKey) then return nil,"invalid_value_key" end
-        if spec.field and (spec.action or spec.valueKey) then return nil,"option_binding_conflict" end
+        if spec.field and (spec.action or spec.valueKey or spec.writeKey) then return nil,"option_binding_conflict" end
         if spec.kind~="action" and spec.action then return nil,"option_binding_conflict" end
         if spec.inverted and spec.kind~="switch" then return nil,"option_field_type" end
         -- turnsOff: chave booleana que a escolha desliga (ex.: escolher um tema desliga o automático).

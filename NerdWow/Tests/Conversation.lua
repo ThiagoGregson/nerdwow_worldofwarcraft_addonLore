@@ -480,6 +480,10 @@ local function renderer(n,asynchronous)
             assert(self.parent==value.parent,"superfície de teste exige o mesmo pai para máscara")
             self.mask=value
         end
+        function f:RemoveMaskTexture(value)
+            assert(kind=="Texture" and value.kind=="Mask","máscara exige MaskTexture")
+            if self.mask==value then self.mask=nil end
+        end
         function f:SetFont(path,size,flags)
             assert((kind=="FontString" or kind=="EditBox") and type(path)=="string" and path~="")
             assert(type(size)=="number" and size>0 and size<math.huge)

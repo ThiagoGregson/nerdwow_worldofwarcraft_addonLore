@@ -8,6 +8,8 @@ local function scene(asynchronous)
     local n=t.core(); local r=t.surfaces.renderer(n,asynchronous)
     local s={n=n,r=r,messages={},records={},sync=0,version="test-toc",map=84,faction="Alliance",nativeCategories=0}
     local settings,root=n.Settings.Open(nil); s.settings,s.root=settings,root
+    -- 0.18.0: perfis sobre a mesma raiz e o modo de edição, como no Bootstrap.
+    s.profiles=n.Profiles.Open(root,settings)
     n.Wow={Version=function() return s.version end,Print=function(message) s.messages[#s.messages+1]=message end,
         FormatTime=function(timestamp) return "2026-11-20 18:25:43 UTC" end,RequestSync=function() s.sync=s.sync+1 end}
     r.env.InCombatLockdown=function() return s.combat==true end
@@ -19,14 +21,17 @@ local function scene(asynchronous)
         equal(name,"NerdWow"); s.canvas=canvas; return {id="native-nerdwow"}
     end,RegisterAddOnCategory=function(category) equal(category.id,"native-nerdwow"); s.nativeCategories=s.nativeCategories+1 end}
     r.env.C_Texture={GetAtlasInfo=function() return {} end}
+    s.cursor={0,0}; r.env.GetCursorPosition=function() return s.cursor[1],s.cursor[2] end
     t.loadModule("Integration/Dialogue.lua",n,r.env)
     t.loadModule("Integration/ConfigurationView.lua",n,r.env)
     t.loadModule("Integration/Configuration.lua",n,r.env)
+    t.loadModule("Integration/EditMode.lua",n,r.env)
     n.ConversationPlatform={Defer=function(callback,delay) if asynchronous then r.after(delay or 0,callback) end; return true end}
     n.DiagnosticAPI.Bind(function(entry) s.records[#s.records+1]=entry end)
     s.info={['journal.total']=1284,['journal.pending']=37,['journal.last']="18:25:43 UTC",['journal.limit']="5000"}
     s.diagnostics={}
-    n.ConfigurationUI.Initialize({Settings=settings,ReadInfo=function(key) return s.info[key] end,
+    n.EditMode.Initialize({Settings=settings,Profiles=s.profiles})
+    n.ConfigurationUI.Initialize({Settings=settings,Profiles=s.profiles,ReadInfo=function(key) return s.info[key] end,
         Diagnostics=function() return s.diagnostics end})
     settings.Subscribe(function() n.ConfigurationUI.Refresh() end)
     function s.region(text)
@@ -116,13 +121,16 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém oito capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém nove capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
-    equal(#chapters,8); equal(chapters[1].id,"general"); equal(chapters[8].id,"about")
+    -- 0.18.0: capítulo Perfis (parte "O livro"); a bolsa segue logo depois do Geral.
+    equal(#chapters,9); equal(chapters[1].id,"general"); equal(chapters[2].id,"bag"); equal(chapters[9].id,"about")
+    local profiles; for _,spec in ipairs(chapters) do if spec.id=="profiles" then profiles=spec end end
+    assert(profiles); equal(profiles.part,"O livro"); equal(chapters[1].part,"A interface")
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
-    local fields=r.Fields(); equal(#fields,20)
+    local fields=r.Fields(); equal(#fields,24)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -202,7 +210,10 @@ test("atalhos numéricos desligados preservam espaço Esc clique e dicas de aç�
 end)
 test("renderer abre livro fiel com dois papéis índice romanos rodapé e oito capítulos navegáveis",function()
     local s=scene(); local root=s.open(); equal(root.keyboard,true)
-    assert(s.region("NerdWow")); assert(s.region("Configurações")); assert(s.region("Capítulo I")); assert(s.region("Configurações salvas automaticamente."))
+    assert(s.region("NerdWow")); assert(s.region("Configurações · livro do aventureiro")); assert(s.region("Capítulo I"))
+    -- Rodapé do mockup e partes do índice em maiúsculas.
+    assert(s.button("Modo de edição")); assert(s.button("Restaurar padrões")); assert(s.button("Voltar ao jogo"))
+    assert(s.region("A INTERFACE")); assert(s.region("A HISTÓRIA")); assert(s.region("O LIVRO")); assert(s.region("Configurações salvas automaticamente."))
     for _,id in ipairs({"Diálogo","Câmera e interface","Personagem","Bolsa","Diário","Avançado","Sobre","Geral"}) do s.select(id); assert(s.n.ConfigurationUI.IsOpen()) end
     root.scripts.OnKeyDown(root,"DOWN"); assert(s.region("Capítulo II")); equal(root.propagate,false)
     root.scripts.OnKeyDown(root,"UP"); assert(s.region("Capítulo I"))
@@ -214,7 +225,8 @@ test("controles do livro alteram os campos genéricos e seleção de tema atuali
     s.select("Diálogo"); local speed=s.control("speed","Slider"); speed.scripts.OnValueChanged(speed,95)
     equal(s.root.speechSpeed,95); equal(speed.output.text,"95"); equal(speed.mouse,true)
     local keys=s.control("numbers","Button"); keys.scripts.OnClick(keys); equal(s.root.numberHotkeys,false)
-    s.select("Geral"); local select=s.control("theme","Button"); select.scripts.OnClick(select)
+    -- Seis temas: seleção segmentada quando cabe, lista suspensa como reserva.
+    s.select("Geral"); local select=s.control("theme","Button"); if select then select.scripts.OnClick(select) end
     local horde=s.button("Horda"); equal(s.root.themeAuto,true); horde.scripts.OnClick(horde); equal(s.root.theme,"horde"); equal(s.root.themeAuto,false)
     equal(#s.records,0)
 end)
@@ -252,7 +264,7 @@ test("livro funciona em três proporções quatro escalas com texto extenso e ro
     for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440}}) do for _,scale in ipairs({.64,.8,1,1.25}) do
         local s=scene(); s.r.parent:SetSize(size[1]/scale,size[2]/scale)
         s.diagnostics={{lastTimestamp=1,code="interface_error",count=1,version="0.7.2",message=string.rep("Uma mensagem extensa para ler com calma. ",100),context={}}}
-        s.open(); s.select("Avançado"); local close=assert(s.button("Fechar")); local pos=close.points[1][4]
+        s.open(); s.select("Avançado"); local close=assert(s.button("Voltar ao jogo")); local pos=close.points[1][4]
         s.select("Ver registros"); local scroll
         for _,frame in ipairs(s.r.frames) do if frame.kind=="ScrollFrame" and frame:GetVerticalScrollRange()>0 then scroll=frame end end
         assert(scroll); scroll.scripts.OnMouseWheel(scroll,-50); assert(scroll:GetVerticalScroll()>0)
@@ -375,7 +387,7 @@ test("seleção numérica e informação estática podem ser acrescentadas por d
     assert(n.ConfigurationCatalog.RegisterOption("general",{id="interval",order=4,kind="select",title="Intervalo",field="interval"}))
     assert(n.ConfigurationCatalog.RegisterOption("general",{id="static",order=5,kind="info",title="Informação",value="Uma informação do módulo."}))
     assert(n.ConfigurationCatalog.RegisterOption("general",{id="readOnly",order=6,kind="info",title="Campo somente leitura",field="minimapHidden"}))
-    s.open(); assert(s.region("Uma informação do módulo.")); local select=s.control("interval","Button"); select.scripts.OnClick(select)
+    s.open(); assert(s.region("Uma informação do módulo.")); assert(not s.control("interval","Button")) -- duas escolhas: seleção segmentada
     s.select("Duas vezes"); equal(s.root.interval,2); assert(s.region("false"))
 end)
 
@@ -465,12 +477,13 @@ test("hover de índice linhas botões e interruptores tem contraste nos seis tem
         toggle.scripts.OnEnter(toggle); equal(toggle.feedback.fill.fill[4],.24)
         equal(row.feedback.fill.fill[4],.24); equal(t.serialize(row.title.textColor),textColor)
         toggle.scripts.OnLeave(toggle); equal(row.feedback.fill.fill[4],0)
-        local close=s.button("Fechar"); close.scripts.OnEnter(close)
+        local close=s.button("Voltar ao jogo"); close.scripts.OnEnter(close)
         equal(close.alpha,1); equal(close.feedback.fill.fill[4],.24)
         assert(close.label.textColor[1]>.9); close.scripts.OnLeave(close)
-        local root=s.frame(); root.scripts.OnKeyDown(root,"DOWN")
-        equal(nextChapter.feedback.focus,true); equal(nextChapter.feedback.fill.fill[4],.32)
-        local slider=s.control("speed","Slider"); slider.scripts.OnMouseDown(slider)
+        -- 0.18.0: a Bolsa é o segundo capítulo (parte "A interface").
+        local root=s.frame(); root.scripts.OnKeyDown(root,"DOWN"); local bag=s.button("Bolsa")
+        equal(bag.feedback.focus,true); equal(bag.feedback.fill.fill[4],.32)
+        s.select("Diálogo"); local slider=s.control("speed","Slider"); slider.scripts.OnMouseDown(slider)
         equal(slider.feedback.focus,true); equal(slider.parent.feedback.fill.fill[4],.24)
         slider.scripts.OnMouseUp(slider); equal(slider.feedback.focus,false)
         s.select("Sobre"); local edit=s.control("github","EditBox"); edit:SetFocus()
@@ -481,9 +494,10 @@ test("hover de índice linhas botões e interruptores tem contraste nos seis tem
 end)
 
 test("hover não habilita em breve e seleção sublinhada conserva destaque",function()
-    local s=scene(); s.open(); local select=s.control("theme","Button")
+    -- Tema: seleção segmentada (Frame) quando cabe; lista suspensa (Button) como reserva.
+    local s=scene(); s.open(); local select=s.control("theme","Button") or assert(s.control("theme","Frame"))
     select.scripts.OnEnter(select); equal(select.feedback.fill.fill[4],.24)
-    select.scripts.OnClick(select); local choice=s.button("Neutro"); choice.scripts.OnEnter(choice)
+    if select.kind=="Button" then select.scripts.OnClick(select) end; local choice=s.button("Neutro"); choice.scripts.OnEnter(choice)
     equal(choice.feedback.fill.fill[4],.24); choice.scripts.OnClick(choice); equal(s.root.theme,"neutral")
     s.select("Personagem")
     for _,frame in ipairs(s.r.frames) do

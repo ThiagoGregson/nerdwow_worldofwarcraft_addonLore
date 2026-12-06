@@ -52,6 +52,16 @@ function Conversation.Configure(view,preferences)
     view.speechSpeed=preferences.speechSpeed or Conversation.DEFAULT_SPEED
     view.numberHotkeys=preferences.numberHotkeys~=false
     view.textSize=preferences.textSize or 100
+    -- Peças (Interface/Pieces.lua): camada de posições do perfil e os ajustes gerais do capítulo Geral.
+    view.pieces={layout=preferences.pieces or {},general={scale=preferences.interfaceScale or 100,alpha=preferences.pieceAlpha or 100}}
+end
+-- Peça "conversa": as faixas de cinema. Fixa (não anda nem muda de escala); a opacidade das peças
+-- vale para o fundo das faixas, nunca para o texto.
+addon.Pieces.Register({id="conversation",title="Conversa",chapter="dialogue",anchor="BOTTOM",movable=false,scalable=false,
+    bounds=function(width,height) return {left=0,top=height*(1-Conversation.MINIMUM_BAR),width=width,height=height*Conversation.MINIMUM_BAR} end})
+function Conversation.BarAlpha(view)
+    local placed=view and view.pieces and addon.Pieces.Resolve("conversation",view.pieces.layout,view.pieces.general)
+    return placed and placed.alpha or 1
 end
 Conversation.LINE_SAMPLE="A história de Azeroth vive nas palavras de quem protege os antigos lares"
 function Conversation.Layout(width,height,lineWidth,typography)

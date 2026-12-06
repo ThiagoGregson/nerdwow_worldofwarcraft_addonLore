@@ -3,6 +3,7 @@ local Wow, Text = addon.Wow, addon.Text
 local journal, blockedCode, currentCharacterKey
 local diagnostics, diagnosticCode, currentGameEvent
 local settings, minimap
+local profiles, profileBound
 local selfTest, selfTestCode
 local pendingEvents = 0
 local inWorld = false
@@ -206,7 +207,12 @@ cinema = addon.ConversationController.New({ GetModel = function()
         return addon.Conversation.Build(model)
     end,
     IsEnabled = function() return interfaceInWorld and settings and settings.Get().dialogEnabled end,
-    GetPreferences=function() return settings and settings.Get() or {} end,
+    -- Preferências da conversa com a camada de peças do perfil em uso (lugar, escala e opacidade).
+    GetPreferences=function()
+        local preferences=settings and settings.Get() or {}
+        preferences.pieces=profiles and profiles.Pieces() or {}
+        return preferences
+    end,
     Platform = addon.ConversationPlatform, View = addon.ConversationView,
     Effects={Enter=function(model) if effects then effects.Enter(model) end end,
         Leave=function(immediate) if effects then effects.Leave(immediate) end end,
@@ -237,6 +243,7 @@ Wow.RegisterCommand(function(message)
         return
     end
     if argument=="config" then addon.ConfigurationUI.Open(); return end
+    if argument=="editar" then addon.EditMode.Open(); return end
     if argument == "fontes" then
         if not initialized then Wow.Print(Text.fontsNotReady); return end
         local ok,fault=addon.DiagnosticAPI.Try(addon.FontAPI.Test,Wow.Print)
@@ -258,7 +265,7 @@ Wow.RegisterCommand(function(message)
             return
         end
         if not interfaceInWorld then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
-        local started,code=addon.SelfTestAPI.Start({Settings=settings,Store=selfTest,
+        local started,code=addon.SelfTestAPI.Start({Settings=settings,Store=selfTest,Profiles=profiles,
             MinimapSurface=function() return minimap and minimap.Surface() end,
             Effects={Enter=function(model) if effects then effects.Enter(model) end end,
                 ShieldParts=function() return effects and effects.ShieldParts() or {} end,
@@ -335,6 +342,20 @@ Wow.RegisterCommand(function(message)
     Wow.Print(Text.help)
 end)
 
+-- Perfil do personagem: na primeira entrada no mundo, o personagem usa o perfil dele ou o Padrão da conta.
+local function bindProfile()
+    if not profiles or profileBound then return end
+    local payload=Wow.ReadCharacter()
+    if type(payload)~="table" or type(payload.guid)~="string" or type(payload.name)~="string" then return end
+    local label=payload.name
+    if type(payload.realm)=="string" and payload.realm~="" and #(label.." · "..payload.realm)<=addon.Profiles.NAME_MAX then
+        label=label.." · "..payload.realm
+    end
+    local ok,fault=addon.DiagnosticAPI.Try(profiles.Bind,payload.guid,label)
+    if ok then profileBound=true
+    else addon.DiagnosticAPI.Record("interface","profile_bind_failed",fault,{stage="profile_bind"}) end
+end
+
 -- Registro de taint: restaura o valor guardado pelo autoteste na sessão seguinte e aplica a opção do livro.
 local function taintLogSession()
     if not selfTest or not settings then return end
@@ -370,6 +391,11 @@ Wow.Listen(function(event, loadedName, experience, money)
         local settingsRoot, repaired
         settings, settingsRoot, repaired = addon.Settings.Open(addon.database.ReadSettings())
         addon.database.BindSettings(settingsRoot)
+        -- Perfis de interface: migração aditiva das configurações atuais para o perfil Padrão.
+        local profilesOK,opened=addon.DiagnosticAPI.Try(addon.Profiles.Open,settingsRoot,settings)
+        if profilesOK then profiles=opened
+        else addon.DiagnosticAPI.Record("interface","profiles_open_failed",opened,{stage="profiles_open"}) end
+        addon.EditMode.Initialize({Settings=settings,Profiles=profiles})
         effects=addon.CinematicIntegration.New({Preferences=settings.Get})
         effects.Recover()
         local artOK,artFault=addon.DiagnosticAPI.Try(addon.ThemeArt.Verify)
@@ -394,7 +420,7 @@ Wow.Listen(function(event, loadedName, experience, money)
         minimap = addon.MinimapUI.Create({ GetSettings = settings.Get,
             SetAngle=function(angle) return settings.Set("minimapAngle",angle) end,
             GetTooltip = tooltip, OnClick = Wow.RequestSync, OnRightClick=addon.ConfigurationUI.Open })
-        addon.BagWindow.Initialize(settings)
+        addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end
@@ -404,15 +430,17 @@ Wow.Listen(function(event, loadedName, experience, money)
                 if changed.dialogEnabled or changed.merchantEnabled or merchantOpen and changed.bagEnabled then
                     cinema.Toggle()
                 else
-                    if changed.theme or changed.themeAuto or changed.speechSpeed or changed.numberHotkeys or changed.textSize then cinema.Configure() end
+                    if changed.theme or changed.themeAuto or changed.speechSpeed or changed.numberHotkeys or changed.textSize
+                        or changed.interfaceScale or changed.pieceAlpha or changed.pieces or changed.profile then cinema.Configure() end
                     if merchantOpen and (changed.bagGrid or changed.bagMode or changed.bagSlotSize or changed.bagColumns
                         or changed.bagItemLevel or changed.bagNewItems or changed.bagJunkMark) then cinema.Update() end
                 end
                 addon.ConfigurationUI.Refresh()
+                addon.EditMode.Refresh()
             end)
             if not ok then addon.DiagnosticAPI.Record("interface","configuration_apply_failed",fault,{stage="configuration_apply"}) end
         end)
-        addon.ConfigurationUI.Initialize({Settings=settings,
+        addon.ConfigurationUI.Initialize({Settings=settings,Profiles=profiles,
             Diagnostics=function() if diagnostics then return diagnostics.Recent(5) end; return nil,diagnosticCode or "not_initialized" end,
             ReadInfo=function(key)
                 if key=="journal.limit" then return tostring(addon.Schema.MAX_EVENTS) end
@@ -432,6 +460,9 @@ Wow.Listen(function(event, loadedName, experience, money)
         -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
         addon.SelfTestAPI.Handle(event)
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
+        if event=="PLAYER_ENTERING_WORLD" then bindProfile() end
+        -- Combate fecha o modo de edição salvando o que já foi feito.
+        addon.EditMode.Handle(event)
         local effectEvent=effects and effects.Handle(event,loadedName)
         if event=="PLAYER_LEAVING_WORLD" then addon.ConfigurationUI.Close() else addon.ConfigurationUI.RefreshInfo() end
         -- Fim de combate só devolve atalhos/dica e restauração nativa pendente; nada reabre efeitos.

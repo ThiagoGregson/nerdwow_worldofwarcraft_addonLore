@@ -24,7 +24,25 @@ function Window.CheckBindings(enabled)
     return checks
 end
 
-function Window.Initialize(settings)
+-- Lugar padrão da bolsa sozinha (peça "bag"): a coluna da bolsa do comércio, abaixo do minimapa
+-- quando ele aparece. O deslocamento, a escala e a opacidade vêm do perfil (Interface/Pieces.lua).
+local function soloBounds(width, height, typography)
+    local dock = addon.MerchantPresentation.Dock(width, height, typography)
+    if not dock then return nil end
+    local scale = math.min(width / 1280, height / 720)
+    local top = width * (width / height > 2 and .10 or .11)
+    local cluster = rawget(_G, "MinimapCluster")
+    if cluster and cluster.IsShown and cluster:IsShown() then
+        local bottom = addon.DialogueAPI.Reader().Plain(cluster:GetBottom())
+        if type(bottom) == "number" then top = math.max(top, height - bottom + 14 * scale) end
+    end
+    return { left = dock.left + dock.column + dock.divider, top = top, width = dock.column, height = height - top - height * .075 }
+end
+addon.Pieces.Register({ id = "bag", title = "Bolsa", chapter = "bag", anchor = "TOPRIGHT", bounds = soloBounds })
+
+-- options.Pieces(): camada de posições do perfil em uso (opcional; sem ela, o lugar padrão).
+function Window.Initialize(settings, options)
+    options = options or {}
     if not addon.BagAPI.Available() or not EventRegistry or not SetOverrideBindingClick then return end
     local api = addon.BagAPI
     local events = CreateFrame("Frame")
@@ -69,23 +87,19 @@ function Window.Initialize(settings)
         local viewport = addon.DiagnosticAPI.Dimensions(UIParent)
         local preferences = settings.Get()
         local typography = addon.FontAPI.Scale(preferences.textSize)
-        local layout = addon.MerchantPresentation.Layout(viewport.viewportWidth, viewport.viewportHeight, nil, typography)
-        if not layout then root:Hide(); return end
-        local dock, scale = layout.dock, layout.scale
-        local top = viewport.viewportWidth * (viewport.viewportWidth / viewport.viewportHeight > 2 and .10 or .11)
-        if MinimapCluster and MinimapCluster:IsShown() then
-            local bottom = addon.DialogueAPI.Reader().Plain(MinimapCluster:GetBottom())
-            if type(bottom) == "number" then top = math.max(top, viewport.viewportHeight - bottom + 14 * scale) end
-        end
-        local available = viewport.viewportHeight - top - viewport.viewportHeight * .075
-        if available < typography.body * 12 then root:Hide(); return end
-        root:ClearAllPoints()
-        root:SetPoint("TOPLEFT", UIParent, "TOPLEFT", dock.left + dock.column + dock.divider, -top)
-        root:SetSize(dock.column, available)
+        local scale = math.min(viewport.viewportWidth / 1280, viewport.viewportHeight / 720)
+        local placed = addon.Pieces.Place("bag", viewport.viewportWidth, viewport.viewportHeight, typography,
+            options.Pieces and options.Pieces() or {}, { scale = preferences.interfaceScale, alpha = preferences.pieceAlpha })
+        if not placed or placed.base.height < typography.body * 12 then root:Hide(); return end
+        local column, available, k = placed.base.width, placed.base.height, placed.scale
+        -- Escala da peça: o deslocamento da âncora fica na medida da própria janela.
+        root:SetScale(k); root:ClearAllPoints()
+        root:SetPoint("TOPLEFT", UIParent, "TOPLEFT", placed.left / k, -placed.top / k)
+        root:SetSize(column, available)
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         local theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(preferences))
-        placePaper(dock.column, available, scale, theme); appliedTheme = theme.key
-        bag.Place({ bag = model, typography = typography, scale = scale, width = dock.column, height = available, x = 0,
+        placePaper(column, available, scale, theme, placed.alpha); appliedTheme = theme.key
+        bag.Place({ bag = model, typography = typography, scale = scale, width = column, height = available, x = 0,
             theme = theme, seal = addon.MerchantView.Seal(theme), accent = theme.accent, mode = "solo", preferences = preferences,
             selected = initialBag })
     end
@@ -196,7 +210,8 @@ function Window.Initialize(settings)
     settings.Subscribe(function(keys)
         for _, key in ipairs(keys) do
             if key == "bagEnabled" then bindingsDirty = true end
-            if key:match("^bag") or key == "theme" or key == "themeAuto" or key == "textSize" then schedule() end
+            if key:match("^bag") or key == "theme" or key == "themeAuto" or key == "textSize" or key == "interfaceScale"
+                or key == "pieceAlpha" or key == "pieces" or key == "profile" then schedule() end
         end
     end)
 end

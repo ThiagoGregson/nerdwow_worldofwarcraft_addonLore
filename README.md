@@ -121,7 +121,7 @@ Durante o comércio, os controles e as bolsas do jogo ficam recolhidos como nas 
 
 ### Configurações
 
-Abra o livro com `/nerdwow config`, pelo botão direito no minimapa ou em **Opções → AddOns → NerdWow**. Clique em um capítulo ou use as setas para cima e para baixo; **Esc** fecha.
+Abra o livro com `/nerdwow config`, pelo botão direito no minimapa ou em **Opções → AddOns → NerdWow**. Clique em um capítulo ou use as setas para cima e para baixo. **Tab** percorre os controles da página, as setas para os lados ajustam o controle escolhido, **Enter** aciona e **Esc** fecha. O carimbo **Salvo** aparece a cada mudança.
 
 No livro, você pode mostrar ou ocultar o botão, ligar o **Tema automático** (pela zona e, fora dela, pela facção do NPC) ou escolher um dos seis temas (Quel'Thalas, Aliança, Horda, Neutro, Druida e Caçador; escolher um desliga o automático), ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
 
@@ -133,7 +133,28 @@ O addon guarda a recuperação da câmera antes de alterá-la e tenta restaurá-
 
 O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmação existente. **Avançado** mostra os diagnósticos e o teste de fontes; **Sobre** traz a versão e um endereço selecionável do GitHub para copiar com **Ctrl+C**. As opções marcadas **em breve** ficam desativadas.
 
-**Restaurar padrões** pede confirmação e preserva o diário e a posição do botão. As preferências são salvas automaticamente pelo addon em memória; o jogo grava o arquivo ao sincronizar, usar `/reload` ou sair normalmente.
+### Peças, modo de edição e perfis
+
+O pergaminho de missão, o comércio e a bolsa sozinha podem mudar de lugar e de tamanho. Abra o **Modo de edição** pelo rodapé do livro, em **Geral → Modo de edição → Abrir** ou com `/nerdwow editar`:
+
+- Cada peça aparece com um contorno e o nome dela. Arraste para mover.
+- Dê dois cliques num contorno para devolver a peça ao lugar original.
+- **Esc** ou **Concluir** saem. Tudo fica salvo na hora, sem `/reload`.
+- Só abre fora de combate. Se o combate começar, o modo fecha e guarda o que você já moveu.
+
+Em **Geral**, você também ajusta:
+- **Escala da interface** (80% a 120%) e **Opacidade das peças** (40% a 100%). A opacidade vale para o fundo, nunca para o texto.
+- **Encaixar na grade** e **Mover em par**: com ele ligado, o pergaminho de missão e o comércio andam juntos.
+- **Voltar posições**, que devolve todas as peças ao lugar original.
+
+O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, par, preferências da bolsa e posições:
+- Os perfis ficam na conta. Cada personagem usa um **perfil próprio** ou o **Padrão da conta**.
+- Você pode criar, copiar, renomear (com **Enter**), restaurar e apagar perfis.
+- Os perfis prontos **Compacto** e **Tela limpa** já funcionam; **Curandeiro em grupo** chega com as próximas peças.
+- Para levar o layout a outro personagem, use **Copiar meu layout** e **Ctrl+C**. No outro personagem, cole o código e use **Usar o código**.
+- O código é conferido antes de ser aplicado e nada do texto colado é executado. Código errado, cortado ou de versão mais nova mostra uma mensagem clara e não muda nada.
+
+**Restaurar padrões** pede confirmação, volta também as posições das peças e preserva o diário e a posição do botão. As preferências são salvas automaticamente pelo addon em memória; o jogo grava o arquivo ao sincronizar, usar `/reload` ou sair normalmente.
 
 ### Comandos
 
@@ -142,6 +163,7 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 | `/nerdwow` | Mostra o status do diário |
 | `/nerdwow ajuda` | Lista os comandos |
 | `/nerdwow config` | Abre o livro de Configurações |
+| `/nerdwow editar` | Abre o modo de edição para mover as peças (fora de combate) |
 | `/nerdwow sincronizar` | Grava o diário em disco (recarrega a interface) |
 | `/nerdwow botao` | Oculta ou mostra o botão do minimapa |
 | `/nerdwow dialogo` | Liga ou desliga o cinema e o pergaminho de missão |
@@ -152,7 +174,7 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 
 ### Autoteste das janelas
 
-`/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor e a bolsa com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
+`/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor, a bolsa, o livro de Configurações e o modo de edição com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
 
 - Use fora de combate, num lugar seguro e sem interação real com NPC. O próprio teste abre as bolsas nativas para medir o comércio nas duas variantes.
 - **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.

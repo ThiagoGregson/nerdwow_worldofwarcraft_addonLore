@@ -5,7 +5,6 @@ addon.QuestView = View
 local ART={paperAtlas="QuestBG-Parchment",circle="Interface\\CHARACTERFRAME\\TempPortraitAlphaMask",
     unknownItem="Interface\\Icons\\INV_Misc_QuestionMark",book="Interface\\Icons\\INV_Misc_Book_09",
     coins={"Interface\\MoneyFrame\\UI-GoldIcon","Interface\\MoneyFrame\\UI-SilverIcon","Interface\\MoneyFrame\\UI-CopperIcon"}}
-local QUALITY={"9d9d9d","ffffff","1eff00","0070dd","a335ee","ff8000","e6cc80","00ccff","00ccff"}
 local function prepare(typography)
     for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,typography.body) end
 end
@@ -161,7 +160,7 @@ function View.New(parent,options)
             for _,edge in ipairs(b.edges) do edge:SetColorTexture(sr,sg,sb,.85) end
             b:Show(); b:ClearAllPoints(); b:SetPoint("TOPLEFT",child,"TOPLEFT",column*(cardWidth+9*s),-y)
             b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT",b,"TOPLEFT",47*u,-8*u)
-            local quality=QUALITY[(item.quality or 1)+1] or "ffffff"
+            local quality=addon.ItemQuality.Color(item.quality or 1)
             local r,g,blue=rgb(quality)
             font(b.name,"body",t.body)
             b.name:SetTextColor(r*.52,g*.52,blue*.52,1)
@@ -298,7 +297,10 @@ function View.New(parent,options)
         ink=model.theme
         local function tint(object,hex,alpha) local r,g,b=rgb(hex); object:SetColorTexture(r,g,b,alpha) end
         local function vertex(object,hex,alpha) local r,g,b=rgb(hex); object:SetVertexColor(r,g,b,alpha) end
-        tint(base,ink.paper,1); tint(footerTint,ink.paperFooter,.93); tint(footerRule,ink.paperRule,.25)
+        -- Opacidade das peças: fundo do papel e do rodapé; texto, varetas e selo continuam inteiros.
+        local fade=layout.paperAlpha or 1
+        tint(base,ink.paper,fade); tint(footerTint,ink.paperFooter,.93*fade); tint(footerRule,ink.paperRule,.25)
+        grain:SetAlpha(.48*fade)
         tint(track,ink.paperLine,.12); tint(thumb,ink.paperLine,.6)
         local lr,lg,lb=rgb(ink.paperLine)
         for _,pair in ipairs({{shadeLeft,"HORIZONTAL",.48,0},{shadeRight,"HORIZONTAL",0,.48},
@@ -314,7 +316,10 @@ function View.New(parent,options)
             end
         end
         vertex(sealOuter,ink.sealDark,1); vertex(sealRim,ink.sealRim,.28)
-        root:Show(); root:ClearAllPoints(); root:SetPoint("TOPLEFT",parent,"TOPLEFT",layout.paperLeft,-layout.paperTop)
+        -- Escala da peça: o deslocamento da âncora fica na medida do próprio pergaminho.
+        local k=layout.paperScale or 1
+        root:SetScale(k)
+        root:Show(); root:ClearAllPoints(); root:SetPoint("TOPLEFT",parent,"TOPLEFT",layout.paperLeft/k,-layout.paperTop/k)
         root:SetSize(layout.paperWidth,layout.paperHeight)
         clip:ClearAllPoints(); clip:SetPoint("TOPLEFT",root,"TOPLEFT",0,0); clip:SetWidth(layout.paperWidth)
         paper:SetSize(layout.paperWidth,layout.paperHeight)

@@ -38,6 +38,8 @@ function Settings.Register(key,spec)
     if spec.type~="number" and (spec.min~=nil or spec.max~=nil or spec.step~=nil)
         or spec.type~="string" and spec.maxLength~=nil
         or spec.exclusiveMax~=nil and type(spec.exclusiveMax)~="boolean" then return nil,"invalid_field_limits" end
+    -- profile=true: o campo é de interface e mora nos perfis (Configuration/Profiles.lua).
+    if spec.profile~=nil and type(spec.profile)~="boolean" then return nil,"invalid_field" end
     if spec.values then
         if type(spec.values)~="table" or #spec.values==0 then return nil,"invalid_field_values" end
         local seen={}
@@ -54,6 +56,12 @@ function Settings.Register(key,spec)
 end
 function Settings.Describe(key) return copy(definitions[key]) end
 function Settings.List() return copy(order) end
+-- Campos de interface, guardados por perfil, na ordem de registro.
+function Settings.ProfileFields()
+    local result={}
+    for _,key in ipairs(order) do if definitions[key].profile then result[#result+1]=key end end
+    return result
+end
 function Settings.Validate(key,value)
     local spec=definitions[key]
     if not spec then return nil,"unknown_field" end
@@ -121,6 +129,28 @@ function Settings.Open(saved)
             root[key]=definitions[key].default
         end
         notify(changed); return true
+    end
+    -- Várias chaves de uma vez (troca de perfil, perfil pronto, código importado): valida tudo antes,
+    -- aplica e avisa uma vez só com as chaves que mudaram.
+    function handle.Apply(values)
+        if type(values)~="table" then return nil,"invalid_fields" end
+        for key,value in pairs(values) do
+            local ok,code=Settings.Validate(key,value)
+            if not ok then return nil,code end
+        end
+        local changed={}
+        for _,key in ipairs(order) do
+            if values[key]~=nil then
+                if handle.Read(key)~=values[key] then changed[#changed+1]=key end
+                root[key]=values[key]
+            end
+        end
+        notify(changed); return true
+    end
+    -- Aviso de mudança em dado que não é campo (posições das peças, perfil em uso), pela mesma via.
+    function handle.Emit(keys)
+        if type(keys)~="table" then return nil,"invalid_fields" end
+        notify(keys); return true
     end
     function handle.Subscribe(callback)
         if type(callback)~="function" then return nil,"invalid_listener" end

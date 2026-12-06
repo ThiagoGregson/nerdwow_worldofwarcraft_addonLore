@@ -183,12 +183,35 @@ for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedo
     end}
 end
 scenes[#scenes+1]={id="bolsa",open=function(width,height,percent,theme)
-    local s=t.merchant.soloBag(percent,theme); s.r.parent:SetSize(width,height)
+    -- A bolsa lê o tamanho salvo, que vai de 85 a 130 desde a 0.19.0: 80 e 140 viram os limites.
+    local s=t.merchant.soloBag(math.max(85,math.min(130,percent)),theme); s.r.parent:SetSize(width,height)
     s.fire("PLAYER_ENTERING_WORLD")
     local input=s.r.env[s.bindings.B[1]]; input.scripts.OnClick(input,s.bindings.B[2]); s.r.drain()
     local surface=s.n.BagWindow.Surface()
     assert(surface and surface.shown,"bolsa sozinha aberta")
     return s,surface.root,surface.root
+end}
+
+-- 0.19.0: livro de Configurações (Geral, um capítulo "em breve" e Perfis) e modo de edição. O tamanho
+-- salvo vai de 85 a 130: 80 e 140 viram os limites, como na bolsa.
+local function bookScene(chapter)
+    return function(width,height,percent,theme)
+        local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        local root=s.open(); if chapter then s.select(chapter) end; settle(root)
+        return s,root,nil,s.n.ConfigurationUI.View().Parts().theme
+    end
+end
+scenes[#scenes+1]={id="livro_geral",open=bookScene(nil)}
+scenes[#scenes+1]={id="livro_em_breve",open=bookScene("Personagem e alvo")}
+scenes[#scenes+1]={id="livro_perfis",open=bookScene("Perfis")}
+scenes[#scenes+1]={id="edicao",open=function(width,height,percent,theme)
+    local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
+    assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+    assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+    assert(s.n.EditMode.Open(true)); local surface=s.n.EditMode.Surface()
+    return s,surface.root,nil,surface.theme
 end}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
@@ -200,9 +223,11 @@ for _,scene in ipairs(scenes) do
             for _,percent in ipairs(PERCENTS) do
               turn=turn+1
               for _,theme in ipairs({LIGHT,DARK[(turn-1)%#DARK+1]}) do
-                local s,root,paper=scene.open(screen[1],screen[2],percent,theme)
-                local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
-                local applied=surface and surface.theme
+                local s,root,paper,applied=scene.open(screen[1],screen[2],percent,theme)
+                if applied==nil then
+                    local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
+                    applied=surface and surface.theme
+                end
                 assert(applied==theme,scene.id..": tema aplicado "..tostring(applied).." em vez de "..theme)
                 themesSeen[theme]=true
                 local Layout=s.n.LayoutCheck or core().LayoutCheck
@@ -234,5 +259,5 @@ end)
 test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
     for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
 end)
-return string.format("Geometria offline: %d combinações (5 interfaces, 8 cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e um escuro em rodízio, 6 temas cobertos); %d falhas novas, %d conhecidas.%s",
+return string.format("Geometria offline: %d combinações (7 interfaces, 12 cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e um escuro em rodízio, 6 temas cobertos); %d falhas novas, %d conhecidas.%s",
     combinations,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")

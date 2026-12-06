@@ -429,6 +429,25 @@ test("D5: comércio com a bolsa desligada recolhe o HUD e deixa só as bolsas da
     for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
 end)
 
+-- 0.19.0: o PortraitButton (ícone da bolsa) sai da borda do frame; o vão inclui os controles que saem dela.
+test("vão do escudo inclui o PortraitButton que sai da borda da bolsa",function()
+    local s=fixture()
+    local combined=nativeBag(s,"ContainerFrameCombinedBags",true,{840,85,430,238})
+    local portrait={IsVisible=function() return true end,IsMouseClickEnabled=function() return true end,
+        GetRect=function() return 820,300,44,44 end,GetEffectiveScale=function() return 1 end}
+    local hidden={IsVisible=function() return false end,IsMouseClickEnabled=function() return true end,
+        GetRect=function() return 0,0,40,40 end,GetEffectiveScale=function() return 1 end}
+    local inner={IsVisible=function() return true end,IsMouseClickEnabled=function() return true end,
+        GetRect=function() return 900,100,37,37 end,GetEffectiveScale=function() return 1 end}
+    combined.GetChildren=function() return portrait,hidden,inner end
+    s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
+    assert(not shielded(s,830,335),"PortraitButton coberto pelo escudo")
+    assert(shielded(s,20,20) and shielded(s,810,335),"escudo fora da bolsa e do ícone")
+    local controls=s.n.NativeBags.Controls(); equal(#controls,1); equal(controls[1].frame,portrait)
+    equal(#s.n.NativeBags.ClickRects(),2)
+    s.ui.Leave(); s.tick(1); s.restored()
+end)
+
 -- 0.16.2: o vão é a união exata, não o retângulo envolvente; o HUD escondido entre as bolsas fica coberto.
 test("vão do escudo segue a união exata de bolsas separadas e desalinhadas",function()
     local s=fixture()
@@ -595,7 +614,7 @@ test("capítulo ativo usa widgets reais e alterações só afetam próxima abert
     equal(camera.enabled,true); equal(hud.enabled,true); equal(zoom.minimum,1); equal(zoom.maximum,5)
     zoom:SetValue(5); equal(book.root.cameraIntensity,5); camera.scripts.OnClick(camera); equal(book.root.cameraEnabled,false)
     hud.scripts.OnClick(hud); equal(book.root.hideGameUI,false)
-    book.select("Restaurar padrões"); book.select("Restaurar")
+    book.select("Restaurar padrões")
     equal(book.root.cameraEnabled,true); equal(book.root.hideGameUI,true); equal(book.root.cameraIntensity,3)
     book.n.ConfigurationUI.Close()
 end)

@@ -5,7 +5,7 @@ addon.ProfileOptions={Register=function(r)
     for _,id in ipairs({"create","copy","restore","delete","export","import"}) do
         r.RegisterAction("profiles."..id,function(services) return services.Profile(id) end)
     end
-    r.RegisterChapter({id="profiles",order=4.8,part="O livro",title="Perfis",description="Perfis prontos e o código para levar o seu layout."})
+    r.RegisterChapter({id="profiles",order=13,part="O livro",title="Perfis",description="Perfis prontos e o código para levar o seu layout."})
     local order=0
     local function option(spec) order=order+1; spec.order=order; r.RegisterOption("profiles",spec) end
     option({id="active",group="Perfil em uso",kind="select",title="Perfil em uso",valueKey="profiles.active",choicesKey="profiles.list",
@@ -28,7 +28,8 @@ addon.ProfileOptions={Register=function(r)
         for key in pairs(preset.values) do if addon.Settings.Describe(key) then known=true end end
         r.RegisterAction("profiles.preset."..preset.id,function(services) return services.Profile("preset",preset.id) end)
         option({id="preset_"..preset.id,group="Perfis prontos",kind="action",style="card",action="profiles.preset."..preset.id,
-            title=preset.title,description=preset.description,soon=not known or nil})
+            title=preset.title,description=preset.description,soon=not known or nil,
+            stamp="configStampPreset",stampArg=preset.title})
     end
     option({id="code",group="Levar para outro personagem",kind="text",multiline=true,fullWidth=true,title="Código do layout",
         valueKey="profiles.code",writeKey="profiles.code",placeholder="Cole aqui um código do NerdWow…",

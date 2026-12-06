@@ -332,7 +332,7 @@ end)
 test("pré carregamento do papel prepara tamanhos sem abrir janela e moedas são nativas",function()
     local s=scene("OFFER",true)
     s.n.QuestView.Preload(1280,720); equal(s.root(),nil)
-    equal(#s.r.fontCalls,4); s.r.drain(); s.c.Refresh()
+    equal(#s.r.fontCalls,5); s.r.drain(); s.c.Refresh()
     equal(s.reports,0); assert(s.text("12 ouro")); assert(s.text("40 cobre")); assert(s.text("550 de experiência"))
     local gold,copper=false,false
     for _,region in ipairs(s.r.regions) do

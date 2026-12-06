@@ -275,6 +275,24 @@ try {
     Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('REPROVADO: bolsa_vendedor · bolsa ligada · tema Druida · texto 140% · overlap',
         "Temas exercitados \(6\): Neutro, Quel'Thalas, Aliança, Horda, Druida, Caçador")
 
+    # Prints da 0.19.0: cada cena ligada ao arquivo do cliente (até 5 s depois do pedido), sem mexer na pasta.
+    $shotTime = [DateTimeOffset]::FromUnixTimeSeconds($started + 30).ToLocalTime().DateTime
+    $askedA = $shotTime.ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $askedB = $shotTime.AddSeconds(20).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $savedA = $shotTime.AddSeconds(1).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "neutral", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok" }},' +
+        ' {{ ["scene"] = "edicao", ["theme"] = "horde", ["textSize"] = 130, ["stamp"] = "{1}", ["outcome"] = "timeout" }}, }},') -f $askedA, $askedB
+    Write-Fixture $account (Saved 'passed' '' $oldError $shotsField)
+    $screens = Join-Path $retail 'Screenshots'
+    Write-Fixture (Join-Path $screens "WoWScrnShot_$savedA.jpg") 'jpg'
+    Write-Fixture (Join-Path $screens 'WoWScrnShot_010101_000000.jpg') 'antigo'
+    $before = Snapshot $screens
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+        "livro_general · tema Neutro · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
+        'RESULTADO: APROVADO')
+    Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
+    $passed++
+
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {
     $absoluteFixture = [IO.Path]::GetFullPath($fixtureRoot)

@@ -136,12 +136,12 @@ end
 -- Botão de item: os das bolsas da Blizzard (pool "ItemButton" com ContainerFrameItemButtonTemplate,
 -- filhos diretos de cada ContainerFrame no 12.1.5) e os da BagView (mesmo template, dentro do pergaminho).
 -- ItemButton é declarado em XML sobre Button: GetObjectType pode responder "Button". O mixin do template
--- expõe GetSlotAndBagID e GetBagID, que identificam o botão sem depender do nome do tipo.
+-- expõe GetSlotAndBagID, que identifica o botão sem depender do nome do tipo. GetBagID sozinho não basta:
+-- o PortraitButton (ícone da bolsa) também o tem e não é item; ele entra como controle da bolsa.
 local function isItemButton(frame)
     local kind = call(frame, "GetObjectType")
     if kind == "ItemButton" or call(frame, "IsObjectType", "ItemButton") == true then return true end
-    return (kind == "Button" or kind == "CheckButton")
-        and (type(frame.GetSlotAndBagID) == "function" or type(frame.GetBagID) == "function")
+    return (kind == "Button" or kind == "CheckButton") and type(frame.GetSlotAndBagID) == "function"
 end
 -- Percorre os frames visíveis a partir das raízes. Recorte vem só de ScrollFrame ou DoesClipChildren:
 -- o retângulo medido é a parte que fica dentro da área visível.
@@ -217,12 +217,19 @@ local function describe(entry, names, fallback)
         name and " " .. name or "", entry.strata and STRATA_NAMES[entry.strata] or "camada ?", tostring(entry.level or "?"), where)
 end
 -- `names` (opcional): rótulos das raízes bloqueadoras, para o detalhe dizer qual peça cobre o botão.
-function API.CheckClicks(roots, blockers, wider, names)
+-- controls: frames da bolsa que não são item (PortraitButton), conferidos do mesmo jeito.
+function API.CheckClicks(roots, blockers, wider, names, controls)
     local items, mouse = mouseFrames(roots, true), mouseFrames(blockers, false)
+    local extra = mouseFrames(controls or {}, false)
+    for _, control in ipairs(extra) do
+        local own = false
+        for _, other in ipairs(controls or {}) do if other == control.frame then own = true end end
+        if own then control.control = true; items[#items + 1] = control end
+    end
     local visible = 0
     for _, item in ipairs(items) do
         if not item.clipped and hasArea(item.own) and item.alpha > .01 and item.clickable then
-            visible = visible + 1
+            if not item.control then visible = visible + 1 end
             if not hasArea(item.rect) or not item.strata or not item.level then
                 return false, "botão de item sem geometria ou camada"
             end
@@ -232,7 +239,7 @@ function API.CheckClicks(roots, blockers, wider, names)
                     and (not other.strata or other.strata > item.strata or other.strata == item.strata
                         and (not other.level or other.level >= item.level))
                     and (not other.rect and not other.clipped or overlaps(item.rect, other.rect)) then
-                    return false, describe(other, names, "frame NerdWow") .. " sobre botão de item "
+                    return false, describe(other, names, "frame NerdWow") .. (item.control and " sobre controle " or " sobre botão de item ")
                         .. describe(item, nil, "da bolsa")
                 end
             end
@@ -308,6 +315,28 @@ local function waitFor(predicate, limit)
         wait(API.POLL); elapsed = elapsed + API.POLL
     end
     return predicate()
+end
+
+-- Print da cena: Screenshot() do cliente, esperando SCREENSHOT_SUCCEEDED ou SCREENSHOT_FAILED (até 5 s).
+-- O arquivo fica em Screenshots com a hora local no nome; o relatório guarda essa hora (writer.Shot) e
+-- Tools\Read-NerdWowSelfTest.ps1 liga cada cena ao arquivo. Nada é apagado nem renomeado.
+-- Os eventos chegam pela composição (Bootstrap → API.Handle).
+local function shot(scene, size)
+    if not run or type(Screenshot) ~= "function" then
+        if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
+        return
+    end
+    local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
+    local at = now()
+    run.shotPending = true
+    Screenshot()
+    waitFor(function() return run.shotPending ~= true end, 5)
+    local outcome = run.shotPending == true and "timeout" or run.shotPending
+    run.shotPending = nil
+    if not dated then stamp = nil end
+    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome })
+    -- A mensagem "Captura de tela salva" do cliente some antes da próxima cena.
+    wait(API.SETTLE)
 end
 
 -- Proteção contra ação acidental: as telas de exemplo reaproveitam os renderizadores reais, cujos
@@ -572,6 +601,8 @@ local function merchantChecks(scene, size, before, surface, prepared)
         result({ scene = scene.id, textSize = size, check = check, passed = passed, detail = detail })
     end
     local nativeRects, nativeRoots = addon.NativeBags.Rects(), {}
+    local controls, controlFrames = addon.NativeBags.Controls(), {}
+    for _, control in ipairs(controls) do controlFrames[#controlFrames + 1] = control.frame end
     for _, rect in ipairs(nativeRects) do nativeRoots[#nativeRoots + 1] = global(rect.name) end
     local measured = prepared and surface ~= nil and #nativeRects > 0
     local failed = expectHUD(scene.id, size, before.bags, not scene.nativeBags)
@@ -613,10 +644,11 @@ local function merchantChecks(scene, size, before, surface, prepared)
     local clickable, detail
     if measured then
         clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers,
-            { global("UIParent") }, names)
+            { global("UIParent") }, names, scene.nativeBags and controlFrames or nil)
     end
     record("bags_clickable", clickable, missing or detail)
-    local expectedHole = scene.nativeBags and nativeRects or {}
+    -- Vão esperado: bolsas e controles que saem da borda (NativeBags.ClickRects, o mesmo do Cinematic).
+    local expectedHole = scene.nativeBags and addon.NativeBags.ClickRects() or {}
     local exact = measured and API.CheckShield(rectOf(UIParent), expectedHole, parts)
     record("bags_shield", exact, missing or (not exact and "escudo difere da união dos retângulos esperados") or nil)
 end
@@ -683,6 +715,7 @@ local function viewScene(scene)
                 result({ scene = scene.id, textSize = size, check = "bag_column", passed = found == not scene.nativeBags,
                     detail = scene.nativeBags and "coluna da bolsa visível com a bolsa desligada" or "coluna da bolsa ausente" })
             end)
+            shot(scene.id, size)
         end
         if scene.hud then
             local failed = expectHUD(scene.id, size, before.hud, true)
@@ -745,6 +778,7 @@ local function bagScene(scene)
             checkTheme(scene.id, size, surface and surface.theme)
             if surface and surface.shown then
                 measure(scene.id, size, surface.root, surface.root)
+                shot(scene.id, size)
                 window.ClickBinding("OPENALLBAGS")
             end
             local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
@@ -754,7 +788,8 @@ local function bagScene(scene)
     end
 end
 
--- Livro de Configurações: cada tamanho de texto com o tema da vez, nos capítulos Geral e Perfis.
+-- Livro de Configurações: cada tamanho de texto com o tema da vez, nos capítulos Geral, um "em breve"
+-- (Personagem e alvo) e Perfis.
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
@@ -763,9 +798,10 @@ local function bookScene(scene)
         local opened = UI.Open() and waitFor(function() local root = UI.Surface(); return root and call(root, "IsVisible") == true end, 3)
         result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
         if opened then
-            for _, chapter in ipairs({ "general", "profiles" }) do
+            for _, chapter in ipairs({ "general", "cards", "profiles" }) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
+                shot(scene.id .. "_" .. chapter, size)
             end
         end
         UI.Close()
@@ -801,7 +837,9 @@ local function editScene(scene)
             result({ scene = scene.id, textSize = size, check = "edit_outlines", passed = count > 0 and #outside == 0,
                 detail = count == 0 and "nenhum contorno" or table.concat(outside, ", ") })
             -- Arrasto muito além do limite: o contorno fica dentro da área do pergaminho.
-            E.Begin("quest"); E.Move(-99999, 99999); wait(API.SETTLE)
+            shot(scene.id, size)
+            -- Arrasto simulado: sem OnUpdate, o cursor real não sobrescreve o deslocamento dado.
+            E.Begin("quest", true); E.Move(-99999, 99999); wait(API.SETTLE)
             local ghost = E.Surface().ghosts.quest
             local rect = ghost and rectOf(ghost)
             local area = addon.QuestPresentation.PaperArea(screen.width, screen.height)
@@ -909,6 +947,10 @@ function API.Running() return run ~= nil end
 function API.InStep() return inStep end
 function API.BlockedWrite() if run then run.blockedWrites = run.blockedWrites + 1 end end
 function API.Handle(event)
+    if event == "SCREENSHOT_SUCCEEDED" or event == "SCREENSHOT_FAILED" then
+        if run and run.shotPending == true then run.shotPending = event == "SCREENSHOT_SUCCEEDED" and "ok" or "failed" end
+        return
+    end
     local reason = INTERRUPTS[event]
     if run and reason then API.Abort(reason) end
     if event == "PLAYER_LOGOUT" and contaminatedWriter then

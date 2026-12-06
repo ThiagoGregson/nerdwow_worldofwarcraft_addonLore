@@ -1,10 +1,11 @@
 NerdWow - bundled fonts, unmodified static TTFs. Not installed into the operating system.
-Noto Sans 2.015 (Regular, Italic, SemiBold, Bold), hinted TTF from the official release:
+Noto Sans 2.015 (Regular, Italic, Medium, SemiBold, Bold), hinted TTF from the official release:
 https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip
 Release archive SHA-256: 0C34DF072A3FA7EFBB7CBF34950E1F971A4447CFFE365D3A359E2D4089B958F5
 Files taken from NotoSans/hinted/ttf/. License: SIL Open Font License 1.1, OFL-NotoSans.txt (OFL.txt of the same archive).
 Downloaded 2026-12-05. SHA-256:
 NotoSans-Bold.ttf 1DF075A380FC7CB898ACF64C1F7B3B4DD780DE3CAA860178BF929DE35817A913
 NotoSans-Italic.ttf 467E3F89EECA4108BB8710A2B9E0CF2281AC56D5B0609211A83776D0505EECB5
+NotoSans-Medium.ttf 635D93D1131D791F2576DE90B3BB0F7CDF61929906E8420A61B5F7F8E76420BB (2026-12-06, mesmo arquivo de release; peso 500 da seleção segmentada do livro)
 NotoSans-Regular.ttf 478C558EA716033CD60C03438F628DFA75694DCF6B5F6D505A2F05FD2B4F3823
 NotoSans-SemiBold.ttf A4E91FD530AC2B4EF5367240144FF37D7D65D66CF76F2E9A2187B93C676F92D0

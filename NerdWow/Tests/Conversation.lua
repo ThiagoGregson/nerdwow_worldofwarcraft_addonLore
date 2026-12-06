@@ -390,6 +390,8 @@ local function renderer(n,asynchronous)
         end
         function f:SetAllPoints(target) self.all=target or self.parent end
         function f:ClearAllPoints() self.points={} end
+        function f:GetNumPoints() return #(self.points or {}) end
+        function f:GetParent() return self.parent end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
         function f:SetAlpha(value) self.alpha=value end
         function f:SetScale(value) self.scale=value end
@@ -467,6 +469,13 @@ local function renderer(n,asynchronous)
         end
         function f:SetAtlas(value) self.atlas=value end
         function f:SetRotation(value) self.rotation=value end
+        function f:SetShown(value) if value then self:Show() else self:Hide() end end
+        function f:SetBlendMode(value)
+            assert(kind=="Texture","SetBlendMode exige textura")
+            assert(value=="BLEND" or value=="ADD" or value=="MOD" or value=="ALPHAKEY" or value=="DISABLE","modo de mistura inválido")
+            self.blend=value
+        end
+        function f:SetTextInsets(...) assert(kind=="EditBox"); self.insets={...} end
         function f:SetTexCoord(...) self.texCoord={...} end
         function f:SetColorTexture(...) assert(kind=="Texture"); self.fill={...} end
         function f:SetGradient(orientation,from,to)
@@ -620,13 +629,13 @@ test("false com GetFont embutido confirmado não é recusa nem dispara alternati
     for _,call in ipairs(r.fontCalls) do assert(call.path:find("NerdWow\\Fonts\\",1,true)) end
 end)
 
-test("pré carregamento invisível aplica quatro fontes antes da conversa e termina os timers",function()
+test("pré carregamento invisível aplica cinco fontes antes da conversa e termina os timers",function()
     local n=core(); local r=renderer(n,true)
     delayed(r,.5,false)
     n.FontAPI.Preload(); n.FontAPI.Preload()
-    equal(#r.fontCalls,4); equal(#r.frames,1); equal(r.frames[1].alpha,0); equal(r.frames[1].mouse,false)
+    equal(#r.fontCalls,5); equal(#r.frames,1); equal(r.frames[1].alpha,0); equal(r.frames[1].mouse,false)
     equal(r.frames[1].keyboard,nil); equal(r.frames[1].scripts.OnUpdate,nil)
-    r.drain(); equal(#r.fontCalls,4); equal(#r.timers,0)
+    r.drain(); equal(#r.fontCalls,5); equal(#r.timers,0)
     for _,region in ipairs(r.regions) do assert(region.font:find("NerdWow\\Fonts\\",1,true)) end
     local view=n.ConversationView.New({Error=function() error("view failure") end})
     equal(view.Show(assert(n.Conversation.Build(model()))),true)
@@ -1156,7 +1165,7 @@ test("teste de fontes durante cinema não altera texto teclado animação nem di
     for index,original in ipairs(originalFonts) do
         equal(r.regions[index].font,original.font); equal(r.regions[index].text,original.text)
     end
-    equal(t.serialize(clientState.saved()),before); equal(#clientState.diagnostics().entries,36)
+    equal(t.serialize(clientState.saved()),before); equal(#clientState.diagnostics().entries,42)
     equal(reports,0); c.Close(); equal(p.root.alpha,.75)
 end)
 
@@ -1421,8 +1430,8 @@ test("supressão idempotente agrega filhos tardios e restaura baselines das duas
 end)
 test("arquivo confirmado compartilha prontidão em todos os tamanhos sem sondas adicionais",function()
     local n=core(); local r=renderer(n,true)
-    n.FontAPI.Preload(); r.advance(.2); equal(#r.fontCalls,4)
-    for _,pair in ipairs({{"heading","NotoSans-SemiBold"},{"title","NotoSans-Bold"},{"body","NotoSans-Regular"},{"caption","NotoSans-Italic"}}) do
+    n.FontAPI.Preload(); r.advance(.2); equal(#r.fontCalls,5)
+    for _,pair in ipairs({{"heading","NotoSans-SemiBold"},{"bookSegment","NotoSans-Medium"},{"title","NotoSans-Bold"},{"body","NotoSans-Regular"},{"caption","NotoSans-Italic"}}) do
         local role,file=pair[1],pair[2]
         for _,size in ipairs({8,13.5,26,63}) do
             local before=#r.fontCalls
@@ -1431,9 +1440,9 @@ test("arquivo confirmado compartilha prontidão em todos os tamanhos sem sondas 
             local path,ready=n.FontAPI.Apply(object,role,size)
             equal(ready,true); equal(object.size,size); assert(path:find(file,1,true))
         end
-        -- Only the sixteen real regions, never extra probes by size.
+        -- Só as vinte regiões reais (e as cinco do pré-carregamento), nunca sondas extras por tamanho.
     end
-    equal(#r.fontCalls,20); r.drain(); equal(#r.timers,0)
+    equal(#r.fontCalls,25); r.drain(); equal(#r.timers,0)
 end)
 
 test("região sem confirmação no tamanho novo usa fallback e retoma sem reload",function()

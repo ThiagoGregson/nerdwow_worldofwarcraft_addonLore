@@ -185,9 +185,14 @@ test("modo de edição abre fora de combate, fecha o livro e mostra contornos no
         local surface=E.Surface(); equal(surface.root.strata,"FULLSCREEN_DIALOG"); equal(surface.root.mouse,false)
         assert(surface.ghosts.quest and surface.ghosts.merchant); equal(surface.ghosts.conversation,nil)
         for id,ghost in pairs(surface.ghosts) do assert(inside(ghost,size[1],size[2]),"contorno fora da tela: "..id) end
-        assert(s.region("Pergaminho de missão")); assert(s.region("Comércio")); assert(s.button("Concluir"))
-        assert(inside(surface.toolbar,size[1],size[2]) or surface.toolbar.points[1][1]=="TOP")
-        local done=s.button("Concluir"); done.scripts.OnClick(done); equal(E.IsOpen(),false); equal(#s.records,0)
+        assert(s.region("Pergaminho de missão")); assert(s.region("Comércio"))
+        -- 0.19.0: sem barra e sem véu; o carimbo avisa e a grade de 2u fica à vista.
+        equal(surface.toolbar,nil); equal(surface.stampLabel.text,s.n.Text.editStamp); equal(surface.stamp.shown,true)
+        local u=math.min(size[1]/100,size[2]*1.7778/100); local lines=0
+        for _,line in ipairs(surface.grid) do if line.shown then lines=lines+1 end end
+        equal(lines,math.ceil(size[1]/(2*u)-1e-6)+math.ceil(size[2]/(2*u)-1e-6)+1)
+        for _,ghost in pairs(surface.ghosts) do equal(ghost.edges[1].tint[4],.85); equal(ghost.veil,nil) end
+        surface.root.scripts.OnKeyDown(surface.root,"ESCAPE"); equal(E.IsOpen(),false); equal(#s.records,0)
     end
 end)
 
@@ -200,14 +205,18 @@ test("arrasto do modo de edição respeita limites, encaixe e par e dois cliques
     quest.scripts.OnMouseUp(quest)
     local saved=s.profiles.Pieces(); assert(saved.quest.x<0 and saved.quest.y>0); assert(saved.merchant)
     quest.scripts.OnDoubleClick(quest); equal(next(s.profiles.Pieces()),nil)
-    -- Encaixe de 1 unidade e o par desligado.
+    -- Encaixe de .5u do mockup (em unidades de 1% da altura) e o par desligado.
+    local unit=H/100; local step=.5*math.min(W/100,H*1.7778/100)/unit
+    local snapped=math.floor(-50/unit/step+.5)*step
     s.settings.Set("pairMove",false)
-    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0); quest.scripts.OnMouseUp(quest)
-    equal(s.profiles.Pieces().quest.x,-5); equal(s.profiles.Pieces().merchant,nil)
+    quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0)
+    assert(quest.edges[1].texture:find("WHITE8X8",1,true)) -- contínuo durante o arrasto
+    quest.scripts.OnMouseUp(quest)
+    near(s.profiles.Pieces().quest.x,snapped); equal(s.profiles.Pieces().merchant,nil)
+    assert(quest.edges[1].texture:find("dash",1,true)) -- tracejado de novo ao soltar
     s.settings.Set("gridSnap",false)
     quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0); quest.scripts.OnMouseUp(quest)
-    near(s.profiles.Pieces().quest.x,-5-50/(H/100))
-    local grid=s.button(s.n.Text.editGridOff); assert(grid); grid.scripts.OnClick(grid); equal(s.root.gridSnap,true)
+    near(s.profiles.Pieces().quest.x,snapped-50/unit)
     E.Close(); equal(#s.records,0)
 end)
 
@@ -216,7 +225,10 @@ test("combate fecha o modo de edição salvando o arrasto e Esc sai sem engolir 
     local quest=E.Surface().ghosts.quest
     quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0)
     s.combat=true; E.Handle("PLAYER_REGEN_DISABLED")
-    equal(E.IsOpen(),false); equal(s.messages[#s.messages],s.n.Text.editCombatLeft); equal(s.profiles.Pieces().quest.x,-5)
+    equal(E.IsOpen(),false); equal(s.messages[#s.messages],s.n.Text.editCombatLeft)
+    -- Grava o arrasto em curso, já no encaixe de .5u (W, H: tela da cena).
+    local unit=H/100; local step=.5*math.min(W/100,H*1.7778/100)/unit
+    near(s.profiles.Pieces().quest.x,math.floor(-50/unit/step+.5)*step)
     equal(E.Surface().root.shown,false)
     -- Em combate, nada abre; fim de combate não reabre.
     equal(E.Open(),false); E.Handle("PLAYER_REGEN_ENABLED"); equal(E.IsOpen(),false)
@@ -230,9 +242,10 @@ test("livro abre o modo de edição pelo rodapé e Voltar posições limpa só a
     local s,E=editScene(); s.profiles.SetPieces({quest={x=-5}}); s.settings.Set("theme","horde"); s.open()
     local edit=s.button("Modo de edição"); edit.scripts.OnClick(edit); equal(E.IsOpen(),true); equal(s.n.ConfigurationUI.IsOpen(),false)
     E.Close(); s.open(); s.select("Voltar posições"); equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"horde")
-    s.profiles.SetPieces({quest={x=-5}}); s.select("Restaurar padrões"); s.select("Restaurar")
+    -- 0.19.0: Restaurar padrões aplica direto; o modo de edição só abre pelo rodapé.
+    s.profiles.SetPieces({quest={x=-5}}); s.select("Restaurar padrões")
     equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"neutral")
-    s.select("Abrir"); equal(E.IsOpen(),true); E.Close(); equal(#s.records,0)
+    s.select("Modo de edição"); equal(E.IsOpen(),true); E.Close(); equal(#s.records,0)
 end)
 
 test("capítulo Perfis troca cria apaga e leva o layout por código com mensagens claras",function()
@@ -268,7 +281,8 @@ end)
 test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e Esc fecha",function()
     local s=t.configuration.scene(); local root=s.open()
     root.scripts.OnKeyDown(root,"TAB"); equal(root.propagate,false)
-    local scale=s.control("interfaceScale","Slider"); equal(scale.feedback.focus,true)
+    local view=s.n.ConfigurationUI.View()
+    local scale=s.control("interfaceScale","Slider"); equal(view.Focused(),scale)
     root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.interfaceScale,105)
     root.scripts.OnKeyDown(root,"LEFT"); root.scripts.OnKeyDown(root,"LEFT"); equal(s.root.interfaceScale,95)
     root.scripts.OnKeyDown(root,"TAB"); root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.textSize,105)
@@ -276,13 +290,14 @@ test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e E
     local switch
     for _=1,10 do
         root.scripts.OnKeyDown(root,"TAB")
-        local auto=s.control("themeAuto","Button"); if auto and auto.feedback.focus then switch=auto; break end
+        local auto=s.control("themeAuto","Button"); if auto and view.Focused()==auto then switch=auto; break end
     end
     assert(switch); root.scripts.OnKeyDown(root,"ENTER"); equal(s.root.themeAuto,false)
     root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.themeAuto,true)
-    -- Seleção segmentada: setas trocam a escolha.
-    root.scripts.OnKeyDown(root,"TAB"); root.scripts.OnKeyDown(root,"RIGHT")
-    assert(s.root.theme~="neutral" or s.root.themeAuto==false)
+    -- Seleção segmentada (Tema, antes do interruptor na ordem do mockup): setas trocam a escolha.
+    for _=1,20 do root.scripts.OnKeyDown(root,"TAB"); local f=view.Focused(); if f and f.parent.spec and f.parent.spec.id=="theme" then break end end
+    equal(view.Focused().parent.spec.id,"theme"); root.scripts.OnKeyDown(root,"RIGHT")
+    equal(s.root.theme,"hunter")
     -- Tecla alheia continua no jogo; Esc fecha.
     root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true)
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.n.ConfigurationUI.IsOpen(),false); equal(#s.records,0)

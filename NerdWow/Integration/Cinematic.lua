@@ -196,7 +196,8 @@ function Integration.New(options)
     local function placeShield(active)
         local pieces
         if active and keepBags then
-            local rects=addon.NativeBags.Rects()
+            -- ClickRects: as bolsas e os controles que saem da borda delas (o PortraitButton).
+            local rects=addon.NativeBags.ClickRects()
             if #rects>0 then pieces=addon.NativeBags.Cover(plain(UIParent:GetWidth()),plain(UIParent:GetHeight()),rects) end
         end
         local key="full"

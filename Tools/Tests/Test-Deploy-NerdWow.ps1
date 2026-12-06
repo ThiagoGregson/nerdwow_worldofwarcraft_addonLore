@@ -61,6 +61,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $realSource $asset) -Destination $target
     }
     Write-Fixture (Join-Path $source 'Fonts\Unlisted.ttf') 'not a declared font'
+    Write-Fixture (Join-Path $source 'Art\Unlisted.tga') 'not a declared texture'
     Write-Fixture (Join-Path $source 'Tests\Ignored.lua') 'not runtime'
     Write-Fixture (Join-Path $source '.git\config') 'not runtime'
     Write-Fixture (Join-Path $source 'Unlisted.lua') 'not runtime'
@@ -146,6 +147,14 @@ try {
     }
     Assert (-not (Test-Path -LiteralPath (Join-Path $destination 'Fonts\Unlisted.ttf'))) 'Fonte não declarada copiada'
     Assert ([IO.File]::ReadAllText((Join-Path $destination 'Fonts\OFL-NotoSans.txt')).Contains('SIL Open Font License')) 'OFL Noto Sans ausente'
+    # 0.19.0: texturas do livro (Art\*.tga) e a origem delas (Art\SOURCES.txt) vêm do mesmo manifesto.
+    $art = @($assets | Where-Object { $_ -like 'Art\*' })
+    Assert ($art.Count -gt 1 -and $art -contains 'Art\SOURCES.txt') 'Manifesto sem as texturas do livro'
+    foreach ($asset in @($art | Where-Object { $_.EndsWith('.tga') })) {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $destination $asset))
+        Assert ($bytes.Length -gt 18 -and $bytes[2] -in 2, 3, 10, 11) "TGA inválida: $asset"
+    }
+    Assert (-not (Test-Path -LiteralPath (Join-Path $destination 'Art\Unlisted.tga'))) 'Textura não declarada copiada'
     $passed++
 
     # O manifesto governa também a remoção de fontes, sem espelhar Fonts inteira.
@@ -161,7 +170,7 @@ try {
     Remove-Item -LiteralPath $fontPath
     Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'Arquivo de execução não encontrado'
     Copy-Item -LiteralPath (Join-Path $realSource 'Fonts\NotoSans-Regular.ttf') -Destination $fontPath
-    foreach ($bad in @('Fonts\..\outside.ttf','Fonts\Run.ps1','Other\NotoSans.ttf')) {
+    foreach ($bad in @('Fonts\..\outside.ttf','Fonts\Run.ps1','Other\NotoSans.ttf','Art\..\outside.tga','Art\run.lua','Art\capa.png')) {
         Write-Fixture (Join-Path $source 'NerdWow.toc') ($toc.Replace('Fonts\NotoSans-Regular.ttf',$bad))
         Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'Entrada de execução inválida'
     }

@@ -1,0 +1,49 @@
+NerdWow - texturas do livro de Configurações e do modo de edição.
+Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup aprovado Identidade/interface.html.
+Branco e cinza são tingidos no jogo com os tokens do tema; os ornamentos do Druida e da Horda
+guardam as cores do SVG do mockup. Arquivo, tamanho, uso e origem (linha ou regra CSS):
+
+ramp.tga 256x4 - degradê linear (capa a 160°): alfa 1→0 em u, cor do tema por cima de outra. Origem: linear-gradient(160deg,var(--cover1),var(--cover2)) — linha 1795
+stripe.tga 8x8 - veios do couro, um período de 6 px. Origem: linha 1795
+disk.tga 64x64 - disco: quartos fazem os cantos arredondados e os círculos. Origem: border-radius do mockup
+ring3_1.tga 64x64 - aro de 1 px em canto de raio 3 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring4_1.tga 64x64 - aro de 1 px em canto de raio 4 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring5_1.tga 64x64 - aro de 1 px em canto de raio 5 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring8_3.tga 64x64 - aro de 3 px em canto de raio 8 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring8_4.tga 64x64 - aro de 4 px em canto de raio 8 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring9_1.tga 64x64 - aro de 1 px em canto de raio 9 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring13_1.tga 64x64 - aro de 1 px em canto de raio 13 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring12_2.tga 64x64 - aro de 2 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring12_7.tga 64x64 - aro de 7 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring12_8.tga 64x64 - aro de 8 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring5_2.tga 64x64 - aro de 2 px em canto de raio 5 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring6_2.tga 64x64 - aro de 2 px em canto de raio 6 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring7_2.tga 64x64 - aro de 2 px em canto de raio 7 px. Origem: bordas, sombras internas e anel de foco com border-radius
+ring16_2.tga 64x64 - aro de 2 px em canto de raio 16 px. Origem: bordas, sombras internas e anel de foco com border-radius
+corner.tga 128x128 - cantoneira de 38 px, ponta recortada no raio 12; branco = a2, cinza 0,4 = mix(a2 40%, #000). Origem: background da .cfg — linha 1795
+diamond.tga 64x64 - losango do filete do índice. Origem: svg .nb-rule — linha 2364
+dash.tga 8x8 - tracejado do contorno (metade cheia, metade vazia), repetido em NEAREST. Origem: outline:1px dashed — linha 920
+thumbFill.tga 64x64 - miolo do losango do controle deslizante (a2). Origem: linha 1892
+thumbEdge.tga 64x64 - borda do losango (rgba(60,35,15,.6)). Origem: linha 1892
+thumbShadow.tga 64x64 - sombra do losango. Origem: linha 1892
+rivetTint.tga 32x32 - rebite: parte na cor a2 (BLEND). Origem: linha 1809
+rivetLight.tga 32x32 - rebite: brilho branco do centro (ADD). Origem: linha 1809
+knobBase.tga 64x64 - pino do interruptor: cor escura do degradê. Origem: linha 1886
+knobLight.tga 64x64 - pino do interruptor: cor clara com alfa 1 − t. Origem: linha 1886
+knobShadow.tga 64x64 - sombra do pino. Origem: linha 1886
+switchFill.tga 128x64 - trilho do interruptor. Origem: linhas 972 e 1885
+switchEdge.tga 128x64 - borda do trilho (rgba(60,35,15,.45)). Origem: linhas 972 e 1885
+ribbon.tga 128x256 - fita (cor do selo multiplica o cinza; a sombra fica preta); margem de 6 px em volta. Origem: linhas 1820-1821
+stampTint.tga 256x256 - carimbo girado −12°: cinza multiplicado pelo selo (BLEND); margem de 10 px. Origem: linhas 1852-1855
+stampLight.tga 256x256 - carimbo: claridade somada (ADD). Origem: linhas 1852-1855
+stampShadow.tga 256x256 - carimbo: sombra 0 2px 4px rgba(0,0,0,.35). Origem: linha 1855
+arrows.tga 64x64 - ícone do botão Modo de edição (viewBox 24, traço 2). Origem: svg de #cfgEdit — linha 2376
+coverGlow.tga 256x128 - brilho de cima da capa, esticado sobre ela. Origem: linha 1795
+coverShadow.tga 256x128 - sombra da capa; cobre a capa mais 105 px de cada lado, descida 26 px. Origem: box-shadow da .cfg — linha 1796
+pageLeftGlow.tga 128x256 - brilho do papel, esticado sobre a página. Origem: linha 1816
+pageLeftShade.tga 128x256 - sombra interna da lombada (cor bookLine). Origem: linhas 1818-1819
+pageRightGlow.tga 256x128 - brilho do papel, esticado sobre a página. Origem: linha 1816
+pageRightShade.tga 256x128 - sombra interna da lombada (cor bookLine). Origem: linhas 1818-1819
+vine.tga 256x128 - cipó do Druida, ladrilho de 72×16 px repetido na borda de cima (com a sombra). Origem: .cfg[data-theme="druida"]::before — drop-shadow(0 2px 2px rgba(0,0,0,.6))
+spikes.tga 128x256 - espinhos da Horda, ladrilho de 18×14 px repetido acima da capa (com a sombra). Origem: .cfg[data-theme="horda"]::before — drop-shadow(0 -1px 1px rgba(0,0,0,.6))
+paperNoise.tga 256x256 - ruído do papel, em modo MOD (multiply a 32% pré-calculado); ladrilho de 220 px. Origem: .nb-page::after — linha 1817

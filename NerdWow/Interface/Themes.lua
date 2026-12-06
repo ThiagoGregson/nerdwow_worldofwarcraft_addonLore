@@ -27,6 +27,27 @@ local shared = {
     -- Bolsa: fundo do espaço, faixa de reagente, moldura e poço das barras, nível do item.
     slot = "2a2018", slotEmpty = "3d2914", reagent = "3f7a4c", meterFrame = "8a6c44", meterWell = "2c1d12",
     itemLevel = "ffe9a8",
+    -- Livro de Configurações (interface.html, .cfg): fios rgba(80,50,20) e bordas rgba(60,35,15) com a
+    -- opacidade de cada regra; pino do interruptor; texto da etiqueta do modo de edição (#10200f).
+    bookLine = "503214", bookLineDark = "3c230f", knobLight = "f3e9d2", knobDark = "b7a27c", onGlow = "10200f",
+    white = "ffffff", black = "000000",
+}
+-- Capa e papel do livro, de .cfg[data-theme] (interface.html, linhas 1798-1810): couro cover1→cover2 a 160°,
+-- selo e papel próprios do livro (a conversa, o pergaminho, a bolsa e o vendedor seguem com seal/paper).
+-- Aros da capa: 2px na cor do aro (a2 a 55%), 5px de preto e 1px de a2 a 25%; a Horda troca por cinza 6a625c,
+-- preto a 45% e a faixa vermelha 8c1414. Quel'Thalas não tem .cfg: capa = panel/panel2, como Druida e Aliança.
+local books = {
+    quelthalas = { cover1 = "5a1420", cover2 = "24080c", bookSeal = "9e2a35", bookPaper = "ecd9b0", bookPaperShade = "c9a46e" },
+    alliance = { cover1 = "1e4496", cover2 = "0a1c48", bookSeal = "1e4496", bookPaper = "eee4cc", bookPaperShade = "c8b48a",
+        ornament = "frame" },
+    horde = { cover1 = "3a0c0a", cover2 = "0a0404", bookSeal = "9a1a14", bookPaper = "e8d6bc", bookPaperShade = "c49e7e",
+        ornament = "spikes", coverRim = "6a625c", coverRimAlpha = 1, coverInset = .45, coverBand = "8c1414" },
+    neutral = { cover1 = "4a2c1a", cover2 = "1e110b", bookSeal = "2f6a58", bookPaper = "ecdcb8", bookPaperShade = "c9ae7e",
+        ornament = "rivets" },
+    druid = { cover1 = "1d4a36", cover2 = "081a10", bookSeal = "2a6a4a", bookPaper = "e6e0c4", bookPaperShade = "b8b48a",
+        ornament = "vine" },
+    hunter = { cover1 = "7a401a", cover2 = "2a1206", bookSeal = "4f7a22", bookPaper = "eadab8", bookPaperShade = "c4a478",
+        ornament = "rivets" },
 }
 -- Por tema. Cena e papel vêm do mockup-dialogo.html (a1=accent, a2=secondary, seal, glow,
 -- paper, paper-shade, rod1, rod2); painel vem do interface.html (.cfg[data-theme]).
@@ -87,6 +108,10 @@ local function derive(result)
     result.sealDark = Themes.Mix(result.seal, "000000", .55)
     result.sealRim = Themes.Mix(result.secondary, "ffffff", .35)
     result.rodLight = Themes.Mix(result.rod, "ffffff", .45)
+    -- Aro da capa: a2 a 55% (cor e alfa separados), preto a 35% e o fio de a2 a 25%, salvo o que o tema define.
+    result.coverRim = result.coverRim or result.secondary
+    result.coverRimAlpha = result.coverRimAlpha or .55
+    result.coverInset = result.coverInset or .35
     return result
 end
 -- Lista os brasões declarados por tema para a verificação de recursos do cliente.
@@ -117,6 +142,7 @@ function Themes.Resolve(location, npc, fixed)
     local key = Themes.Key(location, npc, fixed)
     local result = { key = key, name = Themes.NAMES[key] }
     for field, value in pairs(shared) do result[field] = value end
+    for field, value in pairs(books[key]) do result[field] = value end
     for field, value in pairs(definitions[key]) do
         if type(value) == "table" then
             local list = {}; for index, item in ipairs(value) do list[index] = item end

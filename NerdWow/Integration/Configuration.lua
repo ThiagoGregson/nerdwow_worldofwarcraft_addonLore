@@ -27,6 +27,8 @@ end
 function UI.IsOpen() return view and view.IsOpen() or false end
 function UI.Close() deadline=nil; if view then view.Hide() end end
 function UI.Surface() return view and view.Surface() end
+-- Inspeção do livro (autoteste e testes): peças, foco de teclado.
+function UI.View() return view end
 function UI.Refresh()
     if not UI.IsOpen() then return end
     safe(function()
@@ -69,7 +71,7 @@ function UI.Open()
                 Move=function(delta) addon.FontAPI.Retry(); book.Move(delta); UI.Refresh() end,
                 Write=function(id,value) return book.Write(id,value) end,
                 Action=function(id) return book.Activate(id) end,
-                Reset=function() book.RequestReset() end,Close=UI.Close,
+                Reset=function() return book.RequestReset() end,Close=UI.Close,
                 Error=fail,Ready=UI.Refresh})
         end
         view.Open(); UI.Refresh(); return UI.IsOpen()
@@ -209,8 +211,7 @@ function UI.Initialize(options)
         end,
         AfterReset=function() if services.Profiles then services.Profiles.SetPieces({}) end end,
         ConfirmAction=function(kind,callback) if view then view.Confirm(callback,kind) end end,
-        Action=function(id) return addon.ConfigurationCatalog.RunAction(id,actions) end,
-        ConfirmReset=function(callback) if view then view.Confirm(callback) end end})
+        Action=function(id) return addon.ConfigurationCatalog.RunAction(id,actions) end})
     safe(UI.Register,"configuration_register")()
 end
 function UI.Register()

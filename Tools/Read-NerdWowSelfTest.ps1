@@ -4,13 +4,16 @@ param(
     [string]$Account,
     [string]$SavedVariablesFile,
     [string]$TaintLogFile,
-    [string]$AddOnTocFile
+    [string]$AddOnTocFile,
+    [string]$ScreenshotsPath
 )
 
 # Lê o resultado de /nerdwow autoteste depois de /reload ou logout. Só lê arquivos: não abre o
 # jogo, não envia teclas, não toca na memória do processo e não grava nada. O arquivo de
 # SavedVariables é interpretado como literal Lua (tabelas, textos, números, booleanos); nada
 # dele é executado.
+# Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
+# gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Prints não mudam o resultado.
 # Saída: 0 aprovado, 1 reprovado, 2 relatório ausente ou ilegível.
 
 $ErrorActionPreference = 'Stop'
@@ -195,6 +198,7 @@ if ([string]::IsNullOrWhiteSpace($SavedVariablesFile)) {
     $SavedVariablesFile = $found[0].FullName
 }
 if ([string]::IsNullOrWhiteSpace($TaintLogFile)) { $TaintLogFile = Join-Path $retail 'Logs\taint.log' }
+if ([string]::IsNullOrWhiteSpace($ScreenshotsPath)) { $ScreenshotsPath = Join-Path $retail 'Screenshots' }
 if ([string]::IsNullOrWhiteSpace($AddOnTocFile)) { $AddOnTocFile = Join-Path $retail 'Interface\AddOns\NerdWow\NerdWow.toc' }
 
 if (-not (Test-Path -LiteralPath $SavedVariablesFile -PathType Leaf)) {
@@ -269,6 +273,48 @@ foreach ($note in @(Get-List (Get-Field $run 'notes'))) {
     $size = Get-Field $note 'textSize'
     Write-Output ("  ignorado: {0}{1}{2} · {3} · {4}" -f (Get-Field $note 'scene'), (Format-Variant $note),
         $(if ($null -ne $size) { " · texto $(Format-Number $size)%" } else { '' }), (Get-Field $note 'check'), (Get-Field $note 'detail'))
+}
+
+# Prints (0.19.0): hora local do pedido no relatório; o arquivo pode sair até 5 s depois.
+$shots = @(Get-List (Get-Field $run 'shots'))
+if ($shots.Count -gt 0) {
+    $shotPattern = '^WoWScrnShot_(?<stamp>\d{6}_\d{6})\.(?:jpg|jpeg|tga|png)$'
+    $shotFiles = @()
+    if (Test-Path -LiteralPath $ScreenshotsPath -PathType Container) {
+        $shotFiles = @(Get-ChildItem -LiteralPath $ScreenshotsPath -File | Where-Object { $_.Name -match $shotPattern } | ForEach-Object {
+            $when = [datetime]::MinValue
+            $null = $_.Name -match $shotPattern
+            if ([datetime]::TryParseExact($Matches.stamp, 'MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::AssumeLocal, [ref]$when)) {
+                [pscustomobject]@{ File = $_; Time = $when }
+            }
+        })
+    }
+    $used = @{}
+    $found = 0
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($shot in $shots) {
+        $stamp = [string](Get-Field $shot 'stamp')
+        $outcome = [string](Get-Field $shot 'outcome')
+        $match = $null
+        $asked = [datetime]::MinValue
+        if ($stamp -and [datetime]::TryParseExact($stamp, 'MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeLocal, [ref]$asked)) {
+            $match = $shotFiles | Where-Object { -not $used.ContainsKey($_.File.FullName) -and ($_.Time - $asked).TotalSeconds -ge 0 -and ($_.Time - $asked).TotalSeconds -le 5 } |
+                Sort-Object { ($_.Time - $asked).TotalSeconds } | Select-Object -First 1
+        }
+        $size = Get-Field $shot 'textSize'
+        $label = "{0}{1}{2}" -f (Get-Field $shot 'scene'), (Format-Variant $shot), $(if ($null -ne $size) { " · texto $(Format-Number $size)%" } else { '' })
+        if ($null -ne $match) {
+            $used[$match.File.FullName] = $true; $found++
+            $lines.Add("  $label → $($match.File.Name)")
+        } else {
+            $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
+            $lines.Add("  $label → sem arquivo ($why)")
+        }
+    }
+    Write-Output ("Prints: {0} de {1} encontrados em '{2}'" -f $found, $shots.Count, $ScreenshotsPath)
+    foreach ($line in $lines) { Write-Output $line }
 }
 
 # Interface: TOC instalado contra o que o cliente informou.

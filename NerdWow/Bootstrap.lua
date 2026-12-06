@@ -181,6 +181,9 @@ end
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_DISABLED"
 dialogueEvents[#dialogueEvents + 1] = "QUEST_LOG_UPDATE"
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_ENABLED"
+-- Prints do autoteste: o resultado do Screenshot() chega por evento (SelfTestAPI.Handle).
+dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_SUCCEEDED"
+dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_FAILED"
 for _,event in ipairs(addon.CinematicIntegration.Events) do dialogueEvents[#dialogueEvents+1]=event end
 cinema = addon.ConversationController.New({ GetModel = function()
         return merchantDialogs.GetCurrent() or questDialogs.GetCurrent() or gossipDialogs.GetCurrent()
@@ -459,6 +462,7 @@ Wow.Listen(function(event, loadedName, experience, money)
     if initialized then
         -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
         addon.SelfTestAPI.Handle(event)
+        if event=="SCREENSHOT_SUCCEEDED" or event=="SCREENSHOT_FAILED" then return end
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
         if event=="PLAYER_ENTERING_WORLD" then bindProfile() end
         -- Combate fecha o modo de edição salvando o que já foi feito.

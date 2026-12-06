@@ -10,6 +10,7 @@ for index = 1, 13 do NativeBags.NAMES[#NativeBags.NAMES + 1] = "ContainerFrame" 
 local lookup = {}
 for _, name in ipairs(NativeBags.NAMES) do lookup[name] = true end
 local watchers, watching, queued = {}, false, false
+local EPSILON = .01
 
 local function global(name) return rawget(_G, name) end
 local function number(value)
@@ -46,6 +47,43 @@ function NativeBags.Rects()
     return result
 end
 
+-- Controles das bolsas que saem da borda do frame (o PortraitButton, ícone da bolsa no canto superior
+-- esquerdo, fica parte fora do GetRect): filhos diretos visíveis, com clique, que ultrapassam a bolsa.
+-- Devolve { frame, name, left, bottom, width, height } em unidades do UIParent.
+function NativeBags.Controls()
+    local result = {}
+    local base = number(call(global("UIParent"), "GetEffectiveScale")) or 1
+    for _, bag in ipairs(NativeBags.Rects()) do
+        local frame = global(bag.name)
+        local children = { call(frame, "GetChildren") }
+        for _, child in ipairs(children) do
+            local clicks = call(child, "IsMouseClickEnabled")
+            if clicks == nil then clicks = call(child, "IsMouseEnabled") end
+            if type(child) == "table" and call(child, "IsVisible") == true and clicks == true then
+                local left, bottom, width, height = call(child, "GetRect")
+                left, bottom, width, height = number(left), number(bottom), number(width), number(height)
+                local k = (number(call(child, "GetEffectiveScale")) or base) / base
+                if left and bottom and width and height and width > 0 and height > 0 then
+                    left, bottom, width, height = left * k, bottom * k, width * k, height * k
+                    if left < bag.left - EPSILON or bottom < bag.bottom - EPSILON or left + width > bag.left + bag.width + EPSILON
+                        or bottom + height > bag.bottom + bag.height + EPSILON then
+                        result[#result + 1] = { frame = child, name = bag.name, left = left, bottom = bottom, width = width, height = height }
+                    end
+                end
+            end
+        end
+    end
+    return result
+end
+-- Área de clique das bolsas: os retângulos delas e os controles que saem da borda. É o vão do escudo.
+function NativeBags.ClickRects()
+    local result = NativeBags.Rects()
+    for _, control in ipairs(NativeBags.Controls()) do
+        result[#result + 1] = { name = control.name, left = control.left, bottom = control.bottom, width = control.width, height = control.height }
+    end
+    return result
+end
+
 -- União das bolsas visíveis, ou nil quando nenhuma está aberta.
 function NativeBags.Bounds()
     local left, bottom, right, top
@@ -62,7 +100,6 @@ end
 -- A tela é cortada em faixas verticais nas bordas esquerda e direita das bolsas. Em cada faixa, os
 -- intervalos verticais sem bolsa viram peças. Faixas vizinhas com os mesmos intervalos se fundem.
 -- Bolsas separadas, desalinhadas ou sobrepostas dão o mesmo resultado: só a área delas fica livre.
-local EPSILON = .01
 function NativeBags.Cover(width, height, rects)
     width, height = number(width), number(height)
     if not width or not height or width <= 0 or height <= 0 then return nil end

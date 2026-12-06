@@ -48,7 +48,9 @@ test("escala pura por altura física mantém piso e proporções em cinco resolu
         near(p.number,p.note); near(p.caption,p.note); near(p.small,p.note)
         near(p.initial/p.body,2); near(p.unit*18,p.body)
         for _,spec in ipairs(n.Typography.Roles()) do
-            assert(p[spec.role]*scale>=13-.00001); near(p[spec.role],p[spec.step])
+            assert(p[spec.role]*scale>=13-.00001)
+            -- Papéis do livro: razão do mockup sobre o corpo de 17 px, com o mesmo piso.
+            if spec.ratio then near(p[spec.role]*scale,math.max(13,body*spec.ratio)) else near(p[spec.role],p[spec.step]) end
         end
     end end end
     near(n.Typography.Build(1080,1).body,18); near(n.Typography.Build(1440,1).body,23)
@@ -57,10 +59,12 @@ test("escala pura por altura física mantém piso e proporções em cinco resolu
 end)
 
 test("papéis tipográficos são definidos num só lugar com face e degrau válidos",function()
-    local n=t.core(); local faces={regular=true,italic=true,semibold=true,bold=true}
-    local roles=n.Typography.Roles(); equal(#roles,11)
+    local n=t.core(); local faces={regular=true,italic=true,semibold=true,bold=true,medium=true}
+    -- 11 papéis da escala e 28 do livro de Configurações (razões do mockup).
+    local roles=n.Typography.Roles(); equal(#roles,39)
     for _,spec in ipairs(roles) do
-        assert(faces[spec.face],spec.role); assert(n.Typography.STEPS[spec.step],spec.role)
+        assert(faces[spec.face],spec.role)
+        if spec.ratio then assert(spec.ratio>0 and spec.ratio<2,spec.role); equal(spec.step,nil) else assert(n.Typography.STEPS[spec.step],spec.role) end
         equal(n.Typography.Face(spec.role),spec.face)
     end
     equal(n.Typography.Face("Cinzel-Bold"),nil); equal(n.Typography.Face("title"),"bold"); equal(n.Typography.Face("body"),"regular")
@@ -95,9 +99,10 @@ end)
 test("textSize migra por campo valida passos e restaura somente campos do livro",function()
     local n=t.core(); local saved={schemaVersion=1,minimapAngle=37,theme="horde",extension="guardar"}
     local settings,root,repaired=n.Settings.Open(saved); equal(root,saved); equal(#repaired,0); equal(root.textSize,100)
-    for value=80,140,5 do assert(settings.Set("textSize",value)); equal(settings.Read("textSize"),value) end
-    for _,value in ipairs({79,141,101,82.5,"100",false,0/0}) do equal(settings.Set("textSize",value),nil); equal(root.textSize,140) end
-    local _,restored=n.Settings.Open(t.roundtrip(root)); equal(restored.textSize,140)
+    -- 0.19.0: faixa do mockup, 85–130.
+    for value=85,130,5 do assert(settings.Set("textSize",value)); equal(settings.Read("textSize"),value) end
+    for _,value in ipairs({80,84,135,140,101,87.5,"100",false,0/0}) do equal(settings.Set("textSize",value),nil); equal(root.textSize,130) end
+    local _,restored=n.Settings.Open(t.roundtrip(root)); equal(restored.textSize,130)
     local spec=n.ConfigurationCatalog.Option("general","textSize")
     equal(spec.kind,"slider"); equal(spec.soon,false); equal(spec.field,"textSize")
     settings.Reset(n.ConfigurationCatalog.Fields()); equal(root.textSize,100); equal(root.minimapAngle,37); equal(root.extension,"guardar")
@@ -106,15 +111,15 @@ end)
 
 test("slider do livro altera o próprio texto sem fechar e Restaurar padrões inclui tamanho",function()
     local s=t.configuration.scene(); local root=s.open(); local originalFrame=root
-    local control=assert(s.control("textSize","Slider")); equal(control.minimum,80); equal(control.maximum,140); equal(control.step,5)
-    for _,percent in ipairs(percentages) do
-        control.scripts.OnMouseDown(control); control:SetValue(percent)
+    local control=assert(s.control("textSize","Slider")); equal(control.minimum,85); equal(control.maximum,130); equal(control.step,5)
+    for _,percent in ipairs({85,100,130}) do
+        control:SetValue(percent)
         equal(s.root.textSize,percent); equal(s.frame(),originalFrame); equal(s.n.ConfigurationUI.IsOpen(),true)
-        equal(control.output.text,percent.."%"); equal(control.feedback.focus,true)
+        equal(control.output.text,percent.."%")
         near(s.region("Tamanho do texto").size,s.n.FontAPI.Scale(percent).body)
-        control.scripts.OnMouseUp(control)
     end
-    s.root.minimapAngle=19; s.select("Restaurar padrões"); s.select("Restaurar")
+    -- 0.19.0: Restaurar padrões aplica direto, sem confirmação.
+    s.root.minimapAngle=19; s.select("Restaurar padrões")
     equal(s.root.textSize,100); equal(s.root.minimapAngle,19); equal(s.frame(),root); equal(#s.records,0)
     s.n.ConfigurationUI.Close()
 end)
@@ -124,11 +129,12 @@ test("livro acomoda papéis e controles nos extremos em cinco resoluções e esc
         local s=t.configuration.scene(); viewport(s.r,size,scale); s.settings.Set("textSize",percent)
         local root=s.open()
         local line=lineLimit(s.r,s.n,s.n.FontAPI.Scale(percent).note)
-        for _,chapter in ipairs({"Geral","Diálogo","Câmera e interface","Personagem","Diário","Sobre"}) do
+        for _,chapter in ipairs({"Geral","Diálogo","Câmera e interface","Identidade de RP","Diário","Sobre"}) do
             s.select(chapter); readable(s.r,root,scale)
             for _,region in ipairs(s.r.regions) do
                 if region.text and region.text:find("Mostra o livro",1,true) and inView(region,root) then
-                    assert(region.width<=line+.01,"descrição ultrapassa a medida de leitura")
+                    -- 0.19.0: a descrição ocupa a coluna de texto da linha (.nb-row .txt, flex 1), sem medida própria.
+                    assert(region.width<=region.parent.width+.01,"descrição ultrapassa a linha")
                 end
                 if region.text=="VII" and inView(region,root) then
                     assert(region.width>=region:GetUnboundedStringWidth())
@@ -217,9 +223,10 @@ test("composição observa textSize sem capturar evento e restauração propaga 
             Render=function() return true end,Confirm=function(callback) confirm=callback end}
     end
     c.start(); c.fire("GOSSIP_SHOW"); c.flush(); local before=t.serialize(c.saved())
-    c.command("config"); callbacks.Write("textSize",140)
-    equal(cinema.view.textSize,140); equal(shown,true); equal(c.settings().textSize,140)
-    callbacks.Reset(); equal(c.settings().textSize,140); confirm()
+    c.command("config"); callbacks.Write("textSize",130)
+    equal(cinema.view.textSize,130); equal(shown,true); equal(c.settings().textSize,130)
+    -- 0.19.0: Restaurar padrões não pede confirmação (o carimbo avisa).
+    assert(callbacks.Reset()); equal(confirm,nil)
     equal(c.settings().textSize,100); equal(cinema.view.textSize,100); equal(shown,true)
     equal(t.serialize(c.saved()),before)
 end)
@@ -238,7 +245,10 @@ test("brasão ícone de item e interruptor acompanham texto sem escalar a janela
     s.c.Refresh(); local icon
     for _,frame in ipairs(s.r.frames) do if frame.item and frame.icon then icon=frame.icon end end
     assert(icon); before=icon.width; s.preferences.textSize=140; s.c.Configure(); near(icon.width/before,140/80); s.c.Close()
-    s=t.configuration.scene(); viewport(s.r,{3440,1440},.8); s.settings.Set("textSize",80); s.open()
+    -- Livro: o interruptor mede 54×26 em px do mockup (regra k); só o texto acompanha o tamanho.
+    s=t.configuration.scene(); viewport(s.r,{3440,1440},.8); s.settings.Set("textSize",85); s.open()
     local toggle=assert(s.control("minimap","Button")); before=toggle.wax.width
-    s.settings.Set("textSize",140); near(toggle.wax.width/before,140/80); equal(toggle.enabled,true); s.n.ConfigurationUI.Close()
+    local title=toggle.parent.title.size
+    s.settings.Set("textSize",130); near(toggle.wax.width/before,1); near(toggle.parent.title.size/title,130/85)
+    equal(toggle.enabled,true); s.n.ConfigurationUI.Close()
 end)

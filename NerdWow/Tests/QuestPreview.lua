@@ -174,7 +174,7 @@ if configuration then
         s.open(); s.select("Câmera e interface")
         html[#html+1]='<h2>Câmera e interface · '..percent..'% · 3440x1440</h2>'..draw(s)
     end
-    for _,chapter in ipairs({"Geral","Diálogo","Câmera e interface","Personagem","Diário","Avançado","Sobre"}) do
+    for _,chapter in ipairs({"Geral","Diálogo","Câmera e interface","Identidade de RP","Diário","Avançado","Sobre"}) do
         local s=configuration.scene(); s.version=configuration.version; s.source={moment="BOOK"..#html}
         s.diagnostics={{lastTimestamp=1,code="interface_error",count=2,version="0.7.2",message="Exemplo de diagnóstico: fonte indisponível durante a apresentação.",context={stage="show"}}}
         s.open(); s.select(chapter)

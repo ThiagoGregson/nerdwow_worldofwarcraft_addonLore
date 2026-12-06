@@ -7,12 +7,22 @@ function Book.Roman(number)
     for _,pair in ipairs(roman) do while number>=pair[1] do result[#result+1]=pair[2]; number=number-pair[1] end end
     return table.concat(result)
 end
+-- Regra de conversão (Doc-Técnica, Configuração-e-Minimapa.md): k = min(largura/1920, altura/1080) em
+-- unidades do UIParent; cada px do mockup (Identidade/interface.html, área útil 1920×1080) vale k.
+-- .cfg: 1680 de largura e borda de 16; .nb-book: altura clamp(560px, 64vh, 760px), índice minmax(270px, 29%);
+-- fita em calc(29% − 11px), −24 acima do livro; carimbo a 22 do topo e 30 da direita da página.
 function Book.Layout(width,height)
     if type(width)~="number" or type(height)~="number" or width<=0 or height<=0
         or width~=width or height~=height or width==math.huge or height==math.huge then return nil end
-    local s=math.min(width/1280,height/720)
-    local w,h=math.min(width*.92,1020*s),math.min(height*.86,600*s)
-    return {scale=s,width=w,height=h,left=(w-28*s)*.34,right=(w-28*s)*.66,padding=14*s}
+    local k=math.min(width/1920,height/1080)
+    local bookWidth,border=1648,16
+    local bookHeight=math.max(560,math.min(760,.64*height/k))
+    local left=math.max(270,bookWidth*.29)
+    local right=bookWidth-left
+    return {scale=k,width=(bookWidth+2*border)*k,height=(bookHeight+2*border)*k,border=border*k,
+        bookWidth=bookWidth*k,bookHeight=bookHeight*k,left=left*k,right=right*k,ribbon=(bookWidth*.29-11)*k,
+        -- Centro do carimbo a partir do canto superior esquerdo da capa.
+        stampX=(border+left+right-30-31)*k,stampY=(border+22+31)*k}
 end
 function Book.New(options)
     local r,settings=options.Registry,options.Settings
@@ -43,7 +53,7 @@ function Book.New(options)
         for _,spec in ipairs(r.Options(chapter)) do
             if not spec.visibleWhen or options.IsVisible(spec.visibleWhen) then
                 spec.enabled=enabled(spec)
-                spec.definition=spec.field and r.Describe(spec.field) or {min=spec.min,max=spec.max,step=spec.step}
+                spec.definition=spec.field and r.Describe(spec.field) or {min=spec.min,max=spec.max,step=spec.step,values=spec.values}
                 if spec.choicesKey then spec.definition={values=options.ReadInfo(spec.choicesKey) or {}} end
                 if spec.field then spec.value=settings.Read(spec.field)
                 elseif spec.valueKey then spec.value=options.ReadInfo(spec.valueKey) end
@@ -73,12 +83,11 @@ function Book.New(options)
         return options.Action(spec.action)
     end
     -- Restaurar padrões: campos do livro e, pela composição, as posições das peças do perfil em uso.
+    -- Sem confirmação, como no mockup: o carimbo avisa "Tudo voltou ao padrão".
     function book.RequestReset()
-        options.ConfirmReset(function()
-            local ok,code=settings.Reset(r.Fields())
-            if ok and options.AfterReset then options.AfterReset() end
-            return ok,code
-        end)
+        local ok,code=settings.Reset(r.Fields())
+        if ok and options.AfterReset then options.AfterReset() end
+        return ok,code
     end
     return book
 end

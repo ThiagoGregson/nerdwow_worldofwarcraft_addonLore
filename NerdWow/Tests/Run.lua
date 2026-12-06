@@ -32,6 +32,7 @@ local function core()
     loadModule("Inventory/Bag.lua", namespace, environment)
     loadModule("Interface/Themes.lua", namespace, environment)
     loadModule("Interface/Typography.lua", namespace, environment)
+    loadModule("Interface/BookArt.lua", namespace, environment)
     loadModule("Interface/Cinematic.lua", namespace, environment)
     loadModule("Interface/Conversation.lua", namespace, environment)
     loadModule("Interface/QuestPresentation.lua", namespace, environment)
@@ -615,6 +616,11 @@ local function client(saved, settings, absentSettings)
         state.frame = frame
         return frame
     end
+    -- Print do autoteste: o cliente grava e avisa por evento.
+    env.Screenshot = function()
+        state.screenshots = (state.screenshots or 0) + 1
+        if state.registered.SCREENSHOT_SUCCEEDED then state.fire("SCREENSHOT_SUCCEEDED") end
+    end
     setmetatable(env, { __index = function(_, key)
         if key == "NerdWow_Journal" or key == "NerdWow_Settings" or key == "NerdWow_Diagnostics" or key == "NerdWow_SelfTest" then return nil end
         error("API não simulada: " .. key)
@@ -659,9 +665,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.18.0")
+    equal(metadata.Version, "0.19.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
-    equal(#order, 66)
+    equal(#order, 68)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -696,7 +702,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.18.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.19.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -870,7 +876,9 @@ test("TOC resolve callback do compartimento para a mesma confirmação", functio
         equal(serialize(c.saved()), before)
         local count = 0
         for _ in pairs(c.registered) do count = count + 1 end
-        equal(count, 41); equal(c.registered.BAG_SLOT_FLAGS_UPDATED, true); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
+        -- 0.19.0: +2 eventos de print do autoteste (SCREENSHOT_SUCCEEDED e SCREENSHOT_FAILED).
+        equal(count, 43); equal(c.registered.SCREENSHOT_SUCCEEDED, true); equal(c.registered.SCREENSHOT_FAILED, true)
+        equal(c.registered.BAG_SLOT_FLAGS_UPDATED, true); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
     end
 end)
 
@@ -1217,7 +1225,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.18.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.19.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1328,7 +1336,7 @@ selfTestSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModu
     surfaces=surfaces,parchment=parchmentFixtures,merchant=merchantFixtures,metadata=metadata})
 local geometrySuite=assert(loadstring(sources["Tests/Geometry.lua"],"@Tests/Geometry.lua"))
 local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadModule,surfaces=surfaces,
-    parchment=parchmentFixtures,merchant=merchantFixtures})
+    parchment=parchmentFixtures,merchant=merchantFixtures,configuration=configurationFixtures})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry)
 if previewFonts then

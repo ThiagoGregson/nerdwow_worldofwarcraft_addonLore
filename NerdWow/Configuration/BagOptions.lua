@@ -3,8 +3,8 @@ local Options = {}
 addon.BagOptions = Options
 
 function Options.Register(registry)
-    -- Junto de Geral, na parte "A interface" do índice: a bolsa é uma peça da tela.
-    registry.RegisterChapter({ id = "bag", order = 1.5, title = "Bolsa", description = "Inventário do personagem e bolsa do vendedor." })
+    -- Capítulo só do addon: o último da parte "A interface" do índice (VIII), depois de Propriedades.
+    registry.RegisterChapter({ id = "bag", order = 8, title = "Bolsa", description = "Inventário do personagem e bolsa do vendedor." })
     local function option(field, kind, title, spec, order)
         -- A aparência da bolsa é de interface e mora nos perfis; ligar a bolsa do NerdWow, não.
         if field ~= "bagEnabled" then spec.profile = true end

@@ -80,7 +80,7 @@ try {
         throw "O destino NerdWow não é uma pasta: '$destination'."
     }
 
-    # Lua no carregamento; fontes/licenças explicitamente declaradas no metadado.
+    # Lua no carregamento; fontes, licenças e texturas explicitamente declaradas no metadado.
     $tocPath = Join-Path $source 'NerdWow.toc'
     if (-not (Test-Path -LiteralPath $tocPath -PathType Leaf)) {
         throw "TOC não encontrado: '$tocPath'."
@@ -106,7 +106,9 @@ try {
     foreach ($entry in $entries) {
         $relative = $entry.Relative
         $validExtension = if ($entry.Asset) {
-            $relative -match '^Fonts\\[A-Za-z0-9][A-Za-z0-9._-]*\.(ttf|txt)$'
+            # Fontes e licenças em Fonts; texturas do livro (TGA) e a origem delas em Art.
+            $relative -match '^Fonts\\[A-Za-z0-9][A-Za-z0-9._-]*\.(ttf|txt)$' -or
+            $relative -match '^Art\\[A-Za-z0-9][A-Za-z0-9._-]*\.(tga|txt)$'
         } else { [IO.Path]::GetExtension($relative) -ieq '.lua' }
         if ([IO.Path]::IsPathRooted($relative) -or $relative.Contains(':') -or
             $relative -match '(^|\\)\.{1,2}(\\|$)' -or

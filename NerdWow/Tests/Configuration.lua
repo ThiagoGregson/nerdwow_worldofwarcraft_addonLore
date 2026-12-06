@@ -23,6 +23,7 @@ local function scene(asynchronous)
     r.env.C_Texture={GetAtlasInfo=function() return {} end}
     s.cursor={0,0}; r.env.GetCursorPosition=function() return s.cursor[1],s.cursor[2] end
     t.loadModule("Integration/Dialogue.lua",n,r.env)
+    t.loadModule("Integration/BookStamp.lua",n,r.env)
     t.loadModule("Integration/ConfigurationView.lua",n,r.env)
     t.loadModule("Integration/Configuration.lua",n,r.env)
     t.loadModule("Integration/EditMode.lua",n,r.env)
@@ -52,6 +53,8 @@ local function scene(asynchronous)
     end
     function s.select(title)
         local button=assert(s.button(title)); button.scripts.OnClick(button)
+        -- Virar a página (0,4 s): a animação termina antes das verificações.
+        local root=s.frame(); if root and root.scripts.OnUpdate then root.scripts.OnUpdate(root,1) end
     end
     function s.control(id,kind)
         for _,frame in ipairs(r.frames) do if frame.kind==kind and frame.parent.spec and frame.parent.spec.id==id and visible(frame) then return frame end end
@@ -95,7 +98,7 @@ test("recuperação genérica altera somente campo inválido com padrão descrit
         local h,_,issues=n.Settings.Open(root); equal(#issues,1); equal(issues[1],key)
         equal(h.Read(key),n.Settings.Describe(key).default); equal(root.minimapAngle,17); equal(root.dialogEnabled,false)
     end
-    local spec=n.Settings.Describe("theme"); spec.values[1].value="corromper"; equal(n.Settings.Describe("theme").values[1].value,"quelthalas")
+    local spec=n.Settings.Describe("theme"); spec.values[1].value="corromper"; equal(n.Settings.Describe("theme").values[1].value,"druid")
 end)
 test("novos campos recebem validação texto e restauração pela mesma via sem código de janela",function()
     local n=t.core(); local s=n.Settings
@@ -121,12 +124,21 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém nove capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém os quinze capítulos do mockup e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
-    -- 0.18.0: capítulo Perfis (parte "O livro"); a bolsa segue logo depois do Geral.
-    equal(#chapters,9); equal(chapters[1].id,"general"); equal(chapters[2].id,"bag"); equal(chapters[9].id,"about")
-    local profiles; for _,spec in ipairs(chapters) do if spec.id=="profiles" then profiles=spec end end
-    assert(profiles); equal(profiles.part,"O livro"); equal(chapters[1].part,"A interface")
+    -- 0.19.0: ordem, nomes e partes do mockup; a Bolsa fecha "A interface" (VIII).
+    local expected={"general","cards","center","map","party","notifications","tooltip","bag","dialogue","camera","character",
+        "journal","profiles","advanced","about"}
+    equal(#chapters,#expected)
+    for index,id in ipairs(expected) do equal(chapters[index].id,id) end
+    equal(chapters[1].part,"A interface"); equal(chapters[9].part,"A história"); equal(chapters[13].part,"O livro")
+    for index,spec in ipairs(chapters) do if index~=1 and index~=9 and index~=13 then equal(spec.part,nil) end end
+    equal(chapters[11].title,"Identidade de RP")
+    for _,id in ipairs({"cards","center","map","party","notifications","tooltip","character"}) do
+        local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
+        equal(chapter.soon,true)
+        for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
+    end
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
@@ -142,14 +154,15 @@ test("livro revalida ações em combate e nunca escreve ou executa opção em br
     equal(b.Activate("sync"),nil); equal(calls,0); equal(b.Snapshot().options[4].enabled,false)
     combat=false; assert(b.Activate("sync")); equal(calls,1)
 end)
-test("restaurar exige confirmação e afeta só campos editáveis do livro preservando posição extras e diário",function()
+test("restaurar sem confirmação afeta só campos editáveis do livro preservando posição extras e diário",function()
     local n=t.core(); local h,root=n.Settings.Open(nil); root.minimapAngle=17; root.extension="guardar"
     h.Set("theme","horde"); h.Set("speechSpeed",20); h.Set("numberHotkeys",false); h.Set("minimapHidden",true)
-    local confirm; local batches=0
-    local b=n.ConfigurationBook.New({Registry=n.ConfigurationCatalog,Settings=h,ConfirmReset=function(callback) confirm=callback end})
+    local batches,after=0,0
+    -- 0.19.0: como no mockup, Restaurar padrões aplica direto e o carimbo avisa.
+    local b=n.ConfigurationBook.New({Registry=n.ConfigurationCatalog,Settings=h,AfterReset=function() after=after+1 end})
     h.Subscribe(function(keys) batches=batches+1; equal(#keys,4) end)
-    local before=t.serialize(root); b.RequestReset(); equal(t.serialize(root),before); assert(confirm)
-    confirm(); equal(batches,1); equal(root.minimapAngle,17); equal(root.extension,"guardar")
+    assert(b.RequestReset()); equal(after,1)
+    equal(batches,1); equal(root.minimapAngle,17); equal(root.extension,"guardar")
     equal(root.theme,"neutral"); equal(root.themeAuto,true); equal(root.speechSpeed,60); equal(root.numberHotkeys,true); equal(root.minimapHidden,false)
 end)
 test("temas fixos prevalecem e automático mantém zona facção e neutro por contexto",function()
@@ -208,15 +221,23 @@ test("atalhos numéricos desligados preservam espaço Esc clique e dicas de aç�
     local view=assert(n.Conversation.Build(m)); view.numberHotkeys=false
     assert(not n.Conversation.Hint(view,false):find("1–9",1,true))
 end)
-test("renderer abre livro fiel com dois papéis índice romanos rodapé e oito capítulos navegáveis",function()
+test("renderer abre livro fiel com dois papéis índice romanos rodapé e quinze capítulos navegáveis",function()
     local s=scene(); local root=s.open(); equal(root.keyboard,true)
     assert(s.region("NerdWow")); assert(s.region("Configurações · livro do aventureiro")); assert(s.region("Capítulo I"))
     -- Rodapé do mockup e partes do índice em maiúsculas.
     assert(s.button("Modo de edição")); assert(s.button("Restaurar padrões")); assert(s.button("Voltar ao jogo"))
     assert(s.region("A INTERFACE")); assert(s.region("A HISTÓRIA")); assert(s.region("O LIVRO")); assert(s.region("Configurações salvas automaticamente."))
-    for _,id in ipairs({"Diálogo","Câmera e interface","Personagem","Bolsa","Diário","Avançado","Sobre","Geral"}) do s.select(id); assert(s.n.ConfigurationUI.IsOpen()) end
-    root.scripts.OnKeyDown(root,"DOWN"); assert(s.region("Capítulo II")); equal(root.propagate,false)
-    root.scripts.OnKeyDown(root,"UP"); assert(s.region("Capítulo I"))
+    for _,id in ipairs({"Personagem e alvo","Ações e combate","Minimapa","Grupo","Notificações","Propriedades","Bolsa","Diálogo",
+        "Câmera e interface","Identidade de RP","Diário","Perfis","Avançado","Sobre","Geral"}) do
+        s.select(id); assert(s.n.ConfigurationUI.IsOpen()); assert(#s.records==0,t.serialize(s.records))
+    end
+    -- Rodapé do índice com a frase do Modo de edição; capítulos sem recurso marcados "em breve".
+    assert(s.region("/nerdwow")); assert(s.region("edição:")); assert(s.region("em breve"))
+    -- Personagem e alvo (II) ainda não tem recurso: o kicker leva "· em breve".
+    -- A página vira em 0,4 s: o OnUpdate termina a animação antes de procurar o kicker.
+    local function key(name) root.scripts.OnKeyDown(root,name); if root.scripts.OnUpdate then root.scripts.OnUpdate(root,1) end end
+    key("DOWN"); assert(s.region("Capítulo II · "..s.n.Text.configSoon)); equal(root.propagate,false)
+    key("UP"); assert(s.region("Capítulo I"))
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.n.ConfigurationUI.IsOpen(),false); equal(root.keyboard,false)
 end)
 test("controles do livro alteram os campos genéricos e seleção de tema atualiza imediatamente",function()
@@ -232,10 +253,11 @@ test("controles do livro alteram os campos genéricos e seleção de tema atuali
 end)
 test("restauração visual confirma ou cancela sem tocar ângulo e controles futuros ficam inativos",function()
     local s=scene(); s.root.minimapAngle=76; s.settings.Set("speechSpeed",100); s.open()
-    s.select("Restaurar padrões"); assert(s.region("Restaurar padrões?")); s.select("Cancelar"); equal(s.root.speechSpeed,100)
-    s.select("Restaurar padrões"); s.select("Restaurar"); equal(s.root.speechSpeed,60); equal(s.root.minimapAngle,76)
+    -- 0.19.0: sem confirmação; o carimbo diz "Tudo voltou ao padrão".
+    s.select("Restaurar padrões"); equal(s.root.speechSpeed,60); equal(s.root.minimapAngle,76)
+    local stamped=false; for _,region in ipairs(s.r.regions) do if region.text=="Tudo voltou ao padrão" then stamped=true end end; assert(stamped)
     s.select("Câmera e interface"); local camera=s.control("camera","Button"); equal(camera.enabled,true); camera.scripts.OnClick(camera); equal(s.root.cameraEnabled,false)
-    s.select("Personagem"); equal(s.control("name","EditBox").enabled,false)
+    s.select("Identidade de RP"); equal(s.control("name","EditBox").enabled,false)
 end)
 test("indicadores são reais e atualizam sem reabrir ou reiniciar animação e sincronizar revalida combate",function()
     local s=scene(); s.open(); s.select("Diário"); assert(s.region("1284")); assert(s.region("37")); assert(s.region("18:25:43 UTC")); assert(s.region("5000"))
@@ -407,7 +429,8 @@ test("acesso real da composição aplica preferências e lê contadores sem alte
     callbacks.Select("general"); callbacks.Write("theme","horde"); equal(theme.key,"horde"); equal(cinema.view.theme.key,"horde")
     callbacks.Write("minimap",false); equal(c.button.shown,false)
     callbacks.Select("journal"); equal(snapshot.options[1].value,#c.saved().events); equal(snapshot.options[2].value,#c.saved().events)
-    callbacks.Reset(); equal(c.settings().theme,"horde"); equal(c.settings().themeAuto,false); confirm(); equal(c.settings().theme,"neutral"); equal(c.settings().themeAuto,true); equal(c.settings().minimapAngle,76)
+    -- 0.19.0: Restaurar padrões aplica direto (sem confirmação).
+    assert(callbacks.Reset()); equal(confirm,nil); equal(c.settings().theme,"neutral"); equal(c.settings().themeAuto,true); equal(c.settings().minimapAngle,76)
     equal(t.serialize(c.saved()),before)
     callbacks.Action("sync"); equal(shown,false); equal(c.popupRequests,1); c.respond(false); equal(c.reloads,0)
     c.command("config"); equal(shown,true); c.fire("PLAYER_LEAVING_WORLD"); equal(shown,false)
@@ -429,7 +452,8 @@ test("tamanho novo sem confirmação não inutiliza livro ao navegar capítulos"
     s.r.advance(5.2); s.select("Diálogo"); s.select("Sobre")
     assert(s.region("Sobre")); assert(s.control("github","EditBox")); equal(s.n.ConfigurationUI.IsOpen(),true)
     for _,record in ipairs(s.records) do equal(record.code,"font_fallback") end
-    assert(#s.records>0 and #s.records<=4)
+    -- Uma reserva por face embutida recusada (cinco faces com a Medium).
+    assert(#s.records>0 and #s.records<=5)
     blocked=false; s.select("Geral")
     assert(s.region("Geral").font:find("NerdWow\\Fonts\\",1,true))
     s.n.ConfigurationUI.Close(); s.open(); assert(s.region("Geral")); s.r.drain(); equal(#s.r.timers,0)
@@ -462,33 +486,27 @@ test("falha real de Render descarta view e próxima abertura cria livro limpo",f
     assert(not s.region(s.n.Text.configLoading)); equal(s.n.ConfigurationUI.IsOpen(),true)
 end)
 
-test("hover de índice linhas botões e interruptores tem contraste nos seis temas",function()
+-- Alfa pintado num retângulo arredondado (degradê da faixa do meio).
+local function fillAlpha(rect) return rect.s[2].gradient[2][4] end
+test("hover de índice e botões segue o mockup nos seis temas",function()
     for _,theme in ipairs({"alliance","horde","quelthalas","neutral","druid","hunter"}) do
         local s=scene(); s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.open()
         local chosen=s.button("Geral"); local nextChapter=s.button("Diálogo")
-        equal(chosen.feedback.selected,true); equal(nextChapter.feedback.selected,false)
-        nextChapter.scripts.OnEnter(nextChapter)
-        equal(nextChapter.feedback.fill.fill[4],.24); equal(nextChapter.feedback.marker.fill[4],.95)
-        equal(chosen.feedback.fill.fill[4],0); equal(chosen.fill.fill[4],.12)
-        chosen.scripts.OnEnter(chosen); equal(chosen.feedback.fill.fill[4],.32)
-        nextChapter.scripts.OnLeave(nextChapter); equal(nextChapter.feedback.fill.fill[4],0)
-        local toggle=s.control("minimap","Button"); local row=toggle.parent
-        local textColor=t.serialize(row.title.textColor)
-        toggle.scripts.OnEnter(toggle); equal(toggle.feedback.fill.fill[4],.24)
-        equal(row.feedback.fill.fill[4],.24); equal(t.serialize(row.title.textColor),textColor)
-        toggle.scripts.OnLeave(toggle); equal(row.feedback.fill.fill[4],0)
-        local close=s.button("Voltar ao jogo"); close.scripts.OnEnter(close)
-        equal(close.alpha,1); equal(close.feedback.fill.fill[4],.24)
-        assert(close.label.textColor[1]>.9); close.scripts.OnLeave(close)
-        -- 0.18.0: a Bolsa é o segundo capítulo (parte "A interface").
-        local root=s.frame(); root.scripts.OnKeyDown(root,"DOWN"); local bag=s.button("Bolsa")
-        equal(bag.feedback.focus,true); equal(bag.feedback.fill.fill[4],.32)
-        s.select("Diálogo"); local slider=s.control("speed","Slider"); slider.scripts.OnMouseDown(slider)
-        equal(slider.feedback.focus,true); equal(slider.parent.feedback.fill.fill[4],.24)
-        slider.scripts.OnMouseUp(slider); equal(slider.feedback.focus,false)
-        s.select("Sobre"); local edit=s.control("github","EditBox"); edit:SetFocus()
-        equal(edit.feedback.fill.fill[4],.24); equal(edit.parent.feedback.fill.fill[4],.24)
-        edit:ClearFocus(); equal(edit.feedback.fill.fill[4],0)
+        -- .nb-toc li.active: selo a 15% e barra de 3; hover: rgba(80,50,20,.08).
+        equal(chosen.current,true); equal(nextChapter.current,false)
+        equal(fillAlpha(chosen.fill),.15); equal(fillAlpha(nextChapter.fill),0)
+        nextChapter.scripts.OnEnter(nextChapter); equal(fillAlpha(nextChapter.fill),.08)
+        chosen.scripts.OnEnter(chosen); equal(fillAlpha(chosen.fill),.15)
+        nextChapter.scripts.OnLeave(nextChapter); equal(fillAlpha(nextChapter.fill),0)
+        local reset=s.button("Restaurar padrões"); reset.scripts.OnEnter(reset); equal(fillAlpha(reset.fill),.08)
+        reset.scripts.OnLeave(reset); equal(fillAlpha(reset.fill),0)
+        local back=s.button("Voltar ao jogo"); equal(back.primary,true); back.scripts.OnEnter(back); equal(fillAlpha(back.fill),1)
+        assert(back.label.textColor[1]>.9 or back.label.textColor[2]>.9 or back.label.textColor[3]>.9); back.scripts.OnLeave(back)
+        -- Tab percorre os controles da página; o anel de foco segue o raio do controle.
+        local root=s.frame(); local view=s.n.ConfigurationUI.View()
+        root.scripts.OnKeyDown(root,"TAB"); local first=assert(view.Focused()); equal(first.parent.spec.id,"interfaceScale")
+        root.scripts.OnKeyDown(root,"TAB"); equal(view.Focused().parent.spec.id,"textSize")
+        root.scripts.OnKeyDown(root,"RIGHT"); equal(s.settings.Read("textSize"),105)
         s.n.ConfigurationUI.Close()
     end
 end)
@@ -496,26 +514,31 @@ end)
 test("hover não habilita em breve e seleção sublinhada conserva destaque",function()
     -- Tema: seleção segmentada (Frame) quando cabe; lista suspensa (Button) como reserva.
     local s=scene(); s.open(); local select=s.control("theme","Button") or assert(s.control("theme","Frame"))
-    select.scripts.OnEnter(select); equal(select.feedback.fill.fill[4],.24)
-    if select.kind=="Button" then select.scripts.OnClick(select) end; local choice=s.button("Neutro"); choice.scripts.OnEnter(choice)
-    equal(choice.feedback.fill.fill[4],.24); choice.scripts.OnClick(choice); equal(s.root.theme,"neutral")
-    s.select("Personagem")
-    for _,frame in ipairs(s.r.frames) do
-        if frame.parent.spec and frame.parent.spec.soon and frame.feedback and visible(frame) then
-            frame.scripts.OnEnter(frame); equal(frame.enabled,false)
-            assert(frame.feedback.fill.fill[4]<.24)
+    if select.kind=="Button" then select.scripts.OnClick(select) end; local choice=s.button("Neutro")
+    choice.scripts.OnClick(choice); equal(s.root.theme,"neutral")
+    local checked=0
+    for _,chapter in ipairs({"Identidade de RP","Personagem e alvo"}) do
+        s.select(chapter)
+        for _,frame in ipairs(s.r.frames) do
+            local kind=frame.kind
+            if frame.parent.spec and frame.parent.spec.soon and (kind=="Button" or kind=="Slider" or kind=="EditBox") and visible(frame) then
+                if frame.scripts.OnEnter then frame.scripts.OnEnter(frame) end
+                equal(frame.enabled,false); checked=checked+1
+                if frame.scripts.OnClick then local before=t.serialize(s.root); frame.scripts.OnClick(frame); equal(t.serialize(s.root),before) end
+            end
         end
     end
+    assert(checked>=6,checked)
     s.n.ConfigurationUI.Close()
 end)
-test("Personagem e Sobre abrem com Noto Sans em EditBox estrita em proporções e escalas",function()
+test("Identidade de RP e Sobre abrem com Noto Sans em EditBox estrita em proporções e escalas",function()
     for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440},{6400/3,1200}}) do
         for _,scale in ipairs({.64,.8,1,1.25}) do
             local s=scene(); s.r.parent:SetSize(size[1]/scale,size[2]/scale)
             local before=t.serialize(s.root); s.open()
-            for _,chapter in ipairs({"Personagem","Sobre","Personagem","Sobre"}) do
+            for _,chapter in ipairs({"Identidade de RP","Sobre","Identidade de RP","Sobre"}) do
                 s.select(chapter); equal(s.n.ConfigurationUI.IsOpen(),true)
-                local ids=chapter=="Personagem" and {"name","title"} or {"github"}
+                local ids=chapter=="Identidade de RP" and {"name","title"} or {"github"}
                 for _,id in ipairs(ids) do
                     local edit=assert(s.control(id,"EditBox"))
                     assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit.flags,"")
@@ -537,7 +560,7 @@ test("GitHub recebe foco seleção e Ctrl C nativo sem aceitar edição nem fech
     equal(edit:GetText(),expected); assert(expected:find("https://github.com/ThiagoGregson/",1,true))
     edit:SetText("edição indevida"); edit.scripts.OnTextChanged(edit,true); equal(edit:GetText(),expected)
     equal(edit.highlighted,true); equal(s.n.ConfigurationUI.IsOpen(),true)
-    s.select("Personagem")
+    s.select("Identidade de RP")
     for _,id in ipairs({"name","title"}) do
         local future=s.control(id,"EditBox"); equal(future.enabled,false); equal(future.parent.spec.soon,true)
         future.scripts.OnTextChanged(future,true); equal(s.root[id],nil)
@@ -550,7 +573,7 @@ test("recusa de fonte embutida em EditBox usa Arial com flags válidas e capítu
     s.r.rejectFont=function(path,_,_,object)
         return object.kind=="EditBox" and path:find("NerdWow\\Fonts\\",1,true)~=nil
     end
-    s.open(); s.select("Personagem"); s.select("Sobre")
+    s.open(); s.select("Identidade de RP"); s.select("Sobre")
     local edit=s.control("github","EditBox")
     equal(edit.font,"Fonts\\ARIALN.TTF"); equal(edit.flags,""); equal(edit.enabled,true)
     equal(s.n.ConfigurationUI.IsOpen(),true); equal(#s.records,1); equal(s.records[1].code,"font_fallback")
@@ -568,7 +591,7 @@ test("ambas fontes recusadas ou com erro conservam capítulos por objeto nativo 
                 return true
             end
         end
-        s.open(); s.select("Personagem")
+        s.open(); s.select("Identidade de RP")
         for _,id in ipairs({"name","title"}) do
             local future=assert(s.control(id,"EditBox")); equal(future.fontObject,s.r.env.GameFontNormal)
             equal(future.enabled,false); assert(future.text~="")
@@ -581,7 +604,7 @@ test("ambas fontes recusadas ou com erro conservam capítulos por objeto nativo 
         equal(s.n.ConfigurationUI.IsOpen(),true); assert(not s.region(s.n.Text.configLoading))
         local text=edit:GetText(); rejected=false; s.r.advance(1.1)
         assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit:GetText(),text); equal(edit:HasFocus(),true)
-        s.select("Personagem"); assert(s.control("name","EditBox").font:find("NotoSans-Regular.ttf",1,true))
+        s.select("Identidade de RP"); assert(s.control("name","EditBox").font:find("NotoSans-Regular.ttf",1,true))
         s.n.ConfigurationUI.Close(); s.open(); s.select("Sobre"); equal(s.n.ConfigurationUI.IsOpen(),true)
         equal(#s.records,1); s.r.drain(); equal(#s.r.timers,0)
     end
@@ -593,7 +616,7 @@ test("SetFont false em EditBox com identidade Noto Sans confirmada não usa fall
             equal(flags,""); return {delay=.3,identityNow=true,factor=1}
         end
     end
-    s.open(); s.select("Personagem")
+    s.open(); s.select("Identidade de RP")
     for _,id in ipairs({"name","title"}) do
         local field=assert(s.control(id,"EditBox")); assert(field.font:find("NotoSans-Regular.ttf",1,true))
         equal(field.enabled,false); equal(field.fontObject,nil)

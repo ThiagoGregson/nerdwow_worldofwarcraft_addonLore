@@ -10,6 +10,7 @@ local INTERVAL, CHECKS = .1, 50
 local files = {
     {face="regular",name="NotoSans-Regular",fallback=BODY}, {face="italic",name="NotoSans-Italic",fallback=BODY},
     {face="semibold",name="NotoSans-SemiBold",fallback=TITLE}, {face="bold",name="NotoSans-Bold",fallback=TITLE},
+    {face="medium",name="NotoSans-Medium",fallback=BODY},
 }
 local embedded, reported, profiles = {},{},{}
 local applications = setmetatable({}, {__mode="k"})
@@ -271,7 +272,8 @@ function Fonts.Test(report)
     controls[#controls+1]={name="Friz Quadrata (nativa)",path=TITLE}
     controls[#controls+1]={name="Arial Narrow (nativa)",path=BODY}
     local flags={{},{value=""},{value="OUTLINE"}}
-    local size,pending=21,18
+    -- Uma sonda por face e por variante de flags (sete faces com a Medium da 0.19.0).
+    local size,pending=21,#controls*#flags
     local outcomes,loaded={},{}
     report(addon.Text.fontsHeader)
     local function finish()

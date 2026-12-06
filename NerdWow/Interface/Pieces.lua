@@ -155,7 +155,7 @@ local function set(result, id, x, y)
 end
 
 -- Arrasto: posição de partida (`fromX`, `fromY`, em unidades) mais o deslocamento do cursor em unidades
--- do UIParent (`dx` para a direita, `dy` para cima). Encaixa na grade quando pedido e respeita a área.
+-- do UIParent (`dx` para a direita, `dy` para cima). Encaixa na grade (`step`) quando pedido e respeita a área.
 -- Com `pair`, a parceira recebe o mesmo deslocamento (espelhado no eixo x quando `mirror`).
 -- Devolve a nova camada (cópia) e a lista de peças alteradas.
 function Pieces.Drag(id, width, height, typography, layout, general, fromX, fromY, dx, dy, options)
@@ -164,7 +164,9 @@ function Pieces.Drag(id, width, height, typography, layout, general, fromX, from
     options = options or {}
     local unit = height / 100
     local x, y = fromX + dx / unit, fromY + dy / unit
-    if options.snap then x, y = round(x, Pieces.GRID), round(y, Pieces.GRID) end
+    -- options.step: passo do encaixe em unidades (o modo de edição usa .5u do mockup); padrão Pieces.GRID.
+    local step = finite(options.step) and options.step > 0 and options.step or Pieces.GRID
+    if options.snap then x, y = round(x, step), round(y, step) end
     local result = Pieces.Clean(layout)
     set(result, id, x, y)
     local placed = Pieces.Place(id, width, height, typography, result, general)

@@ -1,17 +1,20 @@
 local _, addon = ...
--- Modo de edição das peças (Peças-e-Perfis.md). Só frames comuns do NerdWow, criados fora de combate:
--- nenhum frame protegido é movido ou criado aqui. Cada peça móvel ganha um contorno com o nome dela,
+-- Modo de edição das peças (Peças-e-Perfis.md; Identidade/interface.html, linhas 915-924 e 3164-3181).
+-- Só frames comuns do NerdWow, criados fora de combate: nenhum frame protegido é movido ou criado aqui.
+-- Cada peça móvel ganha um contorno tracejado com o nome dela,
 -- no lugar efetivo calculado por Pieces.Place (o mesmo que as vistas usam). Arrastar move o contorno;
 -- soltar grava a posição no perfil em uso e as peças abertas se refazem na hora.
 local EditMode = {}
 addon.EditMode = EditMode
 
-local services, root, toolbar, grid, ghosts, theme
+local services, root, grid, ghosts, theme, stamp
 local drag
 local open = false
+local ART = addon.BookArt
+local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function rgb(hex) return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 end
-local function paint(texture, hex, alpha) local r, g, b = rgb(hex); texture:SetColorTexture(r, g, b, alpha or 1) end
+local function tint(texture, hex, alpha) local r, g, b = rgb(hex); texture:SetVertexColor(r, g, b, alpha or 1) end
 local function safe(callback, stage)
     return function(...)
         local ok, value = addon.DiagnosticAPI.Try(callback, ...)
@@ -31,28 +34,40 @@ local function typography() return addon.FontAPI.Scale(services.Settings.Read("t
 local function general()
     return { scale = services.Settings.Read("interfaceScale"), alpha = services.Settings.Read("pieceAlpha") }
 end
-local function label(parent)
-    local object = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    object:SetJustifyH("LEFT"); object:SetJustifyV("MIDDLE"); object:SetWordWrap(false)
+-- u do mockup (.screen, linha 57): min(1% da largura, 1,7778% da altura).
+local function mockupUnit(width, height) return math.min(width / 100, height * 1.7778 / 100) end
+-- Um pixel físico em unidades do UIParent (o outline de 1px do mockup).
+local function pixel(height)
+    local factor = PixelUtil and PixelUtil.GetPixelToUIUnitFactor and PixelUtil.GetPixelToUIUnitFactor()
+    local scale = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+    if type(factor) == "number" and factor > 0 and scale > 0 then return factor / scale end
+    return 1
+end
+local function texture(parent, layer, sub, name)
+    local object = parent:CreateTexture(nil, layer, nil, sub)
+    if name then
+        local art = ART[name]
+        object:SetTexture(art.path, name == "dash" and "REPEAT" or nil, name == "dash" and "REPEAT" or nil, name == "dash" and "NEAREST" or nil)
+    else object:SetTexture(WHITE) end
     return object
 end
-local function font(object, role, size, hex)
-    addon.FontAPI.Apply(object, role, size)
-    object:SetShadowOffset(0, 0)
-    if hex then local r, g, b = rgb(hex); object:SetTextColor(r, g, b, 1) end
+local function put(object, x, y, w, h)
+    object:ClearAllPoints(); object:SetPoint("TOPLEFT", root, "TOPLEFT", x, -y); object:SetSize(math.max(w, 0.001), math.max(h, 0.001))
 end
 
--- Contorno de uma peça: borda, véu e a etiqueta com o nome, como no mockup.
+-- Contorno de uma peça (.screen.cfg-edit [data-cfg-key], linhas 920-924): outline de 1px tracejado em
+-- glow a 85%, afastado .35u da peça, contínuo durante o arrasto; etiqueta em pílula com o nome
+-- (texto #10200f sobre glow, .62u em negrito, altura 1.1u, a .5u da esquerda e .6u acima da peça).
 local function ghost(id)
     local frame = ghosts[id]
     if frame then return frame end
     frame = CreateFrame("Button", nil, root)
     frame:RegisterForClicks("LeftButtonUp"); frame:EnableMouse(true)
-    frame.veil = frame:CreateTexture(nil, "BACKGROUND"); frame.veil:SetAllPoints()
     frame.edges = {}
-    for index = 1, 4 do frame.edges[index] = frame:CreateTexture(nil, "BORDER") end
-    frame.chip = frame:CreateTexture(nil, "ARTWORK")
-    frame.name = label(frame)
+    for index = 1, 4 do frame.edges[index] = texture(frame, "BORDER", 0, "dash") end
+    frame.pill = { texture(frame, "ARTWORK", 0, "disk"), texture(frame, "ARTWORK", 0), texture(frame, "ARTWORK", 0, "disk") }
+    frame.name = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.name:SetJustifyH("CENTER"); frame.name:SetJustifyV("MIDDLE"); frame.name:SetWordWrap(false)
     frame.id = id
     frame:SetScript("OnMouseDown", safe(function(self, button)
         if button == "LeftButton" then EditMode.Begin(self.id) end
@@ -63,47 +78,67 @@ local function ghost(id)
     return frame
 end
 
-local function place(frame, rect, t, dragging)
-    local s = math.max(1, t.unit)
-    frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", root, "TOPLEFT", rect.left, -rect.top)
-    frame:SetSize(rect.width, rect.height)
-    paint(frame.veil, theme.glow, dragging and .16 or .08)
-    local edges, w, h = frame.edges, rect.width, rect.height
-    for _, edge in ipairs(edges) do paint(edge, theme.glow, dragging and 1 or .85); edge:ClearAllPoints() end
-    edges[1]:SetPoint("TOPLEFT"); edges[1]:SetSize(w, s)
-    edges[2]:SetPoint("BOTTOMLEFT"); edges[2]:SetSize(w, s)
-    edges[3]:SetPoint("TOPLEFT"); edges[3]:SetSize(s, h)
-    edges[4]:SetPoint("TOPRIGHT"); edges[4]:SetSize(s, h)
-    font(frame.name, "number", t.number, theme.onHighlight)
+local function place(frame, rect, t, u, px, dragging)
+    put(frame, rect.left, rect.top, rect.width, rect.height)
+    -- Outline: borda interna a .35u da peça, 1px de espessura.
+    local gap = .35 * u
+    local x, y = rect.left - gap - px, rect.top - gap - px
+    local w, h = rect.width + 2 * (gap + px), rect.height + 2 * (gap + px)
+    local e = frame.edges
+    put(e[1], x, y, w, px); put(e[2], x, y + h - px, w, px)
+    put(e[3], x, y + px, px, h - 2 * px); put(e[4], x + w - px, y + px, px, h - 2 * px)
+    -- Tracejado de 3px cheio e 3px vazio (período de 6px); sólido durante o arrasto.
+    local period = 6 * px
+    for index, edge in ipairs(e) do
+        local horizontal = index <= 2
+        local length = horizontal and w or h - 2 * px
+        if dragging then edge:SetTexture(WHITE); edge:SetTexCoord(0, 1, 0, 1)
+        else
+            local art = ART.dash
+            edge:SetTexture(art.path, "REPEAT", "REPEAT", "NEAREST")
+            local n = length / period
+            if horizontal then edge:SetTexCoord(0, n, 0, 1)
+            else edge:SetTexCoord(0, 0, n, 0, 0, 1, n, 1) end
+        end
+        tint(edge, theme.panelGlow, .85)
+    end
+    -- Pílula com o nome.
+    addon.FontAPI.Apply(frame.name, "editLabel", t.editLabel)
+    frame.name:SetShadowOffset(0, 0)
+    local r, g, b = rgb(theme.onGlow); frame.name:SetTextColor(r, g, b, 1)
     local spec = addon.Pieces.Get(frame.id)
+    local px0, py0 = rect.left + .5 * u, rect.top - .6 * u
+    -- Ancorada antes de medir: sem âncora o cliente pode devolver largura 0.
+    frame.name:ClearAllPoints(); frame.name:SetPoint("TOPLEFT", root, "TOPLEFT", px0, -py0); frame.name:SetSize(100000, 100)
     frame.name:SetText(spec and spec.title or frame.id)
-    local width = frame.name:GetUnboundedStringWidth() + 16 * t.unit
-    local height = t.number * 1.5 + 4 * t.unit
-    frame.chip:ClearAllPoints(); frame.chip:SetPoint("TOPLEFT", frame, "TOPLEFT", 8 * t.unit, height * .55)
-    frame.chip:SetSize(math.min(width, w), height); paint(frame.chip, theme.glow, 1)
-    frame.name:ClearAllPoints(); frame.name:SetPoint("LEFT", frame.chip, "LEFT", 8 * t.unit, 0)
-    frame.name:SetSize(math.max(1, math.min(width, w) - 16 * t.unit), height)
+    local textWidth = math.ceil(frame.name:GetUnboundedStringWidth()) + 1
+    local height = math.max(1.1 * u, t.editLabel * 1.25)
+    local width = textWidth + 2 * .45 * u
+    local radius = height / 2
+    local left, middle, right = frame.pill[1], frame.pill[2], frame.pill[3]
+    put(left, px0, py0, radius, height); left:SetTexCoord(0, .5, 0, 1)
+    put(middle, px0 + radius, py0, math.max(0, width - 2 * radius), height)
+    put(right, px0 + math.max(radius, width - radius), py0, radius, height); right:SetTexCoord(.5, 1, 0, 1)
+    for _, part in ipairs(frame.pill) do tint(part, theme.panelGlow, 1) end
+    frame.name:SetSize(math.max(width, 2 * radius), height)
 end
 
--- Grade: um fio a cada 5 unidades (5% da altura) e o eixo central mais forte. O encaixe é de 1 unidade.
-local function drawGrid(width, height)
+-- Grade (.cfg-grid, linha 916): fios de 1px em branco a 6% a cada 2u, do canto superior esquerdo,
+-- e o eixo vertical central de 2px em glow a 45%. Visível o tempo todo no modo de edição; o encaixe
+-- ("As peças param alinhadas ao soltar") é que depende de gridSnap.
+local function drawGrid(width, height, u, px)
     local lines, index = grid.lines, 0
-    local function line(x, y, w, h, alpha)
+    local function line(x, y, w, h, hex, alpha)
         index = index + 1
-        local texture = lines[index]
-        if not texture then texture = root:CreateTexture(nil, "BACKGROUND"); lines[index] = texture end
-        texture:ClearAllPoints(); texture:SetPoint("TOPLEFT", root, "TOPLEFT", x, -y); texture:SetSize(w, h)
-        paint(texture, theme.glow, alpha); texture:Show()
+        local object = lines[index]
+        if not object then object = texture(root, "BACKGROUND", 0); lines[index] = object end
+        put(object, x, y, w, h); tint(object, hex, alpha); object:Show()
     end
-    local snap = services.Settings.Read("gridSnap")
-    if snap then
-        local step = height * 5 / 100
-        local x = width / 2 - math.floor(width / 2 / step) * step
-        while x < width do line(x, 0, 1, height, .07); x = x + step end
-        local y = height / 2 - math.floor(height / 2 / step) * step
-        while y < height do line(0, y, width, 1, .07); y = y + step end
-    end
-    line(width / 2, 0, 1, height, .22); line(0, height / 2, width, 1, .22)
+    local step = 2 * u
+    -- Contagem por índice: somar o passo acumula erro e ganharia um fio a mais na borda.
+    for column = 0, math.ceil(width / step - 1e-6) - 1 do line(column * step, 0, px, height, "ffffff", .06) end
+    for row = 0, math.ceil(height / step - 1e-6) - 1 do line(0, row * step, width, px, "ffffff", .06) end
+    line(width / 2 - px, 0, 2 * px, height, theme.panelGlow, .45)
     for extra = index + 1, #lines do lines[extra]:Hide() end
 end
 
@@ -131,13 +166,19 @@ function EditMode.Refresh()
     if not open then return end
     theme = resolveTheme()
     local rects, width, height, t = EditMode.Rects(drag and drag.layout)
-    drawGrid(width, height)
+    local u, px = mockupUnit(width, height), pixel(height)
+    drawGrid(width, height, u, px)
     for id, frame in pairs(ghosts) do if not rects[id] then frame:Hide() end end
     for id, rect in pairs(rects) do
         local frame = ghost(id)
-        frame:Show(); place(frame, rect, t, drag and drag.id == id)
+        frame:Show(); place(frame, rect, t, u, px, drag and drag.id == id)
     end
-    toolbar.Layout(width, t)
+    -- Carimbo no mesmo lugar da tela que o do livro (Book.Layout: stampX, stampY a partir da capa centrada).
+    local layout = addon.ConfigurationBook.Layout(width, height)
+    if layout then
+        stamp.Place(root, (width - layout.width) / 2 + layout.stampX, (height - layout.height) / 2 + layout.stampY,
+            layout.scale, t.bookStamp, theme.bookSeal, theme.onSeal)
+    end
 end
 
 -- Arrasto: posição de partida, cursor em unidades do UIParent, encaixe e par conforme o capítulo Geral.
@@ -146,7 +187,8 @@ local function cursor()
     local scale = UIParent:GetEffectiveScale()
     return x / scale, y / scale
 end
-function EditMode.Begin(id)
+-- simulated: o autoteste move com EditMode.Move(dx, dy); sem OnUpdate, o cursor real não sobrescreve.
+function EditMode.Begin(id, simulated)
     if not open or combat() then return end
     local layout = services.Profiles.Pieces()
     local width, height = screen()
@@ -154,7 +196,7 @@ function EditMode.Begin(id)
     if not placed then return end
     local x, y = cursor()
     drag = { id = id, startX = x, startY = y, fromX = placed.x, fromY = placed.y, layout = layout }
-    root:SetScript("OnUpdate", safe(function() EditMode.Move() end, "edit_mode_drag"))
+    if not simulated then root:SetScript("OnUpdate", safe(function() EditMode.Move() end, "edit_mode_drag")) end
 end
 -- Move pelo cursor (ou por um deslocamento dado, usado pelo autoteste) sem gravar ainda.
 function EditMode.Move(dx, dy)
@@ -165,7 +207,9 @@ function EditMode.Move(dx, dy)
     end
     local width, height = screen()
     local layout = addon.Pieces.Drag(drag.id, width, height, typography(), services.Profiles.Pieces(), general(),
-        drag.fromX, drag.fromY, dx, dy, { snap = services.Settings.Read("gridSnap"), pair = services.Settings.Read("pairMove") })
+        drag.fromX, drag.fromY, dx, dy, { snap = services.Settings.Read("gridSnap"), pair = services.Settings.Read("pairMove"),
+            -- Encaixe de .5u do mockup (Math.round(x*2)/2), convertido para unidades de 1% da altura.
+            step = .5 * mockupUnit(width, height) / (height / 100) })
     if layout then drag.layout = layout end
     EditMode.Refresh()
 end
@@ -186,58 +230,18 @@ function EditMode.Restore(id)
     EditMode.Refresh()
 end
 
+-- Sem barra e sem véu, como no mockup: a grade, os contornos e o carimbo bastam; Esc sai.
 local function build()
     root = CreateFrame("Frame", nil, UIParent)
     root:Hide(); root:SetAllPoints(UIParent); root:SetFrameStrata("FULLSCREEN_DIALOG")
     root:EnableMouse(false); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
     ghosts, grid = {}, { lines = {} }
+    stamp = addon.BookStamp.New(root, root:GetFrameLevel() + 20)
     root:SetScript("OnKeyDown", safe(function(_, key)
         root:SetPropagateKeyboardInput(key ~= "ESCAPE")
         if key == "ESCAPE" then EditMode.Close() end
     end, "edit_mode_keys"))
     root:SetScript("OnKeyUp", function() root:SetPropagateKeyboardInput(true) end)
-    -- Barra no alto da tela: o que fazer, a grade e Concluir.
-    local bar = CreateFrame("Frame", nil, root); bar:EnableMouse(true)
-    local fill, rule = bar:CreateTexture(nil, "BACKGROUND"), bar:CreateTexture(nil, "BORDER")
-    fill:SetAllPoints(); rule:SetPoint("BOTTOMLEFT"); rule:SetPoint("BOTTOMRIGHT")
-    local title, hint = label(bar), label(bar)
-    local function button(text)
-        local b = CreateFrame("Button", nil, bar); b:RegisterForClicks("LeftButtonUp")
-        b.fill = b:CreateTexture(nil, "BACKGROUND"); b.fill:SetAllPoints()
-        b.label = label(b); b.label:SetAllPoints(); b.label:SetJustifyH("CENTER"); b.caption = text
-        return b
-    end
-    local snap, done = button(""), button(addon.Text.editDone)
-    snap:SetScript("OnClick", safe(function() services.Settings.Toggle("gridSnap"); EditMode.Refresh() end, "edit_mode_grid"))
-    done:SetScript("OnClick", safe(function() EditMode.Close() end, "edit_mode_close"))
-    toolbar = { frame = bar, snap = snap, done = done }
-    function toolbar.Layout(width, t)
-        local u = t.unit
-        paint(fill, theme.night, .88); paint(rule, theme.glow, .6); rule:SetHeight(math.max(1, u))
-        font(title, "heading", t.heading, theme.glow); title:SetText(addon.Text.editTitle)
-        font(hint, "note", t.note, theme.subtitle); hint:SetText(addon.Text.editHint)
-        snap.caption = services.Settings.Read("gridSnap") and addon.Text.editGridOn or addon.Text.editGridOff
-        local x, buttons = 18 * u, {}
-        for _, b in ipairs({ snap, done }) do
-            local primary = b == done
-            font(b.label, "heading", t.heading, primary and theme.onHighlight or theme.subtitle)
-            b.label:SetText(b.caption)
-            b:SetSize(b.label:GetUnboundedStringWidth() + 28 * u, t.heading * 1.6 + 10 * u)
-            paint(b.fill, primary and theme.highlight or theme.glow, primary and 1 or .14)
-            buttons[#buttons + 1] = b
-        end
-        local titleWidth = title:GetUnboundedStringWidth()
-        local hintWidth = hint:GetUnboundedStringWidth()
-        local barWidth = math.min(width - 40 * u, 18 * u + titleWidth + 18 * u + hintWidth + 18 * u
-            + snap:GetWidth() + 10 * u + done:GetWidth() + 18 * u)
-        local barHeight = math.max(done:GetHeight(), t.heading * 1.4) + 20 * u
-        bar:ClearAllPoints(); bar:SetPoint("TOP", root, "TOP", 0, -14 * u); bar:SetSize(barWidth, barHeight)
-        title:ClearAllPoints(); title:SetPoint("LEFT", bar, "LEFT", x, 0); title:SetSize(titleWidth + 2, barHeight)
-        local room = math.max(1, barWidth - 18 * u - titleWidth - 18 * u - snap:GetWidth() - done:GetWidth() - 46 * u)
-        hint:ClearAllPoints(); hint:SetPoint("LEFT", title, "RIGHT", 18 * u, 0); hint:SetSize(math.min(hintWidth + 2, room), barHeight)
-        done:ClearAllPoints(); done:SetPoint("RIGHT", bar, "RIGHT", -18 * u, 0)
-        snap:ClearAllPoints(); snap:SetPoint("RIGHT", done, "LEFT", -10 * u, 0)
-    end
 end
 
 function EditMode.Initialize(options) services = options end
@@ -253,6 +257,8 @@ function EditMode.Open(quiet)
         open = true; drag = nil
         root:Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
         EditMode.Refresh()
+        -- note('Arraste as peças na tela') do mockup: aviso no carimbo, 2,2 s.
+        stamp.Show(addon.Text.editStamp, 2.2)
     end)
     if not ok then
         open = false; if root then root:Hide() end
@@ -267,6 +273,7 @@ function EditMode.Close()
     if not open then return end
     if drag then EditMode.Finish() end
     open = false
+    if stamp then stamp.Hide() end
     if root then root:SetScript("OnUpdate", nil); root:EnableKeyboard(false); root:Hide() end
 end
 -- Combate começou: sai salvando e avisa. Fim de combate não reabre nada.
@@ -276,10 +283,11 @@ function EditMode.Handle(event)
         addon.Wow.Print(addon.Text.editCombatLeft)
     elseif event == "PLAYER_LEAVING_WORLD" then EditMode.Close() end
 end
--- Inspeção (autoteste): raiz, contornos visíveis e a barra.
+-- Inspeção (autoteste): raiz, contornos visíveis, fios da grade e o carimbo.
 function EditMode.Surface()
     if not root then return nil end
     local list = {}
     for id, frame in pairs(ghosts) do if frame:IsShown() then list[id] = frame end end
-    return { root = root, ghosts = list, toolbar = toolbar and toolbar.frame, shown = open }
+    return { root = root, ghosts = list, grid = grid.lines, stamp = stamp and stamp.frame, stampLabel = stamp and stamp.label, shown = open,
+        theme = theme and theme.key }
 end

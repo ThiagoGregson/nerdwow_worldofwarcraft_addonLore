@@ -3,10 +3,11 @@ local _, addon = ...
 -- diagnóstico. Lua puro; recebe horário, tela e versões por parâmetro. Guarda só as três
 -- execuções mais recentes, com até 60 falhas e 20 notas cada, textos cortados em limite UTF-8.
 local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20,
-    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48 }
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 48 }
 addon.SelfTest = SelfTest
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
-SelfTest.TEXT_SIZES = { 80, 100, 140 }
+-- 0.19.0: os limites do capítulo Geral (85 a 130) e o padrão.
+SelfTest.TEXT_SIZES = { 85, 100, 130 }
 -- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 -- Temas (Temas.md): a primeira abertura de cada cena usa o Neutro, o único tema claro; as demais
@@ -137,6 +138,19 @@ local function handle(root)
             run.themes = run.themes or {}
             for _, seen in ipairs(run.themes) do if seen == key then return true end end
             if #run.themes < 12 then run.themes[#run.themes + 1] = key end
+            return true
+        end
+        -- Print de uma cena (campo aditivo run.shots): stamp é a hora local "MMDDYY_HHMMSS" do pedido, a mesma
+        -- do nome WoWScrnShot_<stamp>.jpg que o cliente grava em Screenshots; outcome: ok, failed ou timeout.
+        function writer.Shot(input)
+            if run.status ~= "running" or type(input) ~= "table" then return false end
+            run.shots = run.shots or {}
+            if #run.shots >= SelfTest.MAX_SHOTS then return false end
+            local outcome = input.outcome
+            if outcome ~= "ok" and outcome ~= "failed" and outcome ~= "timeout" then return false end
+            run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
+                theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
+                at = count(input.at) and input.at or nil, outcome = outcome }
             return true
         end
         function writer.MarkContaminated(at)

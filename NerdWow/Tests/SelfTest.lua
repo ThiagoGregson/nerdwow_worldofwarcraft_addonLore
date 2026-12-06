@@ -394,13 +394,21 @@ test("botões de item do 12.x: tipo Button do template, bolsa combinada e separa
         b.GetSlotAndBagID=function() return 1,0 end; b.GetBagID=function() return 0 end
         return b
     end
-    -- Combinada: filha do UIParent, botões no próprio frame. Um Button comum (sem o mixin) não conta.
+    -- Combinada: filha do UIParent, botões no próprio frame. Um Button comum (sem o mixin) não conta,
+    -- nem o PortraitButton, que só tem GetBagID (0.19.0).
     local combined=node("Frame",ui,{l=840,b=85,w=430,h=238,click=true})
     node("Button",combined,{l=840,b=300,w=20,h=20,click=true,level=12})
+    local portrait=node("Button",combined,{l=830,b=300,w=40,h=40,click=true,level=12}); portrait.GetBagID=function() return 0 end
     local ok,detail=api.CheckClicks({combined},{},{ui})
     equal(ok,false); assert(detail:find("vistos 0",1,true),detail)
     item(combined,{l=850,b=100,w=37,h=37,click=true,level=10})
     assert(api.CheckClicks({combined},{}))
+    -- Controle da bolsa conferido: uma peça do escudo sobre o PortraitButton reprova e diz "controle".
+    local cover=node("Frame",ui,{l=800,b=320,w=60,h=40,click=true,strata="HIGH"})
+    ok,detail=api.CheckClicks({combined},{cover},nil,{[cover]="escudo 1"},{portrait})
+    equal(ok,false); assert(detail:find("sobre controle",1,true),detail)
+    cover.l=0; cover.b=0; cover.w=10; cover.h=10
+    assert(api.CheckClicks({combined},{cover},nil,nil,{portrait}))
     -- Separadas e desalinhadas: ContainerFrameContainer → ContainerFrame1 e ContainerFrame2.
     local container=node("Frame",ui,{l=0,b=0,w=2560,h=1440})
     local bag1=node("Frame",container,{l=1000,b=85,w=200,h=200}); item(bag1,{l=1010,b=100,w=37,h=37,click=true,level=10})
@@ -470,7 +478,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.18.0")
+    equal(run.version,"0.19.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27); equal(run.counts.skipped,0) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -481,7 +489,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then
             assert(failure.theme,"falha de abertura sem tema")
-            if failure.textSize==80 then equal(failure.theme,"neutral") else assert(failure.theme~="neutral") end
+            if failure.textSize==85 then equal(failure.theme,"neutral") else assert(failure.theme~="neutral") end
         end
     end
     assert(c.find("Temas exercitados (6)"),"resumo dos temas no chat")
@@ -528,6 +536,12 @@ test("autoteste: relatório identifica tecla, comando e variante; cena clica no 
     equal(failures[1].detail,"OPENALLBAGS"); equal(failures[1].region,"B"); equal(failures[1].variant,"ligada")
     equal(failures[2].detail,"OPENALLBAGS"); equal(failures[2].region,"CTRL-B"); equal(failures[2].variant,"desligada")
     equal(clicks,6)
+    -- Um print por abertura da bolsa, com a hora do nome do arquivo.
+    local shots=0
+    for _,entry in ipairs(run.shots or {}) do
+        if entry.scene=="bolsa" then shots=shots+1; equal(entry.outcome,"ok"); assert(entry.stamp:match("^%d%d%d%d%d%d_%d%d%d%d%d%d$")) end
+    end
+    equal(shots,3)
     equal(shown,false)
 end)
 

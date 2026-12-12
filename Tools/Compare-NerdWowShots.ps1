@@ -23,6 +23,8 @@ param(
 # Limites de aprovação (calibração inicial, documentada em Dev/Ambiente-e-Validação.md):
 #   SSIM ≥ 0,85; ΔE médio ≤ 6; pixels com ΔE > 10 ≤ 10 %; proporção com diferença ≤ 3 %.
 # Resultado por par: aprovado, divergente (com ou sem exceção) ou sem par (com o motivo de pairs.json).
+# Temas: só os de pairs.json "themes" são comparados (0.22.0: o Nerdistórias, único aprovado); os demais saem
+# sem par com o motivo "themesPending".
 # Exceções: Tools/Compare/exceptions.json, versionado, cada uma com motivo. Divergente com exceção não reprova.
 # Saída do processo: 0 sem divergência fora das exceções; 1 com divergência; 2 entrada inválida.
 # Nada é gravado fora de OutDir (padrão %TEMP%\NerdWow-compare\<data>); prints e mockup são só lidos.
@@ -51,6 +53,9 @@ foreach ($rule in $exceptions) {
     $fields = @('motivo', 'scene', 'theme' | Where-Object { -not $rule.PSObject.Properties[$_] -or -not [string]$rule.PSObject.Properties[$_].Value })
     if ($fields.Count -gt 0) { Write-Output 'COMPARAÇÃO: exceção sem cena, tema ou motivo.'; exit 2 }
 }
+# Temas aprovados para a comparação (pairs.json, themes). Ausente = todos; um print de outro tema sai sem par.
+$approved = if ($pairs.PSObject.Properties['themes']) { @($pairs.themes | ForEach-Object { [string]$_ }) } else { $null }
+$pending = if ($pairs.PSObject.Properties['themesPending']) { [string]$pairs.themesPending } else { '' }
 $Limits = [ordered]@{ ssim = 0.85; deltaE = 6.0; over = 0.10; aspect = 0.03 }
 
 if (-not ('NerdWowImageCompare' -as [type])) {
@@ -207,6 +212,8 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
     if ($null -eq $pair) {
         $why = $pairs.withoutPair.PSObject.Properties[$scene]
         $entry.verdict = 'sem par'; $entry.reason = $(if ($why) { [string]$why.Value } else { 'cena sem par em pairs.json' })
+    } elseif ($null -ne $approved -and $approved -notcontains $theme) {
+        $entry.verdict = 'sem par'; $entry.reason = $(if ($pending) { $pending } else { 'tema fora da lista themes de pairs.json' })
     } elseif (-not $gameFile -or -not (Test-Path -LiteralPath $gameFile -PathType Leaf)) {
         $entry.verdict = 'sem par'; $entry.reason = 'print do jogo não encontrado'
     } elseif ($gameFile -match '\.tga$') {

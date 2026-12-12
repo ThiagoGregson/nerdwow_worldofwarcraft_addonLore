@@ -9,7 +9,7 @@
 **Conversas em modo cinema**
 - Substitui a janela de conversa da Blizzard: barras de cinema, nome e brasão do NPC, e a fala aparecendo letra a letra.
 - Opções numeradas, que podem ser escolhidas pelas teclas **1 a 9**.
-- O visual muda conforme o lugar e o NPC: **Aliança**, **Horda**, **Quel'Thalas** ou **Neutro**.
+- Tema **Nerdistórias** por padrão; com o **Tema automático** ligado, o visual muda conforme o lugar e o NPC: **Aliança**, **Horda**, **Quel'Thalas** ou **Neutro**.
 - A câmera aproxima o interlocutor e os controles do jogo se recolhem durante o diálogo, conforme as Configurações.
 
 **Missões em pergaminho**
@@ -123,7 +123,7 @@ Durante o comércio, os controles e as bolsas do jogo ficam recolhidos como nas 
 
 Abra as Configurações com `/nerdwow config`, pelo botão direito no minimapa ou em **Opções → AddOns → NerdWow**. Desde a 0.21.0 elas ficam numa janela no visual da Identidade. No alto, **Buscar opção…** procura em todos os capítulos, sem precisar de acento. À esquerda, o índice em grupos (Interface, História, Aparência e Conta) conta as opções de cada capítulo. Clique em um capítulo ou use as setas para cima e para baixo. **Tab** percorre os controles da página e do rodapé, as setas para os lados ajustam o controle escolhido, **Enter** aciona e **Esc** fecha. O rodapé mostra "Configurações salvas automaticamente", o perfil em uso e os botões **Modo de edição**, **Restaurar padrões** e **Concluir**.
 
-Nas Configurações, você pode mostrar ou ocultar o botão. No capítulo **Temas**, escolha um dos sete temas em cartões (Nerdistórias, Neutro, Quel'Thalas, Aliança, Horda, Druida e Caçador; escolher um desliga o automático) ou ligue o **Tema automático** (pela zona e, fora dela, pela facção do NPC). O **Nerdistórias** é o tema de vidro, com aro que muda de cor, estrelas e **Pó de fada**. O jogo não desfoca o que fica atrás da janela. **Geral → Animações** desliga todos os movimentos. Você também pode ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
+Nas Configurações, você pode mostrar ou ocultar o botão. No capítulo **Temas**, escolha um dos sete temas em cartões (Nerdistórias, Neutro, Quel'Thalas, Aliança, Horda, Druida e Caçador; escolher um desliga o automático) ou ligue o **Tema automático** (pela zona e, fora dela, pela facção do NPC). O padrão é o **Nerdistórias**, com o automático desligado; **Restaurar padrões** volta a ele. O **Nerdistórias** é o tema de vidro, com aro que muda de cor, estrelas e **Pó de fada**. O jogo não desfoca o que fica atrás da janela. **Geral → Animações** desliga todos os movimentos. Você também pode ligar o cinema, ajustar a velocidade da fala, desligar os atalhos **1–9** e ligar ou desligar a **janela de comércio**. **Espaço**, **Esc** e os cliques continuam funcionando. As mudanças valem na hora, inclusive na conversa e no pergaminho já abertos.
 
 Em **Geral → Tamanho do texto**, ajuste de **85% a 130%**, em passos de 5%. A escala comum mantém a leitura proporcional entre conversa, pergaminho e livro, considerando a altura física da tela e a escala de interface. O padrão é **100%** e faz parte de **Restaurar padrões**.
 

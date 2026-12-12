@@ -1,27 +1,27 @@
 {
-  "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
+  "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
   "exceptions": [
     {
       "scene": "livro_general",
-      "theme": "*",
+      "theme": "nerdistorias",
       "since": "0.21.0",
       "motivo": "Linhas diferentes no capítulo Geral: o mockup tem Distância da borda inferior e Avisos no chat, que o addon ainda não implementa; o addon tem Tamanho das janelas (em breve) e o grupo Modo de edição (Mover em par, Encaixar na grade, Voltar posições). Moldura, cabeçalho, índice, grupos, controles e rodapé seguem a Tela 2."
     },
     {
       "scene": "livro_cards",
-      "theme": "*",
+      "theme": "nerdistorias",
       "since": "0.21.0",
       "motivo": "Janelas de unidade é um capítulo em breve no addon (selo e opções inativas, sem peça de HUD nesta versão); no mockup a página está ao vivo, com as opções das janelas de unidade."
     },
     {
       "scene": "livro_themes",
-      "theme": "*",
+      "theme": "nerdistorias",
       "since": "0.21.0",
-      "motivo": "O mockup tem Fada voando, Rastro do cursor, Reflexo no aro e Intensidade no grupo Efeito fada, e duas chaves no Automático (pela zona e pela facção do NPC); o addon tem só Pó de fada e uma chave Automático (a regra fixo > zona > facção do NPC > Neutro). O mockup marca o Nerdistórias como padrão; no addon o padrão continua Neutro com o automático ligado (pendência em Problemas)."
+      "motivo": "O mockup tem Fada voando, Rastro do cursor, Reflexo no aro e Intensidade no grupo Efeito fada, e duas chaves no Automático (pela zona e pela facção do NPC); o addon tem só Pó de fada e uma chave Automático (a regra fixo > zona > facção do NPC > Neutro)."
     },
     {
       "scene": "livro_profiles",
-      "theme": "*",
+      "theme": "nerdistorias",
       "since": "0.21.0",
       "motivo": "O mockup tem perfis por especialização, a simulação de troca e o aviso no chat; o addon tem os perfis prontos em cartões, renomear e apagar, sem troca por especialização. O código do layout segue o mockup."
     }

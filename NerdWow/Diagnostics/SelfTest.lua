@@ -10,16 +10,11 @@ SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_con
 SelfTest.TEXT_SIZES = { 85, 100, 130 }
 -- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
--- Temas (Temas.md): a primeira abertura de cada cena usa o Neutro, o tema de reserva da regra de resolução; as
--- demais usam os outros seis em rodízio contínuo (o Nerdistórias, de vidro, primeiro), e as cenas cobrem os seis.
--- Os nomes THEME_LIGHT e THEME_DARK ficam pela compatibilidade do relatório (0.19.0).
-SelfTest.THEME_LIGHT = "neutral"
-SelfTest.THEME_DARK = { "nerdistorias", "quelthalas", "alliance", "horde", "druid", "hunter" }
--- sizeIndex: posição do tamanho de texto na cena (1 = primeiro); turn: contador de aberturas escuras.
-function SelfTest.ThemeFor(sizeIndex, turn)
-    if sizeIndex == 1 then return SelfTest.THEME_LIGHT end
-    return SelfTest.THEME_DARK[((turn or 1) - 1) % #SelfTest.THEME_DARK + 1]
-end
+-- Temas (Temas.md; decisão de 12/12/2026, Decisões-confirmadas.md): só o Nerdistórias está aprovado. Toda abertura
+-- com print usa esse tema, nos três tamanhos de texto. Os outros seis continuam escolhíveis, aguardando revisão:
+-- no cliente, só a geometria do livro (sem print), um por vez, em rodízio de capítulo e tamanho.
+SelfTest.THEME_APPROVED = "nerdistorias"
+SelfTest.THEMES_PENDING = { "neutral", "quelthalas", "alliance", "horde", "druid", "hunter" }
 local STATUS = { running = true, passed = true, failed = true, interrupted = true }
 local SAFE_INTEGER = 9007199254740991
 

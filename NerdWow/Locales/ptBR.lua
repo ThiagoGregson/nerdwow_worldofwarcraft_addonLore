@@ -10,6 +10,7 @@ addon.Text = {
     configBrand="NerdWow",
     configBrandNote="Configurações · interface e aparência",
     configSoon="em breve",
+    configThemeDefault="padrão",
     configStamp="Salvo",
     configSearch="Buscar opção…",
     configEmpty="Nenhuma opção com esse nome.",

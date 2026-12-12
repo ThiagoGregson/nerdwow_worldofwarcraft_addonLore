@@ -37,8 +37,10 @@ local function scene(asynchronous)
     n.ConfigurationUI.Initialize({Settings=settings,Profiles=s.profiles,ReadInfo=function(key) return s.info[key] end,
         Diagnostics=function() return s.diagnostics end})
     settings.Subscribe(function() n.ConfigurationUI.Refresh() end)
+    -- Texto visível sem os códigos de cor (o título do Nerdistórias é iridescente, letra a letra).
+    local function plain(value) return type(value)=="string" and (value:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")) or value end
     function s.region(text)
-        for _,region in ipairs(r.regions) do if region.text==text and visible(region) then return region end end
+        for _,region in ipairs(r.regions) do if (region.text==text or plain(region.text)==text) and visible(region) then return region end end
     end
     function s.button(text)
         for _,region in ipairs(r.regions) do if region.text==text and region.parent.kind=="Button" and visible(region) then return region.parent end end
@@ -67,12 +69,13 @@ end
 test("esquema declarativo migra valores 0.7.2 sem avisar campos ausentes nem perder extras",function()
     local n=t.core(); local legacy={schemaVersion=1,minimapHidden=true,minimapAngle=358.5,dialogEnabled=false,extension={keep="sim"}}
     local h,root,repaired=n.Settings.Open(legacy)
-    equal(root,legacy); equal(#repaired,0); equal(h.Read("themeAuto"),true); equal(h.Read("theme"),"neutral"); equal(h.Read("speechSpeed"),60); equal(h.Read("numberHotkeys"),true)
+    equal(root,legacy); equal(#repaired,0); equal(h.Read("themeAuto"),false); equal(h.Read("theme"),"nerdistorias"); equal(h.Read("speechSpeed"),60); equal(h.Read("numberHotkeys"),true)
     equal(root.minimapHidden,true); equal(root.minimapAngle,358.5); equal(root.dialogEnabled,false); equal(root.extension.keep,"sim")
     local _,resumed,issues=n.Settings.Open(t.roundtrip(root)); equal(t.serialize(resumed),t.serialize(root)); equal(#issues,0)
 end)
 test("theme legado da 0.16 migra sem aviso para themeAuto e tema fixo",function()
-    for _,case in ipairs({{"auto",true,"neutral"},{"horde",false,"horde"},{"druid",false,"druid"}}) do
+    -- "auto" era o padrão antigo: segue para o padrão da 0.22.0 (Nerdistórias fixo), como quem nunca escolheu.
+    for _,case in ipairs({{"auto",false,"nerdistorias"},{"horde",false,"horde"},{"druid",false,"druid"}}) do
         local n=t.core(); local legacy={schemaVersion=1,theme=case[1],extension={keep="sim"}}
         local h,root,repaired=n.Settings.Open(legacy)
         equal(#repaired,0); equal(h.Read("themeAuto"),case[2]); equal(h.Read("theme"),case[3]); equal(root.extension.keep,"sim")
@@ -80,7 +83,7 @@ test("theme legado da 0.16 migra sem aviso para themeAuto e tema fixo",function(
     end
     -- Valor legado inválido continua sendo reparado (com aviso), como antes.
     local n=t.core(); local h,_,repaired=n.Settings.Open({schemaVersion=1,theme="automatic"})
-    equal(#repaired,1); equal(repaired[1],"theme"); equal(h.Read("theme"),"neutral"); equal(h.Read("themeAuto"),true)
+    equal(#repaired,1); equal(repaired[1],"theme"); equal(h.Read("theme"),"nerdistorias"); equal(h.Read("themeAuto"),false)
 end)
 test("descritores validam todos os limites escolhas e booleanos sem mutação inválida",function()
     local n=t.core(); local h,root=n.Settings.Open(nil)
@@ -168,7 +171,7 @@ test("restaurar sem confirmação afeta só campos editáveis do livro preservan
     h.Subscribe(function(keys) batches=batches+1; equal(#keys,4) end)
     assert(b.RequestReset()); equal(after,1)
     equal(batches,1); equal(root.minimapAngle,17); equal(root.extension,"guardar")
-    equal(root.theme,"neutral"); equal(root.themeAuto,true); equal(root.speechSpeed,60); equal(root.numberHotkeys,true); equal(root.minimapHidden,false)
+    equal(root.theme,"nerdistorias"); equal(root.themeAuto,false); equal(root.speechSpeed,60); equal(root.numberHotkeys,true); equal(root.minimapHidden,false)
 end)
 test("temas fixos prevalecem e automático mantém zona facção e neutro por contexto",function()
     local themes=t.core().DialogueThemes
@@ -235,7 +238,13 @@ test("renderer abre a janela da Tela 2 com marca busca índice em grupos rodapé
     -- Índice em grupos (caixa alta) com contador por capítulo.
     for _,part in ipairs({"INTERFACE","HISTÓRIA","APARÊNCIA","CONTA"}) do assert(s.region(part),part) end
     local general=s.button("Geral"); equal(general.current,true); assert(general.count.text:match("^%d+$"))
-    equal(s.button("Personagem e alvo").count.text,"0")
+    -- Capítulo sem opções com efeito: "em breve" na pílula, nunca "0" (0.22.0).
+    equal(s.button("Personagem e alvo").count.text,"em breve")
+    for _,title in ipairs({"Personagem e alvo","Ações e combate","Minimapa","Grupo","Notificações","Propriedades","Bolsa","Diálogo",
+        "Câmera e interface","Identidade de RP","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
+        local text=s.button(title).count.text
+        assert(text=="em breve" or text:match("^[1-9]%d*$"),title..": "..text)
+    end
     for _,id in ipairs({"Personagem e alvo","Ações e combate","Minimapa","Grupo","Notificações","Propriedades","Bolsa","Diálogo",
         "Câmera e interface","Identidade de RP","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
         s.select(id); assert(s.n.ConfigurationUI.IsOpen()); assert(#s.records==0,t.serialize(s.records)); equal(s.button(id).current,true)
@@ -265,6 +274,12 @@ test("controles do livro alteram os campos genéricos e cartão de tema atualiza
     local keys=s.control("numbers","Button"); keys.scripts.OnClick(keys); equal(s.root.numberHotkeys,false)
     -- Sete temas em cartões (.tgrid); escolher um desliga o automático.
     s.select("Temas"); assert(s.control("theme","Frame"))
+    -- Todo texto visível é para o jogador: o cartão do Nerdistórias descreve o tema e marca o padrão (0.22.0).
+    assert(s.region("Vidro e pó de fada · padrão")); assert(s.region("Couro e ouro velho"))
+    for _,region in ipairs(s.r.regions) do
+        if region.shown~=false and type(region.text)=="string" then assert(not region.text:lower():find("mockup",1,true),region.text) end
+    end
+    s.settings.Set("themeAuto",true); s.n.ConfigurationUI.Refresh()
     local horde=s.button("Horda"); equal(s.root.themeAuto,true); horde.scripts.OnClick(horde); equal(s.root.theme,"horde"); equal(s.root.themeAuto,false)
     equal(s.n.ConfigurationUI.View().Parts().theme,"horde")
     local glass=s.button("Nerdistórias"); glass.scripts.OnClick(glass); equal(s.root.theme,"nerdistorias")
@@ -369,7 +384,7 @@ test("preferências atualizam pergaminho aberto sem reiniciar fala animação ou
 end)
 
 test("tema automático do livro acompanha zona e facção e tema fixo ignora mudanças de contexto",function()
-    local s=scene(); s.open()
+    local s=scene(); s.settings.Set("themeAuto",true); s.open() -- desligado por padrão desde a 0.22.0
     local function seal()
         local toggle=s.control("minimap","Button"); return toggle.wax.tint
     end
@@ -450,7 +465,7 @@ test("acesso real da composição aplica preferências e lê contadores sem alte
     callbacks.Write("minimap",false); equal(c.button.shown,false)
     callbacks.Select("journal"); equal(snapshot.options[1].value,#c.saved().events); equal(snapshot.options[2].value,#c.saved().events)
     -- 0.19.0: Restaurar padrões aplica direto (sem confirmação).
-    assert(callbacks.Reset()); equal(confirm,nil); equal(c.settings().theme,"neutral"); equal(c.settings().themeAuto,true); equal(c.settings().minimapAngle,76)
+    assert(callbacks.Reset()); equal(confirm,nil); equal(c.settings().theme,"nerdistorias"); equal(c.settings().themeAuto,false); equal(c.settings().minimapAngle,76)
     equal(t.serialize(c.saved()),before)
     callbacks.Action("sync"); equal(shown,false); equal(c.popupRequests,1); c.respond(false); equal(c.reloads,0)
     c.command("config"); equal(shown,true); c.fire("PLAYER_LEAVING_WORLD"); equal(shown,false)

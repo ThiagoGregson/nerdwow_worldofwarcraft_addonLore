@@ -94,7 +94,7 @@ test("migração aditiva cria o Padrão a partir das configurações atuais e li
     equal(table.concat(manager.List(),","),"Padrão,Bom")
     -- Personagem ligado ao perfil "Bom": os valores dele entram de uma vez; o que falta vem do padrão.
     assert(manager.Bind("Player-1","Thrall")); equal(manager.Active(),"Bom"); equal(handle.Read("interfaceScale"),90)
-    equal(handle.Read("theme"),"neutral"); equal(handle.Read("textSize"),100); equal(root.minimapAngle,40)
+    equal(handle.Read("theme"),"nerdistorias"); equal(handle.Read("textSize"),100); equal(root.minimapAngle,40)
     -- Reabrir a raiz salva não repara nada nem perde perfis.
     local _,again,issues=n.Settings.Open(t.roundtrip(root)); equal(#issues,0); n.Profiles.Migrate(again)
     equal(again.profiles["Bom"].pieces.quest.x,3)
@@ -106,7 +106,7 @@ test("perfis criam copiam renomeiam apagam e restauram sem tocar o que não é d
     assert(m.Bind("Player-7","Jaina")); equal(m.Active(),"Padrão"); equal(m.Character(),"Jaina")
     handle.Set("theme","horde"); equal(root.profiles["Padrão"].values.theme,"horde")
     m.SetPieces({quest={x=-5}}); equal(events[#events],"pieces")
-    assert(m.Create()); equal(m.Active(),"Perfil"); equal(handle.Read("theme"),"neutral"); equal(next(m.Pieces()),nil)
+    assert(m.Create()); equal(m.Active(),"Perfil"); equal(handle.Read("theme"),"nerdistorias"); equal(next(m.Pieces()),nil)
     assert(m.Create()); equal(m.Active(),"Perfil 2")
     assert(m.Use("Padrão")); equal(handle.Read("theme"),"horde"); equal(m.Pieces().quest.x,-5)
     assert(m.Copy()); equal(m.Active(),"Padrão (cópia)"); equal(handle.Read("theme"),"horde"); equal(m.Pieces().quest.x,-5)
@@ -114,7 +114,7 @@ test("perfis criam copiam renomeiam apagam e restauram sem tocar o que não é d
     equal(select(2,m.Rename(string.rep("x",33))),"profile_name_invalid")
     assert(m.Rename("  Raide  ")); equal(m.Active(),"Raide"); equal(root.profileByCharacter["Player-7"],"Raide")
     handle.Set("interfaceScale",110); equal(root.profiles["Raide"].values.interfaceScale,110)
-    assert(m.Restore()); equal(handle.Read("interfaceScale"),100); equal(handle.Read("theme"),"neutral"); equal(next(m.Pieces()),nil)
+    assert(m.Restore()); equal(handle.Read("interfaceScale"),100); equal(handle.Read("theme"),"nerdistorias"); equal(next(m.Pieces()),nil)
     assert(m.Delete()); equal(m.Active(),"Padrão"); equal(root.profiles["Raide"],nil); equal(root.profileByCharacter["Player-7"],"Padrão")
     equal(select(2,m.Delete()),"profile_default"); equal(select(2,m.Rename("Outro")),"profile_default")
     equal(select(2,m.Use("Inexistente")),"profile_unknown")
@@ -146,7 +146,7 @@ test("código de layout faz ida e volta, valida versão soma e valores e nunca e
     local values,pieces=n.Profiles.Decode(code)
     equal(values.interfaceScale,85); equal(values.theme,"hunter"); equal(values.themeAuto,false); equal(pieces.quest.x,-7.25); equal(pieces.quest.y,3)
     -- Outro personagem importa: aplica tudo de uma vez.
-    assert(m.Create()); equal(handle.Read("theme"),"neutral")
+    assert(m.Create()); equal(handle.Read("theme"),"nerdistorias")
     assert(m.Import("  "..code.."\n")); equal(handle.Read("interfaceScale"),85); equal(handle.Read("theme"),"hunter"); equal(m.Pieces().quest.x,-7.25)
     -- Códigos ruins: nada muda.
     local before=t.serialize(root)
@@ -276,7 +276,7 @@ test("janela abre o modo de edição pelo rodapé e Voltar posições limpa só 
     E.Close(); s.open(); s.select("Voltar posições"); equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"horde")
     -- 0.19.0: Restaurar padrões aplica direto; o modo de edição só abre pelo rodapé.
     s.profiles.SetPieces({quest={x=-5}}); s.select("Restaurar padrões")
-    equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"neutral")
+    equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"nerdistorias")
     s.select("Modo de edição"); equal(E.IsOpen(),true); E.Close(); equal(#s.records,0)
 end)
 
@@ -325,7 +325,9 @@ test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e E
         root.scripts.OnKeyDown(root,"TAB")
         local auto=s.control("themeAuto","Button"); if auto and view.Focused()==auto then switch=auto; break end
     end
-    assert(switch); root.scripts.OnKeyDown(root,"ENTER"); equal(s.root.themeAuto,false)
+    -- Automático desligado por padrão (0.22.0): Enter liga, esquerda desliga, direita liga.
+    assert(switch); root.scripts.OnKeyDown(root,"ENTER"); equal(s.root.themeAuto,true)
+    root.scripts.OnKeyDown(root,"LEFT"); equal(s.root.themeAuto,false)
     root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.themeAuto,true)
     -- Cartões de tema: setas trocam a escolha na ordem de Themes.ORDER.
     local function onTheme() local f=view.Focused(); return f and f.parent.parent and f.parent.parent.spec and f.parent.parent.spec.id=="theme" end

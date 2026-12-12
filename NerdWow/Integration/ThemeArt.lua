@@ -1,33 +1,45 @@
 local _, addon = ...
--- Único acesso às APIs de arquivo/textura para os brasões dos temas. Um brasão é
--- recusado quando qualquer verificação disponível do cliente o recusa; o selo recebe
--- então a primeira reserva existente, nunca uma textura vazia.
+-- Único acesso às APIs de arquivo/textura para os brasões dos temas. Um brasão é recusado quando uma
+-- verificação capaz de provar a ausência o recusa; o selo recebe então a primeira reserva existente,
+-- nunca uma textura vazia.
 local Art = {}
 addon.ThemeArt = Art
-local known, reported = {}, {}
+-- Só a aceitação fica guardada. Uma recusa pode ser passageira (arquivo do addon ainda não indexado na tela
+-- de carregamento, entrada direta numa instância) e é tentada de novo na próxima aplicação.
+local known, reported, pending = {}, {}, {}
 local probe
 local function plain(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
 end
+-- Arquivo solto de addon: o cliente não o tem no índice CASC. GetFileIDFromPath devolve nil antes do primeiro
+-- uso e um ID local negativo depois (FileDataID negativo = arquivo local, warcraft.wiki.gg/wiki/FileID).
+local function addonFile(asset)
+    return asset:gsub("/", "\\"):lower():find("^interface\\addons\\") ~= nil
+end
+-- true: o cliente conhece o arquivo; false: recusado de forma definitiva; nil: só o SetTexture decide.
 local function listed(asset)
     if type(asset) == "number" then return asset > 0 and asset == math.floor(asset) end
     if type(asset) ~= "string" or asset == "" then return false end
+    if addonFile(asset) then return nil end
     if type(GetFileIDFromPath) == "function" then
         local ok, id = pcall(GetFileIDFromPath, asset)
-        if ok then id = plain(id); return type(id) == "number" and id > 0 end
+        if ok then id = plain(id); return type(id) == "number" and id ~= 0 end
     end
-    return true
+    return nil
 end
 -- SetTexture devolve false quando o cliente não carrega o arquivo; nil não prova ausência.
 local function try(texture, asset)
-    if known[asset] == false then return false end
-    local accepted = listed(asset)
+    if known[asset] then
+        texture:SetTexture(asset)
+        return true
+    end
+    local accepted = listed(asset) ~= false
     if accepted then
         local ok, result = pcall(texture.SetTexture, texture, asset)
         accepted = ok and plain(result) ~= false
     end
-    known[asset] = accepted
+    if accepted then known[asset] = true end
     return accepted
 end
 local function report(key, asset)
@@ -59,20 +71,39 @@ function Art.Apply(textures, theme)
     end
     return chosen
 end
--- Verificação de recursos de todos os temas, uma vez por sessão; devolve os que usarão reserva.
-function Art.Verify()
+local function probeTexture()
     if not probe then
         local frame = CreateFrame("Frame")
         frame:Hide()
         probe = frame:CreateTexture(nil, "BACKGROUND")
     end
-    local missing = {}
+    return probe
+end
+-- Verificação de recursos de todos os temas no carregamento do addon. Uma recusa ainda não é registrada: fica
+-- pendente até Art.Confirm, depois da tela de carregamento. Devolve os temas pendentes.
+function Art.Verify()
+    local texture, missing = probeTexture(), {}
     for _, entry in ipairs(addon.DialogueThemes.Crests()) do
-        if not try(probe, entry.crest) then
+        if not try(texture, entry.crest) then
             missing[#missing + 1] = entry.key
-            report(entry.key, entry.crest)
+            pending[entry.key] = entry.crest
         end
     end
-    probe:SetTexture(nil)
+    texture:SetTexture(nil)
+    return missing
+end
+-- Segunda tentativa, no primeiro PLAYER_ENTERING_WORLD: só o que continua recusado vai para o diagnóstico.
+function Art.Confirm()
+    local texture, missing = probeTexture(), {}
+    for _, entry in ipairs(addon.DialogueThemes.Crests()) do
+        if pending[entry.key] then
+            pending[entry.key] = nil
+            if not try(texture, entry.crest) then
+                missing[#missing + 1] = entry.key
+                report(entry.key, entry.crest)
+            end
+        end
+    end
+    texture:SetTexture(nil)
     return missing
 end

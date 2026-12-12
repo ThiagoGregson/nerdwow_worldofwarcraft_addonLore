@@ -144,13 +144,23 @@ test("sentinela: recompra, cartaz, objetivo repetido e instância, sem nome grav
     s.api.QuestShown(model,{paper={objectiveText="Fale com Lunaris.",objectives=model.objectives}},nil)
     equal(s.case("quest_repeated").status,"failed"); assert(s.case("quest_repeated").evidence[2]:find("2 vez",1,true))
     local quiet=scene(); quiet.api.QuestShown(model,nil,"quest_native_quiet"); equal(quiet.case("quest_board"),nil)
-    -- Instância: gravação aprova, recusa por valor secreto aprova (sem dado inventado), erro de interface reprova.
+    -- Instância: gravação aprova, recusa por valor secreto aprova (sem dado inventado), erro de Lua da captura
+    -- reprova. Erro de interface fora da captura (0.22.0: brasão ao entrar numa raide) só conta como erro de Lua.
     s.instance="party"
     s.api.Appended("QUEST_ACCEPTED"); equal(s.case("secret_capture").status,"passed")
     s.api.Rejected("GOSSIP_SHOWN","secret_value"); assert(s.case("secret_capture").evidence[1]:find("secret_value",1,true))
     s.api.Rejected("GOSSIP_SHOWN","invalid_payload"); equal(s.case("secret_capture").status,"passed")
-    s.api.Fault({category="interface",code="conversation_failed"}); equal(s.case("secret_capture").status,"failed")
-    s.api.Fault({category="capture",code="secret_value"}); equal(s.api.State().faults,1)
+    s.api.Rejected("QUEST_OFFER_UNIDENTIFIED","quest_id_unavailable"); equal(s.case("secret_capture").status,"passed")
+    local shots=s.shots
+    s.api.Fault({category="interface",code="theme_crest_missing"})
+    local last,case=s.case("secret_capture"); equal(last.status,"passed"); equal(case.failed,0); equal(s.shots,shots)
+    equal(s.api.State().faults,1)
+    s.api.Fault({category="interface",code="conversation_failed"}); equal(s.case("secret_capture").status,"passed")
+    s.api.Rejected("QUEST_ACCEPTED","capture_error"); last,case=s.case("secret_capture")
+    equal(last.status,"failed"); equal(case.failed,1); assert(last.evidence[2]:find("capture_error",1,true))
+    s.api.Fault({category="capture",code="secret_value"}); equal(s.api.State().faults,2)
+    -- Fora de instância, a mesma falha de captura não é observação deste caso.
+    local outside=scene(); outside.api.Rejected("QUEST_ACCEPTED","capture_error"); equal(outside.case("secret_capture"),nil)
 end)
 
 test("sentinela: desligado ou durante o autoteste não observa; custo medido e gravado no logout",function()
@@ -172,7 +182,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.21.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.22.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

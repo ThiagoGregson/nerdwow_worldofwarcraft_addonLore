@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [string[]]$Scene,
-    [string[]]$Theme = @('nerdistorias', 'neutral', 'quelthalas', 'alliance', 'horde', 'druid', 'hunter'),
+    [string[]]$Theme,
     [int]$Width = 1920,
     [int]$Height = 1080,
     [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'NerdWow-mockup'),
@@ -37,6 +37,10 @@ $known = @($pairs.pairs.PSObject.Properties | ForEach-Object { $_.Name })
 # Com powershell.exe -File, uma lista chega como um texto só: "a,b".
 $Scene = @($Scene | ForEach-Object { [string]$_ -split ',' } | Where-Object { $_ })
 $Theme = @($Theme | ForEach-Object { [string]$_ -split ',' } | Where-Object { $_ })
+# Sem -Theme: os temas aprovados para a comparação (pairs.json, themes; 0.22.0: só o Nerdistórias).
+if ($Theme.Count -eq 0) {
+    $Theme = if ($pairs.PSObject.Properties['themes']) { @($pairs.themes | ForEach-Object { [string]$_ }) } else { @('nerdistorias') }
+}
 if (-not $Scene -or $Scene.Count -eq 0) { $Scene = $known }
 if ($Width -lt 320 -or $Height -lt 240 -or $Width -gt 16384 -or $Height -gt 16384) { Write-Output "Tamanho fora do intervalo: ${Width}x${Height}."; exit 2 }
 

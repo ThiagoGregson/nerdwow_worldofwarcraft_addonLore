@@ -13,6 +13,8 @@ API.EVENTS = { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "BAG_UPDATE_DEL
 API.SETTLE = 1
 API.SORT_WINDOW = 2
 local HUD_DIALOG = { "GossipFrame", "QuestFrame", "MerchantFrame" }
+-- Falha da própria captura (exceção ao gravar no diário); recusas comuns e avisos esperados não reprovam.
+local CAPTURE_ERROR = "capture_error"
 local SECRET = { secret_value = true, identity_restricted = true, line_restricted = true, restricted_interface = true }
 local OPENINGS = { GOSSIP_SHOW = "conversa", QUEST_GREETING = "conversa", QUEST_DETAIL = "missao", QUEST_PROGRESS = "missao",
     QUEST_COMPLETE = "missao", MERCHANT_SHOW = "vendedor" }
@@ -216,11 +218,8 @@ function API.Fault(entry)
     if type(entry) ~= "table" or entry.category ~= "interface" then return end
     faults = faults + 1
     lastFault = type(entry.code) == "string" and entry.code:sub(1, 48) or "?"
-    if not enabled() then return end
-    local where = instance()
-    if where then
-        record("secret_capture", false, "instancia", { "erro de interface do NerdWow em instância (" .. where .. ")", "código " .. lastFault }, true)
-    end
+    -- 0.22.0: um erro de interface (brasão, janela, fonte) fica no diagnóstico e nos casos que medem erros de
+    -- Lua; não reprova secret_capture, que olha só a captura em instância (diário e valores secretos).
 end
 function API.Appended(kind)
     if not enabled() or type(kind) ~= "string" then return end
@@ -239,6 +238,8 @@ function API.Rejected(kind, code)
     local where = instance()
     if where and SECRET[code] then
         record("secret_capture", true, "instancia", { "recusado por valor secreto (" .. code .. ") em " .. where, "nenhum dado inventado" }, true)
+    elseif where and code == CAPTURE_ERROR then
+        record("secret_capture", false, "instancia", { "erro de Lua na captura em instância (" .. where .. ")", "código " .. code }, true)
     end
 end
 -- Wow.RequestSync recusou por combate; popup: a confirmação já estava aberta.

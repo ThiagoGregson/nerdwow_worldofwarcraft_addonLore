@@ -2,6 +2,8 @@
   "about": "Pares print do autoteste × mockup. Lido por Tools/Capture-NerdWowMockup.ps1 e Tools/Compare-NerdWowShots.ps1. A cena é o campo scene de run.shots; a página é aberta com ?page= e o tema vai pelo localStorage nerdwow.base.v1, como o próprio mockup grava.",
   "mockupFolder": "../../../Identidade",
   "window": "section.cw",
+  "themes": ["nerdistorias"],
+  "themesPending": "Tema aguardando revisão do usuário (Roadmap, seção 3.2): fora da comparação com o mockup até ser aprovado; coberto só pela geometria.",
   "pairs": {
     "livro_general": { "page": "tela-2-configuracoes.html", "query": "geral", "label": "Configurações · Geral" },
     "livro_cards": { "page": "tela-2-configuracoes.html", "query": "janelas", "label": "Configurações · Janelas de unidade" },

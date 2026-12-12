@@ -479,21 +479,18 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.21.0")
+    equal(run.version,"0.22.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
-    equal(opened,27); equal(run.counts.skipped,0) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
-    -- Sete temas exercitados: Neutro (reserva) na primeira abertura de cada cena, os outros seis em rodízio nas demais.
-    local themes={}
-    for _,key in ipairs(run.themes) do themes[key]=true end
-    for _,key in ipairs(c.namespace.DialogueThemes.ORDER) do assert(themes[key],"tema não exercitado: "..key) end
+    equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
+    -- 0.22.0: toda abertura com print usa o Nerdistórias, único tema aprovado. Os seis aguardando revisão só medem
+    -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
+    equal(run.counts.skipped,1)
     for _,failure in ipairs(run.failures) do
-        if failure.check=="opened" then
-            assert(failure.theme,"falha de abertura sem tema")
-            if failure.textSize==85 then equal(failure.theme,"neutral") else assert(failure.theme~="neutral") end
-        end
+        if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
-    assert(c.find("Temas exercitados (7)"),"resumo dos temas no chat")
+    equal(table.concat(run.themes,","),"nerdistorias")
+    assert(c.find("Temas exercitados (1)"),"resumo dos temas no chat")
     equal(run.sessionContaminated,true); assert(run.taintStartedAt)
     equal(c.opened,6); equal(c.closed,6)
     equal(c.reloadWindow.shown,true); equal(c.reloads,0)
@@ -558,6 +555,54 @@ test("autoteste: relatório identifica tecla, comando e variante; cena clica no 
     end
     equal(shots,3)
     equal(shown,false)
+end)
+
+-- 0.22.0: livro com print só no Nerdistórias, nos três tamanhos e quatro cenas; os seis temas aguardando revisão
+-- medem a geometria de um capítulo cada, sem print, com o livro ainda aberto.
+test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão só na geometria",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local UI=c.namespace.ConfigurationUI
+    local state={shown=false,opens=0,chapter=nil,visits={}}
+    -- Superfície mínima: um frame visível, sem regiões, dentro da tela.
+    local surface={IsVisible=function() return state.shown end,GetRect=function() return 100,100,800,500 end,
+        GetObjectType=function() return "Frame" end,GetAlpha=function() return 1 end}
+    UI.Open=function() state.shown=true; state.opens=state.opens+1; return true end
+    UI.Close=function() state.shown=false end
+    UI.Surface=function() return state.shown and surface or nil end
+    UI.Select=function(chapter)
+        state.chapter=chapter
+        state.visits[#state.visits+1]=c.settings().theme.."/"..chapter.."/"..c.settings().textSize
+    end
+    UI.View=function() return {Parts=function() return {theme=c.settings().theme,window={glass=c.settings().theme=="nerdistorias"}} end} end
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    local shots={}
+    for _,entry in ipairs(run.shots or {}) do
+        if entry.scene:find("^livro_") then
+            equal(entry.theme,"nerdistorias")
+            shots[entry.scene.."/"..entry.textSize]=true
+        end
+    end
+    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles"}) do
+        for _,size in ipairs({85,100,130}) do assert(shots[scene.."/"..size],"sem print: "..scene.." "..size) end
+    end
+    -- Geometria dos seis: um capítulo cada, em rodízio de capítulo e tamanho, numa abertura só.
+    local pending={}
+    for _,visit in ipairs(state.visits) do
+        local theme=visit:match("^([^/]+)")
+        if theme~="nerdistorias" then pending[#pending+1]=visit end
+    end
+    equal(table.concat(pending,","),"neutral/general/85,quelthalas/cards/100,alliance/themes/130,horde/profiles/85,"
+        .."druid/general/100,hunter/cards/130")
+    equal(state.opens,4) -- uma por tamanho no Nerdistórias e uma só para os seis temas
+    local themes={}
+    for _,key in ipairs(run.themes) do themes[key]=true end
+    for _,key in ipairs(c.namespace.DialogueThemes.ORDER) do assert(themes[key],"tema sem geometria: "..key) end
+    for _,failure in ipairs(run.failures) do
+        if failure.check=="theme" then error("tema aplicado diferente: "..tostring(failure.detail)) end
+    end
+    equal(state.shown,false)
 end)
 
 test("autoteste: combate interrompe, registra e restaura; Interface divergente reprova",function()
@@ -688,7 +733,7 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,0)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,1) -- geometria dos temas aguardando revisão: livro fechado
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)

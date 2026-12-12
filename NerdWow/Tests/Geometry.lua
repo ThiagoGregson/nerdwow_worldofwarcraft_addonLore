@@ -9,10 +9,10 @@ local t=...
 local test,core,equal=t.test,t.core,t.equal
 local SCREENS={{1280,720},{1920,1080},{3440,1440}}
 local PERCENTS={80,100,140}
--- Temas: toda combinação roda no Neutro (o tema de reserva) e num dos outros seis em rodízio; nove combinações
--- por cena cobrem os seis (Nerdistórias, Quel'Thalas, Aliança, Horda, Druida e Caçador). Os nomes LIGHT e DARK
--- ficam da 0.19.0.
-local LIGHT,DARK="neutral",{"nerdistorias","quelthalas","alliance","horde","druid","hunter"}
+-- Temas (0.22.0): toda combinação roda no Nerdistórias, único tema aprovado e padrão, e num dos seis que aguardam
+-- revisão, em rodízio; nove combinações por cena cobrem os seis (Neutro, Quel'Thalas, Aliança, Horda, Druida e
+-- Caçador), que ficam só na geometria até serem revistos.
+local APPROVED,PENDING="nerdistorias",{"neutral","quelthalas","alliance","horde","druid","hunter"}
 local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
 -- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
 -- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
@@ -204,7 +204,7 @@ local function bookScene(chapter)
         return s,root,nil,s.n.ConfigurationUI.View().Parts().theme
     end
 end
-scenes[#scenes+1]={id="livro_geral",open=bookScene(nil)}
+scenes[#scenes+1]={id="livro_geral",open=bookScene(nil),sliders={"interfaceScale","textSize","pieceAlpha"}}
 scenes[#scenes+1]={id="livro_em_breve",open=bookScene("Personagem e alvo")}
 scenes[#scenes+1]={id="livro_temas",open=bookScene("Temas")}
 scenes[#scenes+1]={id="livro_perfis",open=bookScene("Perfis")}
@@ -234,6 +234,27 @@ scenes[#scenes+1]={id="edicao",open=function(width,height,percent,theme)
 end}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
+-- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
+-- de clamp(5u, …) do mockup e o valor fica colado a ela (gap .5u). sliderMin guarda a menor trilha, em u.
+local sliderMin
+local function sliderCheck(s,ids,width,height,rect)
+    local u=s.n.ConfigurationBook.Layout(width,height).u
+    local problems={}
+    for _,id in ipairs(ids) do
+        local frame=s.control(id,"Slider")
+        if not frame then problems[#problems+1]="controle "..id.." ausente"
+        else
+            local box,out=rect(frame),rect(frame.output)
+            sliderMin=math.min(sliderMin or math.huge,box.width/u)
+            if box.width<5*u-.5 then problems[#problems+1]=string.format("trilha de %s com %.2fu < 5u",id,box.width/u) end
+            local gap=out.left-(box.left+box.width)
+            if math.abs(gap-.5*u)>.5 then problems[#problems+1]=string.format("valor de %s a %.2fu da trilha",id,gap/u) end
+            -- Caixa do valor do tamanho do maior valor da faixa: o número não fica solto no meio da linha.
+            if out.width>frame.output:GetUnboundedStringWidth()+.6*u then problems[#problems+1]=string.format("valor de %s solto (caixa %.2fu)",id,out.width/u) end
+        end
+    end
+    return problems
+end
 for _,scene in ipairs(scenes) do
     test("geometria offline de "..scene.id.." em três telas e três tamanhos de texto",function()
         local unexpected={}
@@ -241,7 +262,7 @@ for _,scene in ipairs(scenes) do
         for _,screen in ipairs(SCREENS) do
             for _,percent in ipairs(PERCENTS) do
               turn=turn+1
-              for _,theme in ipairs({LIGHT,DARK[(turn-1)%#DARK+1]}) do
+              for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
                 local s,root,paper,applied=scene.open(screen[1],screen[2],percent,theme)
                 if applied==nil then
                     local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
@@ -257,6 +278,11 @@ for _,scene in ipairs(scenes) do
                     records[#records+1]={name="bolsas da Blizzard",kind="control",rect=s.nativeBounds,paper=false}
                 end
                 local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper)}))
+                if scene.sliders then
+                    for _,problem in ipairs(sliderCheck(s,scene.sliders,screen[1],screen[2],rect)) do
+                        found[#found+1]={check="slider_proportion",region=problem:match("de (%S+)") or "controle",detail=problem}
+                    end
+                end
                 combinations=combinations+1
                 for _,failure in ipairs(found) do
                     local key=scene.id.."|"..failure.check.."|"..failure.region
@@ -271,12 +297,12 @@ for _,scene in ipairs(scenes) do
         assert(#unexpected==0,"geometria reprovada:\n"..table.concat(unexpected,"\n"))
     end)
 end
-test("geometria offline percorre os sete temas (Neutro e os outros seis)",function()
-    equal(themesSeen[LIGHT],true)
-    for _,key in ipairs(DARK) do assert(themesSeen[key],"tema sem cobertura na geometria: "..key) end
+test("geometria offline percorre os sete temas (Nerdistórias e os seis que aguardam revisão)",function()
+    equal(themesSeen[APPROVED],true)
+    for _,key in ipairs(PENDING) do assert(themesSeen[key],"tema sem cobertura na geometria: "..key) end
 end)
 test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
     for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
 end)
-return string.format("Geometria offline: %d combinações (%d cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e outro em rodízio, 7 temas cobertos); %d falhas novas, %d conhecidas.%s",
-    combinations,#scenes,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")
+return string.format("Geometria offline: %d combinações (%d cenas, 3 telas, 3 tamanhos de texto, 2 temas: Nerdistórias e um dos seis em rodízio, 7 temas cobertos); %d falhas novas, %d conhecidas; menor trilha de controle deslizante %.2fu (mínimo 5u).%s",
+    combinations,#scenes,failures,known,sliderMin or 0,#lines>0 and "\n"..table.concat(lines,"\n") or "")

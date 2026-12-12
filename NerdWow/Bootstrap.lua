@@ -9,6 +9,7 @@ local pendingEvents = 0
 local inWorld = false
 local initialized = false
 local interfaceInWorld = false
+local artConfirmed = false
 local cinema,questReceipt,effects
 local warnings = {}
 local questDialogs = addon.QuestSession.New()
@@ -493,6 +494,12 @@ Wow.Listen(function(event, loadedName, experience, money)
         if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then return end
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
         if event=="PLAYER_ENTERING_WORLD" then bindProfile() end
+        -- Brasões recusados no ADDON_LOADED têm uma segunda tentativa depois da tela de carregamento.
+        if event=="PLAYER_ENTERING_WORLD" and not artConfirmed then
+            artConfirmed=true
+            local confirmOK,confirmFault=addon.DiagnosticAPI.Try(addon.ThemeArt.Confirm)
+            if not confirmOK then addon.DiagnosticAPI.Record("interface","theme_crest_check_failed",confirmFault,{stage="theme_crest"}) end
+        end
         -- Combate fecha o modo de edição salvando o que já foi feito.
         addon.EditMode.Handle(event)
         local effectEvent=effects and effects.Handle(event,loadedName)

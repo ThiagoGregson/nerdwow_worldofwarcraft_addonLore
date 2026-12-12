@@ -120,6 +120,59 @@ test("verificação de carregamento confere os brasões de todos os temas uma ve
     local clean=client(); clean.start(); equal(#entries(clean,"theme_crest_missing"),0)
 end)
 
+-- 0.22.0: o brasão do Nerdistórias é arquivo solto do addon. O cliente não o tem no índice CASC: GetFileIDFromPath
+-- devolve nil antes do primeiro uso e um ID local negativo depois. A 0.21.0 exigia ID positivo e recusava o
+-- arquivo em toda entrada (no Retail, entrando direto no Núcleo Derretido), guardando a recusa até o /reload.
+local function crestTexture()
+    local t={}
+    function t:SetTexture(asset) self.asset=asset; return true end
+    function t:SetTexCoord() end
+    return t
+end
+test("brasão do addon sem ID no índice é aceito ao entrar no jogo dentro de uma raide",function()
+    local c=client(); c.instance="raid"
+    local path=c.namespace.DialogueThemes.Resolve(nil,nil,"nerdistorias").crest
+    equal(c.env.GetFileIDFromPath(path),nil) -- antes do primeiro uso, como no cliente
+    c.start()
+    equal(#entries(c,"theme_crest_missing"),0)
+    assert(c.env.GetFileIDFromPath(path)<0,"o arquivo carregado recebe ID local negativo")
+    local t=crestTexture()
+    equal(c.namespace.ThemeArt.Apply({t},c.namespace.DialogueThemes.Resolve(nil,nil,"nerdistorias")),path)
+    equal(t.asset,path)
+end)
+
+test("recusa passageira na tela de carregamento não vira aviso nem fica guardada",function()
+    local c=client(); c.instance="raid"
+    local path=c.namespace.DialogueThemes.Resolve(nil,nil,"nerdistorias").crest
+    c.loadingTextures={[path]=true}
+    c.start() -- start limpa a recusa antes do PLAYER_ENTERING_WORLD
+    equal(#entries(c,"theme_crest_missing"),0)
+    local t=crestTexture()
+    equal(c.namespace.ThemeArt.Apply({t},c.namespace.DialogueThemes.Resolve(nil,nil,"nerdistorias")),path)
+end)
+
+test("brasão do addon realmente ausente é registrado depois do carregamento e volta sem /reload",function()
+    local c=client(); c.instance="raid"
+    local themes=c.namespace.DialogueThemes
+    local path=themes.Resolve(nil,nil,"nerdistorias").crest
+    c.missingTextures={[path]=true}
+    c.fire("ADDON_LOADED","NerdWow")
+    equal(#entries(c,"theme_crest_missing"),0) -- ainda pendente: a tela de carregamento não terminou
+    c.fire("PLAYER_ENTERING_WORLD",true,false)
+    local missing=entries(c,"theme_crest_missing")
+    equal(#missing,1); equal(missing[1].context.field,"crest.nerdistorias")
+    local fake={SetTexture=function(self,asset) self.asset=asset; return not (c.missingTextures and c.missingTextures[asset]) end,
+        SetTexCoord=function() end}
+    equal(c.namespace.ThemeArt.Apply({fake},themes.Resolve(nil,nil,"nerdistorias")),132487)
+    -- O arquivo passou a carregar: a próxima aplicação usa o brasão próprio, sem /reload e sem novo aviso.
+    c.missingTextures=nil
+    equal(c.namespace.ThemeArt.Apply({fake},themes.Resolve(nil,nil,"nerdistorias")),path)
+    equal(#entries(c,"theme_crest_missing"),1)
+    -- O sentinela não confunde o aviso de interface com a captura em instância.
+    local cases=(c.env.NerdWow_SelfTest or {}).sentinel
+    equal(cases and cases.cases.secret_capture and cases.cases.secret_capture.lastFailure,nil)
+end)
+
 -- 3. Quem fala -----------------------------------------------------------------
 
 test("cartaz ou objeto registra nome e origem sem exigir unidade existente",function()

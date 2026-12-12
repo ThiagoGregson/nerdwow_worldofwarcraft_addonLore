@@ -11,8 +11,12 @@ addon.GeneralOptions={Register=function(r)
     for _,key in ipairs(addon.DialogueThemes.ORDER) do
         if addon.DialogueThemes.Exists(key) then themes[#themes+1]={value=key,text=addon.DialogueThemes.NAMES[key]} end
     end
-    s.Register("themeAuto",{type="boolean",default=true,profile=true})
-    s.Register("theme",{type="string",default="neutral",values=themes,profile=true})
+    -- 0.22.0: o Nerdistórias (único tema aprovado) é o padrão, com o automático desligado e disponível.
+    s.Register("themeAuto",{type="boolean",default=false,profile=true})
+    s.Register("theme",{type="string",default="nerdistorias",values=themes,profile=true})
+    -- Geração dos padrões de tema já aplicada a estas configurações: 1 = até a 0.21.0 (Neutro com automático),
+    -- 2 = desde a 0.22.0 (Nerdistórias fixo). Ausente = gravado antes da 0.22.0 ou instalação nova.
+    s.Register("themeDefaults",{type="number",default=2,min=1,max=2,step=1})
     -- Animações (reduzir movimento) e pó de fada do tema Nerdistórias (Componentes-visuais.md).
     s.Register("reduceMotion",{type="boolean",default=false,profile=true})
     s.Register("fairyDust",{type="boolean",default=true,profile=true})
@@ -45,6 +49,32 @@ addon.GeneralOptions={Register=function(r)
         if type(root.profiles)=="table" then
             for _,profile in pairs(root.profiles) do if type(profile)=="table" then clamp(profile.values) end end
         end
+    end)
+    -- 0.22.0: troca do padrão de tema (Configuração-e-Minimapa.md, esquema themeDefaults). Roda uma vez, na raiz
+    -- e em cada perfil, depois da migração "auto" acima. Ausência valia o padrão antigo (automático ligado, Neutro):
+    -- quem está no padrão antigo passa ao Nerdistórias fixo; quem escolheu um tema ou ligou o automático com outro
+    -- tema mantém a escolha, que fica gravada por extenso para o padrão novo não a alterar.
+    local function moveDefaults(values)
+        if type(values)~="table" then return end
+        local auto=values.themeAuto; if type(auto)~="boolean" then auto=true end
+        -- Tema ausente ou inválido não é escolha: vale o Neutro do padrão antigo. O inválido não é reescrito
+        -- aqui; segue para o reparo com aviso de Settings.Open, que aplica o padrão novo.
+        local theme=addon.DialogueThemes.Exists(values.theme) and values.theme or "neutral"
+        if auto==true and theme=="neutral" then
+            values.themeAuto=false
+            if values.theme==nil or values.theme=="neutral" then values.theme="nerdistorias" end
+        else
+            values.themeAuto=auto
+            if values.theme==nil then values.theme=theme end
+        end
+    end
+    s.RegisterMigration(function(root)
+        if root.themeDefaults==2 then return end
+        moveDefaults(root)
+        if type(root.profiles)=="table" then
+            for _,profile in pairs(root.profiles) do if type(profile)=="table" then moveDefaults(profile.values) end end
+        end
+        root.themeDefaults=2
     end)
     r.RegisterAction("pieces.reset",function(services) return services.ResetPieces() end)
     -- Grupos, ordem e textos do mockup: página Geral da Tela 2 (tela-2-configuracoes.html,

@@ -2,7 +2,7 @@
 ## Title: NerdWow
 ## Notes: Diário de eventos do personagem para o Nerd-Wow.
 ## Author: Greg
-## Version: 0.21.0
+## Version: 0.22.0
 ## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest
 ## AddonCompartmentFunc: NerdWow_OnAddonCompartmentClick
 ## X-NerdWow-Assets: Fonts\NotoSans-Regular.ttf, Fonts\NotoSans-Italic.ttf, Fonts\NotoSans-SemiBold.ttf, Fonts\NotoSans-Bold.ttf, Fonts\NotoSans-Medium.ttf, Fonts\OFL-NotoSans.txt, Fonts\SOURCES.txt, Art\coverShadow.tga, Art\crestNerdistorias.tga, Art\cwCorner_alliance.tga, Art\cwCorner_druid.tga, Art\cwCorner_horde.tga, Art\cwCorner_hunter.tga, Art\cwCorner_nerdistorias.tga, Art\cwCorner_neutral.tga, Art\cwCorner_quelthalas.tga, Art\dash.tga, Art\disk.tga, Art\fxStar.tga, Art\glowTop.tga, Art\grain.tga, Art\icon_i_bell.tga, Art\icon_i_ck_bag.tga, Art\icon_i_ck_scroll.tga, Art\icon_i_dialog.tga, Art\icon_i_eye.tga, Art\icon_i_mm_cog.tga, Art\icon_i_mm_ej.tga, Art\icon_i_mm_lfg.tga, Art\icon_i_mmap.tga, Art\icon_i_rg.tga, Art\icon_i_tip.tga, Art\icon_n_bars.tga, Art\icon_n_check.tga, Art\icon_n_cog.tga, Art\icon_n_move.tga, Art\icon_n_palette.tga, Art\icon_n_profile.tga, Art\icon_n_reset.tga, Art\icon_n_search.tga, Art\icon_n_user.tga, Art\knobBase.tga, Art\knobLight.tga, Art\knobShadow.tga, Art\ramp.tga, Art\ring13_1.tga, Art\ring16_2.tga, Art\ring3_1.tga, Art\ring4_1.tga, Art\ring5_1.tga, Art\ring5_2.tga, Art\ring6_2.tga, Art\ring7_2.tga, Art\ring9_1.tga, Art\soft.tga, Art\stampLight.tga, Art\stampShadow.tga, Art\stampTint.tga, Art\thumbEdge.tga, Art\thumbFill.tga, Art\thumbShadow.tga, Art\SOURCES.txt

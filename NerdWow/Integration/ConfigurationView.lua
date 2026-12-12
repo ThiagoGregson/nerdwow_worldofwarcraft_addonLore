@@ -389,10 +389,20 @@ function View.New(callbacks)
         f:SetAlpha(spec.soon and .5 or 1); f.radius=radius
         return width,height
     end
-    local function sliderText(spec)
-        local value=spec.value or 0
+    local function sliderText(spec,value)
+        value=value or spec.value or 0
         if spec.suffix=="%" then return tostring(math.floor(value+.5)).."%" end
-        return tostring(value):gsub("%.",",")..(spec.suffix or "")
+        return (tostring(value):gsub("%.",","))..(spec.suffix or "")
+    end
+    -- Caixa do valor (.cw-range output): a largura do maior valor da faixa no tamanho de texto atual, alinhado à
+    -- direita, para o número ficar colado à trilha (gap .5u) em todos os tamanhos e alinhado entre as linhas.
+    local function sliderOutputWidth(spec)
+        local d=spec.definition or {}
+        local widest=measure(sliderText(spec),"winValue")
+        for _,value in ipairs({d.min,d.max}) do
+            if type(value)=="number" then widest=math.max(widest,measure(sliderText(spec,value),"winValue")) end
+        end
+        return math.ceil(widest)
     end
     -- Cartões de tema: grade auto-fill de no mínimo 4,6u por coluna, espaço .6u; cada cartão com amostra do couro, faixa
     -- do destaque, gema do selo, nome e frase.
@@ -431,8 +441,10 @@ function View.New(callbacks)
             local T=addon.DialogueThemes.Exists(choice.value) and addon.DialogueThemes.Resolve(nil,nil,choice.value) or theme
             local column=(i-1)%columns; local line=math.floor((i-1)/columns)
             local nameHeight=ts.text(item.name,choice.text,"winCardTitle",cardWidth-2*pad); ink(item.name,T.ink)
+            -- Frase do tema para o jogador; o tema padrão das configurações leva "· padrão", como na Tela 2.
             local noteText=addon.DialogueThemes.NOTES[choice.value] or ""
-            if choice.value=="nerdistorias" then noteText=noteText.." · padrão do mockup" end
+            local default=addon.Settings.Describe("theme")
+            if default and choice.value==default.default then noteText=noteText.." · "..addon.Text.configThemeDefault end
             local noteHeight=ts.text(item.note,noteText,"winCardNote",cardWidth-2*pad,1.3); ink(item.note,T.inkSoft)
             local height=pad+swatch+.25*u+nameHeight+.12*u+noteHeight+pad
             rowsHeight[line]=math.max(rowsHeight[line] or 0,height)
@@ -492,7 +504,8 @@ function View.New(callbacks)
         return width,total
     end
     -- Desenha o controle e devolve a largura e a altura que ele ocupa na linha.
-    local function arrangeControl(r,b,width)
+    -- fill: o controle ocupa a linha inteira (controle embaixo do texto; container query de 40em do mockup).
+    local function arrangeControl(r,b,width,fill)
         local spec,L,theme,t=r.spec,st.layout,st.theme,st.t
         local u,px=L.u,L.px
         local enabled=spec.enabled or spec.kind=="text" and spec.readOnly and not spec.soon
@@ -535,10 +548,12 @@ function View.New(callbacks)
             return w,h
         elseif spec.kind=="slider" then
             local d=spec.definition
-            local outputWidth=math.max(2.4/.42*t.winValue,measure(sliderText(spec),"winValue"))
-            -- Largura fluida: clamp(5u, 30% da página, 10u), sem passar da linha.
+            local outputWidth=sliderOutputWidth(spec)
+            -- Trilha da Tela 2: clamp(5u, 30% da página, 10u), sem depender do tamanho do texto. Embaixo do texto
+            -- (fill), ocupa a linha (flex:1), nunca abaixo dos 5u do mockup.
             local trackWidth=math.max(5*u,math.min(.3*st.pageWidth,10*u))
-            trackWidth=math.max(3*u,math.min(trackWidth,width-.5*u-outputWidth))
+            if fill then trackWidth=math.max(5*u,width-.5*u-outputWidth) end
+            st.geometry.sliderMin=math.min(st.geometry.sliderMin or trackWidth,trackWidth)
             local height=.9*u
             b:SetSize(trackWidth,height)
             b:SetMinMaxValues(d.min,d.max); b:SetValueStep(d.step or 1); b:SetObeyStepOnDrag(true)
@@ -647,6 +662,7 @@ function View.New(callbacks)
         end
         -- Sem espaço para texto e controle lado a lado (container query de 40em do mockup): controle embaixo.
         local below=full or swatch or spec.kind=="text" and spec.multiline or (b and controlWidth>width*.55)
+        if below and b and spec.kind=="slider" then controlWidth,controlHeight=arrangeControl(r,b,width,true) end
         anchor(r.title,r,0,0); anchor(r.description,r,0,0); anchor(r.value,r,0,0)
         local gap=.9*u
         local textWidth=below and width or width-controlWidth-gap
@@ -889,6 +905,11 @@ function View.New(callbacks)
         child:SetWidth(width); child:SetHeight(math.max(px,y-gap+px))
     end
     -- Índice (.cw-nav): grupos em caixa alta e capítulos com ícone, nome e contador.
+    -- Capítulo sem nenhuma opção com efeito: a pílula do contador diz "em breve" em vez de "0".
+    local function countText(spec)
+        local count=spec.count or 0
+        return count>0 and tostring(count) or addon.Text.configSoon
+    end
     local function navMetrics()
         local size=st.t.winNav
         return {padX=.55/.47*size,padY=.4/.47*size,icon=.68/.47*size,gap=.5/.47*size,radius=.42/.47*size,pill=.28/.32*st.t.winCount}
@@ -897,7 +918,7 @@ function View.New(callbacks)
         local m=navMetrics()
         local widest=0
         for _,spec in ipairs(st.snapshot.chapters) do
-            local w=m.padX*2+m.icon+m.gap+measure(spec.title,"winNavCurrent")+m.gap+measure(tostring(spec.count or 0),"winCount")+2*m.pill
+            local w=m.padX*2+m.icon+m.gap+measure(spec.title,"winNavCurrent")+m.gap+measure(countText(spec),"winCount")+2*m.pill
             widest=math.max(widest,w)
         end
         return widest+.75*st.layout.u+.6*st.layout.u
@@ -913,6 +934,15 @@ function View.New(callbacks)
         local listWidth=navWidth-.75*u-.6*u
         anchor(indexScroll,body,.75*u,.8*u,listWidth,bodyHeight-1.6*u); indexChild:SetWidth(listWidth)
         st.geometry.navTop,st.geometry.navWidth=.8*u,navWidth
+        -- Como a Tela 2 em largura estreita (.cw-nav em{display:none}): se algum nome não cabe ao lado da pílula,
+        -- o índice inteiro mostra só os nomes.
+        local showCounts=true
+        for _,spec in ipairs(snapshot.chapters) do
+            if m.padX*2+m.icon+m.gap+measure(spec.title,"winNavCurrent")+m.gap+measure(countText(spec),"winCount")+2*m.pill>listWidth then
+                showCounts=false
+            end
+        end
+        st.geometry.navCounts=showCounts
         local y,partIndex=0,0
         for index,spec in ipairs(snapshot.chapters) do
             if spec.part then
@@ -943,12 +973,15 @@ function View.New(callbacks)
             b.icon:SetTexture(art.path); anchor(b.icon,b,m.padX,(height-m.icon)/2,m.icon,m.icon)
             local gi=m.icon*1.9
             anchor(b.iconGlow,b,m.padX+m.icon/2-gi/2,height/2-gi/2,gi,gi)
-            local countText=tostring(spec.count or 0)
-            local cw,chh=ts.line(b.count,countText,"winCount",theme.inkSoft)
-            local pillWidth=cw-1+2*m.pill
-            local pillX=listWidth-m.padX-pillWidth
-            anchor(b.count,b,pillX+m.pill,(height-chh)/2)
-            b.pill.Place(pillX,(height-chh)/2,pillWidth,chh,chh/2,px); b.pill.Color(theme.metal,.35)
+            local pillX=listWidth-m.padX+m.gap
+            if showCounts then
+                local cw,chh=ts.line(b.count,countText(spec),"winCount",theme.inkSoft)
+                local pillWidth=cw-1+2*m.pill
+                pillX=listWidth-m.padX-pillWidth
+                anchor(b.count,b,pillX+m.pill,(height-chh)/2)
+                b.pill.Place(pillX,(height-chh)/2,pillWidth,chh,chh/2,px); b.pill.Color(theme.metal,.35)
+            end
+            b.count:SetShown(showCounts); b.pill.SetShown(showCounts)
             local labelLeft=m.padX+m.icon+m.gap
             anchor(b.label,b,labelLeft,(height-lineHeight)/2)
             local lw=ts.line(b.label,spec.title,current and "winNavCurrent" or "winNav",current and theme.ink or theme.inkSoft)

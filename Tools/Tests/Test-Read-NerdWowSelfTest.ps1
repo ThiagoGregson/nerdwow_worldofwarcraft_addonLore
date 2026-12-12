@@ -291,7 +291,7 @@ try {
     $askedA = $shotTime.ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $askedB = $shotTime.AddSeconds(20).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $savedA = $shotTime.AddSeconds(1).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "neutral", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok", ["rect"] = {{ ["left"] = 400, ["top"] = 160, ["width"] = 1140, ["height"] = 610 }} }},' +
+    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "nerdistorias", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok", ["rect"] = {{ ["left"] = 400, ["top"] = 160, ["width"] = 1140, ["height"] = 610 }} }},' +
         ' {{ ["scene"] = "edicao", ["theme"] = "horde", ["textSize"] = 130, ["stamp"] = "{1}", ["outcome"] = "timeout" }}, }},') -f $askedA, $askedB
     Write-Fixture $account (Saved 'passed' '' $oldError $shotsField)
     $screens = Join-Path $retail 'Screenshots'
@@ -301,8 +301,8 @@ try {
     # 0.20.0: cada print com arquivo vai para o comparador com o retângulo da cena; sem captura, o par fica sem mockup.
     $compareDir = Join-Path $fixtureRoot 'comparacao'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
-        "livro_general · tema Neutro · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
-        'Prints × mockup:', 'PAR: livro_general · tema neutral · texto 85% → sem par · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
+        "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
+        'Prints × mockup:', 'PAR: livro_general · tema nerdistorias · texto 85% → sem par · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
         'RESULTADO: APROVADO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
     Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'

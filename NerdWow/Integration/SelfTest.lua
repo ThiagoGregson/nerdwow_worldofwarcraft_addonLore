@@ -292,10 +292,10 @@ end
 local function result(input)
     if run then input.variant = input.variant or run.variant; input.theme = input.theme or run.theme; run.writer.Result(input) end
 end
--- Tema da abertura: Neutro na primeira de cada cena, escuros em rodízio nas demais (SelfTest.ThemeFor).
-local function useTheme(sizeIndex)
-    if sizeIndex > 1 then run.darkTurn = (run.darkTurn or 0) + 1 end
-    run.theme = addon.SelfTest.ThemeFor(sizeIndex, run.darkTurn)
+-- Tema da abertura com print: o Nerdistórias, único aprovado (SelfTest.THEME_APPROVED). key: tema de uma
+-- medida só de geometria (SelfTest.THEMES_PENDING).
+local function useTheme(key)
+    run.theme = key or addon.SelfTest.THEME_APPROVED
     run.writer.Theme(run.theme)
     return run.theme
 end
@@ -683,7 +683,7 @@ local function viewScene(scene)
     local deps, F = run.deps, addon.SelfTestFixtures
     useBag(scene)
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        local theme = useTheme(sizeIndex)
+        local theme = useTheme()
         local prepared
         if scene.merchant then
             if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
@@ -805,7 +805,7 @@ local function bagScene(scene)
     useBag(scene)
     if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        local theme = useTheme(sizeIndex)
+        local theme = useTheme()
         -- Tema fixo pelo mesmo caminho das Configurações; o valor original volta em cleanup.
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
         wait(API.SETTLE)
@@ -833,38 +833,71 @@ local function bagScene(scene)
     end
 end
 
--- Livro de Configurações (janela da Tela 2): cada tamanho de texto com o tema da vez, nos capítulos Geral, um
--- "em breve" (Personagem e alvo), Temas e Perfis. A moldura (componente de janela, Componentes-visuais.md) é
--- conferida dentro da tela, com os efeitos do vidro ativos só no Nerdistórias.
+-- Livro de Configurações (janela da Tela 2). Cenas livro_general, livro_cards (um capítulo "em breve"),
+-- livro_themes e livro_profiles com print no Nerdistórias, nos três tamanhos de texto, comparadas com a Tela 2.
+-- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
+-- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
+-- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
-    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        local theme = useTheme(sizeIndex)
+    local function frameCheck(size, theme)
+        local view = UI.View and UI.View()
+        local parts = view and view.Parts and view.Parts() or {}
+        local window = parts.window or {}
+        local screen = rectOf(UIParent) or { width = 0, height = 0 }
+        local rect = window.frame and rectOf(window.frame)
+        local inside = rect ~= nil and rect.left >= -1 and rect.bottom >= -1 and rect.left + rect.width <= screen.width + 1
+            and rect.bottom + rect.height <= screen.height + 1
+        local glass = window.glass == true
+        result({ scene = scene.id, textSize = size, check = "window_frame", passed = inside and glass == (theme == "nerdistorias"),
+            detail = not rect and "moldura sem retângulo" or not inside and "moldura fora da tela"
+                or glass ~= (theme == "nerdistorias") and "vidro fora do tema Nerdistórias" or nil })
+        return parts.theme
+    end
+    local function isOpen() local root = UI.Surface(); return root and call(root, "IsVisible") == true end
+    local function close(size)
+        UI.Close()
+        local closed = waitFor(function() return not isOpen() end, 3)
+        result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
+    end
+    local openedOnce = false
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        local opened = UI.Open() and waitFor(function() local root = UI.Surface(); return root and call(root, "IsVisible") == true end, 3)
+        local opened = UI.Open() and waitFor(isOpen, 3)
         result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
         if opened then
-            local view = UI.View and UI.View()
-            local parts = view and view.Parts and view.Parts() or {}
-            local window = parts.window or {}
-            local screen = rectOf(UIParent) or { width = 0, height = 0 }
-            local rect = window.frame and rectOf(window.frame)
-            local inside = rect ~= nil and rect.left >= -1 and rect.bottom >= -1 and rect.left + rect.width <= screen.width + 1
-                and rect.bottom + rect.height <= screen.height + 1
-            local glass = window.glass == true
-            result({ scene = scene.id, textSize = size, check = "window_frame", passed = inside and glass == (theme == "nerdistorias"),
-                detail = not rect and "moldura sem retângulo" or not inside and "moldura fora da tela"
-                    or glass ~= (theme == "nerdistorias") and "vidro fora do tema Nerdistórias" or nil })
-            for _, chapter in ipairs({ "general", "cards", "themes", "profiles" }) do
+            openedOnce = true
+            frameCheck(size, theme)
+            for _, chapter in ipairs(BOOK_CHAPTERS) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
                 shot(scene.id .. "_" .. chapter, size, UI.Surface())
             end
         end
-        UI.Close()
-        local closed = waitFor(function() local root = UI.Surface(); return not (root and call(root, "IsVisible")) end, 3)
-        result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
+        close(size)
     end
+    -- Temas aguardando revisão: geometria sem print. Sem nenhuma abertura no tema aprovado, não há o que medir.
+    if not openedOnce then
+        run.writer.Skip({ scene = scene.id, check = "theme_geometry", detail = "livro não abriu; temas aguardando revisão sem medida" })
+        return
+    end
+    local sizes, lastSize = addon.SelfTest.TEXT_SIZES, nil
+    for index, key in ipairs(addon.SelfTest.THEMES_PENDING) do
+        local size, chapter = sizes[(index - 1) % #sizes + 1], BOOK_CHAPTERS[(index - 1) % #BOOK_CHAPTERS + 1]
+        local theme = useTheme(key)
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        local opened = isOpen() or (UI.Open() and waitFor(isOpen, 3))
+        if not opened then
+            result({ scene = scene.id, textSize = size, check = "opened", passed = false }); break
+        end
+        UI.Select(chapter); wait(API.SETTLE * 3)
+        checkTheme(scene.id .. "_" .. chapter, size, frameCheck(size, theme))
+        measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
+        lastSize = size
+    end
+    if lastSize then close(lastSize) end
 end
 
 -- Modo de edição: contornos dentro da tela, grade, arrasto com encaixe e par, limite da área, dois cliques e Esc.
@@ -880,7 +913,7 @@ local function editScene(scene)
         result({ scene = scene.id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
     end
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        local theme = useTheme(sizeIndex)
+        local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
         deps.Settings.Set("gridSnap", true); deps.Settings.Set("pairMove", true)
         deps.Profiles.SetPieces({})

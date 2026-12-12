@@ -229,8 +229,8 @@ if (Test-Path -LiteralPath $ScreenshotsPath -PathType Container) {
     }
 }
 
-# Nomes dos seis temas (Temas.md); o relatório grava a chave.
-$themeNames = @{ quelthalas = "Quel'Thalas"; alliance = 'Aliança'; horde = 'Horda'; neutral = 'Neutro'; druid = 'Druida'; hunter = 'Caçador' }
+# Nomes dos sete temas (Temas.md); o relatório grava a chave.
+$themeNames = @{ nerdistorias = 'Nerdistórias'; quelthalas = "Quel'Thalas"; alliance = 'Aliança'; horde = 'Horda'; neutral = 'Neutro'; druid = 'Druida'; hunter = 'Caçador' }
 function Format-Theme($Key) {
     if (-not $Key) { return $null }
     if ($themeNames.ContainsKey([string]$Key)) { return $themeNames[[string]$Key] }

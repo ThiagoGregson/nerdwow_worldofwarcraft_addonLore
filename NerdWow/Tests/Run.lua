@@ -503,15 +503,30 @@ local function client(saved, settings, absentSettings)
         AddLine = function(_, text) state.tooltipLines[#state.tooltipLines + 1] = text end,
         Show = function() state.tooltipVisible = true end,
     }
+    -- Como no cliente 12.1.7: arquivo solto de addon não está no índice CASC; GetFileIDFromPath devolve nil antes
+    -- do primeiro uso e um ID local negativo depois. state.loadingTextures recusa o arquivo só enquanto a tela de
+    -- carregamento não termina (PLAYER_ENTERING_WORLD a limpa).
+    state.localFiles, state.loadingOrder = {}, {}
+    local function addonPath(path)
+        return type(path) == "string" and path:gsub("/", "\\"):lower():find("^interface\\addons\\") ~= nil
+    end
     env.GetFileIDFromPath = function(path)
         if state.missingTextures and state.missingTextures[path] then return nil end
+        if addonPath(path) then return state.localFiles[path] end
         return 100000
+    end
+    env.IsInInstance = function()
+        if state.instance then return true, state.instance end
+        return false, "none"
     end
     local function texture()
         local t = {}
         function t:SetTexture(path)
             self.path = path
-            return not (state.missingTextures and path and state.missingTextures[path])
+            if state.loadingTextures and path and state.loadingTextures[path] then return false end
+            if state.missingTextures and path and state.missingTextures[path] then return false end
+            if addonPath(path) and not state.localFiles[path] then state.localFiles[path] = -1 - #state.loadingOrder; state.loadingOrder[#state.loadingOrder + 1] = path end
+            return true
         end
         function t:SetSize(width, height) self.width, self.height = width, height end
         function t:SetPoint(...) self.point = { ... } end
@@ -644,6 +659,7 @@ local function client(saved, settings, absentSettings)
     end
     state.start = function()
         state.fire("ADDON_LOADED", "NerdWow")
+        state.loadingTextures = nil
         state.fire("PLAYER_ENTERING_WORLD", true, false)
     end
     state.saved = function() return env.NerdWow_Journal end
@@ -667,7 +683,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.21.0")
+    equal(metadata.Version, "0.22.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
     equal(#order, 72)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -704,7 +720,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.21.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.22.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -966,12 +982,49 @@ test("configuração ausente ou de tipo errado recebe padrões sem API do jogo",
     equal(#repaired, 0)
 end)
 
+-- 0.22.0: padrão de tema Nerdistórias com automático desligado; migração themeDefaults (Configuração-e-Minimapa.md).
+test("padrão de tema: instalação nova e Restaurar padrões levam ao Nerdistórias fixo", function()
+    local handle, root = core().Settings.Open(nil)
+    equal(root.theme, "nerdistorias"); equal(root.themeAuto, false); equal(root.themeDefaults, 2)
+    handle.Set("theme", "horde"); handle.Set("themeAuto", true)
+    assert(handle.Reset({ "theme", "themeAuto" }))
+    equal(handle.Read("theme"), "nerdistorias"); equal(handle.Read("themeAuto"), false)
+end)
+
+test("migração do padrão de tema: só quem estava no padrão antigo passa ao Nerdistórias", function()
+    local S = core().Settings
+    -- Padrão antigo gravado por extenso ou implícito (campo ausente): passa ao Nerdistórias fixo.
+    for _, saved in ipairs({ { schemaVersion = 1, themeAuto = true, theme = "neutral" }, { schemaVersion = 1 },
+        { schemaVersion = 1, theme = "auto" } }) do
+        local _, root, repaired = S.Open(saved)
+        equal(root.theme, "nerdistorias"); equal(root.themeAuto, false); equal(root.themeDefaults, 2); equal(#repaired, 0)
+    end
+    -- Tema escolhido (automático desligado) e automático ligado de propósito com outro tema: mantidos.
+    local _, chosen = S.Open({ schemaVersion = 1, themeAuto = false, theme = "neutral" })
+    equal(chosen.theme, "neutral"); equal(chosen.themeAuto, false)
+    local _, horde = S.Open({ schemaVersion = 1, theme = "horde" }) -- formato até a 0.16.x: tema fixo
+    equal(horde.theme, "horde"); equal(horde.themeAuto, false)
+    local _, auto = S.Open({ schemaVersion = 1, themeAuto = true, theme = "druid" })
+    equal(auto.theme, "druid"); equal(auto.themeAuto, true)
+    -- Cada perfil segue a mesma regra; o padrão antigo implícito é gravado por extenso.
+    local _, root = S.Open({ schemaVersion = 1, profiles = {
+        ["Padrão"] = { values = {} }, Raide = { values = { theme = "alliance" } },
+        Fixo = { values = { themeAuto = false } } } })
+    equal(root.profiles["Padrão"].values.theme, "nerdistorias"); equal(root.profiles["Padrão"].values.themeAuto, false)
+    equal(root.profiles.Raide.values.theme, "alliance"); equal(root.profiles.Raide.values.themeAuto, true)
+    equal(root.profiles.Fixo.values.theme, "neutral"); equal(root.profiles.Fixo.values.themeAuto, false)
+    -- Roda uma vez: depois de migrado, Neutro com automático é escolha do jogador e fica.
+    local _, again = S.Open({ schemaVersion = 1, themeAuto = true, theme = "neutral", themeDefaults = 2 })
+    equal(again.theme, "neutral"); equal(again.themeAuto, true)
+    roundtrip(root)
+end)
+
 test("configuração válida preserva extras e Get devolve uma cópia", function()
     local root = { schemaVersion = 1, minimapHidden = true, minimapAngle = 12.5, dialogEnabled = true,
         themeAuto=true,theme="neutral",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,
-        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, extension = { keep = true } }
+        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
     equal(returned, root)
@@ -1229,7 +1282,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.21.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.22.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

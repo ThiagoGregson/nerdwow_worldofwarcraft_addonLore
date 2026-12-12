@@ -109,6 +109,19 @@ try {
         'teste_excecao .* → divergente \(exceção\) .* exceção: Desenho novo ainda não alinhado \(teste\)\.',
         'teste_igual .* → sem par · print do jogo não encontrado')
 
+    # 0.22.0: com "themes" em pairs.json, só o tema aprovado é comparado; outro tema sai sem par, com o motivo.
+    $approvedPairs = Join-Path $root 'pairs-aprovado.json'
+    [IO.File]::WriteAllText($approvedPairs, (@{ mockupFolder = '.'; window = 'section.cw'; themes = @('nerdistorias')
+        themesPending = 'Tema aguardando revisão (teste).'; pairs = @{ teste_igual = @{ page = 'x.html'; query = 'a' } }
+        withoutPair = @{}; notReproduced = 'x' } | ConvertTo-Json -Depth 5), $utf8)
+    $approvedShot = Shot 'teste_igual' 'jogo.png' 'igual.png'; $approvedShot.theme = 'nerdistorias'
+    $pendingShot = Shot 'teste_igual' 'jogo.png' 'diferente.png'
+    $file = Join-Path $root 'aprovado.json'
+    [IO.File]::WriteAllText($file, (@{ screenWidth = 520; screenHeight = 340; shots = @($approvedShot, $pendingShot) } | ConvertTo-Json -Depth 6), $utf8)
+    $result = Invoke-Tool @('-InputFile', $file, '-OutDir', (Join-Path $root 'saida-aprovado'), '-PairsFile', $approvedPairs,
+        '-ExceptionsFile', $exceptions, '-NoCapture')
+    Expect $result 0 @('teste_igual · tema nerdistorias · texto 100% → aprovado', 'teste_igual · tema druid · texto 100% → sem par · Tema aguardando revisão \(teste\)\.')
+
     # Exceção sem motivo é recusada antes de comparar.
     $bad = Join-Path $root 'exceptions-sem-motivo.json'
     [IO.File]::WriteAllText($bad, '{ "exceptions": [ { "scene": "*", "theme": "*" } ] }', $utf8)
@@ -124,6 +137,10 @@ try {
     foreach ($scene in 'livro_general', 'livro_cards', 'livro_themes', 'livro_profiles') { Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Livro sem par: $scene" }
     # 0.21.0: sem exceção genérica; cada cena do livro divergente tem a própria, com motivo.
     foreach ($rule in @($repo.exceptions)) { Assert (-not ([string]$rule.scene).Contains('*')) "Exceção genérica de cena: $($rule.scene)" }
+    # 0.22.0: só o Nerdistórias está aprovado; pares e exceções versionados não dependem dos outros temas.
+    Assert ((@($repoPairs.themes) -join ',') -eq 'nerdistorias') "Temas da comparação: $(@($repoPairs.themes) -join ',')"
+    Assert ([bool]$repoPairs.themesPending) 'pairs.json sem o motivo dos temas fora da comparação'
+    foreach ($rule in @($repo.exceptions)) { Assert ([string]$rule.theme -eq 'nerdistorias') "Exceção fora do tema aprovado: $($rule.scene)/$($rule.theme)" }
     $passed++
 
     Assert ((Snapshot $images) -eq $before) 'O comparador alterou as imagens lidas'

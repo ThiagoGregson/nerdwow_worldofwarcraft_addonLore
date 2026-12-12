@@ -410,6 +410,7 @@ local function renderer(n,asynchronous)
         function f:EnableMouseWheel(value) self.wheel=value end
         function f:RegisterForClicks(value) self.clicks=value end
         function f:SetEnabled(value) self.enabled=value end
+        function f:IsEnabled() return self.enabled~=false end
         function f:Enable() assert(kind=="Slider" or kind=="EditBox"); self.enabled=true end
         function f:Disable() assert(kind=="Slider" or kind=="EditBox"); self.enabled=false end
         function f:SetOrientation(value) assert(kind=="Slider"); self.orientation=value end
@@ -549,7 +550,8 @@ local function renderer(n,asynchronous)
                 return state.glyphWidths[text]*(f.size or 16)
             end
             -- Ícone embutido (|T...|t) ocupa um glifo da linha, como no cliente.
-            local _,characters=(text or ""):gsub("|T.-|t","M"):gsub("[^\128-\191]","")
+            -- Códigos de cor (|cAARRGGBB...|r) não ocupam espaço, como no cliente.
+            local _,characters=(text or ""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|T.-|t","M"):gsub("[^\128-\191]","")
             -- Largura média medida na Noto Sans (em): negrito e seminegrito .53, regular .50,
             -- itálico .47; fontes nativas .45.
             local font=f.font or ""
@@ -1431,7 +1433,7 @@ end)
 test("arquivo confirmado compartilha prontidão em todos os tamanhos sem sondas adicionais",function()
     local n=core(); local r=renderer(n,true)
     n.FontAPI.Preload(); r.advance(.2); equal(#r.fontCalls,5)
-    for _,pair in ipairs({{"heading","NotoSans-SemiBold"},{"bookSegment","NotoSans-Medium"},{"title","NotoSans-Bold"},{"body","NotoSans-Regular"},{"caption","NotoSans-Italic"}}) do
+    for _,pair in ipairs({{"heading","NotoSans-SemiBold"},{"winNav","NotoSans-Medium"},{"title","NotoSans-Bold"},{"body","NotoSans-Regular"},{"caption","NotoSans-Italic"}}) do
         local role,file=pair[1],pair[2]
         for _,size in ipairs({8,13.5,26,63}) do
             local before=#r.fontCalls

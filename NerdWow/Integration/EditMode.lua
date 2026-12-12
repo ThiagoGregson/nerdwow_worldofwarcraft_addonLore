@@ -106,7 +106,7 @@ local function place(frame, rect, t, u, px, dragging)
             if horizontal then edge:SetTexCoord(0, n, 0, 1)
             else edge:SetTexCoord(0, 0, n, 0, 0, 1, n, 1) end
         end
-        tint(edge, theme.panelGlow, .85)
+        tint(edge, theme.glow, .85)
     end
     -- Pílula com o nome.
     addon.FontAPI.Apply(frame.name, "editLabel", t.editLabel)
@@ -125,7 +125,7 @@ local function place(frame, rect, t, u, px, dragging)
     put(left, px0, py0, radius, height); left:SetTexCoord(0, .5, 0, 1)
     put(middle, px0 + radius, py0, math.max(0, width - 2 * radius), height)
     put(right, px0 + math.max(radius, width - radius), py0, radius, height); right:SetTexCoord(.5, 1, 0, 1)
-    for _, part in ipairs(frame.pill) do tint(part, theme.panelGlow, 1) end
+    for _, part in ipairs(frame.pill) do tint(part, theme.glow, 1) end
     frame.name:SetSize(math.max(width, 2 * radius), height)
 end
 
@@ -144,7 +144,7 @@ local function drawGrid(width, height, u, px)
     -- Contagem por índice: somar o passo acumula erro e ganharia um fio a mais na borda.
     for column = 0, math.ceil(width / step - 1e-6) - 1 do line(column * step, 0, px, height, "ffffff", .06) end
     for row = 0, math.ceil(height / step - 1e-6) - 1 do line(0, row * step, width, px, "ffffff", .06) end
-    line(width / 2 - px, 0, 2 * px, height, theme.panelGlow, .45)
+    line(width / 2 - px, 0, 2 * px, height, theme.glow, .45)
     for extra = index + 1, #lines do lines[extra]:Hide() end
 end
 
@@ -179,11 +179,12 @@ function EditMode.Refresh()
         local frame = ghost(id)
         frame:Show(); place(frame, rect, t, u, px, drag and drag.id == id)
     end
-    -- Carimbo no mesmo lugar da tela que o do livro (Book.Layout: stampX, stampY a partir da capa centrada).
+    -- Carimbo no canto superior direito da janela de Configurações (Book.Layout = WindowLayout.Window), onde ela
+    -- estava antes de o modo de edição a fechar.
     local layout = addon.ConfigurationBook.Layout(width, height)
     if layout then
-        stamp.Place(root, (width - layout.width) / 2 + layout.stampX, (height - layout.height) / 2 + layout.stampY,
-            layout.scale, t.bookStamp, theme.bookSeal, theme.onSeal)
+        stamp.Place(root, layout.x + layout.width - 3 * layout.uo, layout.top + 3 * layout.uo,
+            layout.scale, t.bookStamp, theme.seal, theme.onSeal)
     end
 end
 

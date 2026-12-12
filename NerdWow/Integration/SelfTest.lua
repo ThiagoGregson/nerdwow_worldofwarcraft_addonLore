@@ -833,8 +833,9 @@ local function bagScene(scene)
     end
 end
 
--- Livro de Configurações: cada tamanho de texto com o tema da vez, nos capítulos Geral, um "em breve"
--- (Personagem e alvo) e Perfis.
+-- Livro de Configurações (janela da Tela 2): cada tamanho de texto com o tema da vez, nos capítulos Geral, um
+-- "em breve" (Personagem e alvo), Temas e Perfis. A moldura (componente de janela, Componentes-visuais.md) é
+-- conferida dentro da tela, com os efeitos do vidro ativos só no Nerdistórias.
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
@@ -843,7 +844,18 @@ local function bookScene(scene)
         local opened = UI.Open() and waitFor(function() local root = UI.Surface(); return root and call(root, "IsVisible") == true end, 3)
         result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
         if opened then
-            for _, chapter in ipairs({ "general", "cards", "profiles" }) do
+            local view = UI.View and UI.View()
+            local parts = view and view.Parts and view.Parts() or {}
+            local window = parts.window or {}
+            local screen = rectOf(UIParent) or { width = 0, height = 0 }
+            local rect = window.frame and rectOf(window.frame)
+            local inside = rect ~= nil and rect.left >= -1 and rect.bottom >= -1 and rect.left + rect.width <= screen.width + 1
+                and rect.bottom + rect.height <= screen.height + 1
+            local glass = window.glass == true
+            result({ scene = scene.id, textSize = size, check = "window_frame", passed = inside and glass == (theme == "nerdistorias"),
+                detail = not rect and "moldura sem retângulo" or not inside and "moldura fora da tela"
+                    or glass ~= (theme == "nerdistorias") and "vidro fora do tema Nerdistórias" or nil })
+            for _, chapter in ipairs({ "general", "cards", "themes", "profiles" }) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
                 shot(scene.id .. "_" .. chapter, size, UI.Surface())

@@ -5,6 +5,7 @@
   "pairs": {
     "livro_general": { "page": "tela-2-configuracoes.html", "query": "geral", "label": "Configurações · Geral" },
     "livro_cards": { "page": "tela-2-configuracoes.html", "query": "janelas", "label": "Configurações · Janelas de unidade" },
+    "livro_themes": { "page": "tela-2-configuracoes.html", "query": "temas", "label": "Configurações · Temas" },
     "livro_profiles": { "page": "tela-2-configuracoes.html", "query": "perfis", "label": "Configurações · Perfis" }
   },
   "withoutPair": {

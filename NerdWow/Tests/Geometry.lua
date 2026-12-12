@@ -9,9 +9,10 @@ local t=...
 local test,core,equal=t.test,t.core,t.equal
 local SCREENS={{1280,720},{1920,1080},{3440,1440}}
 local PERCENTS={80,100,140}
--- Temas: toda combinação roda no Neutro (o único claro) e num escuro em rodízio; nove combinações
--- por cena cobrem os cinco escuros (Quel'Thalas, Aliança, Horda, Druida e Caçador).
-local LIGHT,DARK="neutral",{"quelthalas","alliance","horde","druid","hunter"}
+-- Temas: toda combinação roda no Neutro (o tema de reserva) e num dos outros seis em rodízio; nove combinações
+-- por cena cobrem os seis (Nerdistórias, Quel'Thalas, Aliança, Horda, Druida e Caçador). Os nomes LIGHT e DARK
+-- ficam da 0.19.0.
+local LIGHT,DARK="neutral",{"nerdistorias","quelthalas","alliance","horde","druid","hunter"}
 local CONTROLS={Button="botão",CheckButton="botão",EditBox="campo",Slider="controle",ItemButton="item"}
 -- Defeitos já conhecidos e registrados em Ambiente-e-Validação.md ("Defeitos encontrados pela
 -- camada offline"). Chave: cena|verificação|região. Só estes não reprovam a suíte; qualquer
@@ -192,8 +193,8 @@ scenes[#scenes+1]={id="bolsa",open=function(width,height,percent,theme)
     return s,surface.root,surface.root
 end}
 
--- 0.19.0: livro de Configurações (Geral, um capítulo "em breve" e Perfis) e modo de edição. O tamanho
--- salvo vai de 85 a 130: 80 e 140 viram os limites, como na bolsa.
+-- Livro de Configurações na janela da Tela 2 (Geral, um capítulo "em breve", Temas e Perfis), a moldura sozinha
+-- (componente de janela) e o modo de edição. O tamanho salvo vai de 85 a 130: 80 e 140 viram os limites, como na bolsa.
 local function bookScene(chapter)
     return function(width,height,percent,theme)
         local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
@@ -205,7 +206,25 @@ local function bookScene(chapter)
 end
 scenes[#scenes+1]={id="livro_geral",open=bookScene(nil)}
 scenes[#scenes+1]={id="livro_em_breve",open=bookScene("Personagem e alvo")}
+scenes[#scenes+1]={id="livro_temas",open=bookScene("Temas")}
 scenes[#scenes+1]={id="livro_perfis",open=bookScene("Perfis")}
+-- Componente de janela (Integration/Window.lua) sem conteúdo: cabeçalho com brasão, título, subtítulo, área da
+-- busca e "×", corpo e rodapé, como outra tela que reutilize a moldura o receberia.
+scenes[#scenes+1]={id="janela",open=function(width,height,percent,theme)
+    local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
+    local n=s.n; local sizes=n.FontAPI.Scale(percent)
+    for _,role in ipairs(n.FontAPI.Roles()) do n.FontAPI.Prepare(role,sizes.body) end
+    local root=s.r.env.CreateFrame("Frame",nil,s.r.env.UIParent); root:SetAllPoints(s.r.env.UIParent); root:Show()
+    local w=n.Window.New(root,{Close=function() end,Error=function(fault) error(fault) end})
+    local resolved=n.DialogueThemes.Resolve(nil,nil,theme)
+    local L=assert(n.WindowLayout.Window(width,height))
+    local geometry=w.Render({layout=L,theme=resolved,sizes=sizes,type=n.Window.Kit.Typesetter(function() return sizes end),
+        title="NerdWow",subtitle="Componente de janela da Identidade",slotWidth=L.search,slotHeight=2*sizes.winSearch,footHeight=3*L.u})
+    assert(geometry.bodyHeight>0 and geometry.innerWidth>0,"janela sem corpo")
+    w.Show(); w.SetMotion(true,true)
+    local frame=w.Parts().frame; if frame.scripts.OnUpdate then for _=1,30 do frame.scripts.OnUpdate(frame,1/30) end end
+    return s,root,nil,resolved.key
+end}
 scenes[#scenes+1]={id="edicao",open=function(width,height,percent,theme)
     local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
     assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
@@ -252,12 +271,12 @@ for _,scene in ipairs(scenes) do
         assert(#unexpected==0,"geometria reprovada:\n"..table.concat(unexpected,"\n"))
     end)
 end
-test("geometria offline percorre os seis temas (Neutro claro e os cinco escuros)",function()
+test("geometria offline percorre os sete temas (Neutro e os outros seis)",function()
     equal(themesSeen[LIGHT],true)
     for _,key in ipairs(DARK) do assert(themesSeen[key],"tema sem cobertura na geometria: "..key) end
 end)
 test("defeitos conhecidos da geometria continuam reproduzidos (chave obsoleta reprova)",function()
     for key in pairs(KNOWN) do assert(hit[key],"defeito conhecido não reproduzido; remova a chave: "..key) end
 end)
-return string.format("Geometria offline: %d combinações (7 interfaces, 12 cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e um escuro em rodízio, 6 temas cobertos); %d falhas novas, %d conhecidas.%s",
-    combinations,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")
+return string.format("Geometria offline: %d combinações (%d cenas, 3 telas, 3 tamanhos de texto, 2 temas: Neutro e outro em rodízio, 7 temas cobertos); %d falhas novas, %d conhecidas.%s",
+    combinations,#scenes,failures,known,#lines>0 and "\n"..table.concat(lines,"\n") or "")

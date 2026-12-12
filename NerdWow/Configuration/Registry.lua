@@ -42,14 +42,17 @@ function Registry.New(schema)
             or spec.visibleWhen~=nil and not identifier(spec.visibleWhen)
             or spec.turnsOff~=nil and not identifier(spec.turnsOff) then return nil,"invalid_option" end
         -- Grupo da página (título com filete), dados de serviço (writeKey/choicesKey/availableKey),
-        -- cartão (style="card"), texto de várias linhas, gravação só ao confirmar e confirmação antes da ação.
+        -- cartão (style="card"), texto de várias linhas, gravação só ao confirmar, confirmação antes da ação e escolha
+        -- em cartões de tema (swatches: os valores são chaves de tema, desenhados com as cores de cada um).
         if spec.group~=nil and (type(spec.group)~="string" or spec.group=="")
             or spec.writeKey~=nil and not identifier(spec.writeKey) or spec.choicesKey~=nil and not identifier(spec.choicesKey)
             or spec.availableKey~=nil and not identifier(spec.availableKey) or spec.confirm~=nil and not identifier(spec.confirm)
             or spec.style~=nil and spec.style~="card" or spec.multiline~=nil and type(spec.multiline)~="boolean"
-            or spec.commit~=nil and type(spec.commit)~="boolean" then return nil,"invalid_option" end
+            or spec.commit~=nil and type(spec.commit)~="boolean" or spec.swatches~=nil and type(spec.swatches)~="boolean"
+            or spec.fullWidth~=nil and type(spec.fullWidth)~="boolean" then return nil,"invalid_option" end
         if spec.writeKey and spec.kind~="select" and spec.kind~="text" or spec.choicesKey and spec.kind~="select"
-            or spec.style and spec.kind~="action" or spec.multiline and spec.kind~="text" then return nil,"option_binding_conflict" end
+            or spec.style and spec.kind~="action" or spec.multiline and spec.kind~="text"
+            or spec.swatches and spec.kind~="select" then return nil,"option_binding_conflict" end
         if options[chapter][spec.id] then return nil,"duplicate_option" end
         local soon=spec.soon or chapters[chapter].soon
         if not soon and not spec.field and not spec.writeKey and kinds[spec.kind]~=true and not spec.readOnly then return nil,"option_binding_missing" end

@@ -77,11 +77,14 @@ end)
 
 -- 2. Brasões -------------------------------------------------------------------
 
-test("seis temas declaram os brasões nativos confirmados na 12.1.7 e reservas definidas",function()
-    local themes=core().DialogueThemes
+test("seis temas declaram os brasões nativos confirmados na 12.1.7, o Nerdistórias a arte própria, e reservas definidas",function()
+    local n=core(); local themes=n.DialogueThemes
     local expected={quelthalas=255126,alliance=516949,horde=516953,neutral=616345,druid=1389453,hunter=1389454}
     for key,crest in pairs(expected) do equal(themes.Resolve(nil,nil,key).crest,crest) end
-    equal(#themes.Crests(),6)
+    -- 0.21.0: o brasão largo do Nerdistórias vem do gerador oficial (Art/crestNerdistorias, recorte v do desenho).
+    local own=themes.Resolve(nil,nil,"nerdistorias"); equal(own.crest,n.BookArt.crestNerdistorias.path)
+    equal(own.crestCoords[4],n.BookArt.crestNerdistorias.v)
+    equal(#themes.Crests(),7)
     for _,entry in ipairs(themes.Crests()) do assert(entry.crest~=nil and entry.crest~="",entry.key) end
     equal(themes.CREST_RESERVES[1],132487); equal(themes.CREST_RESERVES[2],134400)
 end)

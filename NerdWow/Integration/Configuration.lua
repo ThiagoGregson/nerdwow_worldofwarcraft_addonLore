@@ -37,6 +37,10 @@ function UI.Refresh()
         local snapshot=book.Snapshot()
         -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
         snapshot.selectCode=UI.TakeExport()
+        -- Rodapé (perfil em uso) e preferências de movimento da janela (Animações e Pó de fada).
+        snapshot.profile=services.Profiles and services.Profiles.Active() or nil
+        snapshot.motion=services.Settings.Read("reduceMotion")~=true
+        snapshot.dust=services.Settings.Read("fairyDust")~=false
         local ready=view.Render(snapshot,theme)
         if ready then deadline=nil
         elseif not deadline then
@@ -69,8 +73,9 @@ function UI.Open()
             view=addon.ConfigurationView.New({Select=function(id) addon.FontAPI.Retry(); book.Select(id); UI.Refresh() end,
                 EditMode=function() return UI.EditMode() end,
                 Move=function(delta) addon.FontAPI.Retry(); book.Move(delta); UI.Refresh() end,
-                Write=function(id,value) return book.Write(id,value) end,
-                Action=function(id) return book.Activate(id) end,
+                Write=function(id,value,chapter) return book.Write(id,value,chapter) end,
+                Action=function(id,chapter) return book.Activate(id,chapter) end,
+                Search=function(text) book.Search(text); UI.Refresh() end,
                 Reset=function() return book.RequestReset() end,Close=UI.Close,
                 Error=fail,Ready=UI.Refresh})
         end

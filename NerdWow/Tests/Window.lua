@@ -1,0 +1,72 @@
+-- Componente de janela da Identidade (Componentes-visuais.md): medidas de Interface/WindowLayout.lua e a moldura
+-- de Integration/Window.lua (aro, cabeçalho, corpo, rodapé e efeitos do vidro no tema Nerdistórias).
+local t=...
+local test,equal=t.test,t.equal
+local function near(a,b,tolerance) assert(math.abs(a-b)<=(tolerance or 1e-6),"esperado "..tostring(b)..", obtido "..tostring(a)) end
+
+test("leiaute da janela converte px CSS em unidades de UI e cabe nas três resoluções",function()
+    local W=t.core().WindowLayout
+    -- 1920×1080 é a tela do mockup: p = 1, uo = 19,2 px, u = max(1,15·uo, 32) = 32.
+    local units=W.Units(1920,1080); near(units.p,1); near(units.uo,19.2); near(units.u,32)
+    -- 3440×1440: p = 1,333; a página é larga, uo = 1080·3440/1440/100 = 25,8 px CSS.
+    units=W.Units(3440,1440); near(units.p,1440/1080); near(units.uoCss,25.8); near(units.uCss,math.max(1.15*25.8,32))
+    for _,size in ipairs({{1280,720},{1920,1080},{3440,1440},{1024,768}}) do
+        local L=assert(W.Window(size[1],size[2]))
+        assert(L.x>=0 and L.x+L.width<=size[1]+1e-6,"janela passa da largura em "..size[1])
+        assert(L.top>=0 and L.top+L.height<=size[2]+1e-6,"janela passa da altura em "..size[2])
+        near(L.x,(size[1]-L.width)/2,1e-6)
+        assert(L.rim>0 and L.radius>L.innerRadius and L.nav>0 and L.search>0)
+    end
+    for _,bad in ipairs({0,-1,0/0,math.huge,"1920"}) do equal(W.Units(bad,1080),nil); equal(W.Window(1920,bad),nil) end
+end)
+
+local function frameScene(theme,width,height)
+    local s=t.configuration.scene(); s.r.parent:SetSize(width or 1920,height or 1080)
+    local n=s.n; local sizes=n.FontAPI.Scale(100)
+    for _,role in ipairs(n.FontAPI.Roles()) do n.FontAPI.Prepare(role,sizes.body) end
+    local root=s.r.env.CreateFrame("Frame",nil,s.r.env.UIParent); root:SetAllPoints(s.r.env.UIParent); root:Show()
+    local closed=0
+    local w=n.Window.New(root,{Close=function() closed=closed+1 end,Error=function(fault) error(fault) end})
+    local L=n.WindowLayout.Window(width or 1920,height or 1080)
+    local resolved=n.DialogueThemes.Resolve(nil,nil,theme)
+    local geometry=w.Render({layout=L,theme=resolved,sizes=sizes,type=n.Window.Kit.Typesetter(function() return sizes end),
+        title="NerdWow",subtitle="Configurações",slotWidth=L.search,slotHeight=40,footHeight=60})
+    return s,w,geometry,function() return closed end,L
+end
+
+test("moldura entrega cabeçalho corpo e rodapé encaixados e o × fecha",function()
+    for _,theme in ipairs(t.core().DialogueThemes.ORDER) do
+        local s,w,g,closed,L=frameScene(theme)
+        near(g.footTop+60,g.innerHeight,1e-6); assert(g.bodyTop>=g.headHeight and g.bodyHeight>0 and g.bodyTop+g.bodyHeight<=g.footTop+1e-6)
+        near(g.innerWidth,L.width-2*L.rim,1e-6)
+        local parts=w.Parts(); equal(parts.glass,theme=="nerdistorias")
+        -- Brasão largo só no Nerdistórias, com máscara de brilho cobrindo a textura inteira (recorte v).
+        if theme=="nerdistorias" then
+            local art=s.n.BookArt.crestNerdistorias
+            local mask=parts.sheenMask; equal(mask.texture,art.path)
+            near(mask.height*art.v,parts.crest.height,1e-6); near(mask.width*art.u,parts.crest.width,1e-6)
+        end
+        parts.close.scripts.OnClick(parts.close); equal(closed(),1)
+    end
+end)
+
+test("efeitos do vidro andam só visíveis e param com reduzir movimento ou em outro tema",function()
+    local s,w=frameScene("nerdistorias"); local parts=w.Parts()
+    w.Show(); w.SetMotion(true,true); equal(w.Parts().animated,true)
+    local frame=parts.frame; for _=1,90 do frame.scripts.OnUpdate(frame,1/30) end
+    local flying=0; for _,dot in ipairs(parts.dust) do if dot.texture.shown then flying=flying+1 end end; assert(flying>0,"pó de fada parado")
+    -- Fora da tela: OnHide desliga o OnUpdate e recolhe o pó.
+    w.Hide(); equal(frame.scripts.OnUpdate,nil)
+    for _,dot in ipairs(parts.dust) do equal(dot.texture.shown,false) end
+    w.Show(); equal(w.Parts().animated,true)
+    -- Reduzir movimento (Animações desligada): sem OnUpdate e sem pó.
+    w.SetMotion(false,true); equal(w.Parts().animated,false)
+    for _,dot in ipairs(parts.dust) do equal(dot.texture.shown,false) end
+    -- Pó de fada desligado com movimento: a borda gira, o pó não aparece.
+    w.SetMotion(true,false); equal(w.Parts().animated,true)
+    for _=1,60 do frame.scripts.OnUpdate(frame,1/30) end
+    for _,dot in ipairs(parts.dust) do equal(dot.texture.shown,false) end
+    -- Temas opacos não animam.
+    local _,opaque=frameScene("horde"); opaque.Show(); opaque.SetMotion(true,true); equal(opaque.Parts().animated,false)
+    equal(#s.records,0)
+end)

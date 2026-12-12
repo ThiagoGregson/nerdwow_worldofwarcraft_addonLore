@@ -479,11 +479,11 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.20.0")
+    equal(run.version,"0.21.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27); equal(run.counts.skipped,0) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
-    -- Seis temas exercitados: Neutro (claro) na primeira abertura de cada cena, escuros em rodízio nas demais.
+    -- Sete temas exercitados: Neutro (reserva) na primeira abertura de cada cena, os outros seis em rodízio nas demais.
     local themes={}
     for _,key in ipairs(run.themes) do themes[key]=true end
     for _,key in ipairs(c.namespace.DialogueThemes.ORDER) do assert(themes[key],"tema não exercitado: "..key) end
@@ -493,7 +493,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
             if failure.textSize==85 then equal(failure.theme,"neutral") else assert(failure.theme~="neutral") end
         end
     end
-    assert(c.find("Temas exercitados (6)"),"resumo dos temas no chat")
+    assert(c.find("Temas exercitados (7)"),"resumo dos temas no chat")
     equal(run.sessionContaminated,true); assert(run.taintStartedAt)
     equal(c.opened,6); equal(c.closed,6)
     equal(c.reloadWindow.shown,true); equal(c.reloads,0)

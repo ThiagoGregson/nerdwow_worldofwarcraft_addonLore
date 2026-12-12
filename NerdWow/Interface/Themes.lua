@@ -1,14 +1,18 @@
 local _, addon = ...
--- Seis temas como dados (Temas.md). Lua puro: cada tema define os tokens de cor dos mockups
--- aprovados, o brasão, o selo e o tom do papel. Layout e tipografia são iguais em todos.
+-- Sete temas como dados (Temas.md). Lua puro: cada tema define os tokens de cor da Identidade
+-- (Identidade/nerdwow.css, [data-theme]), o brasão, o metal e o aro. Layout e tipografia são iguais em todos.
 -- Resolução automática: zona com tema próprio > facção do NPC > Neutro.
 -- Brasões de reserva em ordem, quando o do tema não existe no cliente: 132487 é
 -- Interface\Icons\INV_BannerPVP_03 (estandarte neutro); 134400 é INV_Misc_QuestionMark.
 local Themes = { CREST_RESERVES = { 132487, 134400 } }
 addon.DialogueThemes = Themes
-Themes.ORDER = { "quelthalas", "alliance", "horde", "neutral", "druid", "hunter" }
-Themes.NAMES = { quelthalas = "Quel'Thalas", alliance = "Aliança", horde = "Horda", neutral = "Neutro",
-    druid = "Druida", hunter = "Caçador" }
+-- Ordem dos cartões de tema da Tela 2 (tela-2-configuracoes.html, .tgrid).
+Themes.ORDER = { "nerdistorias", "neutral", "quelthalas", "alliance", "horde", "druid", "hunter" }
+Themes.NAMES = { nerdistorias = "Nerdistórias", quelthalas = "Quel'Thalas", alliance = "Aliança", horde = "Horda",
+    neutral = "Neutro", druid = "Druida", hunter = "Caçador" }
+-- Frase de cada cartão de tema da Tela 2.
+Themes.NOTES = { nerdistorias = "Vidro e pó de fada", neutral = "Couro e ouro velho", quelthalas = "Carmim e ouro claro",
+    alliance = "Azul real e ouro", horde = "Sangue e ferro", druid = "Musgo e ametista", hunter = "Couro curtido e aço" }
 -- uiMapID confirmados na UiMap da 12.1.7.71319 (Temas.md).
 local zones = {
     quelthalas = { 94, 95, 110, 122, 2393, 2395, 2424, 2432, 2443, 2537, 2565, 2566, 2594, 2605 },
@@ -27,67 +31,52 @@ local shared = {
     -- Bolsa: fundo do espaço, faixa de reagente, moldura e poço das barras, nível do item.
     slot = "2a2018", slotEmpty = "3d2914", reagent = "3f7a4c", meterFrame = "8a6c44", meterWell = "2c1d12",
     itemLevel = "ffe9a8",
-    -- Livro de Configurações (livro aprovado na 0.19.0, .cfg): fios rgba(80,50,20) e bordas rgba(60,35,15) com a
-    -- opacidade de cada regra; pino do interruptor; texto da etiqueta do modo de edição (#10200f).
-    bookLine = "503214", bookLineDark = "3c230f", knobLight = "f3e9d2", knobDark = "b7a27c", onGlow = "10200f",
+    -- Texto da etiqueta do modo de edição sobre o brilho (#10200f).
+    onGlow = "10200f",
     white = "ffffff", black = "000000",
 }
--- Capa e papel do livro, de .cfg[data-theme] (livro aprovado na 0.19.0): couro cover1→cover2 a 160°,
--- selo e papel próprios do livro (a conversa, o pergaminho, a bolsa e o vendedor seguem com seal/paper).
--- Aros da capa: 2px na cor do aro (a2 a 55%), 5px de preto e 1px de a2 a 25%; a Horda troca por cinza 6a625c,
--- preto a 45% e a faixa vermelha 8c1414. Quel'Thalas não tem .cfg: capa = panel/panel2, como Druida e Aliança.
-local books = {
-    quelthalas = { cover1 = "5a1420", cover2 = "24080c", bookSeal = "9e2a35", bookPaper = "ecd9b0", bookPaperShade = "c9a46e" },
-    alliance = { cover1 = "1e4496", cover2 = "0a1c48", bookSeal = "1e4496", bookPaper = "eee4cc", bookPaperShade = "c8b48a",
-        ornament = "frame" },
-    horde = { cover1 = "3a0c0a", cover2 = "0a0404", bookSeal = "9a1a14", bookPaper = "e8d6bc", bookPaperShade = "c49e7e",
-        ornament = "spikes", coverRim = "6a625c", coverRimAlpha = 1, coverInset = .45, coverBand = "8c1414" },
-    neutral = { cover1 = "4a2c1a", cover2 = "1e110b", bookSeal = "2f6a58", bookPaper = "ecdcb8", bookPaperShade = "c9ae7e",
-        ornament = "rivets" },
-    druid = { cover1 = "1d4a36", cover2 = "081a10", bookSeal = "2a6a4a", bookPaper = "e6e0c4", bookPaperShade = "b8b48a",
-        ornament = "vine" },
-    hunter = { cover1 = "7a401a", cover2 = "2a1206", bookSeal = "4f7a22", bookPaper = "eadab8", bookPaperShade = "c4a478",
-        ornament = "rivets" },
-}
--- Por tema. Cena e papel vêm do mockup-dialogo.html (a1=accent, a2=secondary, seal, glow,
--- paper, paper-shade, rod1, rod2); painel vem do livro aprovado na 0.19.0 (.cfg[data-theme]).
--- Quel'Thalas não tem painel nesse livro: derivado das cores do próprio mockup.
+-- Por tema. Janela (Identidade/nerdwow.css, [data-theme]): couro cover1→cover2, selo, metal a2 (secondary),
+-- destaque (accent), brilho (glow), tinta (ink) e o aro da janela do alvo (.rframe: rw* no elite, rc* no raro).
+-- Cena e papel (conversa, pergaminho, bolsa e comércio) continuam com paper, paperShade, rod e rodDark do desenho atual.
 local definitions = {
-    quelthalas = { tone = "dark", accent = "e0a33f", secondary = "e8c46a", glow = "ffd38a", seal = "9e2a35",
+    nerdistorias = { cover1 = "302542", cover1Alpha = .42, cover2 = "0d0a14", cover2Alpha = .6,
+        seal = "2b9d92", secondary = "c3b4ff", accent = "4bd1c1", glow = "b69bff", ink = "f3eefa", inkSoft = "c5b9d2",
+        metalHi = "f4fffc", metal = "b9a8ff", metalLo = "4d3d80", seam = "160e26", seamAlpha = .85,
+        rw1 = "ffe6d6", rw2 = "f0b8a2", rw3 = "c690b8", rwa = .8, rc1 = "d6fff0", rc2 = "c3b4ff", rc3 = "9d82ff", rca = .75,
+        -- Vidro: as camadas do couro são translúcidas; efeitos do aro (iridescente, costura de luz, estrelas, borda que
+        -- gira e pó de fada) nas cores fx do mockup.
+        glass = true, fx1 = "6ee4b4", fx2 = "b69bff", fx3 = "f6a28c", fx4 = "8cead9",
+        paper = "ecdcb8", paperShade = "c9ae7e", rod = "4d3d80", rodDark = "1c1530",
+        crestArt = "crestNerdistorias", crestWide = true },
+    quelthalas = { cover1 = "5a1420", cover2 = "24080c", seal = "9e2a35", secondary = "e8c46a", accent = "e0a33f",
+        glow = "ffd38a", ink = "fff2dc",
+        rw1 = "ffe6a6", rw2 = "e8c46a", rw3 = "c2505c", rwa = .55, rc1 = "fff3de", rc2 = "f0d9b8", rc3 = "d88890", rca = .45,
         paper = "ecd9b0", paperShade = "c9a46e", rod = "6a2228", rodDark = "24080c",
-        panel = "5a1420", panel2 = "24080c", frameLight = "e8c46a", frame = "7a5a2a", frameDark = "1e0a06",
-        ink = "fff2dc", inkSoft = "f0d0b0", inkDim = "c09a7a", highlight = "e8c46a", panelGlow = "ffd38a",
-        sap = "ff6a4a", onHighlight = "2a0f04",
         crest = 255126, roundCrest = true, provisional = true },
-    alliance = { tone = "dark", accent = "7fb0f0", secondary = "e0bc5a", glow = "ffe3a3", seal = "1e4496",
+    alliance = { cover1 = "1e4496", cover2 = "0a1c48", seal = "1e4496", secondary = "e0bc5a", accent = "7fb0f0",
+        glow = "8ac4ff", ink = "f4f6fc",
+        rw1 = "fff2b8", rw2 = "e0bc5a", rw3 = "5a86d0", rwa = .55, rc1 = "eaf3ff", rc2 = "9cc4f4", rc3 = "4a78c8", rca = .6,
         paper = "ece2c6", paperShade = "c8b48a", rod = "2a56b0", rodDark = "0c1c48",
-        panel = "1e4496", panel2 = "102a62", frameLight = "f0d07a", frame = "9a7a30", frameDark = "2a1e06",
-        ink = "f4f6fc", inkSoft = "cdd8f0", inkDim = "93a6cf", highlight = "f0c850", panelGlow = "8ac4ff",
-        sap = "f0c850", onHighlight = "1a1004",
         crest = 516949 },
-    horde = { tone = "dark", accent = "ff5a3a", secondary = "c9a15a", glow = "ffb36b", seal = "8c1414",
+    horde = { cover1 = "3a0c0a", cover2 = "0a0404", seal = "8c1414", secondary = "c9a15a", accent = "ff5a3a",
+        glow = "ff5a2a", ink = "f8ece0",
+        rw1 = "f4c878", rw2 = "c9a15a", rw3 = "a8361c", rwa = .6, rc1 = "ece0d2", rc2 = "b9a796", rc3 = "8c2a1a", rca = .5,
         paper = "e6d0b0", paperShade = "b88a60", rod = "3a3634", rodDark = "0a0606",
-        panel = "7a1212", panel2 = "1a0606", frameLight = "8a8480", frame = "4a4644", frameDark = "161414",
-        ink = "f8ece0", inkSoft = "f0c8b4", inkDim = "c48e7c", highlight = "f0b23a", panelGlow = "ff5a2a",
-        sap = "f0b23a", onHighlight = "2a0f04",
         crest = 516953 },
-    neutral = { tone = "light", accent = "4fd0a8", secondary = "c8a24a", glow = "eadcff", seal = "2f6a58",
+    neutral = { cover1 = "4a2c1a", cover2 = "1e110b", seal = "2f6a58", secondary = "c8a24a", accent = "4fd0a8",
+        glow = "d7b45a", ink = "f4ead6",
+        rw1 = "ffe6d6", rw2 = "f0b8a2", rw3 = "c690b8", rwa = .8, rc1 = "d6fff0", rc2 = "c3b4ff", rc3 = "9d82ff", rca = .75,
         paper = "ecdcb8", paperShade = "c9ae7e", rod = "7a5a2a", rodDark = "2a1a08",
-        panel = "efe2c2", panel2 = "dcc79c", frameLight = "7a5434", frame = "3a2216", frameDark = "1e110b",
-        ink = "2a1d12", inkSoft = "6a5440", inkDim = "8a7660", highlight = "2f8a6e", panelGlow = "d7b45a",
-        sap = "a8781f", onHighlight = "ffffff",
         crest = 616345, roundCrest = true },
-    druid = { tone = "dark", accent = "5ee6a8", secondary = "c9a8ff", glow = "e6dcff", seal = "2a6a4a",
+    druid = { cover1 = "1d4a36", cover2 = "081a10", seal = "2a6a4a", secondary = "c9a8ff", accent = "5ee6a8",
+        glow = "5ee6a8", ink = "eef6ec",
+        rw1 = "eee6a4", rw2 = "a8d890", rw3 = "4fc896", rwa = .6, rc1 = "f1e8ff", rc2 = "c9a8ff", rc3 = "5ee6a8", rca = .6,
         paper = "e6e0c4", paperShade = "b0ac80", rod = "5a3c24", rodDark = "1e120a",
-        panel = "1d4a36", panel2 = "0e2a20", frameLight = "a07a4a", frame = "6a4a2c", frameDark = "24140a",
-        ink = "eef6ec", inkSoft = "bfe0cc", inkDim = "86b39a", highlight = "c9a8ff", panelGlow = "5ee6a8",
-        sap = "ff9a3a", onHighlight = "1a1030",
         crest = 1389453, crestCoords = { 0, .90625, 0, .90625 } },
-    hunter = { tone = "dark", accent = "aad372", secondary = "8aa4c8", glow = "dceaff", seal = "4f7a22",
+    hunter = { cover1 = "7a401a", cover2 = "2a1206", seal = "4f7a22", secondary = "8aa4c8", accent = "aad372",
+        glow = "9cc8ff", ink = "fff4e4",
+        rw1 = "f4cc90", rw2 = "c88a4a", rw3 = "6f9434", rwa = .6, rc1 = "e8eff8", rc2 = "8aa4c8", rc3 = "8cb85a", rca = .55,
         paper = "eadab8", paperShade = "c4a478", rod = "8a4a1c", rodDark = "2a1206",
-        panel = "6e3a16", panel2 = "3e1e0a", frameLight = "8aa4c8", frame = "3a4a66", frameDark = "0e1420",
-        ink = "fff4e4", inkSoft = "f2d4b0", inkDim = "c89a70", highlight = "aad372", panelGlow = "9cc8ff",
-        sap = "ff8040", onHighlight = "1a2410",
         crest = 1389454, crestCoords = { 0, .8984375, 0, .8984375 } },
 }
 local function channels(hex)
@@ -100,7 +89,11 @@ function Themes.Mix(a, b, amount)
     local function lerp(x, y) return math.floor(x + (y - x) * amount + .5) end
     return string.format("%02x%02x%02x", lerp(r1, r2), lerp(g1, g2), lerp(b1, b2))
 end
--- Tons derivados do papel e do selo, iguais em proporção em todos os temas.
+-- color-mix(in srgb, a p, b) do CSS: p de a e o resto de b.
+local function cssMix(a, p, b) return Themes.Mix(b, a, p) end
+-- Tons derivados, iguais em proporção em todos os temas. Metal e tinta suave seguem as variáveis padrão do
+-- nerdwow.css (.screen,.tcard,.doc): --metal-hi = mix(a2 55%, branco), --metal-lo = mix(a2 42%, preto),
+-- --seam = mix(a2 30%, preto), --ink-soft = mix(ink 70%, cover1), --tray = mix(cover2 78%, preto). O Nerdistórias declara os seus.
 local function derive(result)
     result.paperFooter = Themes.Mix(result.paper, result.paperShade, .3)
     result.paperBox = Themes.Mix(result.paper, "ffffff", .25)
@@ -108,17 +101,28 @@ local function derive(result)
     result.sealDark = Themes.Mix(result.seal, "000000", .55)
     result.sealRim = Themes.Mix(result.secondary, "ffffff", .35)
     result.rodLight = Themes.Mix(result.rod, "ffffff", .45)
-    -- Aro da capa: a2 a 55% (cor e alfa separados), preto a 35% e o fio de a2 a 25%, salvo o que o tema define.
-    result.coverRim = result.coverRim or result.secondary
-    result.coverRimAlpha = result.coverRimAlpha or .55
-    result.coverInset = result.coverInset or .35
+    result.metal = result.metal or result.secondary
+    result.metalHi = result.metalHi or cssMix(result.secondary, .55, "ffffff")
+    result.metalLo = result.metalLo or cssMix(result.secondary, .42, "000000")
+    result.seam = result.seam or cssMix(result.secondary, .3, "000000")
+    result.seamAlpha = result.seamAlpha or 1
+    result.inkSoft = result.inkSoft or cssMix(result.ink, .7, result.cover1)
+    result.tray = cssMix(result.cover2, .78, "000000")
+    result.cover1Alpha = result.cover1Alpha or 1
+    result.cover2Alpha = result.cover2Alpha or 1
     return result
+end
+-- Brasão de arte própria (catálogo BookArt): caminho e recorte do desenho na textura de potência de 2.
+local function crestOf(definition)
+    local art = definition.crestArt and addon.BookArt and addon.BookArt[definition.crestArt]
+    if art then return art.path, { 0, art.u, 0, art.v } end
+    return definition.crest, definition.crestCoords
 end
 -- Lista os brasões declarados por tema para a verificação de recursos do cliente.
 function Themes.Crests()
     local result = {}
     for _, key in ipairs(Themes.ORDER) do
-        result[#result + 1] = { key = key, crest = definitions[key].crest }
+        result[#result + 1] = { key = key, crest = (crestOf(definitions[key])) }
     end
     return result
 end
@@ -140,14 +144,16 @@ function Themes.Key(location, npc, fixed)
 end
 function Themes.Resolve(location, npc, fixed)
     local key = Themes.Key(location, npc, fixed)
-    local result = { key = key, name = Themes.NAMES[key] }
+    local result = { key = key, name = Themes.NAMES[key], note = Themes.NOTES[key] }
     for field, value in pairs(shared) do result[field] = value end
-    for field, value in pairs(books[key]) do result[field] = value end
     for field, value in pairs(definitions[key]) do
         if type(value) == "table" then
             local list = {}; for index, item in ipairs(value) do list[index] = item end
             result[field] = list
         else result[field] = value end
     end
+    local crest, coords = crestOf(definitions[key])
+    result.crest = crest
+    if coords then result.crestCoords = { coords[1], coords[2], coords[3], coords[4] } end
     return derive(result)
 end

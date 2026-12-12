@@ -60,8 +60,8 @@ end)
 
 test("papéis tipográficos são definidos num só lugar com face e degrau válidos",function()
     local n=t.core(); local faces={regular=true,italic=true,semibold=true,bold=true,medium=true}
-    -- 11 papéis da escala e 28 do livro de Configurações (razões do mockup).
-    local roles=n.Typography.Roles(); equal(#roles,39)
+    -- 11 papéis da escala, 28 da janela (win*, razões da Tela 2) e 2 do carimbo e do modo de edição.
+    local roles=n.Typography.Roles(); equal(#roles,41)
     for _,spec in ipairs(roles) do
         assert(faces[spec.face],spec.role)
         if spec.ratio then assert(spec.ratio>0 and spec.ratio<2,spec.role); equal(spec.step,nil) else assert(n.Typography.STEPS[spec.step],spec.role) end
@@ -141,9 +141,11 @@ test("livro acomoda papéis e controles nos extremos em cinco resoluções e esc
                     assert(-region.points[1][5]+region.height<=region.parent.height)
                 end
             end
-            local close=assert(s.button("Voltar ao jogo")); local restore=assert(s.button("Restaurar padrões"))
-            assert(restore.points[1][4]+restore.width<=close.points[1][4])
-            assert(close.points[1][5]+close.height<=close.parent.height)
+            -- Rodapé da Tela 2: Concluir à direita de Restaurar na mesma linha ou, sem espaço, na linha de baixo.
+            local close=assert(s.button("Concluir")); local restore=assert(s.button("Restaurar padrões"))
+            if close.points[1][5]==restore.points[1][5] then assert(restore.points[1][4]+restore.width<=close.points[1][4])
+            else assert(-close.points[1][5]>=-restore.points[1][5]+restore.height) end
+            assert(-close.points[1][5]+close.height<=close.parent.height+.01)
         end
         equal(#s.records,0); s.n.ConfigurationUI.Close()
     end end end

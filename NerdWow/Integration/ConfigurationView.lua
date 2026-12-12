@@ -1,213 +1,37 @@
 local _,addon=...
 local View={}
 addon.ConfigurationView=View
--- Livro de Configurações igual ao livro aprovado na 0.19.0: HTML de #cfg (.nb-book), CSS das regras .cfg e .nb-*
--- e controles base .c-sw, .c-range e .c-seg. A Tela 2 nova (tela-2-configuracoes.html, section.cw) é outro
--- desenho; o alinhamento é a tarefa 0.19.1. Medidas pela regra k de Book.Layout (cada px do mockup vale k);
--- fontes pelos papéis book* de Typography.lua; cores só de tokens (Temas.md): couro cover1/cover2, selo
--- bookSeal, papel bookPaper/bookPaperShade, metal secondary (a2 do mockup), fios bookLine/bookLineDark.
--- Formas que o jogo não desenha (cantos arredondados, losangos, sombras, ruído) vêm de Art/*.tga, geradas
--- do próprio CSS por Tools/Art/Build-NerdWowArt.py; a origem de cada uma está em Art/SOURCES.txt.
-local ART=addon.BookArt
-local WHITE="Interface\\Buttons\\WHITE8X8"
-local CIRCLE="Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
-local SHARED=addon.DialogueThemes.Resolve()
-local INK,SOFT,ON_SEAL=SHARED.paperInk,SHARED.paperInkSoft,SHARED.onSeal
-local LINE,LINE_DARK=SHARED.bookLine,SHARED.bookLineDark
--- Altura de linha "normal" da Noto Sans (ascendente 1,069 + descendente 0,293).
-local NORMAL,ASCENT=1.362,1.069
+-- Configurações na janela da Identidade: Tela 2 do mockup (Identidade/tela-2-configuracoes.html, section.cw, e as regras
+-- .cw-* de nerdwow.css). A moldura (aro, cabeçalho com brasão, título, "×", corpo e rodapé) é o componente reutilizável de
+-- Integration/Window.lua; esta vista desenha a busca no cabeçalho, o índice lateral em grupos com contadores, a página
+-- (título, frase e grupos), os controles .cw-sw, .cw-range, .cw-seg, .cw-pick, .cw-btn, .cw-code, os cartões de tema
+-- (.tgrid) e o rodapé (.cw-foot). Medidas de Interface/WindowLayout.lua; fontes pelos papéis win* de Typography.lua; cores
+-- só de tokens (Temas.md). Os espaços em volta de um texto seguem a proporção do mockup sobre o tamanho desse texto (em),
+-- para acompanhar o "Tamanho do texto"; trilhos, pinos e losangos seguem a unidade u da janela.
+local Kit=addon.Window.Kit
+local anchor,texture,label,tint,ink,mix=Kit.anchor,Kit.texture,Kit.label,Kit.tint,Kit.ink,Kit.mix
+local NORMAL=Kit.NORMAL
+local WHITE=Kit.WHITE
 local UPPER={["á"]="Á",["à"]="À",["â"]="Â",["ã"]="Ã",["é"]="É",["ê"]="Ê",["í"]="Í",["ó"]="Ó",["ô"]="Ô",["õ"]="Õ",["ú"]="Ú",["ç"]="Ç"}
 local function upper(text) return (text:upper():gsub("\195[\128-\191]",function(c) return UPPER[c] or c end)) end
-local function rgb(hex) return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255 end
--- color-mix(in srgb, a p, b) do CSS.
-local function cssMix(a,p,b) return addon.DialogueThemes.Mix(b,a,p) end
-local function ink(object,hex,alpha) local r,g,b=rgb(hex); object:SetTextColor(r,g,b,alpha or 1) end
-local function tint(t,hex,alpha) local r,g,b=rgb(hex); t:SetVertexColor(r,g,b,alpha or 1) end
-local function vertical(t,topHex,topAlpha,bottomHex,bottomAlpha)
-    local r1,g1,b1=rgb(bottomHex); local r2,g2,b2=rgb(topHex)
-    t:SetGradient("VERTICAL",CreateColor(r1,g1,b1,bottomAlpha),CreateColor(r2,g2,b2,topAlpha))
-end
-local function anchor(object,parent,x,y,width,height)
-    object:ClearAllPoints(); object:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
-    if width then object:SetSize(math.max(width,0),math.max(height,0)) end
-end
--- Textura do catálogo (ou branca, para cor sólida), na camada e subnível pedidos.
-local function texture(parent,layer,sub,name,wrapH,wrapV,filter)
-    local t=parent:CreateTexture(nil,layer or "ARTWORK",nil,sub or 0)
-    if name then
-        local a=ART[name]; t:SetTexture(a.path,wrapH or "CLAMP",wrapV or "CLAMP",filter or "LINEAR"); t:SetTexCoord(0,a.u,0,a.v); t.art=a
-    else t:SetTexture(WHITE) end
-    return t
-end
+-- Ícone de cada capítulo no índice: símbolos da própria Tela 2 (Art/icon_*, gerados por Build-NerdWowArt.py).
+local ICONS={general="icon_n_cog",cards="icon_n_user",center="icon_n_bars",map="icon_i_mmap",party="icon_i_mm_lfg",
+    notifications="icon_i_bell",tooltip="icon_i_tip",bag="icon_i_ck_bag",dialogue="icon_i_dialog",camera="icon_i_eye",
+    character="icon_i_rg",journal="icon_i_ck_scroll",themes="icon_n_palette",profiles="icon_n_profile",advanced="icon_i_mm_cog",
+    about="icon_i_mm_ej"}
 local function display(value)
     if value==nil then return addon.Text.unavailable end
     return tostring(value)
 end
-local function label(parent,layer)
-    local l=parent:CreateFontString(nil,layer or "OVERLAY","GameFontNormal")
-    l:SetJustifyH("LEFT"); l:SetJustifyV("TOP"); l:SetWordWrap(true); l:SetNonSpaceWrap(true); return l
-end
--- Retângulo de cantos arredondados: quartos do disco nos cantos e três faixas; corners escolhe quais
--- cantos arredondam ({tl,tr,bl,br}). Cor sólida ou degradê vertical (Color).
-local QUAD={{0,.5,0,.5},{.5,1,0,.5},{0,.5,.5,1},{.5,1,.5,1}}
-local function roundRect(parent,layer,sub)
-    local o={c={},s={}}
-    for i=1,4 do o.c[i]=texture(parent,layer,sub,"disk") end
-    for i=1,3 do o.s[i]=texture(parent,layer,sub) end
-    function o.Place(x,y,w,h,r,corners,relative)
-        relative=relative or parent
-        r=math.max(0,math.min(r,w/2,h/2))
-        local radius={}
-        for i=1,4 do radius[i]=(not corners or corners[i]) and r or 0 end
-        local spots={{x,y},{x+w-r,y},{x,y+h-r},{x+w-r,y+h-r}}
-        for i=1,4 do
-            local c=o.c[i]
-            if radius[i]>0 then c:Show(); anchor(c,relative,spots[i][1],spots[i][2],r,r); c:SetTexCoord(unpack(QUAD[i])) else c:Hide() end
-        end
-        anchor(o.s[1],relative,x+radius[1],y,w-radius[1]-radius[2],r)
-        anchor(o.s[2],relative,x,y+r,w,h-2*r)
-        anchor(o.s[3],relative,x+radius[3],y+h-r,w-radius[3]-radius[4],r)
-        o.y,o.h,o.r=y,h,r
-        for _,t in ipairs(o.c) do t.top,t.bottom=nil,nil end
-        o.ranges={{0,r},{r,h-r},{h-r,h}}
-    end
-    function o.Color(topHex,topAlpha,bottomHex,bottomAlpha)
-        bottomHex=bottomHex or topHex; bottomAlpha=bottomAlpha or topAlpha
-        local function at(p)
-            local r1,g1,b1=rgb(topHex); local r2,g2,b2=rgb(bottomHex)
-            return r1+(r2-r1)*p,g1+(g2-g1)*p,b1+(b2-b1)*p,topAlpha+(bottomAlpha-topAlpha)*p
-        end
-        local function paint(t,a,b)
-            local h=math.max(o.h,1e-6)
-            local r1,g1,b1,a1=at(b/h); local r2,g2,b2,a2=at(a/h)
-            t:SetGradient("VERTICAL",CreateColor(r1,g1,b1,a1),CreateColor(r2,g2,b2,a2))
-        end
-        paint(o.c[1],0,o.r); paint(o.c[2],0,o.r); paint(o.c[3],o.h-o.r,o.h); paint(o.c[4],o.h-o.r,o.h)
-        for i=1,3 do paint(o.s[i],o.ranges[i][1],o.ranges[i][2]) end
-    end
-    function o.SetShown(value) for _,t in ipairs(o.c) do t:SetShown(value) end; for _,t in ipairs(o.s) do t:SetShown(value) end end
-    function o.SetBlendMode(mode) for _,t in ipairs(o.c) do t:SetBlendMode(mode) end; for _,t in ipairs(o.s) do t:SetBlendMode(mode) end end
-    return o
-end
--- Contorno de cantos arredondados (borda de 1 px, sombra interna ou foco): quartos de aro e quatro fios.
-local function ringRect(parent,layer,sub,ring)
-    local o={c={},s={}}
-    for i=1,4 do o.c[i]=texture(parent,layer,sub,ring) end
-    for i=1,4 do o.s[i]=texture(parent,layer,sub) end
-    function o.Place(x,y,w,h,r,width,relative)
-        relative=relative or parent
-        r=math.max(0,math.min(r,w/2,h/2))
-        local spots={{x,y},{x+w-r,y},{x,y+h-r},{x+w-r,y+h-r}}
-        for i=1,4 do
-            local c=o.c[i]
-            if r>0 then c:Show(); anchor(c,relative,spots[i][1],spots[i][2],r,r); c:SetTexCoord(unpack(QUAD[i])) else c:Hide() end
-        end
-        anchor(o.s[1],relative,x+r,y,w-2*r,width); anchor(o.s[2],relative,x+r,y+h-width,w-2*r,width)
-        anchor(o.s[3],relative,x,y+r,width,h-2*r); anchor(o.s[4],relative,x+w-width,y+r,width,h-2*r)
-    end
-    function o.Color(hex,alpha) for _,t in ipairs(o.c) do tint(t,hex,alpha) end; for _,t in ipairs(o.s) do tint(t,hex,alpha) end end
-    function o.SetShown(value) for _,t in ipairs(o.c) do t:SetShown(value) end; for _,t in ipairs(o.s) do t:SetShown(value) end end
-    return o
-end
--- Coordenadas de textura giradas: fn(x, y) devolve u, v nos quatro cantos do retângulo (x, y, w, h).
-local function angled(t,x,y,w,h,fn)
-    local ulu,ulv=fn(x,y); local llu,llv=fn(x,y+h); local uru,urv=fn(x+w,y); local lru,lrv=fn(x+w,y+h)
-    t:SetTexCoord(ulu,ulv,llu,llv,uru,urv,lru,lrv)
-end
 function View.New(callbacks)
     local v={}
     -- Estado e frames em tabelas (limite de upvalues do Lua 5.1).
-    local st={elapsed=0,pending=false,rendering=false,focus=nil,focusables={},turn=1}
-    local ui={nav={},parts={},rows={},groups={},choices={},flow={},rivets={},vines={}}
+    local st={elapsed=1,turn=1,pulse=1,noteLeft=0,pending=false,rendering=false,focus=nil,focusables={},motion=true,dust=true}
+    local ui={nav={},parts={},rows={},groups={},choices={},swatches={}}
     local root=CreateFrame("Frame",nil,UIParent); root:Hide(); root:SetAllPoints(UIParent)
     root:SetFrameStrata("DIALOG"); root:EnableMouse(true); root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true)
     ui.root=root
-    -- Véu sobre o jogo (o livro abre sobre a cena).
-    ui.shade=texture(root,"BACKGROUND",-8); tint(ui.shade,SHARED.night,.55); ui.shade:SetAllPoints()
-    local cover=CreateFrame("Frame",nil,root); ui.cover=cover
-    -- Capa (.cfg): sombra, couro em três faixas (os cantos ficam com a cantoneira recortada no raio 12),
-    -- degradê de 160°, veios, brilho, cantoneiras e sombras internas.
-    ui.coverShadow=texture(cover,"BACKGROUND",-8,"coverShadow")
-    ui.leather,ui.ramp,ui.stripes,ui.coverGlow={},{},{},{}
-    for i=1,3 do
-        ui.leather[i]=texture(cover,"BACKGROUND",-7)
-        ui.ramp[i]=texture(cover,"BACKGROUND",-6,"ramp")
-        ui.stripes[i]=texture(cover,"BACKGROUND",-5,"stripe","REPEAT","REPEAT","NEAREST")
-        ui.coverGlow[i]=texture(cover,"BACKGROUND",-4,"coverGlow")
-    end
-    ui.corners={}; for i=1,4 do ui.corners[i]=texture(cover,"BACKGROUND",-3,"corner") end
-    ui.band={top=texture(cover,"BORDER",-4),bottom=texture(cover,"BORDER",-4),left=texture(cover,"BORDER",-4),right=texture(cover,"BORDER",-4),
-        corners={}}
-    for i=1,4 do ui.band.corners[i]=texture(cover,"BORDER",-4,i<=2 and "ring12_7" or "disk") end
-    ui.rimWide=ringRect(cover,"BORDER",-3,"ring12_8")
-    ui.rimDark=ringRect(cover,"BORDER",-2,"ring12_7")
-    ui.rim=ringRect(cover,"BORDER",-1,"ring12_2")
-    -- Páginas (.nb-page): papel em degradê, brilho, sombra interna da lombada e ruído em MOD.
-    local book=CreateFrame("Frame",nil,cover); ui.book=book
-    local left=CreateFrame("Frame",nil,book); local right=CreateFrame("Frame",nil,book)
-    ui.left,ui.right=left,right
-    for _,page in ipairs({left,right}) do
-        page.paper=roundRect(page,"BACKGROUND",-8)
-        page.glow=texture(page,"BACKGROUND",-7,page==left and "pageLeftGlow" or "pageRightGlow")
-        page.shade=texture(page,"BACKGROUND",-6,page==left and "pageLeftShade" or "pageRightShade")
-        page.noise=texture(page,"BACKGROUND",-5,"paperNoise","REPEAT","REPEAT")
-        page.noise:SetBlendMode("MOD")
-    end
-    -- Conteúdo de cada página (z-index 1 do mockup: acima do papel e do ruído).
-    local leftContent=CreateFrame("Frame",nil,left); leftContent:SetAllPoints(); ui.leftContent=leftContent
-    local rightContent=CreateFrame("Frame",nil,right); rightContent:SetAllPoints(); ui.rightContent=rightContent
-    -- Ornamentos (::before, z-index 3) e fita (z-index 4): acima das páginas.
-    local ornaments=CreateFrame("Frame",nil,cover); ornaments:SetAllPoints(); ornaments:EnableMouse(false)
-    ornaments:SetFrameLevel(cover:GetFrameLevel()+30); ui.ornaments=ornaments
-    ui.allianceRing=ringRect(ornaments,"ARTWORK",-3,"ring9_1")
-    ui.allianceDark=ringRect(ornaments,"ARTWORK",-4,"ring8_3")
-    ui.allianceGlow=ringRect(ornaments,"ARTWORK",-5,"ring8_4")
-    ui.vine=texture(ornaments,"ARTWORK",0,"vine","REPEAT","CLAMP")
-    ui.spikes=texture(ornaments,"ARTWORK",0,"spikes","REPEAT","CLAMP")
-    ui.ribbon=texture(ornaments,"OVERLAY",0,"ribbon")
-    -- Índice (página esquerda).
-    ui.crestShadow=leftContent:CreateTexture(nil,"ARTWORK",nil,-1)
-    ui.emblem=leftContent:CreateTexture(nil,"ARTWORK",nil,0)
-    ui.emblemMask=leftContent:CreateMaskTexture(); ui.emblemMask:SetTexture(CIRCLE); ui.emblemMask:SetAllPoints(ui.emblem)
-    ui.shadowMask=leftContent:CreateMaskTexture(); ui.shadowMask:SetTexture(CIRCLE); ui.shadowMask:SetAllPoints(ui.crestShadow)
-    ui.brand,ui.brandNote=label(leftContent),label(leftContent)
-    ui.rules={texture(leftContent,"ARTWORK"),texture(leftContent,"ARTWORK"),texture(leftContent,"ARTWORK",0,"diamond")}
-    local indexScroll=CreateFrame("ScrollFrame",nil,leftContent); local indexChild=CreateFrame("Frame",nil,indexScroll)
-    indexScroll:SetScrollChild(indexChild); indexScroll:EnableMouseWheel(true)
-    indexChild:SetPoint("TOPLEFT",indexScroll,"TOPLEFT",0,0)
-    ui.indexScroll,ui.indexChild=indexScroll,indexChild
-    ui.indexThumb=roundRect(leftContent,"OVERLAY",0)
-    local foot=CreateFrame("Frame",nil,leftContent); ui.indexFoot=foot
-    -- Página do capítulo (direita): cabeçalho, opções, rodapé e carimbo.
-    local head=CreateFrame("Frame",nil,rightContent); ui.head=head
-    ui.kicker,ui.title,ui.lead=label(head),label(head),label(head)
-    local optionScroll=CreateFrame("ScrollFrame",nil,rightContent); local child=CreateFrame("Frame",nil,optionScroll)
-    optionScroll:SetScrollChild(child); optionScroll:EnableMouseWheel(true); optionScroll:EnableMouse(true)
-    child:SetPoint("TOPLEFT",optionScroll,"TOPLEFT",0,0)
-    ui.optionScroll,ui.child=optionScroll,child
-    ui.optionThumb=roundRect(rightContent,"OVERLAY",0)
-    local footer=CreateFrame("Frame",nil,rightContent); ui.footer=footer
-    ui.footerRule=texture(footer,"ARTWORK"); ui.saved=label(footer)
-    local stamp=addon.BookStamp.New(rightContent,rightContent:GetFrameLevel()+12); ui.stamp=stamp
-    -- Foco de teclado (:focus-visible): contorno de 2 no selo, 3 de afastamento, raio do controle + 3.
-    local focusFrame=CreateFrame("Frame",nil,cover); focusFrame:SetAllPoints(); focusFrame:EnableMouse(false)
-    focusFrame:SetFrameLevel(cover:GetFrameLevel()+25); ui.focusFrame=focusFrame
-    ui.focusRings={}
-    for _,ring in ipairs({"ring5_2","ring6_2","ring7_2","ring16_2"}) do ui.focusRings[ring]=ringRect(focusFrame,"OVERLAY",0,ring); ui.focusRings[ring].SetShown(false) end
-    ui.focusSquare=ringRect(focusFrame,"OVERLAY",0,"ring5_2"); ui.focusSquare.SetShown(false)
-    local waiting=CreateFrame("Frame",nil,cover); waiting:SetAllPoints(); waiting:EnableMouse(true)
-    waiting:SetFrameLevel(cover:GetFrameLevel()+40); waiting:Hide(); ui.waiting=waiting
-    ui.loading=label(waiting); ui.loading:SetPoint("CENTER",cover,"CENTER",0,0)
-    ui.loading:SetSize(340,40); ui.loading:SetJustifyH("CENTER"); ui.loading:SetText(addon.Text.configLoading)
-    local menu=CreateFrame("Frame",nil,rightContent); menu:Hide(); menu:SetFrameLevel(rightContent:GetFrameLevel()+20); ui.menu=menu
-    ui.menuFill=roundRect(menu,"BACKGROUND",0); ui.menuEdge=ringRect(menu,"BORDER",0,"ring4_1")
-    -- Confirmação de ação de perfil (restaurar e apagar): folha do mesmo papel sobre o livro.
-    local confirm=CreateFrame("Frame",nil,cover); confirm:SetAllPoints(); confirm:Hide(); confirm:EnableMouse(true)
-    confirm:SetFrameLevel(cover:GetFrameLevel()+35); ui.confirm=confirm
-    ui.confirmShade=texture(confirm,"BACKGROUND",-8); tint(ui.confirmShade,SHARED.night,.65); ui.confirmShade:SetAllPoints()
-    local confirmPaper=CreateFrame("Frame",nil,confirm); ui.confirmPaper=confirmPaper
-    ui.confirmBase=roundRect(confirmPaper,"BACKGROUND",0)
-    ui.confirmTitle,ui.confirmText=label(confirmPaper),label(confirmPaper)
+    local ts=Kit.Typesetter(function() return st.t end)
     local function safe(fn,stage)
         return function(...)
             local ok,a,b=addon.DiagnosticAPI.Try(fn,...)
@@ -215,144 +39,189 @@ function View.New(callbacks)
             return a,b
         end
     end
-    local function font(object,role,hex,alpha)
-        local _,ready=addon.FontAPI.Apply(object,role,st.t[role])
-        if not ready then error("font_pending",0) end
-        if hex then ink(object,hex,alpha) end
-        object:SetShadowOffset(0,0)
-    end
-    -- Texto com largura dada; devolve altura e largura natural. A altura da região ganha folga
-    -- (o texto fica no topo): nunca fica menor que o texto medido, o que truncaria a última linha.
-    local function text(object,value,role,width,lineHeight)
-        if value==nil or value=="" then object:SetText(""); object:Hide(); return 0,0 end
-        local size=st.t[role]
-        font(object,role)
-        object:SetSpacing(lineHeight and math.max(0,size*(lineHeight-NORMAL)) or 0)
-        if object:GetNumPoints()==0 then object:SetPoint("TOPLEFT",object:GetParent(),"TOPLEFT",0,0) end
-        object:SetWidth(math.max(1,width)); object:SetHeight(100000); object:Show()
-        object:SetText(value)
-        local height=object:GetStringHeight()
-        if issecretvalue and issecretvalue(height) or type(height)~="number" or height<=0 or height>=math.huge then error("layout_unavailable") end
-        local natural=math.min(width,object:GetUnboundedStringWidth())
-        object:SetHeight(math.ceil(height)+size*.35)
-        return height,natural
-    end
-    -- Rótulo de uma linha com a largura medida (+1 de folga): botões, numerais, páginas, valores.
-    local function line(object,value,role,hex,alpha)
-        font(object,role,hex,alpha); object:SetWordWrap(false); object:SetSpacing(0)
-        -- Sem âncora, o cliente pode medir 0: ancora provisoriamente; quem chama posiciona depois.
-        if object:GetNumPoints()==0 then object:SetPoint("TOPLEFT",object:GetParent(),"TOPLEFT",0,0) end
-        object:SetWidth(100000); object:SetHeight(st.t[role]*2); object:Show(); object:SetText(value)
-        local width=math.ceil(object:GetUnboundedStringWidth())+1
-        local height=st.t[role]*NORMAL
-        object:SetWidth(width); object:SetHeight(math.ceil(height)+st.t[role]*.35)
-        return width,height
-    end
-    local function thumbBar(thumb,frame,x,y,height)
-        local k=st.layout.scale
-        local range=frame:GetVerticalScrollRange(); local h=frame:GetHeight()
-        if range<=1 then thumb.SetShown(false); return end
-        local size=math.max(24*k,h*h/(h+range))
-        thumb.SetShown(true)
-        thumb.Place(x,y+(frame:GetVerticalScroll()/range)*(h-size),6*k,size,3*k)
-        thumb.Color(st.theme.bookPaperShade,1)
-    end
+    local win=addon.Window.New(root,{Close=function() callbacks.Close() end,Error=function(fault,stage) callbacks.Error(fault,stage) end})
+    ui.win=win
+    local content,body,foot,slot=win.content,win.body,win.foot,win.slot
+    -- Busca (.cw-search): campo escuro com lupa; busca sem acento em todos os capítulos.
+    ui.searchGlow=texture(slot,"BACKGROUND",-2,"soft")
+    ui.searchBox=Kit.roundRect(slot,"BACKGROUND",-1); ui.searchEdge=Kit.ringRect(slot,"BORDER",0,"ring9_1")
+    ui.searchIcon=texture(slot,"ARTWORK",0,"icon_n_search")
+    local search=CreateFrame("EditBox",nil,slot); search:SetAutoFocus(false); search:SetMultiLine(false); search:EnableMouse(true)
+    ui.search=search; ui.searchHint=label(slot); ui.searchHint:SetWordWrap(false)
+    -- Índice (.cw-nav) e páginas (.cw-pages), cada um com rolagem própria.
+    ui.navFill=texture(body,"BACKGROUND",0); ui.navLine=texture(body,"BORDER",0); ui.navLine2=texture(body,"BORDER",0)
+    local indexScroll=CreateFrame("ScrollFrame",nil,body); local indexChild=CreateFrame("Frame",nil,indexScroll)
+    indexScroll:SetScrollChild(indexChild); indexScroll:EnableMouseWheel(true)
+    indexChild:SetPoint("TOPLEFT",indexScroll,"TOPLEFT",0,0)
+    ui.indexScroll,ui.indexChild=indexScroll,indexChild
+    local optionScroll=CreateFrame("ScrollFrame",nil,body); local child=CreateFrame("Frame",nil,optionScroll)
+    optionScroll:SetScrollChild(child); optionScroll:EnableMouseWheel(true); optionScroll:EnableMouse(true)
+    child:SetPoint("TOPLEFT",optionScroll,"TOPLEFT",0,0)
+    ui.optionScroll,ui.child=optionScroll,child
+    ui.indexThumb=Kit.roundRect(body,"OVERLAY",0); ui.optionThumb=Kit.roundRect(body,"OVERLAY",0)
+    -- Cabeçalho da página (.cw-page > header) e aviso de busca vazia (.cw-empty).
+    ui.pageTitle,ui.pageLead,ui.pageBadge=label(child),label(child),label(child)
+    ui.pageBadgeFill=Kit.roundRect(child,"BACKGROUND",0); ui.pageBadgeEdge=Kit.ringRect(child,"BORDER",0,"ring9_1")
+    ui.empty=label(child)
+    -- Rodapé (.cw-foot): salvo, perfil e ações.
+    ui.savedGlow=texture(foot,"ARTWORK",-1,"soft"); ui.savedIcon=texture(foot,"ARTWORK",0,"icon_n_check"); ui.saved=label(foot)
+    ui.profileIcon=texture(foot,"ARTWORK",0,"icon_n_profile"); ui.profileLabel=label(foot); ui.profileName=label(foot)
+    -- Foco de teclado (:focus-visible): contorno de 2 px no brilho do tema, 2 px fora do controle.
+    local focusFrame=CreateFrame("Frame",nil,content); focusFrame:SetAllPoints(content); focusFrame:EnableMouse(false)
+    focusFrame:SetFrameLevel(content:GetFrameLevel()+40); ui.focusFrame=focusFrame
+    ui.focusRing=Kit.ringRect(focusFrame,"OVERLAY",0,"ring5_2"); ui.focusRing.SetShown(false); ui.focusRings={}
+    local waiting=CreateFrame("Frame",nil,root); waiting:SetAllPoints(root); waiting:EnableMouse(true)
+    waiting:SetFrameLevel(root:GetFrameLevel()+70); waiting:Hide(); ui.waiting=waiting
+    ui.loading=label(waiting); ui.loading:SetPoint("CENTER",root,"CENTER",0,0)
+    ui.loading:SetSize(340,40); ui.loading:SetJustifyH("CENTER"); ui.loading:SetText(addon.Text.configLoading)
+    -- Lista suspensa (.cw-pick aberto).
+    local menu=CreateFrame("Frame",nil,content); menu:Hide(); menu:SetFrameLevel(content:GetFrameLevel()+30); menu:EnableMouse(true); ui.menu=menu
+    ui.menuFill=Kit.roundRect(menu,"BACKGROUND",0); ui.menuEdge=Kit.ringRect(menu,"BORDER",0,"ring9_1")
+    -- Confirmação de ação de perfil (restaurar e apagar): painel no vidro da janela.
+    local confirm=CreateFrame("Frame",nil,content); confirm:SetAllPoints(content); confirm:Hide(); confirm:EnableMouse(true)
+    confirm:SetFrameLevel(content:GetFrameLevel()+35); ui.confirm=confirm
+    ui.confirmShade=texture(confirm,"BACKGROUND",-8); tint(ui.confirmShade,"000000",.55); ui.confirmShade:SetAllPoints()
+    local confirmPanel=CreateFrame("Frame",nil,confirm); ui.confirmPanel=confirmPanel
+    ui.confirmBase=Kit.roundRect(confirmPanel,"BACKGROUND",0); ui.confirmEdge=Kit.ringRect(confirmPanel,"BORDER",0,"ring9_1")
+    ui.confirmTitle,ui.confirmText=label(confirmPanel),label(confirmPanel)
     local function scrollbars()
         if not st.layout or not st.geometry then return end
-        local g=st.geometry
-        thumbBar(ui.indexThumb,indexScroll,g.indexThumbX,g.indexTop,g.indexHeight)
-        thumbBar(ui.optionThumb,optionScroll,g.optionThumbX,g.optionTop,g.optionHeight)
+        local g,L=st.geometry,st.layout
+        local function bar(thumb,frame,x,y)
+            local range=frame:GetVerticalScrollRange(); local h=frame:GetHeight()
+            if range<=1 then thumb.SetShown(false); return end
+            local size=math.max(.8*L.u,h*h/(h+range))
+            thumb.SetShown(true)
+            thumb.Place(x,y+(frame:GetVerticalScroll()/range)*(h-size),.14*L.u,size,.07*L.u)
+            thumb.Color(st.theme.metal,.55)
+        end
+        bar(ui.indexThumb,indexScroll,g.navWidth-.3*L.u,g.navTop)
+        bar(ui.optionThumb,optionScroll,g.innerWidth-.55*L.u,g.pageTop)
     end
     local function wheel(frame,delta)
-        frame:SetVerticalScroll(math.max(0,math.min(frame:GetVerticalScrollRange(),frame:GetVerticalScroll()-delta*40*st.layout.scale)))
+        frame:SetVerticalScroll(math.max(0,math.min(frame:GetVerticalScrollRange(),frame:GetVerticalScroll()-delta*1.2*st.layout.u)))
         scrollbars()
     end
     indexScroll:SetScript("OnMouseWheel",safe(wheel)); optionScroll:SetScript("OnMouseWheel",safe(wheel))
-    -- Passagem do mouse do mockup: fundo rgba(80,50,20,.08) no índice e nos botões, cor de tinta na seleção.
     local function hover(frame,callback)
         local previousEnter,previousLeave=frame:GetScript("OnEnter"),frame:GetScript("OnLeave")
         frame:SetScript("OnEnter",safe(function(...) if previousEnter then previousEnter(...) end; frame.hovered=true; callback(frame) end,"configuration_hover"))
         frame:SetScript("OnLeave",safe(function(...) if previousLeave then previousLeave(...) end; frame.hovered=false; callback(frame) end,"configuration_hover"))
     end
-    -- Botão do papel (.cfg .cfg-btn): borda de 1 em mix(selo 70%, preto), raio 3; o principal tem degradê
-    -- mix(selo 82%, branco) → selo e sombra 0 1px 2px.
-    local function button(parent)
-        local b=CreateFrame("Button",nil,parent); b:RegisterForClicks("LeftButtonUp")
-        b.shadow=roundRect(b,"BACKGROUND",-2); b.fill=roundRect(b,"BACKGROUND",0); b.edge=ringRect(b,"BORDER",0,"ring3_1")
-        b.label=label(b); b.label:SetJustifyH("LEFT"); b.label:SetJustifyV("TOP"); b.label:SetWordWrap(false)
-        b.icon=texture(b,"ARTWORK",0,"arrows"); b.icon:Hide()
-        hover(b,function(self) if self.paintFill then self.paintFill() end end)
-        return b
+    local function probe()
+        local p=ui.probe or label(child); ui.probe=p
+        p:ClearAllPoints(); p:SetPoint("TOPLEFT",child,"TOPLEFT",0,0); p:Show()
+        return p
     end
-    local function formatButton(b,caption,primary,icon)
-        local k,size=st.layout.scale,st.t.bookButton
-        local theme=st.theme
-        local textWidth,textHeight=line(b.label,caption,"bookButton",primary and ON_SEAL or INK)
-        local padX,padY=1.15*size,.55*size
-        local iconWidth=icon and (15*k+7*k) or 0
-        local width=math.ceil(textWidth+2*padX+iconWidth+2*k); local height=math.ceil(textHeight+2*padY+2*k)
-        b:SetSize(width,height)
-        anchor(b.label,b,k+padX+iconWidth,k+padY)
-        if icon then b.icon:Show(); anchor(b.icon,b,k+padX,(height-15*k)/2,15*k,15*k); tint(b.icon,primary and ON_SEAL or INK) else b.icon:Hide() end
-        b.fill.Place(0,0,width,height,3*k); b.edge.Place(0,0,width,height,3*k,k); b.edge.Color(cssMix(theme.bookSeal,.7,"000000"),1)
-        b.shadow.Place(0,k,width,height,3*k); b.shadow.SetShown(primary==true); b.shadow.Color("000000",.25)
-        b.paintFill=function()
-            if primary then b.fill.Color(cssMix(theme.bookSeal,.82,"ffffff"),1,theme.bookSeal,1)
-            else b.fill.Color(LINE,b.hovered and .08 or 0) end
-        end
-        b.paintFill(); b.primary=primary; b.radius=3
-        return width,height
+    local function measure(value,role)
+        local p=probe(); local width=ts.line(p,value,role); p:SetText(""); p:Hide(); return width
     end
-    local function showStamp(textValue,hold) stamp.Show(textValue,hold) end
-    -- Aviso da opção (stamp: chave de addon.Text; stampArg: o que entra no %s).
+    -- Aviso do rodapé: troca "Configurações salvas automaticamente" por alguns segundos e pulsa o visto (savedPulse).
+    local function pulse(note,hold)
+        st.pulse=st.motion and 0 or 1
+        if note then st.note=note; st.noteLeft=hold or 2.2; if st.layout and st.t then safe(function() v.PaintSaved() end,"configuration_saved")() end end
+        if st.motion or note then root:SetScript("OnUpdate",safe(v.Update)) end
+    end
+    v.Stamp=function(text,hold) pulse(text,hold) end
     local function note(spec)
         local value=spec.stamp and addon.Text[spec.stamp]
         if value and spec.stampArg then value=string.format(value,spec.stampArg) end
         return value
     end
-    v.Stamp=showStamp
-    local function written(ok,code,note)
-        if ok then showStamp(note or addon.Text.configStamp,note and 2.2 or 1.4) end
+    local function written(ok,code,text)
+        if ok then pulse(text,text and 2.2 or nil) end
         return ok,code
     end
-    local footerButtons={edit=button(footer),reset=button(footer),back=button(footer)}
+    local function write(spec,value) return written(callbacks.Write(spec.id,value,spec.chapter)) end
+    -- Botão (.cw-btn): degradê claro sobre escuro, contorno de metal; o principal no degradê do selo, com halo.
+    local function button(parent)
+        local b=CreateFrame("Button",nil,parent); b:RegisterForClicks("LeftButtonUp")
+        b.glow=texture(b,"BACKGROUND",-3,"soft")
+        b.fill=Kit.roundRect(b,"BACKGROUND",-1); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1"); b.shine=texture(b,"BORDER",1)
+        b.icon=texture(b,"ARTWORK",0,"icon_n_move"); b.icon:Hide()
+        b.label=label(b); b.label:SetWordWrap(false)
+        hover(b,function(self) if self.paint then self.paint() end end)
+        return b
+    end
+    local function formatButton(b,caption,primary,icon)
+        local theme,size=st.theme,st.t.winButton
+        local textWidth,textHeight=ts.line(b.label,caption,"winButton",primary and "ffffff" or theme.ink)
+        local padX,padY=.85/.42*size,.36/.42*size
+        local iconSize,gap=icon and .56/.42*size or 0,icon and .35/.42*size or 0
+        local width=math.ceil(textWidth+2*padX+iconSize+gap); local height=math.ceil(math.max(textHeight,iconSize)+2*padY)
+        local radius=math.min(.4/.42*size,height/2)
+        b:SetSize(width,height)
+        anchor(b.label,b,padX+iconSize+gap,(height-textHeight)/2)
+        if icon then
+            b.icon:Show(); b.icon:SetTexture(addon.BookArt[icon].path); anchor(b.icon,b,padX,(height-iconSize)/2,iconSize,iconSize)
+            tint(b.icon,primary and "ffffff" or theme.ink)
+        else b.icon:Hide() end
+        b.fill.Place(0,0,width,height,radius)
+        b.edge.Place(0,0,width,height,radius,st.layout.px); b.edge.Color(primary and theme.metalHi or theme.metal,primary and .6 or .55)
+        anchor(b.shine,b,radius,st.layout.px,width-2*radius,st.layout.px); tint(b.shine,"ffffff",.1)
+        local g=.6*st.layout.u
+        anchor(b.glow,b,-g,-g,width+2*g,height+2*g); b.glow:SetShown(primary==true); tint(b.glow,theme.seal,.45)
+        b.paint=function()
+            -- :hover = brightness(1.22).
+            local lift=b.hovered and b:IsEnabled() and .12 or 0
+            if primary then
+                b.fill.Stops({{0,mix(mix(theme.seal,.72,"ffffff"),1-lift,"ffffff"),1},{.55,mix(theme.seal,1-lift,"ffffff"),1},
+                    {1,mix(mix(theme.seal,.7,"000000"),1-lift,"ffffff"),1}})
+            else b.fill.Color("ffffff",.09+lift,"000000",.18-lift) end
+        end
+        b.paint(); b.primary=primary; b.radius=radius
+        return width,height
+    end
+    local footerButtons={edit=button(foot),reset=button(foot),back=button(foot)}
     ui.footerButtons=footerButtons
     footerButtons.edit:SetScript("OnClick",safe(function() callbacks.EditMode() end))
     footerButtons.reset:SetScript("OnClick",safe(function() written(callbacks.Reset(),nil,addon.Text.configStampReset) end))
     footerButtons.back:SetScript("OnClick",safe(callbacks.Close))
-    local accept,cancel=button(confirmPaper),button(confirmPaper)
+    local accept,cancel=button(confirmPanel),button(confirmPanel)
     ui.accept,ui.cancel=accept,cancel
     accept:SetScript("OnClick",safe(function()
         local callback=st.confirmation; st.confirmation=nil; confirm:Hide()
         if callback then written(callback()) end
     end,"configuration_confirm"))
     cancel:SetScript("OnClick",safe(function() st.confirmation=nil; confirm:Hide() end))
-    -- "×" de fechar, fora da capa (o livro abre sobre o jogo).
-    local xClose=CreateFrame("Button",nil,root); xClose:RegisterForClicks("LeftButtonUp"); ui.xClose=xClose
-    xClose.label=label(xClose); xClose.label:SetWordWrap(false)
-    xClose:SetScript("OnClick",safe(callbacks.Close))
-    hover(xClose,function(self) self.label:SetAlpha(self.hovered and 1 or .8) end)
+    -- Busca: cada letra refaz a lista; Esc limpa e, com o campo vazio, devolve o foco ao livro.
+    search:SetScript("OnEditFocusGained",function(self) menu:Hide(); self.focused=true; if self.paint then self.paint() end end)
+    search:SetScript("OnEditFocusLost",function(self) self.focused=false; if self.paint then self.paint() end end)
+    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    search:SetScript("OnEscapePressed",safe(function(self)
+        if self:GetText()~="" then self:SetText(""); st.query=""; optionScroll:SetVerticalScroll(0); callbacks.Search("") else self:ClearFocus() end
+    end))
+    search:SetScript("OnTabPressed",safe(function(self) self:ClearFocus(); v.MoveFocus(IsShiftKeyDown and IsShiftKeyDown() and -1 or 1) end))
+    search:SetScript("OnTextChanged",safe(function(self,userInput)
+        if st.rendering or not userInput then return end
+        st.query=self:GetText() or ""
+        if self.paint then self.paint() end
+        optionScroll:SetVerticalScroll(0); st.focus=nil
+        callbacks.Search(st.query)
+    end))
     local function row(index)
         local r=ui.rows[index]; if r then return r end
         r=CreateFrame("Frame",nil,child); r.title=label(r); r.description=label(r)
-        r.rule=texture(r,"ARTWORK"); r.value=label(r); r.badge=label(r); r.badgeEdge=ringRect(r,"ARTWORK",0,"ring9_1")
+        r.rule=texture(r,"ARTWORK"); r.value=label(r); r.badge=label(r)
+        r.badgeFill=Kit.roundRect(r,"BACKGROUND",0); r.badgeEdge=Kit.ringRect(r,"BORDER",0,"ring9_1")
         r:EnableMouse(true)
         ui.rows[index]=r; return r
     end
     local controls={}
-    -- Interruptor (.cfg .c-sw): trilho 54×26 em pílula, pino de 20 em degradê radial que anda 28.
+    -- Interruptor (.cw-sw): trilho de 2,3u × 1,2u; pino de .92u em degradê radial de metal que anda 1,1u; ligado no
+    -- degradê do selo, com halo (wax).
     controls.switch=function(r)
         local b=CreateFrame("Button",nil,r); b:RegisterForClicks("LeftButtonUp")
-        b.fill=texture(b,"ARTWORK",-2,"switchFill"); b.edge=texture(b,"ARTWORK",-1,"switchEdge")
+        b.wax=texture(b,"BACKGROUND",-2,"soft")
+        b.track=Kit.roundRect(b,"ARTWORK",-3); b.edge=Kit.ringRect(b,"ARTWORK",-2,"ring13_1")
         b.knobShadow=texture(b,"ARTWORK",0,"knobShadow"); b.knob=texture(b,"ARTWORK",1,"knobBase"); b.knobLight=texture(b,"ARTWORK",2,"knobLight")
-        b:SetScript("OnClick",safe(function() if r.spec.enabled then menu:Hide(); written(callbacks.Write(r.spec.id,not r.spec.value)) end end))
+        b:SetScript("OnClick",safe(function() if r.spec.enabled then menu:Hide(); write(r.spec,not r.spec.value) end end))
         return b
     end
-    -- Controle deslizante (.cfg .c-range): fio de 170×2 com o selo até o valor, losango a2 de 14 girado,
-    -- valor em 14 seminegrito com largura mínima de 3,6em.
+    -- Controle deslizante (.cw-range): trilho de .2u com o destaque até o valor, losango de metal de .62u e valor à direita.
     controls.slider=function(r)
         local f=CreateFrame("Slider",nil,r); f:SetOrientation("HORIZONTAL"); f:EnableMouse(true)
-        f.track=roundRect(f,"ARTWORK",-2); f.fill=roundRect(f,"ARTWORK",-1)
+        f.track=Kit.roundRect(f,"ARTWORK",-3); f.trackEdge=Kit.ringRect(f,"ARTWORK",-2,"ring9_1"); f.fill=Kit.roundRect(f,"ARTWORK",-1)
         f.knob=f:CreateTexture(nil,"OVERLAY",nil,-3); f.knob:SetTexture(WHITE); f.knob:SetAlpha(0); f:SetThumbTexture(f.knob)
         f.thumbShadow=texture(f,"OVERLAY",-2,"thumbShadow"); f.thumbFill=texture(f,"OVERLAY",-1,"thumbFill"); f.thumbEdge=texture(f,"OVERLAY",0,"thumbEdge")
         f.output=label(f); f.output:SetJustifyH("RIGHT")
@@ -360,59 +229,62 @@ function View.New(callbacks)
             if st.rendering or not r.spec.enabled then return end
             local d=r.spec.definition; local step=d.step or 1
             value=math.max(d.min,math.min(d.max,d.min+math.floor((value-d.min)/step+.5)*step))
-            written(callbacks.Write(r.spec.id,value))
+            if value~=r.spec.value then write(r.spec,value) end
         end))
         return f
     end
-    -- Lista suspensa (escolhas que não cabem como seleção segmentada), no estilo do campo de texto.
+    -- Lista suspensa (.cw-pick aberto): escolhas que não cabem como seleção segmentada.
     local function openMenu(b,r)
         if not r.spec.enabled then return end
         local values=r.spec.definition.values
-        local k=st.layout.scale
-        local items={}
+        local L,theme=st.layout,st.theme
+        local heights={}
         local width=b:GetWidth()
         for i,choice in ipairs(values) do
             local item=ui.choices[i]
             if not item then item=button(menu); ui.choices[i]=item end
             item:Show()
             local w,h=formatButton(item,choice.text,choice.value==r.spec.value)
-            item.edge.SetShown(false); width=math.max(width,w); items[i]=h
-            local value,id=choice.value,r.spec.id
-            item:SetScript("OnClick",safe(function() menu:Hide(); written(callbacks.Write(id,value)) end))
+            item.edge.SetShown(false); item.shine:Hide(); item.glow:Hide(); width=math.max(width,w); heights[i]=h
+            local value,spec=choice.value,r.spec
+            item:SetScript("OnClick",safe(function() menu:Hide(); write(spec,value) end))
         end
-        local y=4*k
-        for i=1,#values do local item=ui.choices[i]; item:SetWidth(width-8*k); item.fill.Place(0,0,width-8*k,items[i],3*k); item.paintFill(); anchor(item,menu,4*k,y); y=y+items[i] end
+        local pad=.12*L.u
+        local y=pad
+        for i=1,#values do
+            local item=ui.choices[i]; item:SetWidth(width-2*pad); item.fill.Place(0,0,width-2*pad,heights[i],item.radius); item.paint()
+            anchor(item,menu,pad,y); y=y+heights[i]
+        end
         for i=#values+1,#ui.choices do ui.choices[i]:Hide() end
-        menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT",b,"BOTTOMRIGHT",0,-2*k); menu:SetSize(width,y+4*k); menu:Show()
-        ui.menuFill.Place(0,0,width,y+4*k,4*k); ui.menuFill.Color(st.theme.bookPaper,1)
-        ui.menuEdge.Place(0,0,width,y+4*k,4*k,k); ui.menuEdge.Color(LINE_DARK,.35)
+        menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT",b,"BOTTOMRIGHT",0,-.1*L.u); menu:SetSize(width,y+pad); menu:Show()
+        ui.menuFill.Place(0,0,width,y+pad,.4*L.u); ui.menuFill.Color(theme.cover1,1,theme.tray,1)
+        ui.menuEdge.Place(0,0,width,y+pad,.4*L.u,L.px); ui.menuEdge.Color(theme.metal,.45)
     end
     controls.select=function(r)
         local b=button(r)
-        b.arrow=b:CreateTexture(nil,"OVERLAY"); b.arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+        b.chevron={texture(b,"OVERLAY",0),texture(b,"OVERLAY",0)}
         b:SetScript("OnClick",safe(function() openMenu(b,r) end))
         return b
     end
-    -- Seleção segmentada (.cfg .c-seg): fundo rgba(80,50,20,.08), contorno interno de 1, raio 4, padding 2;
-    -- botões 15 peso 500 com padding 4 11, o escolhido no degradê do selo.
+    -- Seleção segmentada (.cw-seg): fundo escuro, escolhido no degradê do selo.
     controls.segments=function(r)
         local f=CreateFrame("Frame",nil,r); f.items={}
-        f.fill=roundRect(f,"BACKGROUND",0); f.edge=ringRect(f,"BORDER",0,"ring4_1")
+        f.fill=Kit.roundRect(f,"BACKGROUND",0); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1")
         return f
     end
-    -- Campo de texto (.c-text): sublinhado de 1 em rgba(60,35,15,.5), selo com foco; código (.c-code) em caixa.
+    -- Campo de texto: caixa escura como a busca; código do layout (.cw-code) em várias linhas.
     controls.text=function(r)
         local edit=CreateFrame("EditBox",nil,r)
         edit:SetAutoFocus(false); edit:SetMultiLine(false); edit:EnableMouse(true)
-        edit.line=texture(edit,"ARTWORK"); edit.box=roundRect(edit,"BACKGROUND",0); edit.edge=ringRect(edit,"BORDER",0,"ring4_1")
+        edit.box=Kit.roundRect(edit,"BACKGROUND",0); edit.edge=Kit.ringRect(edit,"BORDER",0,"ring9_1")
         edit:SetScript("OnEditFocusGained",function(self)
-            menu:Hide(); self:HighlightText(); self.focused=true; if self.paintLine then self.paintLine() end
+            menu:Hide(); self:HighlightText(); self.focused=true; if self.paint then self.paint() end
         end)
-        edit:SetScript("OnEditFocusLost",function(self) self.focused=false; if self.paintLine then self.paintLine() end end)
+        edit:SetScript("OnEditFocusLost",function(self) self.focused=false; if self.paint then self.paint() end end)
         edit:SetScript("OnEscapePressed",safe(callbacks.Close))
         edit:SetScript("OnEnterPressed",safe(function(self)
             -- Gravação ao confirmar (renomear perfil): só com Enter.
-            if r.spec.commit and r.spec.enabled then written(callbacks.Write(r.spec.id,self:GetText())) end
+            if r.spec.commit and r.spec.enabled then write(r.spec,self:GetText()) end
             self:ClearFocus()
         end))
         edit:SetScript("OnTabPressed",safe(function(self) self:ClearFocus(); v.MoveFocus(IsShiftKeyDown and IsShiftKeyDown() and -1 or 1) end))
@@ -420,34 +292,35 @@ function View.New(callbacks)
             if st.rendering or not userInput then return end
             if r.spec.readOnly and not r.spec.writeKey or r.spec.soon then self:SetText(tostring(r.spec.value or "")); self:HighlightText(); return end
             if r.spec.commit then return end
-            local ok=callbacks.Write(r.spec.id,self:GetText())
-            if not ok then ui.saved:SetText(addon.Text.configInvalid) end
+            local ok=callbacks.Write(r.spec.id,self:GetText(),r.spec.chapter)
+            if not ok then pulse(addon.Text.configInvalid,2.2) end
         end))
         return edit
     end
     controls.action=function(r)
         local b=button(r)
         b:SetScript("OnClick",safe(function()
-            if r.spec.enabled then written(callbacks.Action(r.spec.id),nil,note(r.spec)) end
+            if r.spec.enabled then written(callbacks.Action(r.spec.id,r.spec.chapter),nil,note(r.spec)) end
         end))
         return b
     end
-    -- Cartão de perfil pronto (.cfg .c-presets button): fundo rgba(80,50,20,.06), contorno interno de 1
-    -- em rgba(80,50,20,.22), raio 4; ao passar o mouse, contorno e filete de 3 no selo.
+    -- Cartão de perfil pronto (no estilo do .tcard): fundo escuro, contorno claro; ao passar o mouse, acende e sobe.
     controls.card=function(r)
         local b=CreateFrame("Button",nil,r); b:RegisterForClicks("LeftButtonUp")
-        b.fill=roundRect(b,"BACKGROUND",0); b.edge=ringRect(b,"BORDER",0,"ring4_1"); b.bar=texture(b,"BORDER",1)
+        b.fill=Kit.roundRect(b,"BACKGROUND",0); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1"); b.bar=texture(b,"BORDER",1)
         b.heading,b.note=label(b),label(b)
-        b:SetScript("OnClick",safe(function()
-            if r.spec.enabled then
-                written(callbacks.Action(r.spec.id),nil,note(r.spec))
-            end
-        end))
-        hover(b,function(self) if self.paintEdge then self.paintEdge() end end)
+        b:SetScript("OnClick",safe(function() if r.spec.enabled then written(callbacks.Action(r.spec.id,r.spec.chapter),nil,note(r.spec)) end end))
+        hover(b,function(self) if self.paint then self.paint() end end)
         return b
+    end
+    -- Cartões de tema (.tgrid): um botão por tema, desenhado com as cores do próprio tema.
+    controls.swatches=function(r)
+        local f=CreateFrame("Frame",nil,r); f.items={}
+        return f
     end
     local function widgetKind(spec)
         if spec.kind=="action" and spec.style=="card" then return "card" end
+        if spec.kind=="select" and spec.swatches then return "swatches" end
         if spec.kind=="select" and spec.segmented then return "segments" end
         return spec.kind
     end
@@ -460,672 +333,806 @@ function View.New(callbacks)
         if not w then w=controls[kind](r); r.widgets[kind]=w end
         w:Show(); return w
     end
-    local function probe()
-        local p=ui.probe or label(rightContent); ui.probe=p
-        p:ClearAllPoints(); p:SetPoint("TOPLEFT",rightContent,"TOPLEFT",0,0); p:Show()
-        return p
-    end
-    local function measure(value,role)
-        local p=probe(); local width=line(p,value,role); p:SetText(""); p:Hide(); return width
-    end
-    -- Largura natural da seleção segmentada.
     local function segmentWidth(spec)
-        local k,size=st.layout.scale,st.t.bookSegment
-        local total=4*k
-        for _,choice in ipairs(spec.definition.values or {}) do total=total+measure(choice.text,"bookSegment")+22/15*size end
+        local size=st.t.winSegment
+        local total=2*.1/.4*size
+        for index,choice in ipairs(spec.definition.values or {}) do
+            total=total+measure(choice.text,"winSegment")+2*.6/.4*size+(index>1 and .06/.4*size or 0)
+        end
         return total
     end
     local function arrangeSegments(r,f)
-        local spec,k=r.spec,st.layout.scale
-        local theme=st.theme
+        local spec,theme,L=r.spec,st.theme,st.layout
         local values=spec.definition.values or {}
-        local size=st.t.bookSegment
-        local height=math.ceil(size*NORMAL+8/15*size+4*k)
-        local x=2*k
+        local size=st.t.winSegment
+        local pad,gap,padX,padY=.1/.4*size,.06/.4*size,.6/.4*size,.22/.4*size
+        local itemHeight=math.ceil(size*NORMAL+2*padY)
+        local height=itemHeight+2*pad
+        local x=pad
         for i,choice in ipairs(values) do
             local item=f.items[i]
             if not item then
                 item=CreateFrame("Button",nil,f); item:RegisterForClicks("LeftButtonUp"); f.items[i]=item
-                item.shadow=roundRect(item,"BACKGROUND",-1); item.fill=roundRect(item,"BACKGROUND",0)
+                item.glow=texture(item,"BACKGROUND",-2,"soft"); item.fill=Kit.roundRect(item,"BACKGROUND",0)
+                item.edge=Kit.ringRect(item,"BORDER",0,"ring9_1")
                 item.label=label(item); item.label:SetWordWrap(false)
                 local index=i
                 item:SetScript("OnClick",safe(function()
                     local current=r.spec.definition.values[index]
-                    if r.spec.enabled and current then written(callbacks.Write(r.spec.id,current.value)) end
+                    if r.spec.enabled and current and current.value~=r.spec.value then write(r.spec,current.value) end
                 end))
-                hover(item,function(self) if self.paintLabel then self.paintLabel() end end)
+                hover(item,function(self) if self.paint then self.paint() end end)
             end
             item:Show()
             local chosen=choice.value==spec.value
-            local w=line(item.label,choice.text,"bookSegment",chosen and ON_SEAL or SOFT)
-            local itemWidth=w-1+22/15*size
-            anchor(item,f,x,2*k,itemWidth,height-4*k)
-            anchor(item.label,item,11/15*size,4/15*size)
-            item.fill.Place(0,0,itemWidth,height-4*k,3*k); item.fill.SetShown(chosen)
-            item.fill.Color(cssMix(theme.bookSeal,.82,"ffffff"),1,theme.bookSeal,1)
-            item.shadow.Place(0,k,itemWidth,height-4*k,3*k); item.shadow.SetShown(chosen); item.shadow.Color("000000",.3)
-            item.paintLabel=function() ink(item.label,chosen and ON_SEAL or (item.hovered and spec.enabled) and INK or SOFT) end
-            item.paintLabel()
-            item:SetEnabled(spec.enabled); item.radius=3
-            x=x+itemWidth
+            local w=ts.line(item.label,choice.text,"winSegment",chosen and "ffffff" or theme.inkSoft)
+            local itemWidth=w-1+2*padX
+            local radius=math.min(.36/.4*size,itemHeight/2)
+            anchor(item,f,x,pad,itemWidth,itemHeight)
+            anchor(item.label,item,padX,padY)
+            item.fill.Place(0,0,itemWidth,itemHeight,radius); item.fill.SetShown(chosen)
+            item.fill.Stops({{0,mix(theme.seal,.72,"ffffff"),1},{.55,theme.seal,1},{1,mix(theme.seal,.7,"000000"),1}})
+            item.edge.Place(0,0,itemWidth,itemHeight,radius,L.px); item.edge.SetShown(chosen); item.edge.Color(theme.metalHi,.55)
+            local g=.45*L.u
+            anchor(item.glow,item,-g,-g,itemWidth+2*g,itemHeight+2*g); item.glow:SetShown(chosen); tint(item.glow,theme.seal,.55)
+            item.paint=function() ink(item.label,chosen and "ffffff" or (item.hovered and spec.enabled) and theme.ink or theme.inkSoft) end
+            item.paint()
+            item:SetEnabled(spec.enabled); item.radius=radius
+            x=x+itemWidth+(i<#values and gap or 0)
         end
         for i=#values+1,#f.items do f.items[i]:Hide() end
-        f:SetSize(x+2*k,height)
-        f.fill.Place(0,0,x+2*k,height,4*k); f.fill.Color(LINE,.08)
-        f.edge.Place(0,0,x+2*k,height,4*k,k); f.edge.Color(LINE_DARK,.3)
-        f:SetAlpha(spec.soon and .5 or 1); f.radius=4
-        return x+2*k,height
+        local width=x+pad
+        local radius=math.min(.46/.4*size,height/2)
+        f:SetSize(width,height)
+        f.fill.Place(0,0,width,height,radius); f.fill.Color("000000",.42)
+        f.edge.Place(0,0,width,height,radius,L.px); f.edge.Color(theme.metal,.26)
+        f:SetAlpha(spec.soon and .5 or 1); f.radius=radius
+        return width,height
     end
     local function sliderText(spec)
         local value=spec.value or 0
-        local textValue=tostring(value):gsub("%.",",")
         if spec.suffix=="%" then return tostring(math.floor(value+.5)).."%" end
-        return textValue..(spec.suffix or "")
+        return tostring(value):gsub("%.",",")..(spec.suffix or "")
+    end
+    -- Cartões de tema: grade auto-fill de no mínimo 4,6u por coluna, espaço .6u; cada cartão com amostra do couro, faixa
+    -- do destaque, gema do selo, nome e frase.
+    local function arrangeSwatches(r,f,width)
+        local spec,L,theme=r.spec,st.layout,st.theme
+        local u,px=L.u,L.px
+        local values=spec.definition.values or {}
+        local gap=.6*u
+        local columns=math.max(1,math.min(#values,math.floor((width+gap)/(4.6*u+gap))))
+        local cardWidth=(width-(columns-1)*gap)/columns
+        local auto=false
+        for _,option in ipairs(st.snapshot.options) do if option.field=="themeAuto" and option.value==true then auto=true end end
+        local pad=.35*u
+        local swatch=2.9*u
+        local rowsHeight={}
+        for i,choice in ipairs(values) do
+            local item=f.items[i]
+            if not item then
+                item=CreateFrame("Button",nil,f); item:RegisterForClicks("LeftButtonUp"); f.items[i]=item
+                item.halo=texture(item,"BACKGROUND",-6,"soft")
+                item.fill=Kit.roundRect(item,"BACKGROUND",-5); item.edge=Kit.ringRect(item,"BORDER",-5,"ring9_1")
+                item.rings={Kit.roundRect(item,"BORDER",-4),Kit.roundRect(item,"BORDER",-3),Kit.roundRect(item,"BORDER",-2)}
+                item.leather=Kit.roundRect(item,"BORDER",-1)
+                item.glowTop=texture(item,"ARTWORK",-4,"glowTop")
+                item.bar=Kit.roundRect(item,"ARTWORK",-3); item.barEdge=Kit.ringRect(item,"ARTWORK",-2,"ring9_1"); item.cuts={}
+                item.gemShadow=texture(item,"ARTWORK",0,"thumbShadow"); item.gem=texture(item,"ARTWORK",1,"thumbFill"); item.gemEdge=texture(item,"ARTWORK",2,"thumbEdge")
+                item.name,item.note=label(item),label(item)
+                local index=i
+                item:SetScript("OnClick",safe(function()
+                    local current=r.spec.definition.values[index]
+                    if r.spec.enabled and current then write(r.spec,current.value) end
+                end))
+                hover(item,function(self) if self.paint then self.paint() end end)
+            end
+            item:Show()
+            local T=addon.DialogueThemes.Exists(choice.value) and addon.DialogueThemes.Resolve(nil,nil,choice.value) or theme
+            local column=(i-1)%columns; local line=math.floor((i-1)/columns)
+            local nameHeight=ts.text(item.name,choice.text,"winCardTitle",cardWidth-2*pad); ink(item.name,T.ink)
+            local noteText=addon.DialogueThemes.NOTES[choice.value] or ""
+            if choice.value=="nerdistorias" then noteText=noteText.." · padrão do mockup" end
+            local noteHeight=ts.text(item.note,noteText,"winCardNote",cardWidth-2*pad,1.3); ink(item.note,T.inkSoft)
+            local height=pad+swatch+.25*u+nameHeight+.12*u+noteHeight+pad
+            rowsHeight[line]=math.max(rowsHeight[line] or 0,height)
+            item.layout={column=column,line=line,T=T,nameHeight=nameHeight}
+        end
+        local y,tops=0,{}
+        for line=0,math.floor((#values-1)/columns) do tops[line]=y; y=y+(rowsHeight[line] or 0)+gap end
+        local total=y-gap
+        for i,choice in ipairs(values) do
+            local item=f.items[i]; local T,lay=item.layout.T,item.layout
+            local height=rowsHeight[lay.line]
+            anchor(item,f,lay.column*(cardWidth+gap),tops[lay.line],cardWidth,height)
+            local radius=.5*u
+            item.fill.Place(0,0,cardWidth,height,radius); item.edge.Place(0,0,cardWidth,height,radius,px)
+            -- Amostra (.tcard-sw): couro 165°, brilho do alto e três aros (seam .06u, metal .16u, preto .2u).
+            local sx,sy,sw,sh,sr=pad,pad,cardWidth-2*pad,swatch,.38*u
+            item.rings[1].Place(sx-.2*u,sy-.2*u,sw+.4*u,sh+.4*u,sr+.2*u); item.rings[1].Color("000000",.7)
+            item.rings[2].Place(sx-.16*u,sy-.16*u,sw+.32*u,sh+.32*u,sr+.16*u); item.rings[2].Stops({{0,T.metalHi,1},{.3,T.metal,1},{1,T.metalLo,1}})
+            item.rings[3].Place(sx-.06*u,sy-.06*u,sw+.12*u,sh+.12*u,sr+.06*u); item.rings[3].Color(T.seam,1)
+            item.leather.Place(sx,sy,sw,sh,sr); item.leather.Color(T.cover1,1,T.cover2,1)
+            anchor(item.glowTop,item,sx,sy,sw,sh); tint(item.glowTop,T.glow,.14)
+            -- Faixa do destaque (::before): 12% a 88%, a 30% do alto, .9u de altura, cortes escuros a cada .86u.
+            local bx,by,bw,bh=sx+sw*.12,sy+sh*.3,sw*.76,.9*u
+            item.bar.Place(bx,by,bw,bh,.16*u); item.bar.Color(mix(T.accent,.55,"111111"),1)
+            item.barEdge.Place(bx-.1*u,by-.1*u,bw+.2*u,bh+.2*u,.26*u,math.max(px,.04*u)); item.barEdge.Color(T.metal,.45)
+            local count=0
+            local cx=.75*u
+            while cx<bw-.05*u do
+                count=count+1
+                local cut=item.cuts[count]
+                if not cut then cut=texture(item,"ARTWORK",-2); item.cuts[count]=cut end
+                cut:Show(); anchor(cut,item,bx+cx,by,math.min(.11*u,bw-cx),bh); tint(cut,"000000",.55)
+                cx=cx+.86*u
+            end
+            for index=count+1,#item.cuts do item.cuts[index]:Hide() end
+            -- Gema (::after): losango de .62u no meio da borda de baixo.
+            local gem=.62*u; local art=addon.BookArt.thumbFill; local box=gem*art.css/26*1.25
+            for _,t in ipairs({item.gemShadow,item.gem,item.gemEdge}) do anchor(t,item,sx+sw/2-box/2,sy+sh-.0*u-box/2+.0*u,box,box) end
+            tint(item.gem,T.seal); tint(item.gemEdge,T.metal,.9)
+            anchor(item.name,item,pad,pad+sh+.25*u); anchor(item.note,item,pad,pad+sh+.25*u+lay.nameHeight+.12*u)
+            local chosen=choice.value==spec.value and not auto
+            local applied=auto and choice.value==theme.key
+            local g=.7*u
+            anchor(item.halo,item,-g,-g,cardWidth+2*g,height+2*g)
+            item.paint=function()
+                local on=chosen or applied
+                item.halo:SetShown(on); tint(item.halo,theme.glow,chosen and .4 or .2)
+                if on then item.fill.Color(mix(T.seal,.22,"000000"),.55)
+                else item.fill.Color(item.hovered and spec.enabled and "ffffff" or "000000",item.hovered and spec.enabled and .05 or .25) end
+                item.edge.Place(0,0,cardWidth,height,radius,on and math.max(px,.06*u) or px)
+                item.edge.Color(on and T.metalHi or "ffffff",on and (chosen and 1 or .6) or .06)
+            end
+            item.paint(); item.radius=radius; item.chosen=chosen; item:SetEnabled(spec.enabled)
+        end
+        for i=#values+1,#f.items do f.items[i]:Hide() end
+        f:SetSize(width,total)
+        return width,total
     end
     -- Desenha o controle e devolve a largura e a altura que ele ocupa na linha.
     local function arrangeControl(r,b,width)
-        local spec,k=r.spec,st.layout.scale
-        local theme=st.theme
+        local spec,L,theme,t=r.spec,st.layout,st.theme,st.t
+        local u,px=L.u,L.px
         local enabled=spec.enabled or spec.kind=="text" and spec.readOnly and not spec.soon
         local kind=widgetKind(spec)
         if kind=="segments" then return arrangeSegments(r,b) end
+        if kind=="swatches" then return arrangeSwatches(r,b,width) end
         if spec.kind=="text" or spec.kind=="slider" then
             if enabled then b:Enable() else b:Disable() end
         else b:SetEnabled(enabled) end
         b:SetAlpha(spec.soon and .5 or 1)
         if kind=="card" then
-            local padX,padY=14*k,12*k
-            anchor(b.heading,b,padX,padY); local hh=text(b.heading,spec.title,"bookPresetTitle",width-2*padX); ink(b.heading,INK)
-            anchor(b.note,b,padX,padY+hh+3*k); local nh=text(b.note,spec.description or "","bookPresetNote",width-2*padX,1.35); ink(b.note,SOFT)
-            local height=padY*2+hh+(spec.description and nh+3*k or 0)
+            local pad=.35*u
+            anchor(b.heading,b,pad,pad); local hh=ts.text(b.heading,spec.title,"winCardTitle",width-2*pad); ink(b.heading,theme.ink)
+            anchor(b.note,b,pad,pad+hh+.12*u); local nh=ts.text(b.note,spec.description or "","winCardNote",width-2*pad,1.35); ink(b.note,theme.inkSoft)
+            local height=pad*2+hh+(spec.description and nh+.12*u or 0)
             b:SetSize(width,height)
-            b.fill.Place(0,0,width,height,4*k); b.fill.Color(LINE,.06)
-            b.edge.Place(0,0,width,height,4*k,k)
-            anchor(b.bar,b,0,0,3*k,height)
-            b.paintEdge=function()
+            b.fill.Place(0,0,width,height,.5*u); b.edge.Place(0,0,width,height,.5*u,px)
+            anchor(b.bar,b,0,0,math.max(px,.08*u),height)
+            b.paint=function()
                 local on=b.hovered and spec.enabled
-                b.edge.Color(on and theme.bookSeal or LINE,on and 1 or .22); b.bar:SetShown(on); tint(b.bar,theme.bookSeal)
+                b.fill.Color(on and "ffffff" or "000000",on and .05 or .25)
+                b.edge.Color(on and theme.metalHi or "ffffff",on and .5 or .06); b.bar:SetShown(on); tint(b.bar,theme.seal)
             end
-            b.paintEdge(); b.radius=4
+            b.paint(); b.radius=.5*u
             return width,height
         elseif spec.kind=="switch" then
-            b:SetSize(54*k,26*k)
-            local fill,edge=b.fill,b.edge
-            anchor(fill,b,0,0,54*k,26*k); anchor(edge,b,0,0,54*k,26*k)
-            if spec.value then tint(fill,theme.bookSeal,.3) else tint(fill,LINE,.16) end
-            tint(edge,LINE_DARK,.45)
-            local x=(spec.value and 28 or 0)*k
-            local pad=ART.knobBase.pad*k; local box=ART.knobBase.css*k
-            anchor(b.knob,b,3*k+x-pad,3*k-pad,box,box); anchor(b.knobLight,b,3*k+x-pad,3*k-pad,box,box); anchor(b.knobShadow,b,3*k+x-pad,3*k-pad,box,box)
-            -- Desligado: #f3e9d2 → #b7a27c; ligado: mix(selo 55%, branco) → selo.
-            tint(b.knob,spec.value and theme.bookSeal or SHARED.knobDark)
-            tint(b.knobLight,spec.value and cssMix(theme.bookSeal,.55,"ffffff") or SHARED.knobLight)
-            b.wax=b.knob; b.radius=13
-            return 54*k,26*k
+            local w,h=2.3*u,1.2*u
+            b:SetSize(w,h)
+            b.track.Place(0,0,w,h,h/2)
+            if spec.value then b.track.Stops({{0,mix(theme.seal,.75,"ffffff"),1},{1,theme.seal,1}}) else b.track.Color("000000",.5) end
+            b.edge.Place(0,0,w,h,h/2,px); b.edge.Color(spec.value and theme.metalHi or theme.metal,spec.value and .5 or .3)
+            local g=.5*u
+            anchor(b.wax,b,-g,-g,w+2*g,h+2*g); tint(b.wax,theme.seal,spec.value and .55 or 0)
+            local knob=.92*u; local art=addon.BookArt.knobBase
+            local pad=art.pad*knob/art.css; local box=knob*(art.css+2*art.pad)/art.css
+            local x=.14*u+(spec.value and 1.1*u or 0)
+            for _,t in ipairs({b.knob,b.knobLight,b.knobShadow}) do anchor(t,b,x-pad,.14*u-pad,box,box) end
+            tint(b.knob,theme.metalLo); tint(b.knobLight,theme.metalHi)
+            b.radius=h/2
+            return w,h
         elseif spec.kind=="slider" then
             local d=spec.definition
-            local outputWidth=math.max(3.6*st.t.bookValue,measure(sliderText(spec),"bookValue"))
-            local trackWidth=170*k
-            b:SetSize(trackWidth,14*k)
+            local outputWidth=math.max(2.4/.42*t.winValue,measure(sliderText(spec),"winValue"))
+            -- Largura fluida: clamp(5u, 30% da página, 10u), sem passar da linha.
+            local trackWidth=math.max(5*u,math.min(.3*st.pageWidth,10*u))
+            trackWidth=math.max(3*u,math.min(trackWidth,width-.5*u-outputWidth))
+            local height=.9*u
+            b:SetSize(trackWidth,height)
             b:SetMinMaxValues(d.min,d.max); b:SetValueStep(d.step or 1); b:SetObeyStepOnDrag(true)
-            b.knob:SetSize(14*k,14*k)
+            b.knob:SetSize(.62*u,.62*u)
             b:SetValue(spec.value)
             local p=(d.max>d.min) and (spec.value-d.min)/(d.max-d.min) or 0
-            b.track.Place(0,6*k,trackWidth,2*k,2*k); b.track.Color(LINE,.3)
-            b.fill.Place(0,6*k,math.max(2*k,trackWidth*p),2*k,2*k); b.fill.Color(theme.bookSeal,1)
-            -- O polegar do navegador anda de 7 a 163 (metade dos 14 de cada lado).
-            local cx=7*k+(trackWidth-14*k)*p; local box=ART.thumbFill.css*k
-            for _,t in ipairs({b.thumbShadow,b.thumbFill,b.thumbEdge}) do anchor(t,b,cx-box/2,7*k-box/2,box,box) end
-            tint(b.thumbFill,theme.secondary); tint(b.thumbEdge,LINE_DARK,.6)
-            local _,oh=line(b.output,sliderText(spec),"bookValue",INK)
+            local track=.2*u
+            b.track.Place(0,(height-track)/2,trackWidth,track,track/2); b.track.Color("000000",.55)
+            b.trackEdge.Place(0,(height-track)/2,trackWidth,track,track/2,px); b.trackEdge.Color(theme.metal,.22)
+            local thumb=.62*u
+            local cx=thumb/2+(trackWidth-thumb)*p
+            b.fill.Place(0,(height-track)/2,math.max(track,cx),track,track/2); b.fill.Color(theme.accent,1)
+            local art=addon.BookArt.thumbFill; local box=thumb*art.css/26*1.25
+            for _,tex in ipairs({b.thumbShadow,b.thumbFill,b.thumbEdge}) do anchor(tex,b,cx-box/2,height/2-box/2,box,box) end
+            tint(b.thumbFill,theme.metal); tint(b.thumbEdge,"000000",.65)
+            local _,oh=ts.line(b.output,sliderText(spec),"winValue",theme.ink)
             b.output:SetJustifyH("RIGHT"); b.output:SetWidth(outputWidth)
-            anchor(b.output,b,trackWidth+12*k,7*k-oh/2)
-            b.radius=2
-            return trackWidth+12*k+outputWidth,math.max(14*k,oh)
+            anchor(b.output,b,trackWidth+.5*u,height/2-oh/2)
+            b.radius=track/2
+            return trackWidth+.5*u+outputWidth,math.max(height,oh)
         elseif spec.kind=="select" then
+            local size=t.winValue
             local caption=""
             for _,choice in ipairs(spec.definition.values or {}) do if choice.value==spec.value then caption=choice.text end end
-            local _,lh=line(b.label,caption,"body",INK)
-            local height=math.ceil(lh+8*k)
-            b:SetSize(width,height); anchor(b.label,b,2*k,4*k)
-            b.fill.Place(0,0,width,height,0); b.fill.Color(LINE,0); b.paintFill=function() b.fill.Color(LINE,b.hovered and .08 or 0) end
-            b.edge.SetShown(false); b.shadow.SetShown(false)
-            b.arrow:ClearAllPoints(); b.arrow:SetPoint("RIGHT",b,"RIGHT",0,0); b.arrow:SetSize(20*k,20*k); tint(b.arrow,SOFT)
-            if not b.underline then b.underline=texture(b,"ARTWORK") end
-            anchor(b.underline,b,0,height-k,width,k); tint(b.underline,LINE_DARK,.5); b.radius=0
-            return width,height
+            local cw,ch=ts.line(b.label,caption,"winValue",theme.ink)
+            local padL,padR,padY=.6/.42*size,1.2/.42*size,.28/.42*size
+            local w=math.min(width,math.max(5.6/.42*size,cw+padL+padR)); local h=math.ceil(ch+2*padY)
+            local radius=math.min(.4/.42*size,h/2)
+            b:SetSize(w,h); anchor(b.label,b,padL,padY)
+            b.fill.Place(0,0,w,h,radius); b.edge.Place(0,0,w,h,radius,px); b.edge.Color(theme.metal,.3)
+            b.shine:Hide(); b.glow:Hide(); b.icon:Hide()
+            b.paint=function() b.fill.Color(b.hovered and enabled and "141018" or "000000",.42) end
+            b.paint()
+            -- Seta (::after): dois traços de metal a 45°.
+            local arrow=.3/.42*size
+            for index,tex in ipairs(b.chevron) do
+                anchor(tex,b,w-.62/.42*size-arrow/2+(index==1 and -arrow*.32 or arrow*.32),h/2-arrow*.15,arrow*.72,math.max(px,.07/.42*size))
+                tex:SetRotation(index==1 and -math.pi/4 or math.pi/4); tint(tex,theme.metal)
+            end
+            b.radius=radius
+            return w,h
         elseif spec.kind=="text" then
             local multiline=spec.multiline==true
-            font(b,multiline and "bookCode" or "body",INK)
+            ts.font(b,multiline and "winCode" or "body",multiline and theme.inkSoft or theme.ink)
             b:SetMaxLetters(multiline and 4096 or spec.definition.maxLength or 512)
             b:SetMultiLine(multiline)
             if not b:HasFocus() then b:SetText(tostring(spec.value or spec.placeholder or "")); b:SetCursorPosition(0) end
             if (spec.soon or multiline) and (spec.value==nil or spec.value=="") and not b:HasFocus() then b:SetText(spec.placeholder or "") end
-            local height
+            local height,radius,size
             if multiline then
-                -- .c-code: três linhas de 12/1,45, padding 10 12, raio 4, fundo branco a 45%.
-                height=math.ceil(3*st.t.bookCode*1.45+20*k+2*k)
-                b:SetSize(width,height); b:SetTextInsets(12*k,12*k,10*k,10*k)
-                b.box.SetShown(true); b.edge.SetShown(true); b.line:Hide()
-                b.box.Place(0,0,width,height,4*k); b.box.Color("ffffff",.45)
-                b.edge.Place(0,0,width,height,4*k,k); b.edge.Color(LINE_DARK,.35)
-                b.radius=4
+                -- .cw-code: três linhas de 1,45, padding .4u .55u, raio .4u, fundo preto a .45.
+                size=t.winCode
+                height=math.ceil(math.max(3*size*1.45+.8*u,2.6*u))
+                b:SetSize(width,height); b:SetTextInsets(.55*u,.55*u,.4*u,.4*u)
+                radius=.4*u
             else
-                height=math.ceil(st.t.body*NORMAL+8*k+k)
-                b:SetSize(width,height); b:SetTextInsets(2*k,2*k,4*k,4*k)
-                b.box.SetShown(false); b.edge.SetShown(false); b.line:Show()
-                b.paintLine=function() anchor(b.line,b,0,height-k,width,k); if b.focused then tint(b.line,theme.bookSeal) else tint(b.line,LINE_DARK,.5) end end
-                b.paintLine(); b.radius=0
+                size=t.body
+                local padX,padY=.6/.44*size,.36/.44*size
+                height=math.ceil(size*NORMAL+2*padY)
+                b:SetSize(width,height); b:SetTextInsets(padX,padX,padY,padY)
+                radius=math.min(.45/.44*size,height/2)
             end
+            b.box.Place(0,0,width,height,radius); b.box.Color("000000",multiline and .45 or .42)
+            b.edge.Place(0,0,width,height,radius,px)
+            b.paint=function() b.edge.Color(b.focused and theme.metalHi or theme.metal,b.focused and 1 or (multiline and .26 or .3)) end
+            b.paint(); b.radius=radius
             return width,height
         elseif spec.kind=="action" then
-            local w,h=formatButton(b,spec.button or spec.title,spec.primary)
-            return w,h
+            return formatButton(b,spec.button or spec.title,spec.primary)
         end
         return 0,0
     end
-    -- Couro, cantoneiras, aros, ornamento e páginas pelo tema (refeitos a cada render).
-    local function dress()
-        local theme,L=st.theme,st.layout
-        local k,w,h=L.scale,L.width,L.height
-        cover:SetSize(w,h)
-        local shadow=ART.coverShadow
-        anchor(ui.coverShadow,cover,-shadow.padX*k,-shadow.padTop*k,w+2*shadow.padX*k,h+shadow.padTop*k+shadow.padBottom*k)
-        -- Couro em cruz (sem os quatro cantos de 12, que ficam com a cantoneira).
-        local r=12*k
-        local pieces={{r,0,w-2*r,r},{0,r,w,h-2*r},{r,h-r,w-2*r,r}}
-        -- linear-gradient(160deg): direção (sen 160°, −cos 160°) com y para baixo; comprimento da linha
-        -- do degradê = |w·sen| + |h·cos|. A rampa vai de 1 (cover1) a 0 (cover2 por baixo).
-        local angle=math.rad(160)
-        local dx,dy=math.sin(angle),-math.cos(angle)
-        local length=math.abs(w*dx)+math.abs(h*dy)
-        local function ramp(x,y)
-            local t=((x-w/2)*dx+(y-h/2)*dy)/length+.5
-            return (math.max(0,math.min(1,t))*255+.5)/256,.5
-        end
-        -- Veios: repeating-linear-gradient(115deg), período de 6 px.
-        local sa=math.rad(115); local sx,sy=math.sin(sa),-math.cos(sa)
-        local function stripe(x,y) return (x*sx+y*sy)/(6*k),(-x*sy+y*sx)/(6*k) end
-        for i,p in ipairs(pieces) do
-            anchor(ui.leather[i],cover,p[1],p[2],p[3],p[4]); tint(ui.leather[i],theme.cover2)
-            anchor(ui.ramp[i],cover,p[1],p[2],p[3],p[4]); tint(ui.ramp[i],theme.cover1); angled(ui.ramp[i],p[1],p[2],p[3],p[4],ramp)
-            anchor(ui.stripes[i],cover,p[1],p[2],p[3],p[4]); angled(ui.stripes[i],p[1],p[2],p[3],p[4],stripe)
-            anchor(ui.coverGlow[i],cover,p[1],p[2],p[3],p[4])
-            ui.coverGlow[i]:SetTexCoord(p[1]/w,(p[1]+p[3])/w,p[2]/h,(p[2]+p[4])/h)
-        end
-        -- Cantoneiras de 38: a2 e o fio mix(a2 40%, preto) já estão na textura (branco e cinza 0,4).
-        local size=38*k
-        local flips={{0,1,0,1},{1,0,0,1},{0,1,1,0},{1,0,1,0}}
-        local spots={{0,0},{w-size,0},{0,h-size},{w-size,h-size}}
-        for i,t in ipairs(ui.corners) do
-            anchor(t,cover,spots[i][1],spots[i][2],size,size); t:SetTexCoord(unpack(flips[i])); tint(t,theme.secondary)
-        end
-        -- Sombras internas: 2 px na cor do aro, 7 px de preto e 8 px de a2 a 25% (Horda: faixa vermelha
-        -- deslocada 6 para cima no lugar dos 8 px).
-        local band=theme.coverBand
-        ui.rimWide.SetShown(not band)
-        if not band then ui.rimWide.Place(0,0,w,h,r,8*k); ui.rimWide.Color(theme.secondary,.25) end
-        ui.rimDark.Place(0,0,w,h,r,7*k); ui.rimDark.Color("000000",theme.coverInset)
-        ui.rim.Place(0,0,w,h,r,2*k); ui.rim.Color(theme.coverRim,theme.coverRimAlpha)
-        for _,t in pairs({ui.band.top,ui.band.bottom,ui.band.left,ui.band.right}) do t:SetShown(band~=nil) end
-        for _,t in ipairs(ui.band.corners) do t:SetShown(band~=nil) end
-        if band then
-            anchor(ui.band.top,cover,r,0,w-2*r,k); anchor(ui.band.bottom,cover,r,h-13*k,w-2*r,13*k)
-            anchor(ui.band.left,cover,0,r,7*k,h-r-13*k); anchor(ui.band.right,cover,w-7*k,r,7*k,h-r-13*k)
-            local cs={{0,0},{w-r,0},{0,h-13*k},{w-r,h-13*k}}
-            for i,t in ipairs(ui.band.corners) do
-                anchor(t,cover,cs[i][1],cs[i][2],r,i<=2 and r or 13*k)
-                if i<=2 then t:SetTexCoord(unpack(QUAD[i])) else t:SetTexCoord(QUAD[i][1],QUAD[i][2],.5,1) end
-            end
-            for _,t in pairs({ui.band.top,ui.band.bottom,ui.band.left,ui.band.right}) do tint(t,band) end
-            for _,t in ipairs(ui.band.corners) do tint(t,band) end
-        end
-        -- Ornamento de topo de cada tema (::before).
-        local ornament=theme.ornament
-        ui.allianceRing.SetShown(ornament=="frame"); ui.allianceDark.SetShown(ornament=="frame"); ui.allianceGlow.SetShown(ornament=="frame")
-        if ornament=="frame" then
-            -- inset 5, borda de 1 em a2 a 70%, raio 9; sombras internas de 3 (preto 25%) e 4 (a2 a 40%).
-            ui.allianceRing.Place(5*k,5*k,w-10*k,h-10*k,9*k,k); ui.allianceRing.Color(theme.secondary,.7)
-            ui.allianceDark.Place(6*k,6*k,w-12*k,h-12*k,8*k,3*k); ui.allianceDark.Color("000000",.25)
-            ui.allianceGlow.Place(6*k,6*k,w-12*k,h-12*k,8*k,4*k); ui.allianceGlow.Color(theme.secondary,.4)
-        end
-        ui.vine:SetShown(ornament=="vine"); ui.spikes:SetShown(ornament=="spikes")
-        if ornament=="vine" then
-            local a=ART.vine; local span=w-120*k
-            anchor(ui.vine,cover,60*k,(-4-a.padTop)*k,span,(16+a.padTop+a.padBottom)*k)
-            ui.vine:SetTexCoord(0,span/(a.tile*k),0,a.v)
-        elseif ornament=="spikes" then
-            local a=ART.spikes; local span=w-100*k
-            anchor(ui.spikes,cover,50*k,(-13-a.padTop)*k,span,(14+a.padTop+a.padBottom)*k)
-            ui.spikes:SetTexCoord(0,span/(a.tile*k),0,a.v)
-        end
-        -- Rebites (Caçador e Neutro): círculo de 4 a cada 120, no alto e embaixo, dentro de inset 4.
-        local count=0
-        if ornament=="rivets" then
-            local inner=w-8*k
-            for row=1,2 do
-                local x=60*k
-                while x-4*k<inner do
-                    for layerIndex=1,2 do
-                        count=count+1
-                        local t=ui.rivets[count]
-                        if not t then t=texture(ornaments,"ARTWORK",layerIndex,layerIndex==1 and "rivetTint" or "rivetLight"); ui.rivets[count]=t end
-                        if layerIndex==2 then t:SetBlendMode("ADD") else t:SetBlendMode("BLEND") end
-                        t:Show(); anchor(t,cover,4*k+x-4*k,(row==1 and 8 or (h/k-8))*k-4*k,8*k,8*k)
-                        if layerIndex==1 then tint(t,theme.secondary) else tint(t,"ffffff") end
-                    end
-                    x=x+120*k
-                end
-            end
-        end
-        for i=count+1,#ui.rivets do ui.rivets[i]:Hide() end
-        -- Livro aberto.
-        anchor(book,cover,L.border,L.border,L.bookWidth,L.bookHeight)
-        anchor(left,book,0,0,L.left,L.bookHeight); anchor(right,book,L.left,0,L.right,L.bookHeight)
-        local paperBottom=cssMix(theme.bookPaper,.84,theme.bookPaperShade)
-        for _,page in ipairs({left,right}) do
-            local pw=page==left and L.left or L.right
-            page.paper.Place(0,0,pw,L.bookHeight,6*k,page==left and {true,false,true,false} or {false,true,false,true})
-            page.paper.Color(theme.bookPaper,1,paperBottom,1)
-            page.glow:SetAllPoints(); page.shade:SetAllPoints(); tint(page.shade,LINE)
-            page.noise:SetAllPoints(); page.noise:SetTexCoord(0,pw/(220*k),0,L.bookHeight/(220*k))
-        end
-        -- Fita: 22×104 em calc(29% − 11px), −24 acima do livro, com a margem de 6 da textura.
-        local a=ART.ribbon
-        anchor(ui.ribbon,cover,L.border+L.ribbon-a.pad*k,L.border+(-24-a.pad)*k,(22+2*a.pad)*k,(104+2*a.pad)*k)
-        tint(ui.ribbon,theme.bookSeal)
+    -- Selo pequeno em caixa alta (.live), aqui para "em breve": contorno e texto apagados.
+    local function badge(fs,fill,edge,parent,x,y)
+        local theme,size=st.theme,st.t.winBadge
+        local bw,bh=ts.line(fs,upper(addon.Text.configSoon),"winBadge",theme.inkSoft)
+        local padX=.26/.28*size
+        local w,h=bw-1+2*padX,bh
+        anchor(fs,parent,x+padX,y)
+        fill.Place(x,y,w,h,h/2,nil,parent); fill.Color(theme.metal,.1)
+        edge.Place(x,y,w,h,h/2,st.layout.px,parent); edge.Color(theme.metal,.45)
+        fill.SetShown(true); edge.SetShown(true)
+        return w,h
     end
-    -- Rodapé do índice: texto corrido em itálico com trechos em seminegrito (.nb-index-foot b), montado
-    -- palavra a palavra porque uma FontString tem uma face só.
-    local function flow(parent,parts,width,lineHeight)
-        local k=st.layout.scale
-        local words={}
-        for _,part in ipairs(parts) do
-            for space,word in part[1]:gmatch("(%s*)(%S+)") do words[#words+1]={word=word,strong=part[2],space=space~=""} end
-        end
-        local x,y,count=0,0,0
-        local spaceWidth=measure("a a","bookFoot")-measure("aa","bookFoot")
-        for index,item in ipairs(words) do
-            count=count+1
-            local l=ui.flow[count]
-            if not l then l=label(parent); ui.flow[count]=l end
-            anchor(l,parent,0,0)
-            local role=item.strong and "bookFootStrong" or "bookFoot"
-            local w=line(l,item.word,role,item.strong and INK or SOFT)
-            local gap=(index>1 and item.space) and spaceWidth or 0
-            if x>0 and x+gap+w-1>width then x,y,gap=0,y+lineHeight,0 end
-            x=x+gap; anchor(l,parent,x,y); x=x+w-1
-        end
-        for i=count+1,#ui.flow do ui.flow[i]:Hide() end
-        return y+lineHeight
-    end
-    -- Índice (página esquerda): marca, filete, partes, capítulos com numeral, pontilhado e página.
-    local function renderIndex()
-        local t,k,L=st.t,st.layout.scale,st.layout
-        local snapshot,theme=st.snapshot,st.theme
-        local pw,ph=L.left,L.bookHeight
-        local padL,padR,padT,padB=26*k,22*k,26*k,18*k
-        local inner=pw-padL-padR
-        -- Marca: brasão de 52 com sombra (2 abaixo, sem desfoque) e o título ao lado.
-        anchor(ui.emblem,leftContent,padL,padT,52*k,52*k)
-        local round=true
-        if addon.ThemeArt then addon.ThemeArt.Apply({ui.emblem,ui.crestShadow},theme); round=theme.roundCrest==true end
-        -- drop-shadow(0 2px 3px rgba(60,35,15,.45)): a silhueta do brasão 2 abaixo (sem desfoque, limitação do jogo).
-        anchor(ui.crestShadow,leftContent,padL,padT+2*k,52*k,52*k); tint(ui.crestShadow,"000000"); ui.crestShadow:SetAlpha(.45)
-        if round~=ui.masked then
-            if round then ui.emblem:AddMaskTexture(ui.emblemMask); ui.crestShadow:AddMaskTexture(ui.shadowMask)
-            elseif ui.masked~=nil then ui.emblem:RemoveMaskTexture(ui.emblemMask); ui.crestShadow:RemoveMaskTexture(ui.shadowMask) end
-            ui.masked=round
-        end
-        local brandLeft=padL+52*k+12*k
-        local bh=t.bookBrand*NORMAL; local nh=t.bookBrandNote*NORMAL
-        local by=padT+(52*k-(bh+nh))/2
-        anchor(ui.brand,leftContent,brandLeft,by)
-        -- A nota desce pela altura medida da marca quando ela passa da linha normal: nunca se sobrepõem.
-        local measured=text(ui.brand,addon.Text.configBrand,"bookBrand",pw-brandLeft-padR); ink(ui.brand,INK)
-        anchor(ui.brandNote,leftContent,brandLeft,by+math.max(bh,measured))
-        text(ui.brandNote,addon.Text.configBrandNote,"bookBrandNote",pw-brandLeft-padR); ink(ui.brandNote,SOFT)
-        -- Filete (svg 400×10 esticado): fios de 1,2 até 185 e de 215 a 400; losango de 193 a 207 e 1 a 9.
-        local ruleTop=padT+52*k+12*k
-        local ruleColor=cssMix(theme.bookSeal,.55,INK)
-        anchor(ui.rules[1],leftContent,padL,ruleTop+4.4*k,inner*185/400,1.2*k)
-        anchor(ui.rules[2],leftContent,padL+inner*215/400,ruleTop+4.4*k,inner*185/400,1.2*k)
-        anchor(ui.rules[3],leftContent,padL+inner*192.4/400,ruleTop+.4*k,inner*15.2/400,9.2*k)
-        for _,rule in ipairs(ui.rules) do tint(rule,ruleColor) end
-        -- Rodapé do índice, de baixo para cima.
-        local footWidth=inner
-        local lineHeight=t.bookFoot*1.4
-        anchor(foot,leftContent,padL,0,footWidth,10)
-        local footHeight=flow(foot,addon.Text.configIndexFoot,footWidth,lineHeight)
-        local footTop=ph-padB-footHeight
-        anchor(foot,leftContent,padL,footTop,footWidth,footHeight)
-        -- Lista de capítulos (rolável), entre o filete (+6) e o rodapé (−12).
-        local listTop=ruleTop+10*k+6*k
-        local listHeight=footTop-12*k-listTop
-        anchor(indexScroll,leftContent,padL,listTop,inner-4*k,listHeight); indexChild:SetWidth(inner-4*k)
-        st.geometry.indexTop,st.geometry.indexHeight,st.geometry.indexThumbX=listTop,listHeight,padL+inner-3*k
-        local listWidth=inner-4*k
-        local y,partIndex=0,0
-        local partColor=cssMix(theme.bookSeal,.7,INK)
-        for index,spec in ipairs(snapshot.chapters) do
-            if spec.part then
-                partIndex=partIndex+1
-                local part=ui.parts[partIndex]
-                if not part then part=label(indexChild); ui.parts[partIndex]=part end
-                y=y+(partIndex>1 and 10*k or 2*k)
-                anchor(part,indexChild,8*k,y)
-                local _,height=line(part,upper(spec.part),"bookPart",partColor)
-                y=y+height+2*k
-            end
-            local b=ui.nav[index]
-            if not b then
-                b=CreateFrame("Button",nil,indexChild); b:RegisterForClicks("LeftButtonUp")
-                b.fill=roundRect(b,"BACKGROUND",0); b.bar=roundRect(b,"BORDER",0)
-                b.number,b.label,b.page=label(b),label(b),label(b)
-                b.dots=texture(b,"ARTWORK",0,"dash","REPEAT","CLAMP","NEAREST")
-                ui.nav[index]=b
-                hover(b,function(self) if self.paintFill then self.paintFill() end end)
-            end
-            b:Show(); anchor(b,indexChild,0,y)
-            local current=spec.id==snapshot.chapter
-            local labelRole=current and "bookIndexCurrent" or "bookIndex"
-            local lineH=t.bookIndex*NORMAL
-            local height=math.ceil(lineH+10*k)
-            b:SetSize(listWidth,height)
-            -- Alinhamento pela linha de base: o texto menor desce a diferença dos ascendentes.
-            local baseline=5*k+t.bookIndex*ASCENT
-            local numWidth=2.2*t.bookNumeral
-            anchor(b.number,b,8*k,baseline-t.bookNumeral*ASCENT)
-            line(b.number,spec.roman,"bookNumeral",partColor)
-            local labelLeft=8*k+numWidth+9*k
-            local pageText=spec.soon and addon.Text.configSoon or tostring(spec.page)
-            local pageRole=spec.soon and "bookSoon" or "bookPage"
-            anchor(b.page,b,0,0)
-            local pageWidth=line(b.page,pageText,pageRole,SOFT)
-            anchor(b.page,b,listWidth-8*k-pageWidth+1,baseline-st.t[pageRole]*ASCENT)
-            anchor(b.label,b,labelLeft,5*k)
-            local labelWidth=line(b.label,spec.title,labelRole,INK)
-            -- Pontilhado: flex 1 (mínimo 12) entre o rótulo e a página, 4 acima da linha de base.
-            local dotsLeft=labelLeft+labelWidth-1+9*k
-            local dotsWidth=math.max(12*k,listWidth-8*k-pageWidth-9*k-dotsLeft)
-            anchor(b.dots,b,dotsLeft,baseline-4*k-k,dotsWidth,k); b.dots:SetTexCoord(0,dotsWidth/(2*k),0,1); tint(b.dots,INK,.35)
-            b.fill.Place(0,0,listWidth,height,4*k)
-            b.bar.SetShown(current)
-            if current then
-                -- inset 3px 0 0 do selo, recortado pelo raio 4: quartos do disco na largura de 3.
-                b.bar.Place(0,0,4*k,height,4*k,{true,false,true,false}); b.bar.Color(theme.bookSeal,1)
-                b.bar.c[1]:SetTexCoord(0,.375,0,.5); b.bar.c[3]:SetTexCoord(0,.375,.5,1)
-                b.bar.c[1]:SetWidth(3*k); b.bar.c[3]:SetWidth(3*k)
-                b.bar.s[2]:SetWidth(3*k)
-            end
-            b.paintFill=function()
-                if current then b.fill.Color(theme.bookSeal,.15) else b.fill.Color(LINE,b.hovered and .08 or 0) end
-            end
-            b.paintFill(); b.current=current; b.radius=4
-            local id=spec.id; b:SetScript("OnClick",safe(function()
-                menu:Hide(); optionScroll:SetVerticalScroll(0); st.focus=nil; callbacks.Select(id)
-            end))
-            y=y+height+k
-        end
-        for index=partIndex+1,#ui.parts do ui.parts[index]:Hide() end
-        for index=#snapshot.chapters+1,#ui.nav do ui.nav[index]:Hide() end
-        indexChild:SetHeight(y); indexScroll:UpdateScrollChildRect()
-    end
-    -- Título de grupo (.nb-group h4): 14 seminegrito em mix(selo 70%, tinta) e filete que se apaga.
-    local function groupHeading(index,caption,y,width)
-        local k=st.layout.scale
-        local g=ui.groups[index]
-        if not g then g={label=label(child),line=texture(child,"ARTWORK")}; ui.groups[index]=g end
-        anchor(g.label,child,0,y)
-        local w,h=line(g.label,caption,"bookGroup",cssMix(st.theme.bookSeal,.7,INK))
-        g.line:Show(); anchor(g.line,child,w-1+10*k,y+h/2,math.max(1,width-w-10*k),k)
-        local r,gg,b=rgb(st.theme.bookSeal)
-        g.line:SetGradient("HORIZONTAL",CreateColor(r,gg,b,.45),CreateColor(r,gg,b,0))
-        return h
-    end
-    -- Linha de opção (.nb-row): título 17/1,3, descrição 14,5/1,4, controle à direita, padding 10 e filete.
-    local function renderRow(r,spec,y,width,last)
-        local k,t=st.layout.scale,st.t
-        r.spec=spec; r:Show(); anchor(r,child,0,y)
-        r.value:Hide(); r.badge:Hide(); r.badgeEdge.SetShown(false)
-        -- Seleção segmentada quando as escolhas cabem; senão, lista suspensa.
+    -- Linha de opção (.cw-row): título .48u seminegrito, descrição .38u, controle à direita (ou embaixo quando não cabe),
+    -- padding .5u e fio de cima rgba(255,255,255,.06).
+    local function renderRow(r,spec,x,y,width,first)
+        local L,t,theme=st.layout,st.t,st.theme
+        local u,px=L.u,L.px
+        r.spec=spec; r:Show(); anchor(r,child,x,y)
+        r.value:Hide(); r.badge:Hide(); r.badgeFill.SetShown(false); r.badgeEdge.SetShown(false)
         spec.segmented=nil
-        if spec.kind=="select" and spec.definition and spec.definition.values and #spec.definition.values<=6 then
-            if segmentWidth(spec)<=width*.62 then spec.segmented=true end
+        if spec.kind=="select" and not spec.swatches and spec.definition and spec.definition.values and #spec.definition.values<=6 then
+            -- Até três escolhas ficam segmentadas mesmo sem caber ao lado do texto (vão para baixo dele).
+            local need=segmentWidth(spec)
+            if need<=width*.62 or #spec.definition.values<=3 and need<=width then spec.segmented=true end
         end
         local b=control(r)
+        local swatch=spec.swatches==true
         local full=spec.fullWidth or spec.kind=="info" and (not spec.description or #display(spec.value)>40)
         local controlWidth,controlHeight=0,0
         if b then
-            local requested=spec.kind=="text" and (spec.multiline and width or 220*k) or spec.kind=="select" and not spec.segmented and 220*k or width
+            local requested=spec.kind=="text" and (spec.multiline and width or math.min(width*.5,12*u))
+                or spec.kind=="select" and not spec.segmented and not swatch and math.min(width*.5,10*u) or width
             controlWidth,controlHeight=arrangeControl(r,b,requested)
         end
-        -- As medidas nativas exigem a região ancorada: tudo parte do canto e é reposicionado depois.
-        anchor(r.title,r,0,0); anchor(r.description,r,0,0); anchor(r.value,r,0,0); anchor(r.badge,r,0,0)
-        local below=full or spec.kind=="text" and spec.multiline
-        local textWidth=below and width or width-controlWidth-22*k
-        if spec.kind=="info" and not below then textWidth=width-22*k-math.min(width*.45,measure(display(spec.value),"bookStatic")) end
-        local titleHeight,titleNatural=text(r.title,spec.title,"body",textWidth,1.3)
-        ink(r.title,INK,spec.soon and .55 or 1)
-        local badgeHeight=0
-        if spec.soon then
-            -- .badge: pílula "em breve" de 12 itálico, padding 0 7, borda de 1 em rgba(80,50,20,.35).
-            local bw,bh=line(r.badge,addon.Text.configSoon,"bookBadge",SOFT,.55)
-            local inline=titleNatural+8*k+bw+14*k<=textWidth and titleHeight<t.body*NORMAL*1.5
-            local bx=inline and titleNatural+8*k+7*k or 7*k
-            local byOffset=inline and (t.body*ASCENT-t.bookBadge*ASCENT-2*k) or titleHeight+2*k
-            r.badgeX,r.badgeY,r.badgeW,r.badgeH=bx-7*k,byOffset,bw-1+14*k,bh+2*k
-            r.badgeInline=inline
-            badgeHeight=inline and 0 or bh+4*k
+        -- Sem espaço para texto e controle lado a lado (container query de 40em do mockup): controle embaixo.
+        local below=full or swatch or spec.kind=="text" and spec.multiline or (b and controlWidth>width*.55)
+        anchor(r.title,r,0,0); anchor(r.description,r,0,0); anchor(r.value,r,0,0)
+        local gap=.9*u
+        local textWidth=below and width or width-controlWidth-gap
+        if spec.kind=="info" and not below then textWidth=width-gap-math.min(width*.45,measure(display(spec.value),"winStatic")) end
+        local padY=.5*u
+        local titleHeight,titleNatural=0,0
+        if not swatch then
+            titleHeight,titleNatural=ts.text(r.title,spec.title,"winRow",textWidth,1.3)
+            ink(r.title,theme.ink,spec.soon and .55 or 1)
+        else r.title:Hide() end
+        local badgeHeight,badgeInline=0,false
+        if spec.soon and not swatch then
+            local bw=measure(upper(addon.Text.configSoon),"winBadge")+2*.26/.28*t.winBadge
+            badgeInline=titleNatural+.3*u+bw<=textWidth and titleHeight<t.winRow*NORMAL*1.5
+            badgeHeight=badgeInline and 0 or t.winBadge*NORMAL+.1*u
         end
         local descriptionHeight=0
-        if spec.description and spec.description~="" then
-            descriptionHeight=text(r.description,spec.description,"bookRowNote",textWidth,1.4)+2*k
-            ink(r.description,SOFT,spec.soon and .55 or 1)
+        if spec.description and spec.description~="" and not swatch then
+            descriptionHeight=ts.text(r.description,spec.description,"winRowNote",textWidth,1.4)+.06*u
+            ink(r.description,theme.inkSoft,spec.soon and .55 or 1)
         else r.description:Hide() end
         local textHeight=titleHeight+badgeHeight+descriptionHeight
         local height
         if spec.kind=="info" then
             local value=display(spec.value)
             if below then
-                local vh=text(r.value,value,"body",width,1.3); ink(r.value,SOFT)
-                height=10*k+textHeight+4*k+vh+10*k
-                anchor(r.value,r,0,10*k+textHeight+4*k)
+                local vh=ts.text(r.value,value,"body",width,1.4); ink(r.value,theme.inkSoft)
+                height=padY+textHeight+.25*u+vh+padY
+                anchor(r.value,r,0,padY+textHeight+.25*u)
             else
-                local vw,vh=line(r.value,value,"bookStatic",INK)
-                height=10*k+math.max(textHeight,vh)+10*k
+                local vw,vh=ts.line(r.value,value,"winStatic",theme.ink)
+                height=padY+math.max(textHeight,vh)+padY
                 anchor(r.value,r,width-vw+1,(height-vh)/2)
             end
             r.value:Show()
+        elseif swatch then
+            height=.35*u+controlHeight+.7*u
+            anchor(b,r,0,.35*u)
+            if spec.description then
+                local dh=ts.text(r.description,spec.description,"winRowNote",width,1.4); ink(r.description,theme.inkSoft)
+                anchor(r.description,r,0,height-.4*u); height=height-.4*u+dh+.3*u
+            end
         elseif below and b then
-            height=10*k+textHeight+(spec.multiline and 10*k or 4*k)+controlHeight+(spec.multiline and 8*k or 0)+10*k
-            anchor(b,r,0,10*k+textHeight+(spec.multiline and 10*k or 4*k))
+            height=padY+textHeight+.25*u+controlHeight+padY
+            anchor(b,r,0,padY+textHeight+.25*u)
         else
-            height=10*k+math.max(textHeight,controlHeight)+10*k
+            height=padY+math.max(textHeight,controlHeight)+padY
             if b then anchor(b,r,width-controlWidth,(height-controlHeight)/2) end
         end
-        local textTop=below and 10*k or (height-textHeight)/2
-        anchor(r.title,r,0,textTop)
-        if spec.description then anchor(r.description,r,0,textTop+titleHeight+badgeHeight+2*k) end
-        if spec.soon then
-            r.badge:Show(); anchor(r.badge,r,r.badgeX+7*k,textTop+r.badgeY+k)
-            r.badgeEdge.SetShown(true)
-            r.badgeEdge.Place(r.badgeX,textTop+r.badgeY,r.badgeW,r.badgeH,r.badgeH/2,k); r.badgeEdge.Color(LINE,.35*.55)
+        if not swatch then
+            local textTop=below and padY or (height-textHeight)/2
+            anchor(r.title,r,0,textTop)
+            if spec.description then anchor(r.description,r,0,textTop+titleHeight+badgeHeight+.06*u) end
+            if spec.soon then
+                r.badge:Show()
+                local bx=badgeInline and titleNatural+.3*u or 0
+                local by=badgeInline and textTop+(t.winRow-t.winBadge)*Kit.ASCENT or textTop+titleHeight+.05*u
+                badge(r.badge,r.badgeFill,r.badgeEdge,r,bx,by)
+            end
         end
-        anchor(r.rule,r,0,height-k,width,k); tint(r.rule,LINE,.16); r.rule:SetShown(not last)
+        anchor(r.rule,r,0,0,width,px); tint(r.rule,"ffffff",.06); r.rule:SetShown(not first)
         r:SetSize(width,height)
-        if b and spec.kind~="info" and (spec.kind~="text" or spec.enabled) then st.focusables[#st.focusables+1]={widget=b,row=r} end
+        if b and spec.kind~="info" and (spec.kind~="text" or spec.enabled) then
+            local widget=b
+            if swatch then for _,item in ipairs(b.items) do if item:IsShown() and item.chosen then widget=item end end; if widget==b then widget=b.items[1] or b end end
+            st.focusables[#st.focusables+1]={widget=widget,row=r}
+        end
         return height
     end
-    -- Página do capítulo: kicker, título, abertura, opções em grupos e cartões.
-    local function renderPage()
-        local t,k,L=st.t,st.layout.scale,st.layout
-        local snapshot,theme=st.snapshot,st.theme
-        local pw=L.right
-        local padX=34*k
-        local width=pw-2*padX
-        local header=snapshot.header
-        anchor(head,rightContent,0,0,pw,10)
-        anchor(ui.kicker,head,padX,24*k)
-        local kickerText=string.format(addon.Text.configChapter,header.roman or "")..(header.soon and " · "..addon.Text.configSoon or "")
-        local kh=text(ui.kicker,kickerText,"bookKicker",width); ink(ui.kicker,cssMix(theme.bookSeal,.75,INK))
-        anchor(ui.title,head,padX,24*k+kh+2*k)
-        local th=text(ui.title,header.title,"bookTitle",width-100*k); ink(ui.title,INK)
-        -- .lead: no máximo 62ch (62 vezes a largura do "0").
-        local leadWidth=math.min(width,62*(measure("00","bookLead")-measure("0","bookLead")))
-        anchor(ui.lead,head,padX,24*k+kh+2*k+th+4*k)
-        local lh=text(ui.lead,header.description,"bookLead",leadWidth); ink(ui.lead,SOFT)
-        local headHeight=24*k+kh+2*k+th+4*k+lh
-        head:SetHeight(headHeight)
-        -- Carimbo: 22 do topo e 30 da direita da página.
-        stamp.Place(rightContent,pw-30*k-31*k,22*k+31*k,k,t.bookStamp,theme.bookSeal,ON_SEAL)
-        local top=headHeight+6*k
-        st.focusables={}
-        local y,index,groupIndex,group=0,1,0,nil
-        local options=snapshot.options
-        local used={}
-        while index<=#options do
-            local spec=options[index]
-            if spec.group and spec.group~=group then
-                group=spec.group; groupIndex=groupIndex+1
-                y=y+14*k
-                y=y+groupHeading(groupIndex,spec.group,y,width)+2*k
+    -- Grupo (.cw-group): painel escuro arredondado com título em caixa alta e filete que se apaga.
+    local function group(index)
+        local g=ui.groups[index]
+        if g then return g end
+        g={fill=Kit.roundRect(child,"BACKGROUND",-6),edge=Kit.ringRect(child,"BACKGROUND",-5,"ring9_1"),shine=texture(child,"BACKGROUND",-4),
+            under=texture(child,"BACKGROUND",-4),label=label(child),line=texture(child,"ARTWORK")}
+        ui.groups[index]=g; return g
+    end
+    local function hideGroup(g) g.fill.SetShown(false); g.edge.SetShown(false); g.shine:Hide(); g.under:Hide(); g.label:Hide(); g.line:Hide() end
+    -- Itens de um grupo: linhas, indicadores (três colunas) e perfis prontos (duas colunas).
+    local function renderGroup(index,groupSpec,x,y,width,used)
+        local L,theme=st.layout,st.theme
+        local u,px=L.u,L.px
+        local g=group(index)
+        local padX=.9*u
+        local inner=width-2*padX
+        local top=y+.15*u
+        local cursor=top
+        if groupSpec.title then
+            cursor=cursor+.5*u
+            anchor(g.label,child,x+padX,cursor)
+            local lw,lh=ts.line(g.label,upper(groupSpec.title),"winGroup",mix(theme.metal,.85,theme.ink))
+            if lw>inner then
+                g.label:SetWordWrap(true); lh=ts.text(g.label,upper(groupSpec.title),"winGroup",inner); ink(g.label,mix(theme.metal,.85,theme.ink)); lw=inner
             end
+            local lineX=x+padX+lw-1+.4*u
+            g.line:Show(); anchor(g.line,child,lineX,cursor+lh/2,math.max(px,x+width-padX-lineX),px)
+            Kit.horizontal(g.line,theme.metal,.45,theme.metal,0)
+            cursor=cursor+lh+.1*u
+        else g.label:Hide(); g.line:Hide() end
+        local items=groupSpec.items
+        local i=1
+        local first=true
+        while i<=#items do
+            local entry=items[i]; local spec=entry.spec
             if spec.kind=="indicator" or spec.style=="card" then
-                -- Cartões: indicadores em três colunas (.nb-stat), perfis prontos em duas (.c-presets).
                 local card=spec.style=="card"
                 local limit=card and 2 or 3
                 local count=1
-                while count<limit and options[index+count] and options[index+count].group==spec.group
-                    and (card and options[index+count].style=="card" or not card and options[index+count].kind=="indicator") do count=count+1 end
-                local gap=10*k
-                local cardWidth=(width-(limit-1)*gap)/limit
-                if not card then y=y+14*k else y=y+8*k end
+                while count<limit and items[i+count] and (card and items[i+count].spec.style=="card" or not card and items[i+count].spec.kind=="indicator") do count=count+1 end
+                local gap=.4*u
+                local cardWidth=(inner-(limit-1)*gap)/limit
+                cursor=cursor+(first and .2*u or .45*u)
                 local maxHeight=0
                 for column=1,count do
-                    local r=row(index+column-1); r.spec=options[index+column-1]; r:Show(); used[index+column-1]=true
-                    r.badge:Hide(); r.badgeEdge.SetShown(false); r.description:Hide(); r.rule:Hide(); r.title:Hide(); r.value:Hide()
-                    anchor(r,child,(column-1)*(cardWidth+gap),y)
+                    local item=items[i+column-1]
+                    local r=row(item.index); r.spec=item.spec; r:Show(); used[item.index]=true
+                    r.badge:Hide(); r.badgeFill.SetShown(false); r.badgeEdge.SetShown(false); r.description:Hide(); r.rule:Hide(); r.title:Hide(); r.value:Hide()
+                    anchor(r,child,x+padX+(column-1)*(cardWidth+gap),cursor)
                     if card then
                         if r.stat then r.stat.fill.SetShown(false); r.stat.edge.SetShown(false) end
-                        local b=control(r)
-                        anchor(b,r,0,0)
+                        local b=control(r); anchor(b,r,0,0)
                         local _,height=arrangeControl(r,b,cardWidth)
                         r:SetSize(cardWidth,height); maxHeight=math.max(maxHeight,height)
                         st.focusables[#st.focusables+1]={widget=b,row=r}
                     else
                         if r.widgets then for _,w in pairs(r.widgets) do w:Hide() end end
-                        -- .nb-stat div: padding 10 14, raio 4, borda rgba(80,50,20,.22), fundo .05.
-                        r.stat=r.stat or {fill=roundRect(r,"BACKGROUND",0),edge=ringRect(r,"BORDER",0,"ring4_1")}
-                        anchor(r.value,r,14*k,10*k)
-                        local vh=text(r.value,display(r.spec.value),"bookStat",cardWidth-28*k); ink(r.value,INK)
-                        anchor(r.title,r,14*k,10*k+vh)
-                        local hh=text(r.title,r.spec.title,"bookStatNote",cardWidth-28*k); ink(r.title,SOFT)
-                        local height=20*k+vh+hh
+                        r.stat=r.stat or {fill=Kit.roundRect(r,"BACKGROUND",0),edge=Kit.ringRect(r,"BORDER",0,"ring9_1")}
+                        local pad=.35*u
+                        anchor(r.value,r,pad,pad)
+                        local vh=ts.text(r.value,display(r.spec.value),"winStat",cardWidth-2*pad); ink(r.value,theme.ink)
+                        anchor(r.title,r,pad,pad+vh)
+                        local hh=ts.text(r.title,r.spec.title,"winStatNote",cardWidth-2*pad); ink(r.title,theme.inkSoft)
+                        local height=2*pad+vh+hh
                         maxHeight=math.max(maxHeight,height); r:SetSize(cardWidth,height)
                     end
                 end
                 for column=1,count do
-                    local item=ui.rows[index+column-1]; item:SetHeight(maxHeight)
+                    local r=ui.rows[items[i+column-1].index]; r:SetHeight(maxHeight)
                     if card then
-                        local b=item.widgets.card; b:SetHeight(maxHeight)
-                        b.fill.Place(0,0,cardWidth,maxHeight,4*k); b.fill.Color(LINE,.06)
-                        b.edge.Place(0,0,cardWidth,maxHeight,4*k,k); b.bar:SetHeight(maxHeight); b.paintEdge()
+                        local b=r.widgets.card; b:SetHeight(maxHeight)
+                        b.fill.Place(0,0,cardWidth,maxHeight,.5*u); b.edge.Place(0,0,cardWidth,maxHeight,.5*u,px)
+                        b.bar:SetHeight(maxHeight); b.paint()
                     else
-                        item.stat.fill.SetShown(true); item.stat.edge.SetShown(true)
-                        item.stat.fill.Place(0,0,cardWidth,maxHeight,4*k); item.stat.fill.Color(LINE,.05)
-                        item.stat.edge.Place(0,0,cardWidth,maxHeight,4*k,k); item.stat.edge.Color(LINE,.22)
+                        r.stat.fill.SetShown(true); r.stat.edge.SetShown(true)
+                        r.stat.fill.Place(0,0,cardWidth,maxHeight,.5*u); r.stat.fill.Color("000000",.25)
+                        r.stat.edge.Place(0,0,cardWidth,maxHeight,.5*u,px); r.stat.edge.Color("ffffff",.06)
                     end
                 end
-                y=y+maxHeight+(card and 12*k or 0); index=index+count
+                cursor=cursor+maxHeight+.45*u; i=i+count; first=false
             else
-                local r=row(index); used[index]=true
+                local r=row(entry.index); used[entry.index]=true
                 if r.stat then r.stat.fill.SetShown(false); r.stat.edge.SetShown(false) end
-                local nextSpec=options[index+1]
-                local last=not nextSpec or nextSpec.group~=spec.group
-                y=y+renderRow(r,spec,y,width,last); index=index+1
+                cursor=cursor+renderRow(r,spec,x+padX,cursor,inner,first); i=i+1; first=false
             end
         end
-        for i=1,#ui.rows do if not used[i] then ui.rows[i]:Hide() end end
-        for i=groupIndex+1,#ui.groups do ui.groups[i].label:Hide(); ui.groups[i].line:Hide() end
-        child:SetWidth(width); child:SetHeight(y+14*k)
-        return top
+        local height=cursor+.2*u-y
+        g.fill.SetShown(true); g.fill.Place(x,y,width,height,.55*u)
+        g.fill.Color(theme.glass and "1a1626" or "000000",theme.glass and .32 or .3,theme.glass and "141020" or "000000",theme.glass and .22 or .2)
+        g.edge.SetShown(true); g.edge.Place(x,y,width,height,.55*u,px); g.edge.Color("000000",.5)
+        g.shine:Show(); anchor(g.shine,child,x+.55*u,y+px,width-1.1*u,px); tint(g.shine,"ffffff",.05)
+        g.under:Show(); anchor(g.under,child,x+.55*u,y+height,width-1.1*u,px); tint(g.under,theme.metal,.16)
+        return height
     end
-    -- Rodapé da página (.nb-foot): aviso de salvamento e os três botões; o principal é Voltar ao jogo.
-    local function renderFooter(top)
-        local k,L=st.layout.scale,st.layout
-        local pw,ph=L.right,L.bookHeight
+    -- Página: cabeçalho (título .8u e frase), grupos em uma ou duas colunas (duas só quando cada uma cabe 48em).
+    local function renderPage()
+        local L,t,theme=st.layout,st.t,st.theme
+        local snapshot=st.snapshot
+        local u,px=L.u,L.px
+        local width=st.pageWidth
+        local header=snapshot.header
+        st.focusables={}
+        local y=0
+        ui.pageBadgeFill.SetShown(false); ui.pageBadgeEdge.SetShown(false); ui.pageBadge:Hide()
+        if snapshot.searching then
+            ui.pageTitle:Hide(); ui.pageLead:Hide()
+        else
+            anchor(ui.pageTitle,child,0,0)
+            local titleWidth,titleHeight=ts.line(ui.pageTitle,header.title,"winPage",theme.ink)
+            titleWidth=math.min(titleWidth,width)
+            local badgeWidth=0
+            if header.soon then badgeWidth=measure(upper(addon.Text.configSoon),"winBadge")+2*.26/.28*t.winBadge+.4*u end
+            local leadLeft=titleWidth-1+badgeWidth+.8*u
+            local leadRoom=width-leadLeft
+            local leadNatural=measure(header.description or "","winLead")
+            local beside=leadRoom>=math.min(leadNatural,16*t.winLead)
+            local leadWidth=beside and leadRoom or width
+            anchor(ui.pageLead,child,0,0)
+            local leadHeight=ts.text(ui.pageLead,header.description,"winLead",leadWidth,1.35); ink(ui.pageLead,theme.inkSoft)
+            local headerHeight
+            if beside then
+                headerHeight=math.max(titleHeight,leadHeight)
+                anchor(ui.pageTitle,child,0,headerHeight-titleHeight)
+                anchor(ui.pageLead,child,leadLeft,headerHeight-leadHeight-.06*u)
+            else
+                headerHeight=titleHeight+.2*u+leadHeight
+                anchor(ui.pageTitle,child,0,0); anchor(ui.pageLead,child,0,titleHeight+.2*u)
+            end
+            if header.soon then
+                ui.pageBadge:Show()
+                local by=(beside and headerHeight-titleHeight or 0)+(titleHeight-t.winBadge*NORMAL)/2
+                badge(ui.pageBadge,ui.pageBadgeFill,ui.pageBadgeEdge,child,titleWidth-1+.4*u,by)
+            end
+            y=headerHeight+.15*u+.75*u
+        end
+        -- Grupos na ordem das opções; opções sem grupo formam um grupo sem título.
+        local groups={}
+        for index,spec in ipairs(snapshot.options) do
+            local last=groups[#groups]
+            if not last or last.title~=spec.group then
+                last={title=spec.group,items={},wide=false}; groups[#groups+1]=last
+            end
+            last.items[#last.items+1]={spec=spec,index=index}
+            if spec.fullWidth or spec.swatches or spec.multiline or spec.style=="card" or spec.kind=="indicator" then last.wide=true end
+        end
+        local em=t.winRow*.46/.48
+        local twoColumns=width>=96*em and not snapshot.searching
+        local gap=.75*u
+        local columnWidth=twoColumns and (width-gap)/2 or width
+        local used={}
+        local pendingHeight,column=0,0
+        for index,groupSpec in ipairs(groups) do
+            if not twoColumns or groupSpec.wide then
+                if column==1 then y=y+pendingHeight+gap; column=0 end
+                y=y+renderGroup(index,groupSpec,0,y,width,used)+gap
+            elseif column==0 then
+                pendingHeight=renderGroup(index,groupSpec,0,y,columnWidth,used); column=1
+            else
+                local h=renderGroup(index,groupSpec,columnWidth+gap,y,columnWidth,used)
+                y=y+math.max(pendingHeight,h)+gap; column=0
+            end
+        end
+        if column==1 then y=y+pendingHeight+gap end
+        for i=#groups+1,#ui.groups do hideGroup(ui.groups[i]) end
+        for i=1,#ui.rows do if not used[i] then ui.rows[i]:Hide() end end
+        if snapshot.searching and #snapshot.options==0 then
+            anchor(ui.empty,child,0,2*u)
+            local h=ts.text(ui.empty,addon.Text.configEmpty,"winEmpty",width); ink(ui.empty,theme.inkSoft); ui.empty:SetJustifyH("CENTER")
+            y=2*u+h+2*u
+        else ui.empty:Hide() end
+        child:SetWidth(width); child:SetHeight(math.max(px,y-gap+px))
+    end
+    -- Índice (.cw-nav): grupos em caixa alta e capítulos com ícone, nome e contador.
+    local function navMetrics()
+        local size=st.t.winNav
+        return {padX=.55/.47*size,padY=.4/.47*size,icon=.68/.47*size,gap=.5/.47*size,radius=.42/.47*size,pill=.28/.32*st.t.winCount}
+    end
+    local function navNeeded()
+        local m=navMetrics()
+        local widest=0
+        for _,spec in ipairs(st.snapshot.chapters) do
+            local w=m.padX*2+m.icon+m.gap+measure(spec.title,"winNavCurrent")+m.gap+measure(tostring(spec.count or 0),"winCount")+2*m.pill
+            widest=math.max(widest,w)
+        end
+        return widest+.75*st.layout.u+.6*st.layout.u
+    end
+    local function renderNav(navWidth,bodyHeight)
+        local L,t,theme=st.layout,st.t,st.theme
+        local snapshot=st.snapshot
+        local u,px=L.u,L.px
+        local m=navMetrics()
+        anchor(ui.navFill,body,0,0,navWidth,bodyHeight); Kit.horizontal(ui.navFill,theme.glass and "1a1626" or "000000",theme.glass and .3 or .26,theme.glass and "1a1626" or "000000",theme.glass and .18 or .14)
+        anchor(ui.navLine,body,navWidth,0,px,bodyHeight); tint(ui.navLine,"000000",.55)
+        anchor(ui.navLine2,body,navWidth+px,0,px,bodyHeight); tint(ui.navLine2,theme.metal,.14)
+        local listWidth=navWidth-.75*u-.6*u
+        anchor(indexScroll,body,.75*u,.8*u,listWidth,bodyHeight-1.6*u); indexChild:SetWidth(listWidth)
+        st.geometry.navTop,st.geometry.navWidth=.8*u,navWidth
+        local y,partIndex=0,0
+        for index,spec in ipairs(snapshot.chapters) do
+            if spec.part then
+                partIndex=partIndex+1
+                local part=ui.parts[partIndex]
+                if not part then part=label(indexChild); ui.parts[partIndex]=part end
+                y=y+(partIndex>1 and .55*u or 0)
+                anchor(part,indexChild,.5*u,y)
+                local _,height=ts.line(part,upper(spec.part),"winNavGroup",mix(theme.metal,.8,theme.ink))
+                y=y+height+.12*u
+            end
+            local b=ui.nav[index]
+            if not b then
+                b=CreateFrame("Button",nil,indexChild); b:RegisterForClicks("LeftButtonUp")
+                b.glow=texture(b,"BACKGROUND",-2,"soft"); b.fill=Kit.roundRect(b,"BACKGROUND",0); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1")
+                b.bar=texture(b,"BORDER",1)
+                b.iconGlow=texture(b,"ARTWORK",-1,"soft"); b.icon=texture(b,"ARTWORK",0,"icon_n_cog")
+                b.label=label(b); b.count=label(b); b.pill=Kit.ringRect(b,"ARTWORK",0,"ring9_1")
+                ui.nav[index]=b
+                hover(b,function(self) if self.paint then self.paint() end end)
+            end
+            b:Show(); anchor(b,indexChild,0,y)
+            local current=spec.id==snapshot.chapter and not snapshot.searching
+            local lineHeight=t.winNav*NORMAL
+            local height=math.ceil(math.max(lineHeight,m.icon)+2*m.padY)
+            b:SetSize(listWidth,height)
+            local art=addon.BookArt[ICONS[spec.id] or "icon_n_cog"] or addon.BookArt.icon_n_cog
+            b.icon:SetTexture(art.path); anchor(b.icon,b,m.padX,(height-m.icon)/2,m.icon,m.icon)
+            local gi=m.icon*1.9
+            anchor(b.iconGlow,b,m.padX+m.icon/2-gi/2,height/2-gi/2,gi,gi)
+            local countText=tostring(spec.count or 0)
+            local cw,chh=ts.line(b.count,countText,"winCount",theme.inkSoft)
+            local pillWidth=cw-1+2*m.pill
+            local pillX=listWidth-m.padX-pillWidth
+            anchor(b.count,b,pillX+m.pill,(height-chh)/2)
+            b.pill.Place(pillX,(height-chh)/2,pillWidth,chh,chh/2,px); b.pill.Color(theme.metal,.35)
+            local labelLeft=m.padX+m.icon+m.gap
+            anchor(b.label,b,labelLeft,(height-lineHeight)/2)
+            local lw=ts.line(b.label,spec.title,current and "winNavCurrent" or "winNav",current and theme.ink or theme.inkSoft)
+            local room=pillX-m.gap-labelLeft
+            if lw>room then b.label:SetWidth(math.max(1,room)) end
+            b.fill.Place(0,0,listWidth,height,m.radius); b.edge.Place(0,0,listWidth,height,m.radius,px); b.edge.Color(theme.metal,.26)
+            anchor(b.bar,b,0,m.radius*.5,math.max(px,.12*u),height-m.radius); tint(b.bar,theme.metalHi)
+            local g=.4*u
+            anchor(b.glow,b,-g,-g,listWidth+2*g,height+2*g)
+            b.paint=function()
+                if current then b.fill.SetShown(true); Kit.horizontal(b.fill.s[2],theme.seal,.6,theme.seal,.14)
+                    for _,tex in ipairs(b.fill.c) do tint(tex,theme.seal,.45) end
+                    Kit.horizontal(b.fill.s[1],theme.seal,.55,theme.seal,.18); Kit.horizontal(b.fill.s[#b.fill.s],theme.seal,.55,theme.seal,.18)
+                else b.fill.SetShown(b.hovered==true); b.fill.Color("ffffff",.05) end
+                b.edge.SetShown(current); b.bar:SetShown(current); b.glow:Hide()
+                b.iconGlow:SetShown(current); tint(b.iconGlow,theme.glow,.35)
+                tint(b.icon,(current or b.hovered) and theme.ink or theme.inkSoft,(current or b.hovered) and 1 or .62)
+                ink(b.label,(current or b.hovered) and theme.ink or theme.inkSoft)
+            end
+            b.paint(); b.current=current; b.radius=m.radius
+            local id=spec.id; b:SetScript("OnClick",safe(function()
+                menu:Hide(); optionScroll:SetVerticalScroll(0); st.focus=nil
+                if st.query~="" then st.query=""; search:SetText(""); search:ClearFocus(); callbacks.Search("") end
+                callbacks.Select(id)
+            end))
+            y=y+height+.08*u
+        end
+        for index=partIndex+1,#ui.parts do ui.parts[index]:Hide() end
+        for index=#snapshot.chapters+1,#ui.nav do ui.nav[index]:Hide() end
+        indexChild:SetHeight(math.max(px,y-.08*u)); indexScroll:UpdateScrollChildRect()
+    end
+    -- Rodapé: medidas antes da janela (a altura entra na moldura) e posições depois.
+    local function footerLayout(innerWidth)
+        local L,t,theme=st.layout,st.t,st.theme
+        local u=L.u
+        local f={}
+        f.ew,f.bh=formatButton(footerButtons.edit,addon.Text.configEdit,false,"icon_n_move")
+        f.rw=formatButton(footerButtons.reset,addon.Text.configReset,false,"icon_n_reset")
+        f.cw=formatButton(footerButtons.back,addon.Text.configBack,true)
+        f.actGap=.35*u
+        f.actions=f.ew+f.rw+f.cw+2*f.actGap
+        f.icon=.6/.4*t.winSaved; f.iconGap=.35/.4*t.winSaved
+        f.savedWidth=f.icon+f.iconGap+measure(st.note or addon.Text.configSaved,"winSaved")
+        f.profileName=st.snapshot.profile or ""
+        f.profileIcon=.5/.38*t.winProfile; f.profileGap=.3/.38*t.winProfile
+        f.profileWidth=f.profileName~="" and (.8*u+f.profileIcon+f.profileGap+measure(addon.Text.configProfile,"winProfile")+.25*t.winProfile+measure(f.profileName,"winProfileName")) or 0
+        local inner=innerWidth-2*L.footX
+        f.inner=inner
+        f.stacked=f.savedWidth+f.profileWidth+u+f.actions>inner
+        local infoHeight=math.max(t.winSaved*NORMAL,f.icon)
+        f.infoHeight=infoHeight
+        f.content=f.stacked and infoHeight+.4*u+f.bh or math.max(infoHeight,f.bh)
+        -- Sem espaço nem para a linha de ações: os botões quebram em duas linhas.
+        f.actionsWrap=f.actions>inner
+        if f.actionsWrap then f.content=infoHeight+.4*u+f.bh*2+f.actGap end
+        f.height=math.ceil(2*L.footY+f.content)
+        return f
+    end
+    function v.PaintSaved()
+        local f,L,theme,t=st.footer,st.layout,st.theme,st.t
+        if not f then return end
+        local text=st.note or addon.Text.configSaved
+        local width=ts.line(ui.saved,text,"winSaved",theme.inkSoft)
+        local x=f.savedX
+        local y=f.infoY
+        local p=st.pulse<1 and st.pulse or 1
+        local scale=1+.35*(p<.4 and p/.4 or (1-p)/.6)
+        if p>=1 then scale=1 end
+        local size=f.icon*scale
+        anchor(ui.savedIcon,foot,x+f.icon/2-size/2,y+f.infoHeight/2-size/2,size,size); tint(ui.savedIcon,theme.accent)
+        local g=f.icon*2.2
+        anchor(ui.savedGlow,foot,x+f.icon/2-g/2,y+f.infoHeight/2-g/2,g,g); tint(ui.savedGlow,theme.accent,.35)
+        anchor(ui.saved,foot,x+f.icon+f.iconGap,y+(f.infoHeight-t.winSaved*NORMAL)/2)
+        if f.stacked then
+            -- Linha centrada: recentra o conjunto salvo + perfil quando o texto do aviso muda.
+            local total=f.icon+f.iconGap+width+f.profileWidth
+            local shift=(f.inner-total)/2+L.footX-x
+            if math.abs(shift)>.5 then f.savedX=x+shift; return v.PaintSaved() end
+        end
+        f.savedEnd=x+f.icon+f.iconGap+width
+    end
+    local function renderFooter(f,innerWidth)
+        local L,t,theme=st.layout,st.t,st.theme
+        local u=L.u
+        st.footer=f
+        local y=L.footY
+        f.infoY=f.stacked and y or y+(f.content-f.infoHeight)/2
+        f.savedX=L.footX
+        v.PaintSaved()
+        -- Perfil (.cw-prof): ícone de metal, "Perfil:" e o nome em seminegrito.
+        local showProfile=f.profileWidth>0
+        ui.profileIcon:SetShown(showProfile); ui.profileLabel:SetShown(showProfile); ui.profileName:SetShown(showProfile)
+        if showProfile then
+            local px0=f.savedEnd+.8*u
+            local cy=f.infoY+f.infoHeight/2
+            anchor(ui.profileIcon,foot,px0,cy-f.profileIcon/2,f.profileIcon,f.profileIcon); tint(ui.profileIcon,theme.metal)
+            local lx=px0+f.profileIcon+f.profileGap
+            local lw=ts.line(ui.profileLabel,addon.Text.configProfile,"winProfile",theme.inkSoft)
+            anchor(ui.profileLabel,foot,lx,cy-t.winProfile*NORMAL/2)
+            ts.line(ui.profileName,f.profileName,"winProfileName",theme.ink)
+            anchor(ui.profileName,foot,lx+lw-1+.25*t.winProfile,cy-t.winProfileName*NORMAL/2)
+        end
         local buttons=footerButtons
-        local ew,bh=formatButton(buttons.edit,addon.Text.configEdit,false,true)
-        local rw=formatButton(buttons.reset,addon.Text.configReset,false)
-        local cw=formatButton(buttons.back,addon.Text.configBack,true)
-        local actions=ew+rw+cw+16*k
-        local inner=pw-68*k
-        local noteRoom=inner-actions-16*k
-        local noteWidth=measure(addon.Text.configSaved,"bookFooter")
-        local stacked=noteWidth>noteRoom
-        anchor(footer,rightContent,0,0,pw,10)
-        anchor(ui.saved,footer,34*k,12*k)
-        local nh=text(ui.saved,addon.Text.configSaved,"bookFooter",stacked and inner or noteRoom); ink(ui.saved,SOFT)
-        local contentHeight=stacked and nh+10*k+bh or math.max(nh,bh)
-        local footerHeight=12*k+contentHeight+18*k
-        anchor(footer,rightContent,0,ph-footerHeight,pw,footerHeight)
-        anchor(ui.footerRule,footer,0,0,pw,k); tint(ui.footerRule,LINE,.2)
-        anchor(ui.saved,footer,34*k,stacked and 12*k or 12*k+(contentHeight-nh)/2)
-        local by=stacked and 12*k+nh+10*k or 12*k+(contentHeight-bh)/2
-        local bx=pw-34*k-actions
-        anchor(buttons.edit,footer,bx,by); bx=bx+ew+8*k
-        anchor(buttons.reset,footer,bx,by); bx=bx+rw+8*k
-        anchor(buttons.back,footer,bx,by)
-        -- Opções entre o cabeçalho e o rodapé (padding 6 34 14).
-        local optionHeight=ph-footerHeight-top-14*k
-        anchor(optionScroll,rightContent,34*k,top,pw-68*k,optionHeight)
-        optionScroll:UpdateScrollChildRect()
-        optionScroll:SetVerticalScroll(math.min(optionScroll:GetVerticalScroll(),optionScroll:GetVerticalScrollRange()))
-        st.geometry.optionTop,st.geometry.optionHeight,st.geometry.optionThumbX=top,optionHeight,pw-34*k+10*k
-        st.focusables[#st.focusables+1]={widget=buttons.edit}; st.focusables[#st.focusables+1]={widget=buttons.reset}
-        st.focusables[#st.focusables+1]={widget=buttons.back}
-        -- "×" fora da capa, no canto de cima à direita.
-        local xw=line(xClose.label,"×","bookTitle",SHARED.subtitle)
-        xClose:SetSize(xw+12*k,st.t.bookTitle*NORMAL+4*k); anchor(xClose.label,xClose,6*k,2*k)
-        xClose:ClearAllPoints(); xClose:SetPoint("BOTTOMLEFT",cover,"TOPRIGHT",4*k,4*k)
-        xClose.label:SetAlpha(xClose.hovered and 1 or .8)
+        local by=f.stacked and y+f.infoHeight+.4*u or y+(f.content-f.bh)/2
+        if f.actionsWrap then
+            -- Duas linhas: Modo de edição e Restaurar em cima, Concluir embaixo, centrados.
+            local first=f.ew+f.actGap+f.rw
+            local bx=(innerWidth-first)/2
+            anchor(buttons.edit,foot,bx,by); anchor(buttons.reset,foot,bx+f.ew+f.actGap,by)
+            anchor(buttons.back,foot,(innerWidth-f.cw)/2,by+f.bh+f.actGap)
+        else
+            local bx=f.stacked and (innerWidth-f.actions)/2 or innerWidth-L.footX-f.actions
+            anchor(buttons.edit,foot,bx,by); bx=bx+f.ew+f.actGap
+            anchor(buttons.reset,foot,bx,by); bx=bx+f.rw+f.actGap
+            anchor(buttons.back,foot,bx,by)
+        end
+    end
+    local function renderSearch(width,height)
+        local L,t,theme=st.layout,st.t,st.theme
+        local u,px=L.u,L.px
+        local size=t.winSearch
+        local radius=math.min(.45/.44*size,height/2)
+        ui.searchBox.Place(0,0,width,height,radius); ui.searchBox.Color("000000",.42)
+        ui.searchEdge.Place(0,0,width,height,radius,px)
+        local icon=.62/.44*size
+        anchor(ui.searchIcon,slot,.5/.44*size,(height-icon)/2,icon,icon)
+        local g=.5*u
+        anchor(ui.searchGlow,slot,-g,-g,width+2*g,height+2*g)
+        local left,right=1.45/.44*size,.6/.44*size
+        anchor(search,slot,0,0,width,height); search:SetTextInsets(left,right,0,0)
+        ts.font(search,"winSearch",theme.ink); search:SetMaxLetters(60)
+        if not search:HasFocus() and search:GetText()~=st.query then search:SetText(st.query or "") end
+        local hintWidth=ts.line(ui.searchHint,addon.Text.configSearch,"winSearchHint",theme.inkSoft,.75)
+        anchor(ui.searchHint,slot,left,(height-size*NORMAL)/2)
+        ui.searchHint:SetWidth(math.max(1,math.min(hintWidth,width-left-right)))
+        search.paint=function()
+            local focused=search.focused==true
+            ui.searchEdge.Color(focused and theme.metalHi or theme.metal,focused and 1 or .3)
+            ui.searchGlow:SetShown(focused); tint(ui.searchGlow,theme.glow,.35)
+            tint(ui.searchIcon,focused and theme.ink or theme.inkSoft,focused and 1 or .85)
+            ui.searchHint:SetShown((search:GetText() or "")=="" and not focused)
+        end
+        search.paint()
     end
     local function renderConfirm()
-        local k=st.layout.scale
+        local L,theme=st.layout,st.theme
+        local u,px=L.u,L.px
         local kind=st.confirmKind
         confirm:Show(); confirm:SetAlpha(0) -- visível com alfa zero para as medidas nativas existirem.
-        local width=480*k
-        confirmPaper:SetSize(width,210*k); confirmPaper:ClearAllPoints(); confirmPaper:SetPoint("CENTER",cover,"CENTER",0,0)
-        anchor(ui.confirmTitle,confirmPaper,26*k,22*k)
+        local width=math.min(18*u,st.geometry.innerWidth*.8)
+        local pad=.9*u
+        confirmPanel:SetSize(width,10*u); confirmPanel:ClearAllPoints(); confirmPanel:SetPoint("CENTER",confirm,"CENTER",0,0)
+        anchor(ui.confirmTitle,confirmPanel,pad,pad)
         local title=kind and addon.Text.configConfirmTitles[kind] or ""
-        local body=kind and addon.Text.configConfirmTexts[kind] or ""
-        local th=text(ui.confirmTitle,title,"bookTitle",width-52*k); ink(ui.confirmTitle,INK)
-        anchor(ui.confirmText,confirmPaper,26*k,30*k+th)
-        local bh=text(ui.confirmText,body,"body",width-52*k,1.4); ink(ui.confirmText,SOFT)
+        local text=kind and addon.Text.configConfirmTexts[kind] or ""
+        local th=ts.text(ui.confirmTitle,title,"winPage",width-2*pad); ink(ui.confirmTitle,theme.ink)
+        anchor(ui.confirmText,confirmPanel,pad,pad+th+.3*u)
+        local bh=ts.text(ui.confirmText,text,"winLead",width-2*pad,1.4); ink(ui.confirmText,theme.inkSoft)
         local aw=formatButton(accept,kind and addon.Text.configConfirmAccept[kind] or addon.Text.configAccept,true)
-        formatButton(cancel,addon.Text.configCancel,false)
-        local by=44*k+th+bh
-        anchor(accept,confirmPaper,26*k,by); anchor(cancel,confirmPaper,26*k+aw+8*k,by)
-        local height=by+accept:GetHeight()+26*k
-        confirmPaper:SetHeight(height)
-        ui.confirmBase.Place(0,0,width,height,6*k); ui.confirmBase.Color(st.theme.bookPaper,1,cssMix(st.theme.bookPaper,.84,st.theme.bookPaperShade),1)
+        local cw=formatButton(cancel,addon.Text.configCancel,false)
+        local by=pad+th+.3*u+bh+.7*u
+        anchor(cancel,confirmPanel,width-pad-cw,by); anchor(accept,confirmPanel,width-pad-cw-.35*u-aw,by)
+        local height=by+accept:GetHeight()+pad
+        confirmPanel:SetHeight(height)
+        ui.confirmBase.Place(0,0,width,height,.72*L.uo); ui.confirmBase.Color(theme.cover1,theme.glass and .92 or 1,theme.tray,theme.glass and .96 or 1)
+        ui.confirmEdge.Place(0,0,width,height,.72*L.uo,math.max(px,.08*u)); ui.confirmEdge.Color(theme.metal,.7)
         confirm:SetAlpha(1); if not st.confirmation then confirm:Hide() end
     end
-    -- Foco de teclado: contorno de 2 no selo, 3 fora do controle, raio do controle + 3.
+    -- Foco de teclado: contorno de 2 px no brilho do tema, 2 px fora do controle, raio do controle + 2.
     local function paintFocus()
+        ui.focusRing.SetShown(false)
         for _,ring in pairs(ui.focusRings) do ring.SetShown(false) end
-        ui.focusSquare.SetShown(false)
         local item=st.focus and st.focusables[st.focus]
         if not item or not st.layout or not item.widget:IsShown() then return end
-        local k=st.layout.scale
+        local L=st.layout
         local w=item.widget
-        local radius=(w.radius or 0)
-        local ring=radius>=13 and ui.focusRings.ring16_2 or radius>=4 and ui.focusRings.ring7_2 or radius>=3 and ui.focusRings.ring6_2
-            or radius>=2 and ui.focusRings.ring5_2 or ui.focusSquare
+        local offset,widthLine=2*L.px,2*L.px
+        local radius=(w.radius or 0)+offset
+        local name=radius>0 and Kit.Ring(widthLine,radius) or "ring5_2"
+        local ring=ui.focusRings[name]
+        if not ring then ring=Kit.ringRect(focusFrame,"OVERLAY",0,name); ui.focusRings[name]=ring end
         ring.SetShown(true)
-        ring.Place(-3*k,-3*k,w:GetWidth()+6*k,w:GetHeight()+6*k,radius>0 and (radius+3)*k or 0,2*k,w)
-        ring.Color(st.theme.bookSeal,1)
+        ring.Place(-offset,-offset,w:GetWidth()+2*offset,w:GetHeight()+2*offset,radius,widthLine,w)
+        ring.Color(st.theme.glow,1)
     end
     v.PaintFocus=paintFocus
     local function render()
@@ -1135,10 +1142,31 @@ function View.New(callbacks)
         st.geometry={}
         -- Uma sondagem de prontidão por face da Noto Sans serve a todos os tamanhos.
         for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,st.t.body) end
-        dress()
-        renderIndex()
-        local top=renderPage()
-        renderFooter(top)
+        local L,t=st.layout,st.t
+        local innerWidth=L.width-2*L.rim
+        local footer=footerLayout(innerWidth)
+        local searchHeight=math.ceil(t.winSearch*NORMAL+2*.36/.44*t.winSearch)
+        local searchWidth=math.min(L.search,innerWidth*.34)
+        local geometry=win.Render({layout=L,theme=st.theme,sizes=t,type=ts,title=addon.Text.configBrand,subtitle=addon.Text.configBrandNote,
+            slotWidth=searchWidth,slotHeight=searchHeight,footHeight=footer.height})
+        for key,value in pairs(geometry) do st.geometry[key]=value end
+        win.SetMotion(st.motion,st.dust)
+        renderSearch(searchWidth,searchHeight)
+        renderFooter(footer,innerWidth)
+        local navWidth=math.min(math.max(L.nav,navNeeded()),innerWidth*.42)
+        renderNav(navWidth,geometry.bodyHeight)
+        local pagesWidth=innerWidth-navWidth
+        st.pageWidth=pagesWidth-2*L.pageSide
+        st.geometry.pageTop=L.pageTop
+        renderPage()
+        local pageHeight=geometry.bodyHeight-L.pageTop-L.pageBottom
+        anchor(optionScroll,body,navWidth+L.pageSide,L.pageTop,st.pageWidth,pageHeight)
+        st.geometry.pageX=navWidth+L.pageSide
+        optionScroll:UpdateScrollChildRect()
+        optionScroll:SetVerticalScroll(math.min(optionScroll:GetVerticalScroll(),optionScroll:GetVerticalScrollRange()))
+        local buttons=footerButtons
+        st.focusables[#st.focusables+1]={widget=buttons.edit}; st.focusables[#st.focusables+1]={widget=buttons.reset}
+        st.focusables[#st.focusables+1]={widget=buttons.back}
         scrollbars()
         renderConfirm()
         paintFocus()
@@ -1151,32 +1179,32 @@ function View.New(callbacks)
             end
         end
     end
-    -- Abertura do livro: a capa sobe 14 e aparece em 0,7 s.
-    local function animate(_,delta)
-        st.elapsed=math.min(.7,st.elapsed+delta)
-        local p=1-(1-st.elapsed/.7)^3
-        cover:SetAlpha(p)
-        cover:ClearAllPoints(); cover:SetPoint("CENTER",root,"CENTER",0,-14*st.layout.scale*(1-p))
-        if st.elapsed>=.7 and st.turn>=1 then root:SetScript("OnUpdate",nil) end
+    -- Animações (Animações ligada): a janela sobe .6u e aparece (.45 s e .3 s); a página entra .5u à direita (cwTurn,
+    -- .35 s); o visto do salvo pulsa (.6 s). O aviso do rodapé volta ao texto padrão depois do prazo.
+    local function ease(p) return 1-(1-p)^3 end
+    local function placeOpening()
+        if not st.layout then return end
+        local p=ease(math.min(1,st.elapsed/.45))
+        win.Offset(-.6*st.layout.u*(1-p),math.min(1,st.elapsed/.3))
     end
-    -- Virar a página (.nb-content.turn): cabeçalho e opções entram 14 à direita e transparentes, em 0,4 s.
-    local function turning(delta)
-        st.turn=math.min(1,st.turn+delta/.4)
-        local p=addon.BookStamp.Ease(st.turn)
-        local k=st.layout.scale
-        local shift=14*k*(1-p)
-        head:SetAlpha(p); optionScroll:SetAlpha(p)
-        head:ClearAllPoints(); head:SetPoint("TOPLEFT",rightContent,"TOPLEFT",shift,0)
-        if st.geometry and st.geometry.optionTop then
-            optionScroll:ClearAllPoints(); optionScroll:SetPoint("TOPLEFT",rightContent,"TOPLEFT",34*k+shift,-st.geometry.optionTop)
+    local function placeTurn()
+        if not st.layout or not st.geometry.pageX then return end
+        local shift=.5*st.layout.u*(1-ease(st.turn))
+        optionScroll:ClearAllPoints(); optionScroll:SetPoint("TOPLEFT",body,"TOPLEFT",st.geometry.pageX+shift,-st.layout.pageTop)
+    end
+    function v.Update(_,delta)
+        delta=delta or 0
+        if st.elapsed<.45 then st.elapsed=math.min(.45,st.elapsed+delta); placeOpening() end
+        if st.turn<1 then st.turn=math.min(1,st.turn+delta/.35); placeTurn() end
+        if st.pulse<1 then st.pulse=math.min(1,st.pulse+delta/.6); v.PaintSaved() end
+        if st.noteLeft>0 then
+            st.noteLeft=st.noteLeft-delta
+            if st.noteLeft<=0 then st.noteLeft=0; st.note=nil; if st.layout then v.PaintSaved() end end
         end
+        if st.elapsed>=.45 and st.turn>=1 and st.pulse>=1 and st.noteLeft<=0 then root:SetScript("OnUpdate",nil) end
     end
-    local function update(_,delta)
-        if st.elapsed<.7 then animate(nil,delta) end
-        if st.turn<1 then turning(delta) end
-        if st.elapsed>=.7 and st.turn>=1 then root:SetScript("OnUpdate",nil) end
-    end
-    -- Foco por teclado (Tab): percorre os controles da página; setas mudam o controle em foco.
+    local function animating() return st.elapsed<.45 or st.turn<1 or st.pulse<1 or st.noteLeft>0 end
+    -- Foco por teclado (Tab): percorre os controles da página e o rodapé; setas mudam o controle em foco.
     local function focused() return st.focus and st.focusables[st.focus] end
     local function setFocus(index)
         st.focus=index
@@ -1198,18 +1226,15 @@ function View.New(callbacks)
         if spec.kind=="slider" then
             local d=spec.definition; local step=d.step or 1
             local value=math.max(d.min,math.min(d.max,spec.value+delta*step))
-            if value~=spec.value then written(callbacks.Write(spec.id,value)) end
+            if value~=spec.value then write(spec,value) end
         elseif spec.kind=="select" then
             local values=spec.definition.values or {}
-            for i,choice in ipairs(values) do
-                if choice.value==spec.value then
-                    local target=values[math.max(1,math.min(#values,i+delta))]
-                    if target and target.value~=spec.value then written(callbacks.Write(spec.id,target.value)) end
-                    break
-                end
-            end
+            local position
+            for i,choice in ipairs(values) do if choice.value==spec.value then position=i end end
+            local target=values[math.max(1,math.min(#values,(position or 0)+delta))]
+            if target and target.value~=spec.value then write(spec,target.value) end
         elseif spec.kind=="switch" then
-            if (delta>0)~=(spec.value==true) then written(callbacks.Write(spec.id,delta>0)) end
+            if (delta>0)~=(spec.value==true) then write(spec,delta>0) end
         end
         return true
     end
@@ -1218,43 +1243,47 @@ function View.New(callbacks)
         if not item.row then local handler=item.widget:GetScript("OnClick"); if handler then handler(item.widget) end; return true end
         local spec=item.row.spec
         if not spec.enabled then return true end
-        if spec.kind=="switch" then written(callbacks.Write(spec.id,not spec.value))
+        if spec.kind=="switch" then write(spec,not spec.value)
         elseif spec.kind=="action" then local handler=item.widget:GetScript("OnClick"); if handler then handler(item.widget) end
-        elseif spec.kind=="select" and not spec.segmented then openMenu(item.widget,item.row) end
+        elseif spec.kind=="select" and not spec.segmented and not spec.swatches then openMenu(item.widget,item.row) end
         return true
     end
     function v.IsOpen() return root:IsShown() end
     function v.Open()
-        if not root:IsShown() then st.elapsed=0; st.focus=nil; st.turn=1 end
-        root:Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
+        if not root:IsShown() then st.elapsed=st.motion and 0 or .45; st.focus=nil; st.turn=1 end
+        root:Show(); win.Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
     end
     function v.Hide()
         for _,item in ipairs(ui.rows) do if item.widgets and item.widgets.text then item.widgets.text:ClearFocus() end end
+        search:ClearFocus()
         st.pending=false; root:SetScript("OnUpdate",nil); root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true)
-        root:Hide(); menu:Hide(); st.confirmation=nil; confirm:Hide(); stamp.Hide()
+        root:Hide(); menu:Hide(); st.confirmation=nil; confirm:Hide(); st.note=nil; st.noteLeft=0
     end
     function v.Render(input,newTheme)
-        local keep=st.snapshot and input and st.snapshot.chapter==input.chapter
-        local turned=st.snapshot and input and st.snapshot.chapter~=input.chapter
+        local keep=st.snapshot and input and st.snapshot.chapter==input.chapter and (st.snapshot.searching==true)==(input.searching==true)
+        local turned=st.snapshot and input and (st.snapshot.chapter~=input.chapter)
         st.snapshot,st.theme=input,newTheme; st.rendering=true
+        st.motion=input.motion~=false; st.dust=input.dust~=false
+        if input.query~=nil and not search:HasFocus() then st.query=input.query end
+        if not st.motion then st.elapsed=.45; st.turn=1; st.pulse=1 end
         if not keep then st.focus=nil end
-        -- O livro usa o selo, o papel e o couro próprios (tokens book*).
-        rightContent:SetAlpha(0); leftContent:SetAlpha(0); ui.waiting:Hide(); ui.loading:Hide()
+        content:SetAlpha(0); ui.waiting:Hide(); ui.loading:Hide()
         local ok,fault=addon.DiagnosticAPI.Try(render)
         st.rendering=false
         if not ok then
             if fault.message~="font_pending" then addon.DiagnosticAPI.Raise(fault,"configuration_error") end
-            st.pending=true; ui.waiting:Show(); ui.loading:Show(); ink(ui.loading,SHARED.subtitle)
+            st.pending=true; ui.waiting:Show(); ui.loading:Show(); ink(ui.loading,newTheme and newTheme.ink or "f3e9d2")
             if not st.confirmation then confirm:Hide() end
         else
-            st.pending=false; rightContent:SetAlpha(1); leftContent:SetAlpha(1)
+            st.pending=false; content:SetAlpha(1)
             if st.focus and st.focus>#st.focusables then st.focus=nil end
             paintFocus()
-            if turned then st.turn=0; turning(0) end
+            if turned and st.motion then st.turn=0 end
+            placeTurn()
         end
         if st.layout then
-            if st.elapsed<.7 then animate(nil,0) else cover:ClearAllPoints(); cover:SetPoint("CENTER",root,"CENTER",0,0); cover:SetAlpha(1) end
-            if st.elapsed<.7 or st.turn<1 then root:SetScript("OnUpdate",safe(update)) end
+            placeOpening()
+            if animating() then root:SetScript("OnUpdate",safe(v.Update)) end
         end
         return not st.pending
     end
@@ -1270,7 +1299,9 @@ function View.New(callbacks)
         local typing=GetCurrentKeyBoardFocus()
         if key=="ESCAPE" then
             if confirm:IsShown() then st.confirmation=nil; confirm:Hide()
-            elseif menu:IsShown() then menu:Hide() else callbacks.Close() end
+            elseif menu:IsShown() then menu:Hide()
+            elseif st.query~="" and not typing then st.query=""; search:SetText(""); callbacks.Search("")
+            else callbacks.Close() end
             root:SetPropagateKeyboardInput(false)
         elseif typing or confirm:IsShown() then return
         elseif key=="TAB" then
@@ -1288,11 +1319,12 @@ function View.New(callbacks)
     root:SetScript("OnKeyUp",function() root:SetPropagateKeyboardInput(true) end)
     root:SetScript("OnMouseDown",function() menu:Hide() end)
     function v.Surface() return root end
-    -- Inspeção (autoteste e geometria): capa, páginas, rodapé, carimbo, fita e as duas listas.
+    -- Inspeção (autoteste e geometria): janela, índice, página, rodapé, busca e o tema aplicado.
     function v.Parts()
-        return {root=root,cover=cover,book=book,left=left,right=right,footer=footer,stamp=stamp.frame,stampLabel=stamp.label,
-            ribbon=ui.ribbon,index=indexScroll,page=optionScroll,head=head,indexFoot=foot,layout=st.layout,text=st.t,
-            buttons=footerButtons,nav=ui.nav,rows=ui.rows,theme=st.theme and st.theme.key}
+        local parts=win.Parts()
+        return {root=root,window=parts,frame=parts.frame,content=parts.content,head=parts.head,body=body,footer=foot,
+            index=indexScroll,page=optionScroll,search=search,layout=st.layout,text=st.t,buttons=footerButtons,nav=ui.nav,
+            rows=ui.rows,saved=ui.saved,theme=st.theme and st.theme.key}
     end
     root:SetScript("OnHide",function()
         root:SetScript("OnUpdate",nil); root:EnableKeyboard(false)

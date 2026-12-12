@@ -1,49 +1,59 @@
-NerdWow - texturas do livro de Configurações e do modo de edição.
-Geradas por Tools/Art/Build-NerdWowArt.py a partir do CSS do livro aprovado na 0.19.0 (.cfg, .nb-*).
-Branco e cinza são tingidos no jogo com os tokens do tema; os ornamentos do Druida e da Horda
-guardam as cores do SVG do mockup. Arquivo, tamanho, uso e origem (regra CSS):
+NerdWow - texturas da janela da Identidade, do livro de Configurações e do modo de edição.
+Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css).
+Branco e cinza são tingidos no jogo com os tokens do tema; as cantoneiras, a estrela e o brasão do
+Nerdistórias guardam as cores do mockup. Arquivo, tamanho, uso e origem:
 
-ramp.tga 256x4 - degradê linear (capa a 160°): alfa 1→0 em u, cor do tema por cima de outra. Origem: linear-gradient(160deg,var(--cover1),var(--cover2)) — .cfg (background)
-stripe.tga 8x8 - veios do couro, um período de 6 px. Origem: .cfg (background)
+ramp.tga 256x4 - degradê linear do couro: alfa 1→0 em u, cor do tema por cima de outra. Origem: linear-gradient(165deg,var(--cover1),...,var(--cover2)) — .cw-in (background)
 disk.tga 64x64 - disco: quartos fazem os cantos arredondados e os círculos. Origem: border-radius do mockup
 ring3_1.tga 64x64 - aro de 1 px em canto de raio 3 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring4_1.tga 64x64 - aro de 1 px em canto de raio 4 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring5_1.tga 64x64 - aro de 1 px em canto de raio 5 px. Origem: bordas, sombras internas e anel de foco com border-radius
-ring8_3.tga 64x64 - aro de 3 px em canto de raio 8 px. Origem: bordas, sombras internas e anel de foco com border-radius
-ring8_4.tga 64x64 - aro de 4 px em canto de raio 8 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring9_1.tga 64x64 - aro de 1 px em canto de raio 9 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring13_1.tga 64x64 - aro de 1 px em canto de raio 13 px. Origem: bordas, sombras internas e anel de foco com border-radius
-ring12_2.tga 64x64 - aro de 2 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
-ring12_7.tga 64x64 - aro de 7 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
-ring12_8.tga 64x64 - aro de 8 px em canto de raio 12 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring5_2.tga 64x64 - aro de 2 px em canto de raio 5 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring6_2.tga 64x64 - aro de 2 px em canto de raio 6 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring7_2.tga 64x64 - aro de 2 px em canto de raio 7 px. Origem: bordas, sombras internas e anel de foco com border-radius
 ring16_2.tga 64x64 - aro de 2 px em canto de raio 16 px. Origem: bordas, sombras internas e anel de foco com border-radius
-corner.tga 128x128 - cantoneira de 38 px, ponta recortada no raio 12; branco = a2, cinza 0,4 = mix(a2 40%, #000). Origem: .cfg (background)
-diamond.tga 64x64 - losango do filete do índice. Origem: svg .nb-rule
-dash.tga 8x8 - tracejado do contorno (metade cheia, metade vazia), repetido em NEAREST. Origem: outline:1px dashed — .screen.cfg-edit [data-cfg-key]
-thumbFill.tga 64x64 - miolo do losango do controle deslizante (a2). Origem: .cfg .c-range input::-webkit-slider-thumb
-thumbEdge.tga 64x64 - borda do losango (rgba(60,35,15,.6)). Origem: .cfg .c-range input::-webkit-slider-thumb
-thumbShadow.tga 64x64 - sombra do losango. Origem: .cfg .c-range input::-webkit-slider-thumb
-rivetTint.tga 32x32 - rebite: parte na cor a2 (BLEND). Origem: .cfg[data-theme="cacador"]::before, .cfg[data-theme="pergaminho"]::before
-rivetLight.tga 32x32 - rebite: brilho branco do centro (ADD). Origem: .cfg[data-theme="cacador"]::before, .cfg[data-theme="pergaminho"]::before
-knobBase.tga 64x64 - pino do interruptor: cor escura do degradê. Origem: .cfg .c-sw i
-knobLight.tga 64x64 - pino do interruptor: cor clara com alfa 1 − t. Origem: .cfg .c-sw i
-knobShadow.tga 64x64 - sombra do pino. Origem: .cfg .c-sw i
-switchFill.tga 128x64 - trilho do interruptor. Origem: .c-sw e .cfg .c-sw
-switchEdge.tga 128x64 - borda do trilho (rgba(60,35,15,.45)). Origem: .c-sw e .cfg .c-sw
-ribbon.tga 128x256 - fita (cor do selo multiplica o cinza; a sombra fica preta); margem de 6 px em volta. Origem: .nb-ribbon
-stampTint.tga 256x256 - carimbo girado −12°: cinza multiplicado pelo selo (BLEND); margem de 10 px. Origem: .nb-saved
-stampLight.tga 256x256 - carimbo: claridade somada (ADD). Origem: .nb-saved
-stampShadow.tga 256x256 - carimbo: sombra 0 2px 4px rgba(0,0,0,.35). Origem: .nb-saved (box-shadow)
-arrows.tga 64x64 - ícone do botão Modo de edição (viewBox 24, traço 2). Origem: svg de #cfgEdit
-coverGlow.tga 256x128 - brilho de cima da capa, esticado sobre ela. Origem: .cfg (background)
-coverShadow.tga 256x128 - sombra da capa; cobre a capa mais 105 px de cada lado, descida 26 px. Origem: .cfg (box-shadow)
-pageLeftGlow.tga 128x256 - brilho do papel, esticado sobre a página. Origem: .nb-page (background)
-pageLeftShade.tga 128x256 - sombra interna da lombada (cor bookLine). Origem: .nb-left e .nb-right (box-shadow)
-pageRightGlow.tga 256x128 - brilho do papel, esticado sobre a página. Origem: .nb-page (background)
-pageRightShade.tga 256x128 - sombra interna da lombada (cor bookLine). Origem: .nb-left e .nb-right (box-shadow)
-vine.tga 256x128 - cipó do Druida, ladrilho de 72×16 px repetido na borda de cima (com a sombra). Origem: .cfg[data-theme="druida"]::before — drop-shadow(0 2px 2px rgba(0,0,0,.6))
-spikes.tga 128x256 - espinhos da Horda, ladrilho de 18×14 px repetido acima da capa (com a sombra). Origem: .cfg[data-theme="horda"]::before — drop-shadow(0 -1px 1px rgba(0,0,0,.6))
-paperNoise.tga 256x256 - ruído do papel, em modo MOD (multiply a 32% pré-calculado); ladrilho de 220 px. Origem: .nb-page::after
+dash.tga 8x8 - tracejado do contorno (metade cheia, metade vazia), repetido em NEAREST. Origem: costura tracejada da janela (.cw-in::before) e contorno do modo de edição
+thumbFill.tga 64x64 - miolo do losango do controle deslizante (metal). Origem: .cw-range input::-webkit-slider-thumb
+thumbEdge.tga 64x64 - borda do losango (rgba(0,0,0,.65)). Origem: .cw-range input::-webkit-slider-thumb
+thumbShadow.tga 64x64 - sombra do losango. Origem: .cw-range input::-webkit-slider-thumb
+knobBase.tga 64x64 - pino do interruptor: cor escura do degradê. Origem: .cw-sw i
+knobLight.tga 64x64 - pino do interruptor: cor clara com alfa 1 − t. Origem: .cw-sw i
+knobShadow.tga 64x64 - sombra do pino. Origem: .cw-sw i
+stampTint.tga 256x256 - carimbo girado −12°: cinza multiplicado pelo selo (BLEND); margem de 10 px. Origem: carimbo do modo de edição (.nb-saved do livro da 0.19.0)
+stampLight.tga 256x256 - carimbo: claridade somada (ADD). Origem: carimbo do modo de edição (.nb-saved do livro da 0.19.0)
+stampShadow.tga 256x256 - carimbo: sombra 0 2px 4px rgba(0,0,0,.35). Origem: carimbo do modo de edição (.nb-saved do livro da 0.19.0)
+coverShadow.tga 256x128 - sombra da janela, esticada sobre ela; cobre a caixa mais 105 px de cada lado, descida 26 px. Origem: .cw (box-shadow 0 .7u 2.2u rgba(0,0,0,.7))
+glowTop.tga 256x128 - brilho do alto da janela (alfa 1 → 0 a 70%; o jogo aplica a cor glow a 11%). Origem: .cw-in (radial-gradient 80% 55% at 50% 0%)
+soft.tga 64x64 - mancha radial suave: auroras do vidro e partículas do pó de fada. Origem: [data-theme="nerdistorias"] .cw-in (radial-gradient ... transparent 70%)
+grain.tga 256x256 - grão do couro e do vidro, ladrilho de 220 px (branco com alfa). Origem: --grain (feTurbulence)
+fxStar.tga 128x128 - estrela dos cantos e do pó de fada (branca: o jogo pinta com a cor do efeito). Origem: [data-theme="nerdistorias"] --fx-star (PNG embutido)
+crestNerdistorias.tga 256x256 - brasão alado do tema Nerdistórias (arte própria da marca), 256x141 px. Origem: brasoes/nerdistorias-brasao.png
+cwCorner_neutral.tga 64x64 - cantoneira da janela no tema neutral (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_quelthalas.tga 64x64 - cantoneira da janela no tema quelthalas (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_alliance.tga 64x64 - cantoneira da janela no tema alliance (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_horde.tga 64x64 - cantoneira da janela no tema horde (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_druid.tga 64x64 - cantoneira da janela no tema druid (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_nerdistorias.tga 64x64 - cantoneira da janela no tema nerdistorias (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+cwCorner_hunter.tga 64x64 - cantoneira da janela no tema hunter (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner
+icon_n_cog.tga 64x64 - ícone n-cog do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-cog — .cw-nav button svg
+icon_n_user.tga 64x64 - ícone n-user do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-user — .cw-nav button svg
+icon_n_bars.tga 64x64 - ícone n-bars do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-bars — .cw-nav button svg
+icon_i_mmap.tga 64x64 - ícone i-mmap do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mmap — .cw-nav button svg
+icon_i_mm_lfg.tga 64x64 - ícone i-mm-lfg do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-lfg — .cw-nav button svg
+icon_i_bell.tga 64x64 - ícone i-bell do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-bell — .cw-nav button svg
+icon_i_tip.tga 64x64 - ícone i-tip do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-tip — .cw-nav button svg
+icon_i_ck_bag.tga 64x64 - ícone i-ck-bag do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ck-bag — .cw-nav button svg
+icon_i_dialog.tga 64x64 - ícone i-dialog do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-dialog — .cw-nav button svg
+icon_i_eye.tga 64x64 - ícone i-eye do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-eye — .cw-nav button svg
+icon_i_rg.tga 64x64 - ícone i-rg do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-rg — .cw-nav button svg
+icon_i_ck_scroll.tga 64x64 - ícone i-ck-scroll do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ck-scroll — .cw-nav button svg
+icon_n_palette.tga 64x64 - ícone n-palette do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-palette — .cw-nav button svg
+icon_n_profile.tga 64x64 - ícone n-profile do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-profile — .cw-nav button svg
+icon_i_mm_cog.tga 64x64 - ícone i-mm-cog do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-cog — .cw-nav button svg
+icon_i_mm_ej.tga 64x64 - ícone i-mm-ej do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-ej — .cw-nav button svg
+icon_n_search.tga 64x64 - ícone n-search do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-search — .cw-nav button svg
+icon_n_check.tga 64x64 - ícone n-check do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-check — .cw-nav button svg
+icon_n_move.tga 64x64 - ícone n-move do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-move — .cw-nav button svg
+icon_n_reset.tga 64x64 - ícone n-reset do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-reset — .cw-nav button svg

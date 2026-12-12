@@ -435,14 +435,25 @@ if ($null -eq $tocInterface) {
 
 # Diagnóstico: erros registrados desde o início do autoteste reprovam; anteriores são histórico.
 $entries = @(Get-List (Get-Field $diagnostics 'entries'))
-$recent = @(); $older = 0; $probes = 0
+$recent = @(); $older = 0; $probes = 0; $expected = @()
 foreach ($entry in $entries) {
     $code = [string](Get-Field $entry 'code')
     if ($code -like 'font_test*') { $probes++; continue }
     $last = Get-Field $entry 'lastTimestamp'
-    if ($started -is [double] -and $last -is [double] -and $last -ge $started) { $recent += , $entry } else { $older++ }
+    if (-not ($started -is [double] -and $last -is [double] -and $last -ge $started)) { $older++; continue }
+    # Oferta sem ID (iniciada por item): o jogo não informa o ID e o texto é preservado como QUEST_OFFER_UNIDENTIFIED.
+    # É degradação prevista pelo contrato da captura, não falha: aparece como aviso e não reprova.
+    $entryContext = Get-Field $entry 'context'
+    if ($code -eq 'quest_id_unavailable' -and [string](Get-Field $entryContext 'captureType') -eq 'QUEST_OFFER_UNIDENTIFIED') {
+        $expected += , $entry; continue
+    }
+    $recent += , $entry
 }
 Write-Output ("Diagnóstico: {0} erros desde o autoteste; {1} anteriores; {2} sondagens de fonte" -f $recent.Count, $older, $probes)
+foreach ($entry in $expected) {
+    Write-Output ("  AVISO ESPERADO: {0} ×{1} em {2}: oferta de missão sem ID preservada sem inventar ID" -f (Get-Field $entry 'code'),
+        (Format-Number (Get-Field $entry 'count')), (Format-Time (Get-Field $entry 'lastTimestamp')))
+}
 foreach ($entry in $recent) {
     $message = [string](Get-Field $entry 'message')
     if ($message.Length -gt 160) { $message = $message.Substring(0, 160) + '…' }

@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [string[]]$Scene,
-    [string[]]$Theme = @('neutral', 'quelthalas', 'alliance', 'horde', 'druid', 'hunter'),
+    [string[]]$Theme = @('nerdistorias', 'neutral', 'quelthalas', 'alliance', 'horde', 'druid', 'hunter'),
     [int]$Width = 1920,
     [int]$Height = 1080,
     [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'NerdWow-mockup'),

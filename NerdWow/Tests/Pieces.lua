@@ -180,7 +180,7 @@ test("modo de edição abre fora de combate, fecha o livro e mostra contornos no
     for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440},{1280,720}}) do
         local s,E=editScene(size)
         s.combat=true; equal(E.Open(),false); equal(s.messages[#s.messages],s.n.Text.editCombat); equal(E.IsOpen(),false)
-        s.combat=false; s.open(); assert(E.Open()); equal(s.n.ConfigurationUI.IsOpen(),false); equal(E.IsOpen(),true)
+        s.combat=false; s.open(); assert(E.Open(),t.serialize(s.records)); equal(s.n.ConfigurationUI.IsOpen(),false); equal(E.IsOpen(),true)
         equal(s.messages[#s.messages],s.n.Text.editOpened)
         local surface=E.Surface(); equal(surface.root.strata,"FULLSCREEN_DIALOG"); equal(surface.root.mouse,false)
         assert(surface.ghosts.quest and surface.ghosts.merchant); equal(surface.ghosts.conversation,nil)
@@ -270,7 +270,7 @@ test("combate fecha o modo de edição salvando o arrasto e Esc sai sem engolir 
     assert(E.Open()); E.Handle("PLAYER_LEAVING_WORLD"); equal(E.IsOpen(),false); equal(#s.records,0)
 end)
 
-test("livro abre o modo de edição pelo rodapé e Voltar posições limpa só as peças do perfil",function()
+test("janela abre o modo de edição pelo rodapé e Voltar posições limpa só as peças do perfil",function()
     local s,E=editScene(); s.profiles.SetPieces({quest={x=-5}}); s.settings.Set("theme","horde"); s.open()
     local edit=s.button("Modo de edição"); edit.scripts.OnClick(edit); equal(E.IsOpen(),true); equal(s.n.ConfigurationUI.IsOpen(),false)
     E.Close(); s.open(); s.select("Voltar posições"); equal(next(s.profiles.Pieces()),nil); equal(s.root.theme,"horde")
@@ -318,7 +318,8 @@ test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e E
     root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.interfaceScale,105)
     root.scripts.OnKeyDown(root,"LEFT"); root.scripts.OnKeyDown(root,"LEFT"); equal(s.root.interfaceScale,95)
     root.scripts.OnKeyDown(root,"TAB"); root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.textSize,105)
-    -- Interruptor: Enter alterna; setas escolhem desligado/ligado.
+    -- Capítulo Temas. Interruptor: Enter alterna; setas escolhem desligado/ligado.
+    s.select("Temas")
     local switch
     for _=1,10 do
         root.scripts.OnKeyDown(root,"TAB")
@@ -326,26 +327,28 @@ test("teclado do livro: Tab percorre controles, setas ajustam, Enter alterna e E
     end
     assert(switch); root.scripts.OnKeyDown(root,"ENTER"); equal(s.root.themeAuto,false)
     root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.themeAuto,true)
-    -- Seleção segmentada (Tema, antes do interruptor na ordem do mockup): setas trocam a escolha.
-    for _=1,20 do root.scripts.OnKeyDown(root,"TAB"); local f=view.Focused(); if f and f.parent.spec and f.parent.spec.id=="theme" then break end end
-    equal(view.Focused().parent.spec.id,"theme"); root.scripts.OnKeyDown(root,"RIGHT")
-    equal(s.root.theme,"hunter")
+    -- Cartões de tema: setas trocam a escolha na ordem de Themes.ORDER.
+    local function onTheme() local f=view.Focused(); return f and f.parent.parent and f.parent.parent.spec and f.parent.parent.spec.id=="theme" end
+    for _=1,20 do root.scripts.OnKeyDown(root,"TAB"); if onTheme() then break end end
+    assert(onTheme()); local order=s.n.DialogueThemes.ORDER; local position
+    for index,key in ipairs(order) do if key==s.root.theme then position=index end end
+    root.scripts.OnKeyDown(root,"RIGHT"); equal(s.root.theme,order[position+1]); equal(s.root.themeAuto,false)
     -- Tecla alheia continua no jogo; Esc fecha.
     root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true)
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.n.ConfigurationUI.IsOpen(),false); equal(#s.records,0)
 end)
 
--- Geometria do livro: seis temas × 80, 100 e 140% em três telas; nada sai do papel, nada é cortado.
-test("livro do mockup acomoda capítulos rodapé e carimbo nos seis temas em 80 100 e 140",function()
+-- Geometria da janela: sete temas × 80, 100 e 140% em três telas; nada sai da janela, nada é cortado.
+test("janela da Tela 2 acomoda capítulos e rodapé nos sete temas em 80 100 e 140",function()
     local visible=t.configuration.visible
     local count=0
-    for _,theme in ipairs({"alliance","horde","quelthalas","neutral","druid","hunter"}) do
+    for _,theme in ipairs({"nerdistorias","alliance","horde","quelthalas","neutral","druid","hunter"}) do
         for _,percent in ipairs({80,100,140}) do
             for _,size in ipairs({{1920,1080},{3440,1440},{1280,720}}) do
                 local s=t.configuration.scene(); s.r.parent:SetSize(size[1],size[2])
                 s.settings.Set("themeAuto",false); s.settings.Set("theme",theme); s.settings.Set("textSize",percent)
                 s.open()
-                for _,chapter in ipairs({"Geral","Bolsa","Diálogo","Perfis","Sobre"}) do
+                for _,chapter in ipairs({"Geral","Bolsa","Diálogo","Temas","Perfis","Sobre"}) do
                     s.select(chapter); equal(s.n.ConfigurationUI.IsOpen(),true)
                     for _,region in ipairs(s.r.regions) do
                         if region.kind=="FontString" and region.text and region.text~="" and visible(region) and region.wrap~=false then
@@ -357,8 +360,10 @@ test("livro do mockup acomoda capítulos rodapé e carimbo nos seis temas em 80 
                             assert(frame.points[1][4]+frame.width<=frame.parent.width+.01,"controle passa da linha: "..tostring(frame.parent.spec.id))
                         end
                     end
-                    local back=assert(s.button("Voltar ao jogo")); local reset=assert(s.button("Restaurar padrões")); local edit=assert(s.button("Modo de edição"))
-                    assert(edit.points[1][4]+edit.width<=reset.points[1][4]+.01); assert(reset.points[1][4]+reset.width<=back.points[1][4]+.01)
+                    local back=assert(s.button("Concluir")); local reset=assert(s.button("Restaurar padrões")); local edit=assert(s.button("Modo de edição"))
+                    assert(edit.points[1][4]+edit.width<=reset.points[1][4]+.01)
+                    if back.points[1][5]==reset.points[1][5] then assert(reset.points[1][4]+reset.width<=back.points[1][4]+.01)
+                    else assert(-back.points[1][5]>=-reset.points[1][5]+reset.height-.01) end
                     assert(back.points[1][4]+back.width<=back.parent.width+.01,"rodapé passa do papel "..theme.." "..percent)
                     assert(-back.points[1][5]+back.height<=back.parent.height+.01)
                 end
@@ -366,7 +371,7 @@ test("livro do mockup acomoda capítulos rodapé e carimbo nos seis temas em 80 
             end
         end
     end
-    equal(count,54)
+    equal(count,63)
 end)
 
 test("comando editar abre o modo de edição pelo cliente e ajuda cita o comando",function()

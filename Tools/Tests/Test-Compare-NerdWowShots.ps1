@@ -114,14 +114,16 @@ try {
     [IO.File]::WriteAllText($bad, '{ "exceptions": [ { "scene": "*", "theme": "*" } ] }', $utf8)
     Expect (Run-Case @((Shot 'teste_igual' 'jogo.png' 'igual.png')) 'sem-motivo' $bad) 2 @('exceção sem cena, tema ou motivo')
 
-    # As exceções versionadas do repositório têm motivo e cobrem o livro (Tela 2 nova ainda não alinhada).
+    # As exceções versionadas do repositório têm motivo, uma por cena do livro.
     $repo = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'Compare\exceptions.json'), $utf8) | ConvertFrom-Json
     foreach ($rule in @($repo.exceptions)) { Assert ([bool]$rule.motivo) 'Exceção versionada sem motivo' }
     $repoPairs = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'Compare\pairs.json'), $utf8) | ConvertFrom-Json
     foreach ($scene in 'conversa', 'missao_oferta', 'missao_progresso', 'missao_conclusao', 'vendedor', 'bolsa_vendedor', 'bolsa', 'edicao') {
         Assert ([bool]$repoPairs.withoutPair.PSObject.Properties[$scene]) "Cena do autoteste sem par nem motivo: $scene"
     }
-    foreach ($scene in 'livro_general', 'livro_cards', 'livro_profiles') { Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Livro sem par: $scene" }
+    foreach ($scene in 'livro_general', 'livro_cards', 'livro_themes', 'livro_profiles') { Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Livro sem par: $scene" }
+    # 0.21.0: sem exceção genérica; cada cena do livro divergente tem a própria, com motivo.
+    foreach ($rule in @($repo.exceptions)) { Assert (-not ([string]$rule.scene).Contains('*')) "Exceção genérica de cena: $($rule.scene)" }
     $passed++
 
     Assert ((Snapshot $images) -eq $before) 'O comparador alterou as imagens lidas'

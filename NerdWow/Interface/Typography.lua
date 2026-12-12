@@ -21,44 +21,47 @@ local ROLES={
     number={face="semibold",step="small"},   -- teclas, tempos, contagens e números em barras
     initial={face="bold",step="initial"},    -- capitular
 }
--- Livro de Configurações (livro aprovado na 0.19.0, regras .cfg e .nb-*): razão de cada tamanho do mockup sobre o
--- corpo de 17 px. Seguem o "Tamanho do texto" e o piso de 13 px físicos como os demais papéis.
-local BOOK={
-    bookTitle={face="bold",ratio=27/17},          -- .nb-hd h3
-    bookBrand={face="bold",ratio=21/17},          -- .nb-brand h2
-    bookBrandNote={face="italic",ratio=14.5/17},  -- .nb-brand p
-    bookPart={face="semibold",ratio=11/17},       -- .nb-chapters .part
-    bookNumeral={face="regular",ratio=12.5/17},   -- .nb-chapters .num
-    bookIndex={face="regular",ratio=16.5/17},     -- capítulo no índice
-    bookIndexCurrent={face="semibold",ratio=16.5/17}, -- capítulo atual
-    bookPage={face="regular",ratio=12/17},        -- .nb-chapters .pg
-    bookSoon={face="italic",ratio=13/17},         -- .nb-chapters .soon
-    bookFoot={face="italic",ratio=13.5/17},       -- .nb-index-foot
-    bookFootStrong={face="semibold",ratio=13.5/17}, -- .nb-index-foot b
-    bookKicker={face="italic",ratio=14.5/17},     -- .nb-hd .kicker
-    bookLead={face="regular",ratio=16.5/17},      -- .nb-hd .lead
-    bookGroup={face="semibold",ratio=14/17},      -- .nb-group h4
-    bookRowNote={face="regular",ratio=14.5/17},   -- .nb-row .d
-    bookBadge={face="italic",ratio=12/17},        -- .nb-row .badge
-    bookButton={face="semibold",ratio=13/17},     -- .cfg .cfg-btn
-    bookSegment={face="medium",ratio=15/17},      -- .cfg .c-seg button (peso 500)
-    bookValue={face="semibold",ratio=14/17},      -- .cfg .c-range output
-    bookStatic={face="semibold",ratio=15/17},     -- .c-static
-    bookPresetTitle={face="semibold",ratio=14/17},-- .cfg .c-presets b
-    bookPresetNote={face="regular",ratio=14.5/17},-- .cfg .c-presets span
-    bookStat={face="semibold",ratio=23/17},       -- .nb-stat b
-    bookStatNote={face="regular",ratio=14/17},    -- .nb-stat span
-    bookFooter={face="italic",ratio=14/17},       -- .nb-foot p
-    bookCode={face="regular",ratio=12/17},        -- .c-code
-    bookStamp={face="bold",ratio=12/17},          -- .nb-saved
-    -- Etiqueta do modo de edição (.cfg-edit ::after, --t-xs, peso 700): o tamanho vem da unidade da tela.
+-- Janela da Identidade (Componentes-visuais.md; .cw e .cw-in de Identidade/nerdwow.css): razão de cada tamanho do mockup
+-- sobre o título da linha (.cw-row .t, .48u), que é o corpo. Seguem o "Tamanho do texto" e o piso de 13 px físicos como os
+-- demais papéis.
+local WINDOW={
+    winTitle={face="bold",ratio=.86/.48},         -- .cw-title h2
+    winSubtitle={face="italic",ratio=.42/.48},    -- .cw-title p
+    winClose={face="regular",ratio=.86/.48},      -- "×" de fechar (mesma altura do título)
+    winSearch={face="regular",ratio=.44/.48},     -- .cw-search input
+    winSearchHint={face="italic",ratio=.44/.48},  -- .cw-search input::placeholder
+    winNavGroup={face="semibold",ratio=.32/.48},  -- .cw-nav small (caixa alta)
+    winNav={face="medium",ratio=.47/.48},         -- .cw-nav button (peso 500)
+    winNavCurrent={face="semibold",ratio=.47/.48},-- .cw-nav button[aria-current]
+    winCount={face="semibold",ratio=.32/.48},     -- .cw-nav em
+    winPage={face="bold",ratio=.8/.48},           -- .cw-page > header h3
+    winLead={face="regular",ratio=.42/.48},       -- .cw-page > header p
+    winGroup={face="semibold",ratio=.34/.48},     -- .cw-group h4 (caixa alta)
+    winRow={face="semibold",ratio=1},             -- .cw-row .t
+    winRowNote={face="regular",ratio=.38/.48},    -- .cw-row .d
+    winBadge={face="bold",ratio=.28/.48},         -- .live (caixa alta): selo "em breve"
+    winSegment={face="semibold",ratio=.4/.48},    -- .cw-seg button
+    winButton={face="semibold",ratio=.42/.48},    -- .cw-btn
+    winValue={face="semibold",ratio=.42/.48},     -- .cw-range output
+    winStatic={face="semibold",ratio=.42/.48},    -- valor de informação (como o .cw-range output)
+    winCode={face="medium",ratio=.36/.48},        -- .cw-code
+    winCardTitle={face="semibold",ratio=.46/.48}, -- .tcard b
+    winCardNote={face="regular",ratio=.34/.48},   -- .tcard small
+    winStat={face="semibold",ratio=.8/.48},       -- indicador (número grande, na altura do h3)
+    winStatNote={face="regular",ratio=.38/.48},   -- legenda do indicador
+    winSaved={face="italic",ratio=.4/.48},        -- .cw-saved
+    winProfile={face="regular",ratio=.38/.48},    -- .cw-prof
+    winProfileName={face="semibold",ratio=.38/.48}, -- .cw-prof b
+    winEmpty={face="italic",ratio=.46/.48},       -- .cw-empty
+    -- Carimbo do modo de edição (.nb-saved do livro da 0.19.0) e etiqueta do modo de edição (.cfg-edit ::after).
+    bookStamp={face="bold",ratio=12/17},
     editLabel={face="bold",ratio=11/17},
 }
 local ORDER={"title","opening","name","heading","body","speech","italic","note","caption","number","initial"}
-for _,role in ipairs({"bookTitle","bookBrand","bookBrandNote","bookPart","bookNumeral","bookIndex","bookIndexCurrent",
-    "bookPage","bookSoon","bookFoot","bookFootStrong","bookKicker","bookLead","bookGroup","bookRowNote","bookBadge",
-    "bookButton","bookSegment","bookValue","bookStatic","bookPresetTitle","bookPresetNote","bookStat","bookStatNote",
-    "bookFooter","bookCode","bookStamp","editLabel"}) do ROLES[role]=BOOK[role]; ORDER[#ORDER+1]=role end
+for _,role in ipairs({"winTitle","winSubtitle","winClose","winSearch","winSearchHint","winNavGroup","winNav","winNavCurrent",
+    "winCount","winPage","winLead","winGroup","winRow","winRowNote","winBadge","winSegment","winButton","winValue","winStatic",
+    "winCode","winCardTitle","winCardNote","winStat","winStatNote","winSaved","winProfile","winProfileName","winEmpty",
+    "bookStamp","editLabel"}) do ROLES[role]=WINDOW[role]; ORDER[#ORDER+1]=role end
 Typography.STEPS=STEPS
 local function positive(value)
     return type(value)=="number" and value>0 and value<math.huge

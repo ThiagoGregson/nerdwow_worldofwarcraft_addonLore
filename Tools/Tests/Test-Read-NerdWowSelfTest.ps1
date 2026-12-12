@@ -194,6 +194,16 @@ try {
     $result = Invoke-Reader @('-RetailPath', $retail)
     Expect $result 0 @('registros anteriores: 1', 'RESULTADO: APROVADO')
 
+    # 3b. Oferta de missão sem ID (iniciada por item) é aviso esperado: aparece, mas não reprova.
+    #     O mesmo código com outro tipo de captura continua sendo erro.
+    $notice = $newError.Replace('"interface"', '"capture"').Replace('"self_test_failed"', '"quest_id_unavailable"').Replace(
+        '["count"] = 1,', "[`"count`"] = 1,`n[`"context`"] = { [`"captureType`"] = `"QUEST_OFFER_UNIDENTIFIED`", [`"stage`"] = `"capture_read`", },")
+    Write-Fixture $account (Saved 'passed' '' ($oldError + "`n" + $notice))
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Diagnóstico: 0 erros desde o autoteste', 'AVISO ESPERADO: quest_id_unavailable ×1',
+        'RESULTADO: APROVADO')
+    Write-Fixture $account (Saved 'passed' '' ($oldError + "`n" + $notice.Replace('QUEST_OFFER_UNIDENTIFIED', 'QUEST_OFFERED')))
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('ERRO: capture/quest_id_unavailable ×1', '1 erros no Diagnóstico')
+
     # 4. Interrompido reprova e mostra o motivo.
     Write-Fixture $account (Saved 'interrupted' '' $oldError '["reason"] = "combat",')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 1 @('interrompido \(motivo: combat\)', 'autoteste interrompido')

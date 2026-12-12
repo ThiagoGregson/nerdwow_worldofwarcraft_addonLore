@@ -17,6 +17,7 @@ import base64
 import math
 import os
 import re
+import json
 import struct
 import subprocess
 import sys
@@ -469,7 +470,10 @@ def corners(text):
 # Ícones do índice e do rodapé da janela: símbolos SVG da própria Tela 2 (desenhos do game-icons.net que o mockup
 # usa). Capítulo do addon → símbolo do mockup; os que o mockup não tem página usam o ícone do mesmo assunto no mockup.
 ICONS = ["n-cog", "n-user", "n-bars", "i-mmap", "i-mm-lfg", "i-bell", "i-tip", "i-ck-bag", "i-dialog", "i-eye", "i-rg",
-         "i-ck-scroll", "n-palette", "n-profile", "i-mm-cog", "i-mm-ej", "n-search", "n-check", "n-move", "n-reset"]
+         "i-ck-scroll", "n-palette", "n-profile", "i-mm-cog", "i-mm-ej", "n-search", "n-check", "n-move", "n-reset",
+         # 0.23.0: botões dos cantos (CORNER_BTNS) e itens do menu do jogo (MICRO) de nerdwow.js.
+         "i-mm-menu", "i-mm-chat", "i-mm-bars", "i-nd-star", "i-ck-horse", "i-ck-cash", "i-mm-ach", "i-mm-char", "i-mm-prof",
+         "i-mm-spells", "i-mm-quest", "i-mm-house", "i-mm-guild", "i-mm-coll", "i-mm-shop", "i-ch-copy", "i-ab-ok", "i-vortex"]
 
 
 def icons(text):
@@ -485,6 +489,33 @@ def icons(text):
         save("icon_" + name.replace("-", "_"), pad_to(rows, 64, 64), 64, 64,
              "ícone %s do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema)" % name,
              "tela-2-configuracoes.html #%s — .cw-nav button svg" % name)
+
+
+# QR code do portfólio na janela Sobre: o gerador do próprio mockup (qrMake de nerdwow.js: modo byte, correção M) com o
+# endereço ABOUT.qr, rasterizado módulo a módulo (4 px por módulo, zona de silêncio de 3 módulos, preto sobre branco).
+SCRIPT = os.path.join(IDENTIDADE, "nerdwow.js")
+
+
+def qr():
+    code = open(SCRIPT, encoding="utf-8").read()
+    start = code.index("const qrMake=(function(){")
+    end = code.index("})();", start) + len("})();")
+    url = re.search(r'qr:"(https://gregson\.com\.br/[^"]*)"', code).group(1)
+    probe = ('<script>' + code[start:end] + 'const q=qrMake(%s);document.title=q.size;'
+             'const k=4,z=3,n=q.size+2*z,c=document.createElement("canvas");c.width=c.height=n*k;const g=c.getContext("2d");'
+             'g.fillStyle="#fff";g.fillRect(0,0,n*k,n*k);g.fillStyle="#000";'
+             'q.modules.forEach((row,y)=>row.forEach((on,x)=>{if(on)g.fillRect((x+z)*k,(y+z)*k,k,k)}));'
+             'c.style.cssText="position:fixed;left:0;top:0";document.body.appendChild(c);</script>' % json.dumps(url))
+    rows = render(probe, 256, 256, 1, "qr")
+    # Lado da imagem: o último módulo preto fica em (tamanho + 3) · 4 − 1; somam-se os 3 módulos de silêncio da direita.
+    n = 0
+    for x in range(255, -1, -1):
+        if any(rows[y][x][0] < .5 and rows[y][x][3] > .5 for y in range(256)):
+            n = x + 1 + 12; break
+    size = pow2(n)
+    save("qrPortfolio", pad_to(crop(rows, 0, 0, n, n), size, size), n, n,
+         "QR code do portfólio (%s), 4 px por módulo e zona de silêncio de 3 módulos" % url,
+         "nerdwow.js qrMake(ABOUT.qr)")
 
 
 def shrink(rows, f):
@@ -636,7 +667,7 @@ def main():
     for radius, width in ((3, 1), (4, 1), (5, 1), (9, 1), (13, 1), (5, 2), (6, 2), (7, 2), (16, 2)):
         ring(radius, width)
     dash(); thumb(); knob(); stamp(); cover_shadow()
-    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text)
+    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr()
     catalog()
     print("%d texturas em %s" % (len(entries), OUT))
 

@@ -205,6 +205,11 @@ if ([string]::IsNullOrWhiteSpace($SavedVariablesFile)) {
 if ([string]::IsNullOrWhiteSpace($TaintLogFile)) { $TaintLogFile = Join-Path $retail 'Logs\taint.log' }
 if ([string]::IsNullOrWhiteSpace($ScreenshotsPath)) { $ScreenshotsPath = Join-Path $retail 'Screenshots' }
 if ([string]::IsNullOrWhiteSpace($AddOnTocFile)) { $AddOnTocFile = Join-Path $retail 'Interface\AddOns\NerdWow\NerdWow.toc' }
+# Versão do addon instalado (## Version do TOC): observação do sentinela de outra versão é histórico e não reprova.
+$installedVersion = $null
+if (Test-Path -LiteralPath $AddOnTocFile -PathType Leaf) {
+    foreach ($line in [IO.File]::ReadAllLines($AddOnTocFile)) { if ($line -match '^##\s*Version:\s*(\S+)') { $installedVersion = $Matches[1] } }
+}
 
 if (-not (Test-Path -LiteralPath $SavedVariablesFile -PathType Leaf)) {
     Write-Output "RELATÓRIO AUSENTE: '$SavedVariablesFile' não existe."
@@ -262,6 +267,8 @@ $sentinelCases = [ordered]@{
     quest_repeated = 'Objetivo repetido aparece uma vez'
     secret_capture = 'Captura em instância com valores secretos'
     sort_bags = 'Organizar (SortBags)'
+    corner_window = 'Janela da Blizzard aberta pelos cantos fora de combate'
+    corner_combat = 'Janela da Blizzard aberta pelos cantos em combate'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 function Write-Sentinel($Root) {
@@ -284,6 +291,11 @@ function Write-Sentinel($Root) {
             $(if ($shot) { " · print WoWScrnShot_$shot" } else { '' })))
         if ($evidence) { $lines.Add("    $evidence") }
         $failure = Get-Field $case 'lastFailure'
+        $caseVersion = [string](Get-Field $last 'version')
+        if ($installedVersion -and $caseVersion -ne $installedVersion) {
+            $lines.Add("    observado na versão anterior $caseVersion; aguarda observação na $installedVersion (não reprova)")
+            continue
+        }
         if ($status -ne 'passed') { $sentinelProblems.Add("sentinela reprovou: $($sentinelCases[$id])") }
         elseif ($null -ne $failure -and (Get-Field $failure 'version') -eq (Get-Field $last 'version')) {
             $lines.Add(("    reprovação anterior nesta versão em {0}: {1}" -f (Format-Time (Get-Field $failure 'at')), (@(Get-List (Get-Field $failure 'evidence')) -join ' · ')))

@@ -272,6 +272,29 @@ function API.Sorted(stage)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
+-- Cantos (0.23.0): um botão seguro acionou o micro botão `target` da Blizzard. Janela de API.SETTLE s: ação
+-- bloqueada ou proibida do NerdWow, ou erro de Lua de interface, reprova. A janela visível vai como evidência (o
+-- jogo pode recusar a abertura por regra própria, sem culpa do addon).
+local CORNER_FRAMES = { CharacterMicroButton = "CharacterFrame", ProfessionMicroButton = "ProfessionsBookFrame",
+    PlayerSpellsMicroButton = "PlayerSpellsFrame", AchievementMicroButton = "AchievementFrame", QuestLogMicroButton = "WorldMapFrame",
+    GuildMicroButton = "CommunitiesFrame", LFDMicroButton = "PVEFrame", CollectionsMicroButton = "CollectionsJournal",
+    EJMicroButton = "EncounterJournal", HousingMicroButton = "HousingDashboardFrame", StoreMicroButton = "StoreFrame" }
+function API.CornerOpened(target)
+    if not enabled() or type(target) ~= "string" or not CORNER_FRAMES[target] then return end
+    local id = inCombat() and "corner_combat" or "corner_window"
+    local mark, faultMark = #blocked, faults
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        local frame = CORNER_FRAMES[target]
+        record(id, #errors == 0 and newFaults == 0, "cantos", {
+            string.format("%s acionado por botão seguro %s", target, id == "corner_combat" and "em combate" or "fora de combate"),
+            call(global(frame), "IsVisible") == true and (frame .. " visível") or (frame .. " não visível (o jogo pode recusar)"),
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+    end)
+end
 local function comparable(value)
     if type(value) ~= "string" then return nil end
     value = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")

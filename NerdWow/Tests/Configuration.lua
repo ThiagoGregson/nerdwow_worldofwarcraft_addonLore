@@ -129,19 +129,20 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém os dezesseis capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém os dezessete capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
     -- 0.21.0: grupos do índice da Tela 2 (Interface, História, Aparência, Conta) e o capítulo Temas.
-    local expected={"general","cards","center","map","party","notifications","tooltip","bag","dialogue","camera","character",
+    -- 0.23.0: capítulo Cantos (Configuration/CornerOptions.lua), depois de Propriedades e antes de Bolsa.
+    local expected={"general","cards","center","map","party","notifications","tooltip","corners","bag","dialogue","camera","character",
         "journal","themes","profiles","advanced","about"}
     equal(#chapters,#expected)
     for index,id in ipairs(expected) do equal(chapters[index].id,id) end
-    local parts={[1]="Interface",[9]="História",[13]="Aparência",[14]="Conta"}
+    local parts={[1]="Interface",[10]="História",[14]="Aparência",[15]="Conta"}
     for index,spec in ipairs(chapters) do equal(spec.part,parts[index]) end
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[11].title,"Identidade de RP")
+    equal(chapters[12].title,"Identidade de RP")
     for _,id in ipairs({"cards","center","map","party","notifications","tooltip","character"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
@@ -150,7 +151,7 @@ test("catálogo contém os dezesseis capítulos e placeholders inativos sem camp
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
-    local fields=r.Fields(); equal(#fields,27) -- 0.21.0: reduceMotion e fairyDust (Temas e Geral)
+    local fields=r.Fields(); equal(#fields,38) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

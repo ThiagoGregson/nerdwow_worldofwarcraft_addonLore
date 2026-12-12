@@ -61,7 +61,9 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $selector = [string]$pairs.window
 
 # Cópia da página com o tema já gravado e a medida da janela num atributo do <html>.
-function New-Page([string]$PageFile, [string]$ThemeKey) {
+# 0.23.0: cada par pode trazer o próprio seletor ("selector", padrão: window) e um elemento para clicar antes da
+# medida ("click": abre o menu do jogo ou a janela Sobre da Tela 1, como o jogador faria).
+function New-Page([string]$PageFile, [string]$ThemeKey, [string]$Selector, [string]$Click) {
     $source = [IO.File]::ReadAllText($PageFile, $utf8)
     $base = ([Uri]((Split-Path -Parent $PageFile).TrimEnd('\') + '\')).AbsoluteUri
     $state = '{"idv":"nerdistorias","theme":"' + $ThemeKey + '","fx":"off","fxFairy":"off","fxTrail":"off","fxSweep":"off"}'
@@ -70,8 +72,9 @@ function New-Page([string]$PageFile, [string]$ThemeKey) {
     $measure = @"
 <script>
 addEventListener('load',function(){
+  setTimeout(function(){ var c='$Click'&&document.querySelector('$Click'); if(c) c.click(); },300);
   setTimeout(function(){
-    var el=document.querySelector('$selector'), r=el&&el.getBoundingClientRect(), d=window.devicePixelRatio||1;
+    var el=document.querySelector('$Selector'), r=el&&el.getBoundingClientRect(), d=window.devicePixelRatio||1;
     var shown=el&&getComputedStyle(el).display!=='none'&&r.width>0&&r.height>0;
     document.documentElement.setAttribute('data-nw-rect',shown?JSON.stringify({left:Math.round(r.left*d),top:Math.round(r.top*d),
       width:Math.round(r.width*d),height:Math.round(r.height*d)}):'none');
@@ -117,7 +120,9 @@ try {
         if (-not (Test-Path -LiteralPath $pageFile -PathType Leaf)) { Write-Output "Página do mockup não encontrada: '$pageFile'."; exit 2 }
         foreach ($themeKey in $Theme) {
             if ($themeKey -notmatch '^[a-z]{2,16}$') { Write-Output "$sceneName/$themeKey → tema inválido."; continue }
-            $page = New-Page $pageFile $themeKey
+            $pairSelector = if ($pair.Value.PSObject.Properties['selector']) { [string]$pair.Value.selector } else { $selector }
+            $pairClick = if ($pair.Value.PSObject.Properties['click']) { [string]$pair.Value.click } else { '' }
+            $page = New-Page $pageFile $themeKey $pairSelector $pairClick
             $url = ([Uri]$page).AbsoluteUri + '?page=' + [Uri]::EscapeDataString([string]$pair.Value.query)
             $name = "mockup-$sceneName-$themeKey-${Width}x$Height"
             $target = Join-Path $OutDir "$name.png"
@@ -137,7 +142,7 @@ try {
             $ok = Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", "--screenshot=$target", $url)) (Join-Path $work "$name.out.txt")
             if (-not $ok -or -not (Test-Path -LiteralPath $target -PathType Leaf)) { Write-Output "$sceneName/$themeKey → o navegador não gravou a imagem."; continue }
             $meta = [ordered]@{ scene = $sceneName; theme = $themeKey; appliedTheme = $applied; page = $pair.Value.page; query = $pair.Value.query
-                selector = $selector; width = $Width; height = $Height; rect = $rect; textSize = 'não reproduzível'; capturedAt = (Get-Date).ToString('s') }
+                selector = $pairSelector; click = $pairClick; width = $Width; height = $Height; rect = $rect; textSize = 'não reproduzível'; capturedAt = (Get-Date).ToString('s') }
             [IO.File]::WriteAllText((Join-Path $OutDir "$name.json"), (ConvertTo-Json $meta -Depth 4), $utf8)
             $made++
             $note = if ($null -eq $rect) { ' (janela não medida: o par usa a imagem inteira)' } elseif ($applied -ne $themeKey) { " (tema aplicado: '$applied')" } else { '' }

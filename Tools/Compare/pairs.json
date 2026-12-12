@@ -8,7 +8,11 @@
     "livro_general": { "page": "tela-2-configuracoes.html", "query": "geral", "label": "Configurações · Geral" },
     "livro_cards": { "page": "tela-2-configuracoes.html", "query": "janelas", "label": "Configurações · Janelas de unidade" },
     "livro_themes": { "page": "tela-2-configuracoes.html", "query": "temas", "label": "Configurações · Temas" },
-    "livro_profiles": { "page": "tela-2-configuracoes.html", "query": "perfis", "label": "Configurações · Perfis" }
+    "livro_profiles": { "page": "tela-2-configuracoes.html", "query": "perfis", "label": "Configurações · Perfis" },
+    "cantos_esquerdo": { "page": "tela-1-jogo.html", "query": "", "selector": ".corner--left", "label": "Tela 1 · Canto esquerdo (olho do Localizador na fila)" },
+    "cantos_direito": { "page": "tela-1-jogo.html", "query": "", "selector": ".corner--right", "label": "Tela 1 · Canto direito" },
+    "menu_jogo": { "page": "tela-1-jogo.html", "query": "", "selector": ".micro", "click": ".corner--left .slot.is-micro", "label": "Tela 1 · Menu do jogo" },
+    "sobre": { "page": "tela-1-jogo.html", "query": "", "selector": ".about", "click": ".corner--left .slot.is-about", "label": "Tela 1 · Sobre o NerdWow" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",
@@ -18,7 +22,8 @@
     "missao_conclusao": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
     "vendedor": "O comércio do mockup é outro desenho, ainda não implementado no addon.",
     "bolsa_vendedor": "O comércio com bolsa do mockup é outro desenho, ainda não implementado no addon.",
-    "bolsa": "As bolsas do mockup (Tela 1) são outro desenho, ainda não implementado no addon."
+    "bolsa": "As bolsas do mockup (Tela 1) são outro desenho, ainda não implementado no addon.",
+    "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo."
   },
   "notReproduced": "O controle Tamanho do texto da Tela 2 não tem efeito no mockup: o par compara o mesmo mockup com os três tamanhos do jogo."
 }

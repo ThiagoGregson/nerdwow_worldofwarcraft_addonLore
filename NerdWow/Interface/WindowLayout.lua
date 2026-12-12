@@ -6,6 +6,10 @@ local _,addon=...
 --   uo = min(largura/p, altura/p·3440/1440)/100  a unidade da página (--u da .screen; vale --uo dentro da janela);
 --   u  = max(1,15·uo, 32)                    a unidade de dentro da janela (--u da .cw-in, nunca menor que 32 px).
 -- Janela: largura clamp(60uo, 1100, 96uo), altura max(26,8uo, 100% − 15,4uo), topo 1,6uo, centrada.
+-- 0.23.0: os 100% são a altura da .screen do mockup (proporção 3440/1440), não a do monitor: em 16:9 a janela tem a
+-- altura da Tela 2, não a da tela inteira. Ela fica centrada no espaço livre entre 1,6uo do alto e 1,6uo acima do
+-- HUD (hudTop: distância do alto da tela ao topo do HUD, em unidades de UI; sem ele, o lugar do HUD no mockup,
+-- 12,2uo acima da base). Se o espaço for menor que a janela, ela encolhe até caber.
 local Layout={}
 addon.WindowLayout=Layout
 local function valid(value) return type(value)=="number" and value==value and value>0 and value<math.huge end
@@ -18,18 +22,25 @@ function Layout.Units(width,height)
     return {p=p,cssWidth=cssWidth,cssHeight=cssHeight,uo=uo*p,u=u*p,uoCss=uo,uCss=u}
 end
 -- Retângulo da janela e das partes fixas, em unidades de UI. x e top são a distância do canto superior esquerdo da tela.
-function Layout.Window(width,height)
+function Layout.Window(width,height,hudTop)
     local units=Layout.Units(width,height)
     if not units then return nil end
     local p,uo,u=units.p,units.uoCss,units.uCss
     local w=math.max(60*uo,math.min(1100,96*uo))
-    local top=1.6*uo
-    local h=math.max(26.8*uo,units.cssHeight-15.4*uo)
+    local stage=math.min(units.cssHeight,uo*100*1440/3440)
+    local h=math.max(26.8*uo,stage-15.4*uo)
+    local hud=units.cssHeight-12.2*uo
+    if valid(hudTop) then hud=math.max(units.cssHeight*.5,math.min(units.cssHeight,hudTop/p)) end
+    local free=hud-1.6*uo-1.6*uo
     -- Nunca maior que a tela: sobra ao menos a cantoneira (0,35uo) de cada lado.
     w=math.min(w,units.cssWidth-2*.6*uo)
-    h=math.min(h,units.cssHeight-top-.6*uo)
+    -- O HUD manda: a janela nunca o cobre (piso de 12uo só para telas absurdamente baixas).
+    h=math.max(math.min(h,free),12*uo)
+    h=math.min(h,units.cssHeight-2.2*uo)
+    local top=math.max(.6*uo,1.6*uo+math.max(0,(free-h)/2))
+    if top+h>units.cssHeight-.6*uo then top=math.max(.6*uo,units.cssHeight-.6*uo-h) end
     local L={scale=p,p=p,uo=uo*p,u=u*p,width=w*p,height=h*p,top=top*p,x=(units.cssWidth-w)/2*p,
-        screenWidth=width,screenHeight=height,px=p}
+        screenWidth=width,screenHeight=height,px=p,hudTop=hud*p}
     -- .cw: aro de metal (padding .3uo, raio 1uo) e cantoneiras de 2,6uo a −0,35uo.
     L.rim,L.radius=.3*uo*p,1*uo*p
     L.corner,L.cornerOffset=2.6*uo*p,.35*uo*p

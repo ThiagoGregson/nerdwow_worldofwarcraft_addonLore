@@ -16,6 +16,9 @@ Sentinel.CASES = {
     { id = "quest_repeated", title = "Objetivo repetido aparece uma vez" },
     { id = "secret_capture", title = "Captura em instância com valores secretos" },
     { id = "sort_bags", title = "Organizar (SortBags)" },
+    -- 0.23.0: janelas da Blizzard abertas pelos botões seguros dos cantos e do menu do jogo.
+    { id = "corner_window", title = "Janela da Blizzard aberta pelos cantos fora de combate" },
+    { id = "corner_combat", title = "Janela da Blizzard aberta pelos cantos em combate" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

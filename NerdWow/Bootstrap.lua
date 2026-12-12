@@ -449,6 +449,8 @@ Wow.Listen(function(event, loadedName, experience, money)
             SetAngle=function(angle) return settings.Set("minimapAngle",angle) end,
             GetTooltip = tooltip, OnClick = Wow.RequestSync, OnRightClick=addon.ConfigurationUI.Open })
         addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        -- 0.23.0: cantos inferiores, menu do jogo e janela Sobre (Integration/Corners.lua).
+        addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end

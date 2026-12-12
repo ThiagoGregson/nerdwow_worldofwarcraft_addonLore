@@ -853,6 +853,14 @@ local function bookScene(scene)
         result({ scene = scene.id, textSize = size, check = "window_frame", passed = inside and glass == (theme == "nerdistorias"),
             detail = not rect and "moldura sem retângulo" or not inside and "moldura fora da tela"
                 or glass ~= (theme == "nerdistorias") and "vidro fora do tema Nerdistórias" or nil })
+        -- 0.23.0: o livro fica acima do HUD do jogo (barras de ação e de experiência), sem encostar nele.
+        local measured, hud = false, nil
+        if rect and addon.CornersUI and addon.CornersUI.HudTop then measured, hud = pcall(addon.CornersUI.HudTop, screen.width, screen.height) end
+        if measured and type(hud) == "number" then
+            local bottom = screen.height - rect.bottom
+            result({ scene = scene.id, textSize = size, check = "window_above_hud", passed = bottom <= hud + 1,
+                detail = bottom > hud + 1 and string.format("base da janela a %.0f, HUD a %.0f", bottom, hud) or nil })
+        end
         return parts.theme
     end
     local function isOpen() local root = UI.Surface(); return root and call(root, "IsVisible") == true end
@@ -1014,6 +1022,70 @@ local function editScene(scene)
     end
 end
 
+-- Cantos, menu do jogo, menu de contexto, olho do Localizador e janela Sobre (Integration/Corners.lua). Nenhum botão
+-- seguro é clicado: o autoteste não abre janelas da Blizzard (o sentinela observa as aberturas reais). O teclado vai
+-- pelo mesmo OnKeyDown do frame de teclas do NerdWow, como no modo de edição; o teclado do sistema não é tocado.
+local function cornersScene(scene)
+    local deps, C = run.deps, addon.CornersUI
+    local function record(id, size, check, passed, detail)
+        result({ scene = id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not C or not C.Surface or not C.Surface().left then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "cantos indisponíveis neste cliente" }); return
+    end
+    local enabled = deps.Settings.Read("cornersEnabled")
+    deps.Settings.Set("cornersEnabled", true)
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        C.SetLfgForTest("queue"); wait(API.SETTLE)
+        local s = C.Surface()
+        checkTheme("cantos_esquerdo", size, s.theme)
+        record("cantos_esquerdo", size, "corners_shown", call(s.left, "IsVisible") == true and call(s.right, "IsVisible") == true
+            and s.eye and call(s.eye, "IsVisible") == true, "cantos ou olho escondidos")
+        measure("cantos_esquerdo", size, s.left, nil); shot("cantos_esquerdo", size, s.left)
+        C.SetLfgForTest(nil); wait(API.SETTLE)
+        measure("cantos_direito", size, s.right, nil); shot("cantos_direito", size, s.right)
+        -- Menu do jogo: abre, busca sem acento, setas e Esc com o foco de volta ao botão Menu.
+        C.OpenMenu(); wait(API.SETTLE)
+        s = C.Surface()
+        local opened = s.menu and call(s.menu, "IsVisible") == true
+        record("menu_jogo", size, "opened", opened, "menu não abriu")
+        if opened then
+            measure("menu_jogo", size, s.menu, nil); shot("menu_jogo", size, s.menu)
+            C.Query("colecoes")
+            local order = table.concat(C.Surface().menu.order or {}, ",")
+            record("menu_jogo", size, "menu_search", order == "collections", "busca devolveu " .. order)
+            C.Query(""); C.Key("DOWN"); C.Key("DOWN")
+            record("menu_jogo", size, "menu_keyboard", C.Surface().cursor == 2, "cursor " .. tostring(C.Surface().cursor))
+            C.Key("ESCAPE"); wait(API.SETTLE)
+            record("menu_jogo", size, "menu_focus_return", call(s.menu, "IsVisible") ~= true and C.Surface().focus == "menu",
+                "foco em " .. tostring(C.Surface().focus))
+        end
+        -- Menu de contexto da bolsa (clique direito).
+        local context = C.Context("bags"); wait(API.SETTLE)
+        s = C.Surface()
+        record("menu_contexto", size, "opened", context and s.context and call(s.context, "IsVisible") == true, "menu de contexto não abriu")
+        if context and s.context then
+            measure("menu_contexto", size, s.context, nil); shot("menu_contexto", size, s.context)
+            C.Key("ESCAPE"); wait(API.SETTLE)
+            record("menu_contexto", size, "menu_focus_return", C.Surface().focus == "bags", "foco em " .. tostring(C.Surface().focus))
+        end
+        -- Sobre: versão do TOC, endereço selecionado para Ctrl+C e aviso de fã.
+        C.ToggleAbout(true); waitFor(function() local a = C.Surface().about; return a and call(a, "IsVisible") == true end, 3)
+        s = C.Surface()
+        local about = s.about and call(s.about, "IsVisible") == true
+        record("sobre", size, "opened", about, "Sobre não abriu")
+        if about then
+            record("sobre", size, "about_url", s.url and s.url:GetText() == C.ABOUT.site, "endereço ausente")
+            local frame = s.aboutWindow and s.aboutWindow.Parts().frame
+            measure("sobre", size, frame, nil); shot("sobre", size, frame)
+        end
+        C.ToggleAbout(false); wait(API.SETTLE)
+    end
+    deps.Settings.Set("cornersEnabled", enabled ~= false)
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -1029,6 +1101,7 @@ local function body()
         { id = "bolsa", bag = true, bagEnabled = true },
         { id = "livro", book = true },
         { id = "edicao", edit = true },
+        { id = "cantos", corners = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1040,6 +1113,7 @@ local function body()
         if scene.bag then bagScene(scene)
         elseif scene.book then bookScene(scene)
         elseif scene.edit then editScene(scene)
+        elseif scene.corners then cornersScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end

@@ -232,6 +232,24 @@ scenes[#scenes+1]={id="edicao",open=function(width,height,percent,theme)
     assert(s.n.EditMode.Open(true)); local surface=s.n.EditMode.Surface()
     return s,surface.root,nil,surface.theme
 end}
+-- 0.23.0: cantos (com o olho do Localizador na fila), menu do jogo, menu de contexto e janela Sobre (Integration/Corners.lua).
+local function cornersOpen(pick)
+    return function(width,height,percent,theme)
+        local s=t.configuration.cornersScene(width,height)
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        s.ui.Apply()
+        local root=pick(s)
+        return s,root,nil,s.ui.Surface().theme
+    end
+end
+scenes[#scenes+1]={id="canto_esquerdo",open=cornersOpen(function(s) s.ui.SetLfgForTest("queue"); return s.ui.Surface().left end)}
+scenes[#scenes+1]={id="canto_direito",open=cornersOpen(function(s) return s.ui.Surface().right end)}
+scenes[#scenes+1]={id="menu_jogo",open=cornersOpen(function(s) s.ui.OpenMenu(); return s.ui.Surface().menu end)}
+scenes[#scenes+1]={id="menu_contexto",open=cornersOpen(function(s)
+    local bags=s.ui.Surface().buttons.bags; bags.scripts.OnClick(bags,"RightButton"); return s.ui.Surface().context end)}
+scenes[#scenes+1]={id="sobre",open=cornersOpen(function(s)
+    local about=s.ui.Surface().buttons.about; about.scripts.OnClick(about,"LeftButton"); return s.ui.Surface().about end)}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo

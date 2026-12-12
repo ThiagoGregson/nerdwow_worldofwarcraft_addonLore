@@ -9,7 +9,12 @@ function Book.Roman(number)
 end
 -- Medidas da janela (Configuração-e-Minimapa.md, Componentes-visuais.md): a Tela 2 (tela-2-configuracoes.html,
 -- section.cw) pela regra de unidades de Interface/WindowLayout.lua.
-function Book.Layout(width,height) return addon.WindowLayout.Window(width,height) end
+-- 0.23.0: Book.Hud(width, height), quando a integração o define, devolve o topo do HUD do jogo (distância do alto,
+-- em unidades de UI); a janela fica centrada no espaço acima dele (Integration/Corners.lua mede as barras).
+function Book.Layout(width,height)
+    local hud=Book.Hud and Book.Hud(width,height) or nil
+    return addon.WindowLayout.Window(width,height,hud)
+end
 -- Busca sem acento e sem caixa (.cw-search do mockup): "configuracoes" acha "Configurações".
 local PLAIN={["á"]="a",["à"]="a",["â"]="a",["ã"]="a",["ä"]="a",["é"]="e",["ê"]="e",["è"]="e",["ë"]="e",["í"]="i",["ì"]="i",
     ["î"]="i",["ï"]="i",["ó"]="o",["ò"]="o",["ô"]="o",["õ"]="o",["ö"]="o",["ú"]="u",["ù"]="u",["û"]="u",["ü"]="u",["ç"]="c",

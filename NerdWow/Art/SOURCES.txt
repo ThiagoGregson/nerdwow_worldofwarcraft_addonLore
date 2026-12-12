@@ -57,3 +57,22 @@ icon_n_search.tga 64x64 - ícone n-search do índice e dos botões da janela (br
 icon_n_check.tga 64x64 - ícone n-check do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-check — .cw-nav button svg
 icon_n_move.tga 64x64 - ícone n-move do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-move — .cw-nav button svg
 icon_n_reset.tga 64x64 - ícone n-reset do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #n-reset — .cw-nav button svg
+icon_i_mm_menu.tga 64x64 - ícone i-mm-menu do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-menu — .cw-nav button svg
+icon_i_mm_chat.tga 64x64 - ícone i-mm-chat do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-chat — .cw-nav button svg
+icon_i_mm_bars.tga 64x64 - ícone i-mm-bars do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-bars — .cw-nav button svg
+icon_i_nd_star.tga 64x64 - ícone i-nd-star do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-nd-star — .cw-nav button svg
+icon_i_ck_horse.tga 64x64 - ícone i-ck-horse do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ck-horse — .cw-nav button svg
+icon_i_ck_cash.tga 64x64 - ícone i-ck-cash do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ck-cash — .cw-nav button svg
+icon_i_mm_ach.tga 64x64 - ícone i-mm-ach do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-ach — .cw-nav button svg
+icon_i_mm_char.tga 64x64 - ícone i-mm-char do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-char — .cw-nav button svg
+icon_i_mm_prof.tga 64x64 - ícone i-mm-prof do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-prof — .cw-nav button svg
+icon_i_mm_spells.tga 64x64 - ícone i-mm-spells do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-spells — .cw-nav button svg
+icon_i_mm_quest.tga 64x64 - ícone i-mm-quest do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-quest — .cw-nav button svg
+icon_i_mm_house.tga 64x64 - ícone i-mm-house do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-house — .cw-nav button svg
+icon_i_mm_guild.tga 64x64 - ícone i-mm-guild do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-guild — .cw-nav button svg
+icon_i_mm_coll.tga 64x64 - ícone i-mm-coll do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-coll — .cw-nav button svg
+icon_i_mm_shop.tga 64x64 - ícone i-mm-shop do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-mm-shop — .cw-nav button svg
+icon_i_ch_copy.tga 64x64 - ícone i-ch-copy do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ch-copy — .cw-nav button svg
+icon_i_ab_ok.tga 64x64 - ícone i-ab-ok do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ab-ok — .cw-nav button svg
+icon_i_vortex.tga 64x64 - ícone i-vortex do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-vortex — .cw-nav button svg
+qrPortfolio.tga 256x256 - QR code do portfólio (https://gregson.com.br/?utm_source=nerdwow&utm_medium=addon), 4 px por módulo e zona de silêncio de 3 módulos. Origem: nerdwow.js qrMake(ABOUT.qr)

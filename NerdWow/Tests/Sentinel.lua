@@ -105,6 +105,20 @@ test("sentinela: abertura em combate fica nativa; fora de combate e janela fecha
     closed.api.Handle("QUEST_DETAIL"); closed.flush(); equal(closed.case("combat_native"),nil)
 end)
 
+-- 0.23.0: janelas da Blizzard abertas pelos botões seguros dos cantos, fora e dentro de combate.
+test("sentinela: janela da Blizzard pelos cantos fora e dentro de combate",function()
+    local s=scene()
+    s.api.CornerOpened("CollectionsMicroButton"); s.flush()
+    local open=s.case("corner_window"); equal(open.status,"passed"); equal(open.scene,"cantos")
+    assert(open.evidence[1]:find("CollectionsMicroButton acionado por botão seguro fora de combate",1,true))
+    s.combat=true; s.api.CornerOpened("AchievementMicroButton"); s.flush()
+    equal(s.case("corner_combat").status,"passed")
+    -- Ação bloqueada do NerdWow na janela reprova; alvo desconhecido não é observação.
+    s.api.CornerOpened("QuestLogMicroButton"); s.api.Handle("ADDON_ACTION_BLOCKED","NerdWow","Hide()"); s.flush()
+    equal(s.case("corner_combat").status,"failed"); assert(s.case("corner_combat").evidence[3]:find("ADDON_ACTION_BLOCKED Hide()",1,true))
+    local other=scene(); other.api.CornerOpened("MainMenuMicroButton"); other.flush(); equal(other.case("corner_window"),nil)
+end)
+
 test("sentinela: bolsa em combate, Organizar e Sincronizar recusado",function()
     local s=scene()
     s.bag=true; s.api.Handle("PLAYER_REGEN_DISABLED")
@@ -182,7 +196,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.22.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.23.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

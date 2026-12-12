@@ -139,7 +139,12 @@ local function invoke(space, name, ...)
 end
 -- Mesmas funções dos botões da Blizzard: organizar e vender todo o lixo.
 function API.Sort()
-    if API.InCombat() then return false end
+    local sentinel = addon.SentinelAPI
+    if API.InCombat() then
+        if sentinel then pcall(sentinel.Sorted, "combat") end
+        return false
+    end
+    if sentinel then pcall(sentinel.Sorted, "start") end
     invoke("C_Container", "SortBags")
     return true
 end

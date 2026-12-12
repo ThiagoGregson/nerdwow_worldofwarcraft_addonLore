@@ -1,0 +1,195 @@
+-- Sentinela passivo (0.20.0): registro em NerdWow_SelfTest e observação com eventos simulados. O jogo real
+-- confirma cada caso quando ele acontece; aqui se prova o contrato: gatilhos, evidência, aprovado e reprovado,
+-- privacidade (nenhum nome gravado), um print por caso e versão, parada durante o autoteste e opção desligada.
+local t=...
+local test,equal,core,client,roundtrip=t.test,t.equal,t.core,t.client,t.roundtrip
+
+-- Ambiente mínimo: só o que o sentinela lê do jogo. Nenhuma API além destas é alcançável (rawget no ambiente).
+local function scene(options)
+    options=options or {}
+    local s={timers={},combat=false,instance=nil,clock=100,server=1795000000,shots=0,enabled=true,running=false,
+        dialog=nil,surface=false,bag=false,native={},restored=true,shieldVisible=false}
+    local env={GetTime=function() return s.clock end,GetServerTime=function() return s.server end,
+        InCombatLockdown=function() return s.combat end,
+        IsInInstance=function() if s.instance then return true,s.instance end; return false,"none" end,
+        C_Timer={After=function(delay,callback) s.timers[#s.timers+1]={delay=delay,callback=callback} end},
+        Screenshot=function() s.shots=s.shots+1 end,date=os.date,
+        debugprofilestop=function() s.clock=s.clock+.0001; return s.clock*1000 end}
+    for _,name in ipairs({"GossipFrame","QuestFrame","MerchantFrame"}) do
+        env[name]={IsVisible=function() return s.native[name]==true end}
+    end
+    env._G=env
+    setmetatable(env,{__index=_G})
+    local n={}
+    n.SelfTestAPI={Running=function() return s.running end}
+    n.ConversationView={Surface=function() return {shown=s.surface} end}
+    n.BagWindow={Surface=function() return {shown=s.bag} end}
+    t.loadModule("Diagnostics/Sentinel.lua",n,env)
+    t.loadModule("Integration/Sentinel.lua",n,env)
+    s.root={schemaVersion=1,runs={}}
+    s.store=assert(n.Sentinel.Open(s.root))
+    local part={IsVisible=function() return s.shieldVisible end}
+    n.SentinelAPI.Initialize({Store=function() return s.store end,Enabled=function() return s.enabled end,
+        Version=function() return options.version or "0.20.0" end,
+        Effects=function() return {Restored=function() return s.restored end,ShieldParts=function() return {part} end} end,
+        Dialog=function() return s.dialog end})
+    s.n,s.api=n,n.SentinelAPI
+    s.flush=function()
+        local list=s.timers; s.timers={}
+        for _,timer in ipairs(list) do timer.callback() end
+    end
+    s.case=function(id) local case=s.root.sentinel and s.root.sentinel.cases[id]; return case and case.last,case end
+    return s
+end
+
+test("sentinela: registro aditivo, limites, reprovação persistente e raiz inválida preservada",function()
+    local S=core().Sentinel
+    local root={schemaVersion=1,runs={}}
+    local h=assert(S.Open(root))
+    equal(root.sentinel,nil) -- nada é criado antes da primeira observação
+    equal(h.Record("desconhecido",{passed=true}),false); equal(h.Record("buyback",{passed="sim"}),false)
+    assert(h.Record("buyback",{passed=false,version="0.20.0",at=10,scene="vendedor",evidence={"a","b","c","d","e"},shot="121126_101010"}))
+    assert(h.Record("buyback",{passed=true,version="0.20.0",at=11,scene="vendedor",evidence={string.rep("é",200)}}))
+    local case=root.sentinel.cases.buyback
+    equal(case.passed,1); equal(case.failed,1); equal(case.last.status,"passed")
+    equal(case.lastFailure.status,"failed"); equal(#case.lastFailure.evidence,4)
+    assert(#case.last.evidence[1]<=S.MAX_TEXT); assert(case.last.evidence[1]:sub(-2)=="é")
+    assert(h.Perf("0.20.0",12,.5,.1)); equal(root.sentinel.perf.events,12); equal(h.Perf("x",-1,0,0),false)
+    roundtrip(root)
+    -- Campo gravado inválido: o sentinela não escreve; o relatório do autoteste continua aberto.
+    local broken={schemaVersion=1,runs={},sentinel="quebrado"}
+    local _,code=S.Open(broken); equal(code,"invalid_sentinel")
+    local selfTest=assert(core().SelfTest.Open(broken)); equal(selfTest.Sentinel(),nil); equal(broken.sentinel,"quebrado")
+    local fine=assert(core().SelfTest.Open({schemaVersion=1,runs={}})); assert(fine.Sentinel())
+end)
+
+test("sentinela: combate com diálogo aberto mede HUD, câmera, diálogo e bloqueios e tira um print por versão",function()
+    local s=scene()
+    s.dialog="missao"; s.surface=true
+    s.api.Handle("PLAYER_REGEN_DISABLED"); equal(#s.timers,1); equal(s.timers[1].delay,1)
+    s.flush()
+    local last=s.case("combat_dialog")
+    equal(last.status,"passed"); equal(last.scene,"missao"); equal(last.version,"0.20.0"); equal(last.at,1795000000)
+    assert(last.evidence[1]:find("restaurados",1,true)); assert(last.evidence[2]:find("NerdWow visível",1,true))
+    equal(s.shots,1); assert(last.shot)
+    s.api.Handle("PLAYER_REGEN_ENABLED")
+    -- Segunda vez na mesma versão: sem novo print. Câmera não restaurada e ação bloqueada reprovam.
+    s.restored=false
+    s.api.Handle("PLAYER_REGEN_DISABLED")
+    s.api.Handle("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
+    s.api.Handle("ADDON_ACTION_BLOCKED","OutroAddon","CastSpellByName()")
+    s.flush()
+    local failed,case=s.case("combat_dialog")
+    equal(failed.status,"failed"); equal(case.failed,1); equal(s.shots,1)
+    assert(failed.evidence[1]:find("NÃO restaurados",1,true))
+    assert(failed.evidence[3]:find("UseContainerItem",1,true)); assert(not failed.evidence[3]:find("CastSpellByName",1,true))
+    -- Diálogo aberto sem janela nenhuma visível também reprova.
+    local other=scene(); other.dialog="conversa"
+    other.api.Handle("PLAYER_REGEN_DISABLED"); other.flush()
+    equal(other.case("combat_dialog").status,"failed")
+    -- Janela nativa visível conta como diálogo utilizável.
+    local native=scene(); native.dialog="vendedor"; native.native.MerchantFrame=true
+    native.api.Handle("PLAYER_REGEN_DISABLED"); native.flush()
+    equal(native.case("combat_dialog").status,"passed"); assert(native.case("combat_dialog").evidence[2]:find("MerchantFrame",1,true))
+end)
+
+test("sentinela: abertura em combate fica nativa; fora de combate e janela fechada não contam",function()
+    local s=scene()
+    s.api.Handle("GOSSIP_SHOW"); equal(#s.timers,0) -- fora de combate não é o caso
+    s.combat=true; s.dialog="conversa"; s.native.GossipFrame=true
+    s.api.Handle("GOSSIP_SHOW"); s.flush()
+    local last=s.case("combat_native"); equal(last.status,"passed"); equal(last.scene,"conversa")
+    s.surface=true; s.api.Handle("MERCHANT_SHOW"); s.flush()
+    equal(s.case("combat_native").status,"failed")
+    local closed=scene(); closed.combat=true
+    closed.api.Handle("QUEST_DETAIL"); closed.flush(); equal(closed.case("combat_native"),nil)
+end)
+
+test("sentinela: bolsa em combate, Organizar e Sincronizar recusado",function()
+    local s=scene()
+    s.bag=true; s.api.Handle("PLAYER_REGEN_DISABLED")
+    s.api.Handle("BAG_UPDATE_DELAYED"); s.api.Sorted("combat")
+    s.clock=s.clock+12; s.api.Handle("PLAYER_REGEN_ENABLED")
+    local bag=s.case("bag_combat"); equal(bag.status,"passed")
+    assert(bag.evidence[2]:find("1 atualizações",1,true)); assert(bag.evidence[4]:find("recusado 1",1,true))
+    -- Combate sem a bolsa aberta não é observação.
+    local quiet=scene(); quiet.api.Handle("PLAYER_REGEN_DISABLED"); quiet.api.Handle("PLAYER_REGEN_ENABLED"); equal(quiet.case("bag_combat"),nil)
+    -- Organizar fora de combate: janela de 2 s; erro do NerdWow no meio reprova.
+    s.api.Sorted("start"); s.api.Handle("BAG_UPDATE_DELAYED"); s.flush()
+    equal(s.case("sort_bags").status,"passed"); assert(s.case("sort_bags").evidence[2]:find("1 atualizações",1,true))
+    s.api.Sorted("start"); s.api.Fault({category="interface",code="bag_sort"}); s.flush()
+    equal(s.case("sort_bags").status,"failed"); assert(s.case("sort_bags").evidence[4]:find("bag_sort",1,true))
+    -- Sincronizar: a recusa vale na hora; depois do combate, a sessão continua (nada recarregou).
+    s.combat=true; s.api.Handle("PLAYER_REGEN_DISABLED"); s.api.SyncRefused(true)
+    local sync=s.case("sync_combat"); equal(sync.status,"passed"); assert(sync.evidence[2]:find("confirmação aberta",1,true))
+    s.api.Handle("PLAYER_REGEN_ENABLED"); s.flush()
+    assert(s.case("sync_combat").evidence[2]:find("nada recarregou",1,true))
+end)
+
+test("sentinela: recompra, cartaz, objetivo repetido e instância, sem nome gravado",function()
+    local s=scene()
+    s.api.Appended("MERCHANT_SALE"); equal(s.case("buyback"),nil)
+    s.api.Appended("MERCHANT_BUYBACK"); equal(s.case("buyback").status,"passed")
+    s.api.Rejected("MERCHANT_BUYBACK","invalid_payload"); equal(s.case("buyback").status,"failed")
+    -- Cartaz: o nome existe, mas só o tamanho vai para o relatório.
+    local model={moment="OFFER",npc={source="object",name="Quadro de Recompensas de Dornogal"},
+        quest={objectiveText="Fale com Lunaris."},objectives={{text="Fale com Lunaris."},{text="Colete 3 penas"}}}
+    local view={paper={objectiveText=nil,objectives=model.objectives}}
+    s.api.QuestShown(model,view,nil)
+    equal(s.case("quest_board").status,"passed"); equal(s.case("quest_repeated").status,"passed")
+    local function serialized(value) local out={}; local function walk(v) if type(v)=="table" then for k,x in pairs(v) do walk(k); walk(x) end else out[#out+1]=tostring(v) end end; walk(value); return table.concat(out," ") end
+    assert(not serialized(s.root):find("Dornogal",1,true),"nome do cartaz gravado")
+    assert(not serialized(s.root):find("Lunaris",1,true),"texto do objetivo gravado")
+    -- Objetivo repetido mostrado duas vezes reprova; cartaz entregue à Blizzard não é observação.
+    s.api.QuestShown(model,{paper={objectiveText="Fale com Lunaris.",objectives=model.objectives}},nil)
+    equal(s.case("quest_repeated").status,"failed"); assert(s.case("quest_repeated").evidence[2]:find("2 vez",1,true))
+    local quiet=scene(); quiet.api.QuestShown(model,nil,"quest_native_quiet"); equal(quiet.case("quest_board"),nil)
+    -- Instância: gravação aprova, recusa por valor secreto aprova (sem dado inventado), erro de interface reprova.
+    s.instance="party"
+    s.api.Appended("QUEST_ACCEPTED"); equal(s.case("secret_capture").status,"passed")
+    s.api.Rejected("GOSSIP_SHOWN","secret_value"); assert(s.case("secret_capture").evidence[1]:find("secret_value",1,true))
+    s.api.Rejected("GOSSIP_SHOWN","invalid_payload"); equal(s.case("secret_capture").status,"passed")
+    s.api.Fault({category="interface",code="conversation_failed"}); equal(s.case("secret_capture").status,"failed")
+    s.api.Fault({category="capture",code="secret_value"}); equal(s.api.State().faults,1)
+end)
+
+test("sentinela: desligado ou durante o autoteste não observa; custo medido e gravado no logout",function()
+    local s=scene()
+    s.enabled=false
+    s.dialog="missao"; s.surface=true; s.api.Handle("PLAYER_REGEN_DISABLED"); s.flush(); s.api.Appended("MERCHANT_BUYBACK")
+    equal(s.root.sentinel,nil); equal(#s.timers,0)
+    s.enabled=true; s.running=true
+    s.api.Handle("PLAYER_REGEN_DISABLED"); s.api.SyncRefused(false); equal(s.root.sentinel,nil)
+    s.running=false
+    for _=1,5 do s.api.Handle("BAG_UPDATE_DELAYED") end
+    s.api.Handle("PLAYER_LOGOUT")
+    local perf=s.root.sentinel.perf
+    equal(perf.version,"0.20.0"); assert(perf.events>=5); assert(perf.maxMs>=0 and perf.totalMs>=perf.maxMs)
+end)
+
+test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas e opção do capítulo Avançado",function()
+    local c=client()
+    c.start()
+    c.inCombat=true; c.command("sincronizar")
+    local root=c.env.NerdWow_SelfTest
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.20.0")
+    c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
+    equal(c.namespace.SentinelAPI.State().blocked,1)
+    -- O evento só do sentinela não vira captura de lugar no diário.
+    local events=#c.saved().events
+    c.fire("ADDON_ACTION_FORBIDDEN","OutroAddon","x()"); equal(#c.saved().events,events)
+    equal(c.namespace.Settings.Describe("sentinelEnabled").default,true)
+    c.settings().sentinelEnabled=false; c.inCombat=true; c.command("sincronizar")
+    equal(root.sentinel.cases.sync_combat.passed,1)
+    roundtrip(root)
+end)
+
+-- Custo fora do cliente (LuaJIT): 100 mil eventos na mistura que o sentinela recebe. No jogo, o custo real
+-- por evento fica em NerdWow_SelfTest.sentinel.perf (debugprofilestop) e o leitor mostra média e máximo.
+local bench=scene()
+local mix={"BAG_UPDATE_DELAYED","PLAYER_REGEN_DISABLED","ADDON_ACTION_BLOCKED","PLAYER_REGEN_ENABLED","QUEST_DETAIL"}
+local started=os.clock()
+for index=1,100000 do bench.api.Handle(mix[index%5+1],"OutroAddon","f()") end
+local elapsed=os.clock()-started
+return string.format("Sentinela: 100000 eventos simulados em %.1f ms (%.2f µs por evento; LuaJIT, fora do cliente).",
+    elapsed*1000,elapsed*1e6/100000)

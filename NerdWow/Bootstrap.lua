@@ -44,6 +44,7 @@ local function rejected(code,kind,field,detail,payload,stage)
     detail=detail or addon.DiagnosticAPI.Capture(code)
     addon.DiagnosticAPI.Record("capture",code,detail,{gameEvent=currentGameEvent,
         captureType=kind or captureTypes[currentGameEvent],field=field,stage=stage or "append"},payload)
+    pcall(addon.SentinelAPI.Rejected,kind or captureTypes[currentGameEvent],code)
 end
 local function captureWarning(code,context)
     context=context or {}
@@ -71,6 +72,7 @@ local function append(kind, key, payload)
         warn(failure)
     else
         pendingEvents = math.min(pendingEvents + 1, addon.Schema.MAX_EVENTS)
+        pcall(addon.SentinelAPI.Appended,kind)
         if minimap then minimap.RefreshTooltip() end
         addon.ConfigurationUI.RefreshInfo()
     end
@@ -185,6 +187,12 @@ dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_ENABLED"
 dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_SUCCEEDED"
 dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_FAILED"
 for _,event in ipairs(addon.CinematicIntegration.Events) do dialogueEvents[#dialogueEvents+1]=event end
+-- Sentinela passivo: ações bloqueadas do NerdWow e atualização das bolsas (esta já vem do comércio).
+for _,event in ipairs(addon.SentinelAPI.EVENTS) do
+    local known=false
+    for _,name in ipairs(dialogueEvents) do if name==event then known=true end end
+    if not known then dialogueEvents[#dialogueEvents+1]=event end
+end
 cinema = addon.ConversationController.New({ GetModel = function()
         return merchantDialogs.GetCurrent() or questDialogs.GetCurrent() or gossipDialogs.GetCurrent()
     end,
@@ -206,7 +214,11 @@ cinema = addon.ConversationController.New({ GetModel = function()
         end
         -- ID obtido por fonte alternativa sem a missão exposta ao QuestFrame: a Blizzard conduz, sem falha.
         if model.quest and not addon.QuestPlatform.IsCurrent(model) then return nil,"quest_native_quiet" end
-        if model.quest then return addon.QuestPresentation.Build(model,addon.QuestPlatform.ReadState(model),questReceipt) end
+        if model.quest then
+            local view,code=addon.QuestPresentation.Build(model,addon.QuestPlatform.ReadState(model),questReceipt)
+            addon.DiagnosticAPI.Try(addon.SentinelAPI.QuestShown,model,view,code)
+            return view,code
+        end
         return addon.Conversation.Build(model)
     end,
     IsEnabled = function() return interfaceInWorld and settings and settings.Get().dialogEnabled end,
@@ -378,7 +390,11 @@ Wow.Listen(function(event, loadedName, experience, money)
         diagnostics,diagnosticRoot,diagnosticCode=addon.Diagnostics.Open(addon.database.ReadDiagnostics())
         if diagnostics then
             addon.database.BindDiagnostics(diagnosticRoot)
-            addon.DiagnosticAPI.Bind(diagnostics.Append)
+            addon.DiagnosticAPI.Bind(function(entry)
+                local stored=diagnostics.Append(entry)
+                pcall(addon.SentinelAPI.Fault,entry)
+                return stored
+            end)
         end
         local selfTestRoot
         selfTest,selfTestRoot,selfTestCode=addon.SelfTest.Open(addon.database.ReadSelfTest())
@@ -399,6 +415,14 @@ Wow.Listen(function(event, loadedName, experience, money)
         if profilesOK then profiles=opened
         else addon.DiagnosticAPI.Record("interface","profiles_open_failed",opened,{stage="profiles_open"}) end
         addon.EditMode.Initialize({Settings=settings,Profiles=profiles})
+        addon.SentinelAPI.Initialize({Store=function() return selfTest and selfTest.Sentinel() end,
+            Enabled=function() return settings.Read("sentinelEnabled")~=false end,
+            Version=Wow.Version, Effects=function() return effects end,
+            Dialog=function()
+                if merchantDialogs.GetCurrent() then return "vendedor" end
+                if questDialogs.GetCurrent() then return "missao" end
+                if gossipDialogs.GetCurrent() then return "conversa" end
+            end})
         effects=addon.CinematicIntegration.New({Preferences=settings.Get})
         effects.Recover()
         local artOK,artFault=addon.DiagnosticAPI.Try(addon.ThemeArt.Verify)
@@ -462,7 +486,11 @@ Wow.Listen(function(event, loadedName, experience, money)
     if initialized then
         -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
         addon.SelfTestAPI.Handle(event)
+        local sentinelOK,sentinelFault=addon.DiagnosticAPI.Try(addon.SentinelAPI.Handle,event,loadedName,experience)
+        if not sentinelOK then addon.DiagnosticAPI.Record("interface","sentinel_failed",sentinelFault,{stage="sentinel"}) end
         if event=="SCREENSHOT_SUCCEEDED" or event=="SCREENSHOT_FAILED" then return end
+        -- Eventos só do sentinela não seguem para as capturas (nem para a captura de lugar).
+        if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then return end
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
         if event=="PLAYER_ENTERING_WORLD" then bindProfile() end
         -- Combate fecha o modo de edição salvando o que já foi feito.

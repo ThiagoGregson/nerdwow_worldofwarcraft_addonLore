@@ -1,5 +1,6 @@
 local _,addon=...
--- Capítulos do mockup (Identidade/interface.html, SCHEMA nas linhas 2953-3043) que o addon ainda não tem.
+-- Capítulos do mockup que o addon ainda não tem: os do livro aprovado na 0.19.0 (SCHEMA do livro .cfg); na
+-- Tela 2 nova eles são as páginas section.cw-page[data-page] de tela-2-configuracoes.html.
 -- Ficam "em breve": as linhas do mockup aparecem desativadas, com o valor de exemplo do próprio mockup,
 -- sem campo salvo e sem ação. Quando um recurso chegar, o dono dele registra o campo e a opção real.
 local function side(a,b) return {{value="a",text=a},{value="b",text=b}} end

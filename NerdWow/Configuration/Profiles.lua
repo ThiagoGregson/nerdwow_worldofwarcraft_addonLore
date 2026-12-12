@@ -8,7 +8,8 @@ local _, addon = ...
 local Profiles = { DEFAULT = "Padrão", MAX = 20, NAME_MAX = 32, CODE_VERSION = 1, CODE_MAX = 4096 }
 addon.Profiles = Profiles
 
--- Perfis prontos do mockup (Identidade/interface.html). Cada um aplica só as chaves que já existem;
+-- Perfis prontos do livro aprovado na 0.19.0 (a página Perfis da Tela 2 nova, tela-2-configuracoes.html,
+-- section.cw-page[data-page="perfis"], não tem perfis prontos). Cada um aplica só as chaves que já existem;
 -- um perfil pronto sem nenhuma chave existente fica "em breve".
 Profiles.PRESETS = {
     { id = "default", title = "Padrão", description = "Como o NerdWow vem.", values = {} },

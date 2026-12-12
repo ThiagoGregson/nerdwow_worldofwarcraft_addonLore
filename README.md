@@ -179,7 +179,8 @@ O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, 
 - Use fora de combate, num lugar seguro e sem interação real com NPC. O próprio teste abre as bolsas nativas para medir o comércio nas duas variantes.
 - **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.
 - Combate, uma conversa real ou troca de mapa também interrompem. Suas configurações voltam como estavam e nada é gravado no diário.
-- Ao terminar, clique em **Recarregar** para sair da sessão de teste e gravar o relatório. O leitor `Tools\Read-NerdWowSelfTest.ps1` compara o relatório e os logs disponíveis. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
+- O arrasto do modo de edição e a roda do mouse na bolsa são simulados pelo próprio addon, sem usar o seu mouse ou teclado.
+- O relatório é gravado no próximo `/reload`, logout ou fechamento do jogo. O botão **Recarregar** da janela do autoteste é só um atalho para isso (e sai da sessão de teste); **Fechar** dispensa a janela. O leitor `Tools\Read-NerdWowSelfTest.ps1` compara o relatório, os logs e os prints com o mockup, e avisa se o relatório ainda não foi gravado. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
 
 ## O seu diário e a sua privacidade
 
@@ -189,6 +190,7 @@ O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, 
 - Addons de WoW não têm acesso à internet: nenhuma informação sai do seu computador.
 - O diário guarda os **5000 eventos mais recentes**. Os mais antigos são descartados automaticamente.
 - O mesmo arquivo guarda, em partes separadas do diário, as suas Configurações, os erros registrados (`/nerdwow diagnostico`) e o relatório do autoteste. Os erros e o relatório têm tamanho limitado e não contêm falas nem nomes de NPCs reais.
+- O **sentinela passivo** observa, no jogo normal, alguns casos que só acontecem jogando (por exemplo, combate com o pergaminho aberto, bolsa em combate, recompra) e grava se deram certo, com um print na primeira vez de cada caso por versão. Ele não grava nomes de jogadores nem chat, e pode ser desligado em **Sentinela passivo**, no capítulo Avançado das Configurações.
 - Para apagar o diário, feche o jogo e exclua o arquivo `NerdWow.lua` dessa pasta.
 - A sincronização não funciona durante o combate. Saia do combate e tente de novo.
 

@@ -1,0 +1,21 @@
+{
+  "about": "Pares print do autoteste × mockup. Lido por Tools/Capture-NerdWowMockup.ps1 e Tools/Compare-NerdWowShots.ps1. A cena é o campo scene de run.shots; a página é aberta com ?page= e o tema vai pelo localStorage nerdwow.base.v1, como o próprio mockup grava.",
+  "mockupFolder": "../../../Identidade",
+  "window": "section.cw",
+  "pairs": {
+    "livro_general": { "page": "tela-2-configuracoes.html", "query": "geral", "label": "Configurações · Geral" },
+    "livro_cards": { "page": "tela-2-configuracoes.html", "query": "janelas", "label": "Configurações · Janelas de unidade" },
+    "livro_profiles": { "page": "tela-2-configuracoes.html", "query": "perfis", "label": "Configurações · Perfis" }
+  },
+  "withoutPair": {
+    "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",
+    "conversa": "A conversa do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
+    "missao_oferta": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
+    "missao_progresso": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
+    "missao_conclusao": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
+    "vendedor": "O comércio do mockup é outro desenho, ainda não implementado no addon.",
+    "bolsa_vendedor": "O comércio com bolsa do mockup é outro desenho, ainda não implementado no addon.",
+    "bolsa": "As bolsas do mockup (Tela 1) são outro desenho, ainda não implementado no addon."
+  },
+  "notReproduced": "O controle Tamanho do texto da Tela 2 não tem efeito no mockup: o par compara o mesmo mockup com os três tamanhos do jogo."
+}

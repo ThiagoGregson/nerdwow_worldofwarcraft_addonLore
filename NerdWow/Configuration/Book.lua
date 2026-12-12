@@ -7,8 +7,9 @@ function Book.Roman(number)
     for _,pair in ipairs(roman) do while number>=pair[1] do result[#result+1]=pair[2]; number=number-pair[1] end end
     return table.concat(result)
 end
--- Regra de conversão (Doc-Técnica, Configuração-e-Minimapa.md): k = min(largura/1920, altura/1080) em
--- unidades do UIParent; cada px do mockup (Identidade/interface.html, área útil 1920×1080) vale k.
+-- Regra de conversão (documentação Dev, Configuração-e-Minimapa.md): k = min(largura/1920, altura/1080) em
+-- unidades do UIParent; cada px do livro aprovado na 0.19.0 (.cfg e .nb-book, área útil 1920×1080) vale k.
+-- A Tela 2 nova do mockup (tela-2-configuracoes.html, section.cw) é outro desenho; o alinhamento é a 0.19.1.
 -- .cfg: 1680 de largura e borda de 16; .nb-book: altura clamp(560px, 64vh, 760px), índice minmax(270px, 29%);
 -- fita em calc(29% − 11px), −24 acima do livro; carimbo a 22 do topo e 30 da direita da página.
 function Book.Layout(width,height)

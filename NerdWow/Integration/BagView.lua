@@ -455,6 +455,8 @@ function View.New(parent, options)
         return closePanel()
     end
     function b.IsPanelOpen() return st.panel == true end
+    -- Inspeção (autoteste): rolagem da grade e o frame que recebe a roda do mouse.
+    function b.Scroll() return { offset = st.offset, maxOffset = st.maxOffset or 0, page = st.page or 1, grid = w.grid } end
     function b.Hide()
         st.active = false; st.panel = false; st.hl = nil; w.box:Hide()
         if w.search:HasFocus() then w.search:ClearFocus() end

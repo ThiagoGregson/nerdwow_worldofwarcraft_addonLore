@@ -2,7 +2,7 @@
 ## Title: NerdWow
 ## Notes: Diário de eventos do personagem para o Nerd-Wow.
 ## Author: Greg
-## Version: 0.19.0
+## Version: 0.20.0
 ## SavedVariables: NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest
 ## AddonCompartmentFunc: NerdWow_OnAddonCompartmentClick
 ## X-NerdWow-Assets: Fonts\NotoSans-Regular.ttf, Fonts\NotoSans-Italic.ttf, Fonts\NotoSans-SemiBold.ttf, Fonts\NotoSans-Bold.ttf, Fonts\NotoSans-Medium.ttf, Fonts\OFL-NotoSans.txt, Fonts\SOURCES.txt, Art\arrows.tga, Art\corner.tga, Art\coverGlow.tga, Art\coverShadow.tga, Art\dash.tga, Art\diamond.tga, Art\disk.tga, Art\knobBase.tga, Art\knobLight.tga, Art\knobShadow.tga, Art\pageLeftGlow.tga, Art\pageLeftShade.tga, Art\pageRightGlow.tga, Art\pageRightShade.tga, Art\paperNoise.tga, Art\ramp.tga, Art\ribbon.tga, Art\ring12_2.tga, Art\ring12_7.tga, Art\ring12_8.tga, Art\ring13_1.tga, Art\ring16_2.tga, Art\ring3_1.tga, Art\ring4_1.tga, Art\ring5_1.tga, Art\ring5_2.tga, Art\ring6_2.tga, Art\ring7_2.tga, Art\ring8_3.tga, Art\ring8_4.tga, Art\ring9_1.tga, Art\rivetLight.tga, Art\rivetTint.tga, Art\spikes.tga, Art\stampLight.tga, Art\stampShadow.tga, Art\stampTint.tga, Art\stripe.tga, Art\switchEdge.tga, Art\switchFill.tga, Art\thumbEdge.tga, Art\thumbFill.tga, Art\thumbShadow.tga, Art\vine.tga, Art\SOURCES.txt
@@ -25,6 +25,7 @@ Journal\Journal.lua
 Diagnostics\Diagnostics.lua
 Diagnostics\Layout.lua
 Diagnostics\SelfTest.lua
+Diagnostics\Sentinel.lua
 Diagnostics\SelfTestFixtures.lua
 Configuration\Settings.lua
 Configuration\Profiles.lua
@@ -74,4 +75,5 @@ Integration\ConfigurationView.lua
 Integration\EditMode.lua
 Integration\Configuration.lua
 Integration\SelfTest.lua
+Integration\Sentinel.lua
 Bootstrap.lua

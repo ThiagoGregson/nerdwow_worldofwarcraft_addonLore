@@ -1,5 +1,7 @@
 local _, addon = ...
--- Modo de edição das peças (Peças-e-Perfis.md; Identidade/interface.html, linhas 915-924 e 3164-3181).
+-- Modo de edição das peças (Peças-e-Perfis.md). Desenho: o modo de edição do livro aprovado na 0.19.0
+-- (.screen.cfg-edit, .cfg-grid e [data-cfg-key]); a Tela 2 nova do mockup (tela-2-configuracoes.html, cw-*)
+-- não tem modo de edição funcional.
 -- Só frames comuns do NerdWow, criados fora de combate: nenhum frame protegido é movido ou criado aqui.
 -- Cada peça móvel ganha um contorno tracejado com o nome dela,
 -- no lugar efetivo calculado por Pieces.Place (o mesmo que as vistas usam). Arrastar move o contorno;
@@ -9,6 +11,10 @@ addon.EditMode = EditMode
 
 local services, root, grid, ghosts, theme, stamp
 local drag
+-- Fonte da posição do cursor, em pixels da tela como GetCursorPosition. nil = o cursor real. O autoteste
+-- injeta posições sintéticas e percorre o mesmo caminho do arrasto (OnMouseDown, OnUpdate, OnMouseUp):
+-- o mouse do sistema nunca é movido nem simulado.
+local cursorSource
 local open = false
 local ART = addon.BookArt
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -34,7 +40,7 @@ local function typography() return addon.FontAPI.Scale(services.Settings.Read("t
 local function general()
     return { scale = services.Settings.Read("interfaceScale"), alpha = services.Settings.Read("pieceAlpha") }
 end
--- u do mockup (.screen, linha 57): min(1% da largura, 1,7778% da altura).
+-- u do mockup (.screen): min(1% da largura, 1,7778% da altura).
 local function mockupUnit(width, height) return math.min(width / 100, height * 1.7778 / 100) end
 -- Um pixel físico em unidades do UIParent (o outline de 1px do mockup).
 local function pixel(height)
@@ -55,7 +61,7 @@ local function put(object, x, y, w, h)
     object:ClearAllPoints(); object:SetPoint("TOPLEFT", root, "TOPLEFT", x, -y); object:SetSize(math.max(w, 0.001), math.max(h, 0.001))
 end
 
--- Contorno de uma peça (.screen.cfg-edit [data-cfg-key], linhas 920-924): outline de 1px tracejado em
+-- Contorno de uma peça (.screen.cfg-edit [data-cfg-key]): outline de 1px tracejado em
 -- glow a 85%, afastado .35u da peça, contínuo durante o arrasto; etiqueta em pílula com o nome
 -- (texto #10200f sobre glow, .62u em negrito, altura 1.1u, a .5u da esquerda e .6u acima da peça).
 local function ghost(id)
@@ -123,7 +129,7 @@ local function place(frame, rect, t, u, px, dragging)
     frame.name:SetSize(math.max(width, 2 * radius), height)
 end
 
--- Grade (.cfg-grid, linha 916): fios de 1px em branco a 6% a cada 2u, do canto superior esquerdo,
+-- Grade (.cfg-grid): fios de 1px em branco a 6% a cada 2u, do canto superior esquerdo,
 -- e o eixo vertical central de 2px em glow a 45%. Visível o tempo todo no modo de edição; o encaixe
 -- ("As peças param alinhadas ao soltar") é que depende de gridSnap.
 local function drawGrid(width, height, u, px)
@@ -183,11 +189,17 @@ end
 
 -- Arrasto: posição de partida, cursor em unidades do UIParent, encaixe e par conforme o capítulo Geral.
 local function cursor()
-    local x, y = GetCursorPosition()
+    local x, y
+    if cursorSource then x, y = cursorSource() else x, y = GetCursorPosition() end
     local scale = UIParent:GetEffectiveScale()
-    return x / scale, y / scale
+    return (tonumber(x) or 0) / scale, (tonumber(y) or 0) / scale
 end
--- simulated: o autoteste move com EditMode.Move(dx, dy); sem OnUpdate, o cursor real não sobrescreve.
+-- source(): x, y em pixels da tela; nil volta ao cursor real.
+function EditMode.SetCursorSource(source)
+    cursorSource = type(source) == "function" and source or nil
+end
+function EditMode.CursorSource() return cursorSource end
+-- simulated: sem OnUpdate; o deslocamento vem de EditMode.Move(dx, dy).
 function EditMode.Begin(id, simulated)
     if not open or combat() then return end
     local layout = services.Profiles.Pieces()

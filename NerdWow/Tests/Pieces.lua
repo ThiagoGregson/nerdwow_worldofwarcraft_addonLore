@@ -220,6 +220,38 @@ test("arrasto do modo de edição respeita limites, encaixe e par e dois cliques
     E.Close(); equal(#s.records,0)
 end)
 
+-- 0.20.0: fonte injetável do cursor. O arrasto passa pelo OnMouseDown, pelo OnUpdate (que lê a fonte) e pelo
+-- OnMouseUp, o mesmo caminho do mouse real; sem fonte, volta a valer GetCursorPosition.
+test("fonte injetável do cursor percorre o caminho real do arrasto: encaixe, par, limite, dois cliques e Esc",function()
+    local s,E=editScene(); assert(E.Open())
+    local root=E.Surface().root; local quest=E.Surface().ghosts.quest
+    -- Posições em unidades do UIParent; a fonte entrega pixels, como GetCursorPosition.
+    local scale=s.r.env.UIParent:GetEffectiveScale()
+    local pointer={x=500,y=400}; local reads=0
+    E.SetCursorSource(function() reads=reads+1; return pointer.x*scale,pointer.y*scale end)
+    equal(type(E.CursorSource()),"function")
+    quest.scripts.OnMouseDown(quest,"LeftButton")
+    assert(root.scripts.OnUpdate,"arrasto real instala o OnUpdate")
+    pointer.x=500-37.3; root.scripts.OnUpdate(root,.016)
+    equal(next(s.profiles.Pieces()),nil) -- nada gravado durante o arrasto
+    quest.scripts.OnMouseUp(quest,"LeftButton"); equal(root.scripts.OnUpdate,nil)
+    assert(reads>=2,"a fonte foi lida no início e no movimento")
+    local unit=H/100; local step=.5*math.min(W/100,H*1.7778/100)/unit
+    local snapped=math.floor(-37.3/unit/step+.5)*step
+    near(s.profiles.Pieces().quest.x,snapped); near(s.profiles.Pieces().merchant.x,snapped)
+    quest.scripts.OnDoubleClick(quest); equal(next(s.profiles.Pieces()),nil)
+    -- Limite: o contorno para na área do pergaminho mesmo com a posição sintética fora da tela.
+    local area=s.n.QuestPresentation.PaperArea(W,H)
+    pointer.x,pointer.y=500,400; quest.scripts.OnMouseDown(quest,"LeftButton")
+    pointer.x,pointer.y=-99999,99999; root.scripts.OnUpdate(root,.016)
+    near(quest.points[1][4],area.left,"limite esquerdo"); near(-quest.points[1][5],area.top,"limite superior")
+    -- Esc no meio do arrasto: sai gravando o que já foi arrastado.
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(E.IsOpen(),false); assert(s.profiles.Pieces().quest)
+    -- Sem fonte, o cursor real (GetCursorPosition) volta a valer.
+    E.SetCursorSource(nil); equal(E.CursorSource(),nil); E.SetCursorSource("texto"); equal(E.CursorSource(),nil)
+    equal(#s.records,0)
+end)
+
 test("combate fecha o modo de edição salvando o arrasto e Esc sai sem engolir outras teclas",function()
     local s,E=editScene(); assert(E.Open())
     local quest=E.Surface().ghosts.quest

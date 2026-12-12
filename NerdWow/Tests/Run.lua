@@ -43,6 +43,7 @@ local function core()
     loadModule("Diagnostics/Diagnostics.lua", namespace, environment)
     loadModule("Diagnostics/Layout.lua", namespace, environment)
     loadModule("Diagnostics/SelfTest.lua", namespace, environment)
+    loadModule("Diagnostics/Sentinel.lua", namespace, environment)
     loadModule("Diagnostics/SelfTestFixtures.lua", namespace, environment)
     loadModule("Configuration/Settings.lua", namespace, environment)
     loadModule("Configuration/Profiles.lua", namespace, environment)
@@ -665,9 +666,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.19.0")
+    equal(metadata.Version, "0.20.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
-    equal(#order, 68)
+    equal(#order, 70)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -702,7 +703,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.19.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.20.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -877,7 +878,9 @@ test("TOC resolve callback do compartimento para a mesma confirmação", functio
         local count = 0
         for _ in pairs(c.registered) do count = count + 1 end
         -- 0.19.0: +2 eventos de print do autoteste (SCREENSHOT_SUCCEEDED e SCREENSHOT_FAILED).
-        equal(count, 43); equal(c.registered.SCREENSHOT_SUCCEEDED, true); equal(c.registered.SCREENSHOT_FAILED, true)
+        -- 0.20.0: +2 eventos do sentinela passivo (ADDON_ACTION_BLOCKED e ADDON_ACTION_FORBIDDEN).
+        equal(count, 45); equal(c.registered.SCREENSHOT_SUCCEEDED, true); equal(c.registered.SCREENSHOT_FAILED, true)
+        equal(c.registered.ADDON_ACTION_BLOCKED, true); equal(c.registered.ADDON_ACTION_FORBIDDEN, true)
         equal(c.registered.BAG_SLOT_FLAGS_UPDATED, true); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
     end
 end)
@@ -967,7 +970,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         themeAuto=true,theme="neutral",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,
-        taintLogAlways=false, extension = { keep = true } }
+        taintLogAlways=false, sentinelEnabled=true, extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
     equal(returned, root)
@@ -1225,7 +1228,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.19.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.20.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1334,11 +1337,13 @@ bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundt
 local selfTestSuite=assert(loadstring(sources["Tests/SelfTest.lua"],"@Tests/SelfTest.lua"))
 selfTestSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,roundtrip=roundtrip,
     surfaces=surfaces,parchment=parchmentFixtures,merchant=merchantFixtures,metadata=metadata})
+local sentinelSuite=assert(loadstring(sources["Tests/Sentinel.lua"],"@Tests/Sentinel.lua"))
+local sentinelCost=sentinelSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,roundtrip=roundtrip})
 local geometrySuite=assert(loadstring(sources["Tests/Geometry.lua"],"@Tests/Geometry.lua"))
 local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadModule,surfaces=surfaces,
     parchment=parchmentFixtures,merchant=merchantFixtures,configuration=configurationFixtures})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
-    passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry)
+    passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry.."\n"..sentinelCost)
 if previewFonts then
     local preview=assert(loadstring(sources["Tests/QuestPreview.lua"],"@Tests/QuestPreview.lua"))
     report=report.."\n<!--NERDWOW_PREVIEW-->\n"..preview(parchmentFixtures,previewFonts,configurationFixtures)

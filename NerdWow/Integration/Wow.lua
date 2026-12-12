@@ -99,9 +99,11 @@ function Wow.RegisterCommand(callback)
     SlashCmdList.NERDWOW = callback
 end
 
-local function canSync()
+-- popup: a confirmação já estava aberta quando o combate começou. O sentinela só anota a recusa.
+local function canSync(popup)
     if InCombatLockdown() then
         Wow.Print(addon.Text.syncCombat)
+        if addon.SentinelAPI then pcall(addon.SentinelAPI.SyncRefused, popup == true) end
         return false
     end
     return true
@@ -113,7 +115,7 @@ StaticPopupDialogs.NERDWOW_SYNC = {
     button2 = addon.Text.syncCancel,
     OnAccept = function()
         -- O combate pode ter começado enquanto a confirmação estava aberta.
-        if canSync() then
+        if canSync(true) then
             C_UI.Reload()
         end
     end,

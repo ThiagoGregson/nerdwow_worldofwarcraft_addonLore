@@ -305,6 +305,7 @@ function Integration.New(options)
         for index,part in ipairs(shield or {}) do result[index]=part end
         return result
     end
+    function v.Restored() return d.Restored() end
     function v.Suspend() if open then safe(d.Suspend) else safe(d.Close,true) end end
     function v.Recover() safe(d.Recover) end
     function v.Handle(event,unit)

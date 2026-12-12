@@ -1,5 +1,6 @@
 local _,addon=...
--- Carimbo do livro (.nb-saved, Identidade/interface.html, linhas 1852-1857): forma irregular girada −12°,
+-- Carimbo do livro aprovado na 0.19.0 (.nb-saved; na Tela 2 nova o aviso é .cw-saved, no rodapé de section.cw):
+-- forma irregular girada −12°,
 -- em três camadas de textura (sombra, selo e claridade), com o texto girado junto. Entra de 1,5 para 1 em
 -- 0,3 s, fica 1,4 s ("Salvo") ou 2,2 s (avisos) e some em 0,25 s, como save() e note() do mockup.
 -- O livro e o modo de edição usam o mesmo carimbo, no mesmo lugar da tela.
@@ -7,7 +8,7 @@ local Stamp={}
 addon.BookStamp=Stamp
 local TILT=math.rad(12) -- rotate(-12deg) do CSS; no jogo, ângulo positivo gira no sentido anti-horário.
 local function rgb(hex) return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255 end
--- cubic-bezier(.2,.7,.2,1): --ease do mockup (linha 13).
+-- cubic-bezier(.2,.7,.2,1): variável --ease do :root do mockup do livro aprovado na 0.19.0.
 function Stamp.Ease(p)
     if p<=0 then return 0 elseif p>=1 then return 1 end
     local t=p

@@ -1,0 +1,306 @@
+local addonName, addon = ...
+-- Sentinela passivo (0.20.0). Observa o jogo real e grava aprovado ou reprovado, com evidência, nos casos que o
+-- autoteste não alcança: combate com diálogo aberto, abertura em combate, bolsa em combate, Sincronizar em
+-- combate, recompra, cartaz, objetivo repetido, captura em instância e Organizar.
+-- Regras: só observa. Não cria, não move nem mostra frame (nem fora de combate); não chama ação de jogo; não
+-- grava no diário; não guarda nome de jogador, nome de NPC nem texto de chat (a evidência é feita de códigos,
+-- contagens, nomes de evento e de função). Os eventos chegam pelo receptor do Bootstrap (SentinelAPI.Handle).
+-- Ligado por padrão; a opção "Sentinela passivo" do capítulo Avançado desliga. Parado durante o autoteste.
+local API = {}
+addon.SentinelAPI = API
+API.EVENTS = { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "BAG_UPDATE_DELAYED" }
+-- Prazo da medida depois do gatilho, em segundos (o combate e a abertura nativa se acomodam em um quadro).
+API.SETTLE = 1
+API.SORT_WINDOW = 2
+local HUD_DIALOG = { "GossipFrame", "QuestFrame", "MerchantFrame" }
+local SECRET = { secret_value = true, identity_restricted = true, line_restricted = true, restricted_interface = true }
+local OPENINGS = { GOSSIP_SHOW = "conversa", QUEST_GREETING = "conversa", QUEST_DETAIL = "missao", QUEST_PROGRESS = "missao",
+    QUEST_COMPLETE = "missao", MERCHANT_SHOW = "vendedor" }
+
+local deps
+local blocked = {}          -- ações bloqueadas atribuídas ao NerdWow: { at, event, fn }
+local faults = 0            -- erros de interface do NerdWow registrados pelo diagnóstico
+local lastFault
+local combat                -- estado do combate em curso
+local syncRefusals = 0
+local sortWindow
+local perf = { events = 0, total = 0, max = 0 }
+
+local function global(name) return rawget(_G, name) end
+local function plain(value)
+    if type(issecretvalue) == "function" and issecretvalue(value) then return nil end
+    return value
+end
+local function call(object, method, ...)
+    if type(object) ~= "table" then return nil end
+    local fn = object[method]
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, object, ...)
+    if not ok then return nil end
+    return plain(a), plain(b)
+end
+local function clock()
+    local fn = global("GetTime")
+    local ok, value = pcall(fn or function() return 0 end)
+    return ok and type(plain(value)) == "number" and value or 0
+end
+local function now()
+    local fn = global("GetServerTime")
+    local ok, value = pcall(fn or function() return nil end)
+    return ok and plain(value) or nil
+end
+local function inCombat()
+    local fn = global("InCombatLockdown")
+    if type(fn) ~= "function" then return false end
+    local ok, value = pcall(fn)
+    return ok and plain(value) == true
+end
+local function instance()
+    local fn = global("IsInInstance")
+    if type(fn) ~= "function" then return nil end
+    local ok, inside, kind = pcall(fn)
+    if ok and plain(inside) == true then return plain(kind) or "instância" end
+end
+local function after(delay, callback)
+    local timer = global("C_Timer")
+    if type(timer) == "table" and type(timer.After) == "function" then timer.After(delay, callback) end
+end
+local function enabled()
+    if not deps or not deps.Enabled() then return false end
+    return not (addon.SelfTestAPI and addon.SelfTestAPI.Running())
+end
+local function nativeShown()
+    for _, name in ipairs(HUD_DIALOG) do
+        if call(global(name), "IsVisible") == true then return name end
+    end
+end
+local function surfaceShown()
+    local surface = addon.ConversationView and addon.ConversationView.Surface and addon.ConversationView.Surface()
+    return surface ~= nil and surface.shown == true
+end
+local function bagShown()
+    local surface = addon.BagWindow and addon.BagWindow.Surface and addon.BagWindow.Surface()
+    return surface ~= nil and surface.shown == true
+end
+local function blockedSince(mark)
+    local list = {}
+    for index = mark + 1, #blocked do list[#list + 1] = blocked[index].event .. " " .. blocked[index].fn end
+    return list
+end
+
+-- Um print por caso e versão, na primeira observação: o cliente grava em Screenshots e o leitor liga o arquivo.
+local function record(id, passed, scene, evidence, wantShot)
+    local store = deps and deps.Store()
+    if not store then return false end
+    local version = deps.Version()
+    local stamp
+    if wantShot then
+        local previous = store.Cases()[id]
+        local screenshot, date = global("Screenshot"), global("date")
+        if not (previous and previous.last and previous.last.version == version and previous.last.shot)
+            and type(screenshot) == "function" and type(date) == "function" then
+            local ok, value = pcall(date, "%m%d%y_%H%M%S")
+            if ok and pcall(screenshot) then stamp = value end
+        end
+    end
+    return store.Record(id, { passed = passed, version = version, at = now(), scene = scene, evidence = evidence, shot = stamp })
+end
+
+-- Casos ---------------------------------------------------------------------------------------
+local function evaluateCombatDialog(state)
+    local effects = deps.Effects()
+    local restored = effects == nil or effects.Restored == nil or effects.Restored() == true
+    local shield = {}
+    for index, part in ipairs(effects and effects.ShieldParts and effects.ShieldParts() or {}) do
+        if call(part, "IsVisible") == true then shield[#shield + 1] = tostring(index) end
+    end
+    local open = deps.Dialog() ~= nil
+    local native = nativeShown()
+    local usable = not open or surfaceShown() or native ~= nil
+    local errors = blockedSince(state.mark)
+    local newFaults = faults - state.faults
+    local passed = restored and #shield == 0 and usable and #errors == 0 and newFaults == 0
+    record("combat_dialog", passed, state.scene, {
+        string.format("HUD e câmera %s; escudo visível: %s", restored and "restaurados" or "NÃO restaurados", #shield == 0 and "não" or table.concat(shield, ",")),
+        open and string.format("diálogo %s", surfaceShown() and "do NerdWow visível" or native and ("nativo visível (" .. native .. ")") or "SEM janela visível")
+            or "diálogo fechado antes da medida",
+        #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+        newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+end
+
+local function evaluateNativeOpening(event, scene, mark, faultMark)
+    if deps.Dialog() == nil and not nativeShown() then return end -- fechado antes da medida: não observado
+    local native = nativeShown()
+    local errors = blockedSince(mark)
+    local newFaults = faults - faultMark
+    local passed = native ~= nil and not surfaceShown() and #errors == 0 and newFaults == 0
+    record("combat_native", passed, scene, {
+        event .. " em combate",
+        native and ("janela nativa visível (" .. native .. ")") or "nenhuma janela nativa visível",
+        surfaceShown() and "janela do NerdWow aberta em combate" or "NerdWow não abriu",
+        #errors == 0 and newFaults == 0 and "nenhum bloqueio nem erro" or string.format("bloqueios %d; erros %d", #errors, newFaults) }, true)
+end
+
+local function combatStarted()
+    combat = { at = clock(), mark = #blocked, faults = faults, bag = bagShown(), sortRefused = 0, bagUpdates = 0 }
+    local dialog = deps.Dialog()
+    if dialog then
+        local state = { mark = combat.mark, faults = faults, scene = dialog }
+        after(API.SETTLE, function() if enabled() then evaluateCombatDialog(state) end end)
+    end
+end
+
+local function combatEnded()
+    local state = combat
+    combat = nil
+    if not state then return end
+    state.bag = state.bag or bagShown()
+    if state.bag then
+        local errors = blockedSince(state.mark)
+        local newFaults = faults - state.faults
+        record("bag_combat", #errors == 0 and newFaults == 0, "bolsa", {
+            string.format("bolsa do NerdWow aberta no combate de %.0f s", clock() - state.at),
+            string.format("%d atualizações de bolsa no combate", state.bagUpdates),
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            state.sortRefused > 0 and string.format("Organizar recusado %d vez(es) em combate", state.sortRefused)
+                or (newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault))) })
+    end
+    if syncRefusals > 0 then
+        local refused = syncRefusals
+        -- Dois segundos depois do combate a sessão continua: nada recarregou sozinho.
+        after(2, function()
+            if enabled() then
+                record("sync_combat", true, "sincronizar", { string.format("%d recusa(s) em combate", refused),
+                    "a sessão continuou depois do combate: nada recarregou sozinho" })
+            end
+        end)
+        syncRefusals = 0
+    end
+end
+
+-- Contrato ------------------------------------------------------------------------------------
+-- options = { Store() → handle de Sentinel ou nil, Enabled() → booleano, Version() → texto,
+--   Effects() → efeitos (Restored, ShieldParts) ou nil, Dialog() → "conversa" | "missao" | "vendedor" | nil }
+function API.Initialize(options) deps = options end
+
+function API.Handle(event, a, b)
+    if not enabled() then return end
+    local started = global("debugprofilestop")
+    local t0 = type(started) == "function" and started() or nil
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        if plain(a) == addonName then
+            blocked[#blocked + 1] = { at = clock(), event = event, fn = type(plain(b)) == "string" and plain(b):sub(1, 48) or "?" }
+            if #blocked > 40 then table.remove(blocked, 1); if combat then combat.mark = math.max(0, combat.mark - 1) end end
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then combatStarted()
+    elseif event == "PLAYER_REGEN_ENABLED" then combatEnded()
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if combat then combat.bagUpdates = combat.bagUpdates + 1; combat.bag = combat.bag or bagShown() end
+        if sortWindow then sortWindow.updates = sortWindow.updates + 1 end
+    elseif OPENINGS[event] and inCombat() then
+        local mark, faultMark, scene = #blocked, faults, OPENINGS[event]
+        after(API.SETTLE, function() if enabled() then evaluateNativeOpening(event, scene, mark, faultMark) end end)
+    elseif event == "PLAYER_LOGOUT" then
+        local store = deps.Store()
+        if store and perf.events > 0 then store.Perf(deps.Version(), perf.events, perf.total, perf.max) end
+    end
+    if t0 then
+        local spent = started() - t0
+        perf.events = perf.events + 1; perf.total = perf.total + spent
+        if spent > perf.max then perf.max = spent end
+    end
+end
+
+-- Notificações dos módulos (chamadas fora do caminho crítico; cada uma é uma comparação e uma gravação).
+function API.Fault(entry)
+    if type(entry) ~= "table" or entry.category ~= "interface" then return end
+    faults = faults + 1
+    lastFault = type(entry.code) == "string" and entry.code:sub(1, 48) or "?"
+    if not enabled() then return end
+    local where = instance()
+    if where then
+        record("secret_capture", false, "instancia", { "erro de interface do NerdWow em instância (" .. where .. ")", "código " .. lastFault }, true)
+    end
+end
+function API.Appended(kind)
+    if not enabled() or type(kind) ~= "string" then return end
+    if kind == "MERCHANT_BUYBACK" then
+        record("buyback", true, "vendedor", { "MERCHANT_BUYBACK gravado no diário" })
+    end
+    local where = instance()
+    if where then record("secret_capture", true, "instancia", { kind .. " gravado em instância (" .. where .. ")", "sem erro de Lua" }) end
+end
+function API.Rejected(kind, code)
+    if not enabled() then return end
+    code = type(code) == "string" and code:sub(1, 48) or "?"
+    if kind == "MERCHANT_BUYBACK" then
+        record("buyback", false, "vendedor", { "recompra não gravada no diário", "código " .. code })
+    end
+    local where = instance()
+    if where and SECRET[code] then
+        record("secret_capture", true, "instancia", { "recusado por valor secreto (" .. code .. ") em " .. where, "nenhum dado inventado" }, true)
+    end
+end
+-- Wow.RequestSync recusou por combate; popup: a confirmação já estava aberta.
+function API.SyncRefused(popup)
+    if not enabled() then return end
+    syncRefusals = syncRefusals + 1
+    record("sync_combat", true, "sincronizar", { "Sincronizar recusado em combate",
+        popup and "com a confirmação aberta" or "pelo comando, botão ou menu de addons" })
+end
+-- Organizar: "start" antes de SortBags, "combat" quando recusado em combate.
+function API.Sorted(stage)
+    if not enabled() then return end
+    if stage == "combat" then
+        if combat then combat.sortRefused = combat.sortRefused + 1 end
+        return
+    end
+    if stage ~= "start" or sortWindow then return end
+    local window = { mark = #blocked, faults = faults, updates = 0 }
+    sortWindow = window
+    after(API.SORT_WINDOW, function()
+        sortWindow = nil
+        if not enabled() then return end
+        local errors = blockedSince(window.mark)
+        local newFaults = faults - window.faults
+        record("sort_bags", #errors == 0 and newFaults == 0, "bolsa", {
+            "SortBags chamado fora de combate",
+            window.updates > 0 and string.format("%d atualizações de bolsa em %d s", window.updates, API.SORT_WINDOW)
+                or "sem atualização de bolsa (já organizadas ou recusado pelo jogo)",
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
+    end)
+end
+local function comparable(value)
+    if type(value) ~= "string" then return nil end
+    value = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
+    return value ~= "" and value or nil
+end
+-- Missão preparada para o pergaminho: cartaz (NPC de origem "object") e objetivo repetido.
+function API.QuestShown(model, view, code)
+    if not enabled() or type(model) ~= "table" then return end
+    local npc = type(model.npc) == "table" and model.npc or {}
+    if npc.source == "object" and code ~= "quest_native_quiet" then
+        local name = type(npc.name) == "string" and npc.name:match("%S") and #npc.name or 0
+        record("quest_board", view ~= nil and name > 0, "missao", {
+            view and "pergaminho montado para missão de cartaz" or ("pergaminho recusado (" .. tostring(code) .. ")"),
+            name > 0 and string.format("nome do cartaz presente (%d bytes; o texto não é gravado)", name) or "cartaz sem nome",
+            "momento " .. tostring(model.moment) }, true)
+    end
+    local quest = type(model.quest) == "table" and model.quest or {}
+    local key = model.moment == "OFFER" and comparable(quest.objectiveText)
+    if not key or not view or type(view.paper) ~= "table" then return end
+    local repeated = false
+    for _, objective in ipairs(type(model.objectives) == "table" and model.objectives or {}) do
+        if comparable(objective.text) == key then repeated = true end
+    end
+    if not repeated then return end
+    local shown = comparable(view.paper.objectiveText) == key and 1 or 0
+    for _, objective in ipairs(view.paper.objectives or {}) do
+        if comparable(objective.text) == key then shown = shown + 1 end
+    end
+    record("quest_repeated", shown == 1, "missao", { "texto do objetivo igual a um objetivo da lista",
+        string.format("aparece %d vez(es) no pergaminho", shown) }, true)
+end
+-- Leitura (testes e leitor): contadores em memória.
+function API.State() return { blocked = #blocked, faults = faults, combat = combat ~= nil, perf = { events = perf.events, total = perf.total, max = perf.max } } end

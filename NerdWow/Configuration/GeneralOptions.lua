@@ -44,7 +44,8 @@ addon.GeneralOptions={Register=function(r)
         end
     end)
     r.RegisterAction("pieces.reset",function(services) return services.ResetPieces() end)
-    -- Grupos, ordem e textos do mockup (Identidade/interface.html, SCHEMA "geral" e o grupo "NerdWow no jogo").
+    -- Grupos, ordem e textos do mockup: página Geral da Tela 2 (tela-2-configuracoes.html,
+    -- section.cw-page[data-page="geral"], com o grupo "NerdWow no jogo").
     -- O modo de edição abre pelo botão do rodapé do livro e por /nerdwow editar.
     r.RegisterChapter({id="general",order=1,part="A interface",title="Geral",description="Como o NerdWow aparece no seu jogo."})
     r.RegisterOption("general",{id="interfaceScale",order=1,group="Tamanho",kind="slider",field="interfaceScale",suffix="%",title="Escala da interface",

@@ -321,7 +321,22 @@ end
 -- O arquivo fica em Screenshots com a hora local no nome; o relatório guarda essa hora (writer.Shot) e
 -- Tools\Read-NerdWowSelfTest.ps1 liga cada cena ao arquivo. Nada é apagado nem renomeado.
 -- Os eventos chegam pela composição (Bootstrap → API.Handle).
-local function shot(scene, size)
+-- Retângulo da superfície em pixels da tela (origem no canto superior esquerdo), para o leitor recortar o
+-- print e compará-lo com o mockup. nil = a tela inteira.
+local function pixelRect(frame)
+    local width, height = GetPhysicalScreenSize()
+    local uiWidth, uiHeight = call(UIParent, "GetWidth"), call(UIParent, "GetHeight")
+    width, height = plain(width), plain(height)
+    if type(width) ~= "number" or type(height) ~= "number" or type(uiWidth) ~= "number" or type(uiHeight) ~= "number"
+        or uiWidth <= 0 or uiHeight <= 0 then return nil end
+    local rect = frame and rectOf(frame) or { left = 0, bottom = 0, width = uiWidth, height = uiHeight }
+    if not rect then return nil end
+    local kx, ky = width / uiWidth, height / uiHeight
+    return { left = math.max(0, math.floor(rect.left * kx + .5)), top = math.max(0, math.floor((uiHeight - rect.bottom - rect.height) * ky + .5)),
+        width = math.floor(rect.width * kx + .5), height = math.floor(rect.height * ky + .5) }
+end
+
+local function shot(scene, size, frame)
     if not run or type(Screenshot) ~= "function" then
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
@@ -334,7 +349,8 @@ local function shot(scene, size)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
     if not dated then stamp = nil end
-    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome })
+    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
+        rect = pixelRect(frame) })
     -- A mensagem "Captura de tela salva" do cliente some antes da próxima cena.
     wait(API.SETTLE)
 end
@@ -418,8 +434,13 @@ function API.TaintLogSession(store, settings)
     store.ReleaseTaintLog(writeTaintLog(original) and "restored" or "failed")
 end
 
-local function showReload()
+-- O relatório vai para o disco no próximo /reload ou logout (o WoW grava SavedVariables só então). A janela é
+-- um atalho: Recarregar grava agora; Fechar esconde a janela até o próximo pedido de autoteste.
+local reloadDismissed = false
+local function showReload(forced)
     if not reloadPending or not reloadWindow then return end
+    if reloadDismissed and not forced then return end
+    reloadDismissed = false
     reloadWindow:Show()
     addon.Wow.Print(contaminatedWriter and addon.Text.selfTestDirty or addon.Text.selfTestNext)
 end
@@ -449,8 +470,12 @@ local function prepareReload()
     local message = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     message:SetPoint("TOPLEFT", 24, -49); message:SetPoint("TOPRIGHT", -24, -49)
     message:SetWordWrap(true)
+    local close = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    close:SetSize(120, 28); close:SetPoint("BOTTOM", 70, 16)
+    close:SetText(addon.Text.selfTestCloseButton)
+    close:SetScript("OnClick", function() reloadDismissed = true; frame:Hide() end)
     local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    button:SetSize(142, 28); button:SetPoint("BOTTOM", 0, 16)
+    button:SetSize(142, 28); button:SetPoint("BOTTOM", -70, 16)
     button:SetText(addon.Text.selfTestReloadButton)
     button:SetScript("OnClick", function()
         -- C_UI.Reload exige entrada física. Não chama em timer ou em finalização automática.
@@ -486,6 +511,7 @@ local function cleanup()
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root) end
+    pcall(addon.EditMode.SetCursorSource, nil)
     if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
     pcall(addon.ConfigurationUI.Close)
     -- Posições das peças do perfil em uso voltam como estavam.
@@ -715,7 +741,7 @@ local function viewScene(scene)
                 result({ scene = scene.id, textSize = size, check = "bag_column", passed = found == not scene.nativeBags,
                     detail = scene.nativeBags and "coluna da bolsa visível com a bolsa desligada" or "coluna da bolsa ausente" })
             end)
-            shot(scene.id, size)
+            shot(scene.id, size, surface.root)
         end
         if scene.hud then
             local failed = expectHUD(scene.id, size, before.hud, true)
@@ -756,6 +782,24 @@ local function checkBagBindings()
     run.variant = nil
 end
 
+-- Roda do mouse na grade da bolsa: o mesmo script OnMouseWheel que o jogo chama, com o passo dado. A grade
+-- desce uma página (ou fica no fim) e volta ao início sem passar do topo.
+local function bagWheel(scene, size, window)
+    local before = window.Surface() and window.Surface().scroll
+    local wheel = before and before.grid and before.grid.GetScript and before.grid:GetScript("OnMouseWheel")
+    if not wheel then
+        result({ scene = scene, textSize = size, check = "bag_wheel", passed = false, detail = "grade sem roda" }); return
+    end
+    local function offset() local s = window.Surface(); return s and s.scroll and s.scroll.offset end
+    local expected = math.min(before.maxOffset, before.offset + math.max(1, math.floor(before.page)))
+    wheel(before.grid, -1); local down = offset()
+    wheel(before.grid, 1); local up = offset()
+    wheel(before.grid, 1); local top = offset()
+    result({ scene = scene, textSize = size, check = "bag_wheel", passed = down == expected and up == before.offset and top == 0,
+        detail = string.format("deslocamento %s → %s → %s → %s; fim %d", tostring(before.offset), tostring(down), tostring(up),
+            tostring(top), before.maxOffset) })
+end
+
 local function bagScene(scene)
     local deps, window = run.deps, addon.BagWindow
     useBag(scene)
@@ -778,7 +822,8 @@ local function bagScene(scene)
             checkTheme(scene.id, size, surface and surface.theme)
             if surface and surface.shown then
                 measure(scene.id, size, surface.root, surface.root)
-                shot(scene.id, size)
+                shot(scene.id, size, surface.root)
+                bagWheel(scene.id, size, window)
                 window.ClickBinding("OPENALLBAGS")
             end
             local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
@@ -801,7 +846,7 @@ local function bookScene(scene)
             for _, chapter in ipairs({ "general", "cards", "profiles" }) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
-                shot(scene.id .. "_" .. chapter, size)
+                shot(scene.id .. "_" .. chapter, size, UI.Surface())
             end
         end
         UI.Close()
@@ -810,12 +855,17 @@ local function bookScene(scene)
     end
 end
 
--- Modo de edição: contornos dentro da tela, arrasto preso na área e dois cliques restaurando.
--- O arrasto é simulado pela própria função (sem entrada do jogador); nada protegido é tocado.
+-- Modo de edição: contornos dentro da tela, grade, arrasto com encaixe e par, limite da área, dois cliques e Esc.
+-- O arrasto percorre o mesmo caminho do mouse real (OnMouseDown, OnUpdate, OnMouseUp, OnDoubleClick e OnKeyDown
+-- dos frames do NerdWow) com posições sintéticas da fonte injetável EditMode.SetCursorSource. O mouse e o teclado
+-- do sistema não são movidos nem simulados; nada protegido é tocado.
 local function editScene(scene)
     local deps, E = run.deps, addon.EditMode
     if not deps.Profiles then
         result({ scene = scene.id, check = "opened", passed = false, detail = "perfis indisponíveis" }); return
+    end
+    local function record(size, check, passed, detail)
+        result({ scene = scene.id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
     end
     for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme(sizeIndex)
@@ -836,22 +886,82 @@ local function editScene(scene)
             end
             result({ scene = scene.id, textSize = size, check = "edit_outlines", passed = count > 0 and #outside == 0,
                 detail = count == 0 and "nenhum contorno" or table.concat(outside, ", ") })
-            -- Arrasto muito além do limite: o contorno fica dentro da área do pergaminho.
-            shot(scene.id, size)
-            -- Arrasto simulado: sem OnUpdate, o cursor real não sobrescreve o deslocamento dado.
-            E.Begin("quest", true); E.Move(-99999, 99999); wait(API.SETTLE)
-            local ghost = E.Surface().ghosts.quest
-            local rect = ghost and rectOf(ghost)
+            -- Grade de 2u desde o canto superior esquerdo, mais o eixo central.
+            local u = math.min(screen.width / 100, screen.height * 1.7778 / 100)
+            local expected = math.ceil(screen.width / (2 * u) - 1e-6) + math.ceil(screen.height / (2 * u) - 1e-6) + 1
+            local lines = 0
+            for _, line in ipairs(E.Surface().grid or {}) do if call(line, "IsShown") == true then lines = lines + 1 end end
+            record(size, "edit_grid", lines == expected, string.format("%d fios, esperado %d", lines, expected))
+            shot(scene.id, size, nil)
+
+            local root = E.Surface().root
+            local scale = call(UIParent, "GetEffectiveScale") or 1
+            local pointer = { x = 0, y = 0 }
+            E.SetCursorSource(function() return pointer.x * scale, pointer.y * scale end)
+            local function ghost() return E.Surface().ghosts.quest end
+            local function handler(frame, name) return frame and frame.GetScript and frame:GetScript(name) end
+            -- Aperta no centro do contorno, move em passos (cada passo é um quadro do OnUpdate) e solta.
+            local function drag(dx, dy, keepPressed)
+                local frame = ghost(); local rect = frame and rectOf(frame)
+                local down, up = handler(frame, "OnMouseDown"), handler(frame, "OnMouseUp")
+                if not rect or not down or not up then return false end
+                pointer.x, pointer.y = rect.left + rect.width / 2, rect.bottom + rect.height / 2
+                down(frame, "LeftButton")
+                local update = handler(root, "OnUpdate")
+                if not update then return false end
+                for step = 1, 4 do
+                    pointer.x = rect.left + rect.width / 2 + dx * step / 4
+                    pointer.y = rect.bottom + rect.height / 2 + dy * step / 4
+                    update(root, .016)
+                end
+                if not keepPressed then up(frame, "LeftButton") end
+                return true
+            end
+            local function doubleClick()
+                local frame = ghost(); local click = handler(frame, "OnDoubleClick")
+                if click then click(frame, "LeftButton") end
+            end
+            local unit = screen.height / 100
+            local stepSize = .5 * u / unit
+            local wanted = math.floor(-37.3 / unit / stepSize + .5) * stepSize
+
+            -- Encaixe de 0,5u e Mover em par ligado: a peça e a parceira andam juntas.
+            local dragged = drag(-37.3, 0)
+            local pieces = deps.Profiles.Pieces()
+            local x = pieces.quest and pieces.quest.x
+            record(size, "edit_drag_snap", dragged and x ~= nil and math.abs(x - wanted) < 1e-6,
+                string.format("x %s, esperado %.4f", tostring(x), wanted))
+            record(size, "edit_pair", pieces.merchant ~= nil and x ~= nil and math.abs((pieces.merchant.x or 0) - x) < 1e-6,
+                "a parceira não acompanhou")
+            -- Dois cliques devolvem as duas peças ao lugar padrão.
+            doubleClick()
+            pieces = deps.Profiles.Pieces()
+            record(size, "edit_restore", pieces.quest == nil and pieces.merchant == nil, "dois cliques não restauraram")
+            -- Mover em par desligado: só a peça arrastada muda.
+            deps.Settings.Set("pairMove", false); wait(API.SETTLE)
+            drag(-37.3, 0)
+            pieces = deps.Profiles.Pieces()
+            record(size, "edit_pair_off", pieces.quest ~= nil and pieces.merchant == nil, "a parceira mudou com o par desligado")
+            doubleClick()
+            -- Arrasto muito além do limite: durante o arrasto o contorno fica na área do pergaminho e na tela.
+            drag(-99999, 99999, true)
+            local rect = ghost() and rectOf(ghost())
             local area = addon.QuestPresentation.PaperArea(screen.width, screen.height)
             local inside = rect and rect.left >= area.left - 1 and screen.height - (rect.bottom + rect.height) >= area.top - 1
-            result({ scene = scene.id, textSize = size, check = "edit_drag_limit", passed = inside == true,
-                detail = not inside and "contorno fora da área" or nil })
-            E.Finish()
+                and rect.left + rect.width <= screen.width + 1 and rect.bottom >= -1
+            record(size, "edit_drag_limit", inside, "contorno fora da área")
+            local up = handler(ghost(), "OnMouseUp"); if up then up(ghost(), "LeftButton") end
             local moved = deps.Profiles.Pieces().quest ~= nil
-            E.Restore("quest")
-            local restored = deps.Profiles.Pieces().quest == nil and deps.Profiles.Pieces().merchant == nil
-            result({ scene = scene.id, textSize = size, check = "edit_restore", passed = moved and restored,
-                detail = not moved and "arrasto não gravou" or not restored and "dois cliques não restauraram" or nil })
+            doubleClick()
+            record(size, "edit_drag_saved", moved and deps.Profiles.Pieces().quest == nil, "soltar não gravou ou dois cliques não restauraram")
+            -- Esc durante um arrasto: sai do modo de edição gravando o que já foi arrastado.
+            drag(-37.3, 0, true)
+            local key = handler(root, "OnKeyDown")
+            if key then key(root, "ESCAPE") end
+            local keyUp = handler(root, "OnKeyUp"); if keyUp then keyUp(root, "ESCAPE") end
+            record(size, "edit_escape", E.IsOpen() == false and deps.Profiles.Pieces().quest ~= nil, "Esc não fechou ou não gravou o arrasto")
+            E.SetCursorSource(nil)
+            deps.Profiles.SetPieces({})
         end
         E.Close()
         local closed = waitFor(function() local s = E.Surface(); return not (s and s.shown) end, 3)
@@ -894,7 +1004,7 @@ end
 -- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
 function API.Start(deps)
     if run then return nil, "self_test_running" end
-    if reloadPending then showReload(); return nil, "self_test_reload" end
+    if reloadPending then showReload(true); return nil, "self_test_reload" end
     if addon.ConversationPlatform.InCombat() then return nil, "self_test_combat" end
     if deps.Busy() then return nil, "self_test_busy" end
     local taintLog = readTaintLog()

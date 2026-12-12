@@ -1,0 +1,11 @@
+{
+  "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
+  "exceptions": [
+    {
+      "scene": "livro_*",
+      "theme": "*",
+      "since": "0.20.0",
+      "motivo": "O addon desenha o livro de Configurações aprovado na 0.19.0 (.cfg, .nb-*). A Tela 2 nova do mockup (tela-2-configuracoes.html, classes cw-*) é outro desenho; o alinhamento é a tarefa 0.19.1, suspensa."
+    }
+  ]
+}

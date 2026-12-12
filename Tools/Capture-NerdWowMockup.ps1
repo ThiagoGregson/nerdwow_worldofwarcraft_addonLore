@@ -1,93 +1,143 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$Mockup,
-    [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'NerdWow-mockup'),
-    [string]$Browser,
+    [string[]]$Scene,
+    [string[]]$Theme = @('neutral', 'quelthalas', 'alliance', 'horde', 'druid', 'hunter'),
     [int]$Width = 1920,
-    [int]$Height = 1080
+    [int]$Height = 1080,
+    [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'NerdWow-mockup'),
+    [string]$PairsFile,
+    [string]$MockupFolder,
+    [string]$Browser
 )
 
-# Imagens do livro de Configurações e do modo de edição do mockup (Identidade/interface.html) em cada
-# tema, a 1920×1080, para comparar lado a lado com os prints do autoteste (/nerdwow autoteste).
-# Usa o Edge ou o Chrome sem janela (--headless --screenshot). O mockup não é alterado: uma cópia
-# temporária recebe <base> para os recursos relativos e um script curto que escolhe o tema, rola até o
-# livro ou liga o modo de edição. A cópia e o perfil temporário do navegador são apagados no fim.
-# O mockup tem cinco temas; Quel'Thalas não existe nele (Temas.md) e é informado como ausente.
+# Imagens do mockup para comparar com os prints do autoteste. Cada imagem reproduz o estado da cena do
+# jogo: a página do par (Tools/Compare/pairs.json, aberta com ?page=), o tema (gravado no localStorage
+# nerdwow.base.v1 antes do nerdwow.js, como o próprio mockup grava) e a resolução da tela do jogo (janela
+# do navegador do mesmo tamanho, escala 1). O Tamanho do texto não é reproduzível: o controle da Tela 2
+# não tem efeito no mockup.
+# Usa o Edge ou o Chrome sem janela (--headless). O mockup não é alterado: uma cópia temporária recebe
+# <base> para os recursos relativos e dois scripts curtos (tema antes do mockup; medida da janela depois).
+# Efeitos animados ficam desligados (fx, pó de fada, rastro, brilho e prefers-reduced-motion) para a
+# imagem não depender do instante da captura.
+# Saída, por cena, tema e tamanho: mockup-<cena>-<tema>-<L>x<A>.png e .json com a página, o seletor e o
+# retângulo da janela (section.cw) em pixels da imagem.
+# Saída do processo: 0 com ao menos uma imagem; 1 nenhuma; 2 navegador, pares ou mockup ausentes.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 # No Windows PowerShell 5.1, $PSScriptRoot ainda está vazio nos padrões do param().
-if ([string]::IsNullOrWhiteSpace($Mockup)) {
-    $Mockup = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Identidade\interface.html'
+if ([string]::IsNullOrWhiteSpace($PairsFile)) { $PairsFile = Join-Path $PSScriptRoot 'Compare\pairs.json' }
+if (-not (Test-Path -LiteralPath $PairsFile -PathType Leaf)) { Write-Output "Pares não encontrados: '$PairsFile'."; exit 2 }
+$pairs = [IO.File]::ReadAllText($PairsFile, (New-Object Text.UTF8Encoding($false))) | ConvertFrom-Json
+if ([string]::IsNullOrWhiteSpace($MockupFolder)) {
+    $MockupFolder = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PairsFile) $pairs.mockupFolder))
 }
-$themes = [ordered]@{ neutral = 'pergaminho'; druid = 'druida'; hunter = 'cacador'; horde = 'horda'; alliance = 'alianca'; quelthalas = $null }
+$known = @($pairs.pairs.PSObject.Properties | ForEach-Object { $_.Name })
+# Com powershell.exe -File, uma lista chega como um texto só: "a,b".
+$Scene = @($Scene | ForEach-Object { [string]$_ -split ',' } | Where-Object { $_ })
+$Theme = @($Theme | ForEach-Object { [string]$_ -split ',' } | Where-Object { $_ })
+if (-not $Scene -or $Scene.Count -eq 0) { $Scene = $known }
+if ($Width -lt 320 -or $Height -lt 240 -or $Width -gt 16384 -or $Height -gt 16384) { Write-Output "Tamanho fora do intervalo: ${Width}x${Height}."; exit 2 }
 
 if ([string]::IsNullOrWhiteSpace($Browser)) {
     $candidates = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
-        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
         (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
-        (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'))
+        (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
+        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'))
     $Browser = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 }
-if (-not $Browser) { Write-Output 'Nenhum navegador com captura por linha de comando (Edge ou Chrome) foi encontrado.'; exit 2 }
-if (-not (Test-Path -LiteralPath $Mockup -PathType Leaf)) { Write-Output "Mockup não encontrado: '$Mockup'."; exit 2 }
+if (-not $Browser) { Write-Output 'Nenhum navegador com captura por linha de comando (Chrome ou Edge) foi encontrado.'; exit 2 }
 
-$mockupItem = Get-Item -LiteralPath $Mockup
-$source = [IO.File]::ReadAllText($mockupItem.FullName, (New-Object Text.UTF8Encoding($false)))
-$base = ([Uri]($mockupItem.DirectoryName.TrimEnd('\') + '\')).AbsoluteUri
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-mockup-work-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
+$utf8 = New-Object Text.UTF8Encoding($false)
+$selector = [string]$pairs.window
 
-# Script injetado no fim do <body>: tema pela própria tela do mockup (o observador sincroniza o livro).
-# A peça da cena fica fixa no centro da janela, sobre o resto da página; na cena "edicao", o clique no
-# botão Modo de edição (#cfgEdit) liga o mesmo modo do mockup.
-function New-Page([string]$Theme, [string]$Scene) {
-    $script = @"
-<style>html{scroll-behavior:auto!important}
-.nw-shot{position:fixed!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%)!important;z-index:2147483646!important;margin:0!important}
-.nw-veil{position:fixed;inset:0;background:#07100b;z-index:2147483645}</style>
+# Cópia da página com o tema já gravado e a medida da janela num atributo do <html>.
+function New-Page([string]$PageFile, [string]$ThemeKey) {
+    $source = [IO.File]::ReadAllText($PageFile, $utf8)
+    $base = ([Uri]((Split-Path -Parent $PageFile).TrimEnd('\') + '\')).AbsoluteUri
+    $state = '{"idv":"nerdistorias","theme":"' + $ThemeKey + '","fx":"off","fxFairy":"off","fxTrail":"off","fxSweep":"off"}'
+    $head = '<head><base href="' + $base + '"><script>try{localStorage.setItem("nerdwow.base.v1",' +
+        (ConvertTo-Json $state) + ')}catch(e){}</script>'
+    $measure = @"
 <script>
 addEventListener('load',function(){
-  var screenEl=document.querySelector('.screen');
-  if(screenEl) screenEl.dataset.theme='$Theme';
-  var target='$Scene'==='edicao'?screenEl:document.getElementById('cfg');
-  if('$Scene'==='edicao'){var edit=document.getElementById('cfgEdit'); if(edit) edit.click();}
   setTimeout(function(){
-    window.scrollTo(0,0);
-    var veil=document.createElement('div'); veil.className='nw-veil'; document.body.appendChild(veil);
-    if(target) target.classList.add('nw-shot');
-  },600);
+    var el=document.querySelector('$selector'), r=el&&el.getBoundingClientRect(), d=window.devicePixelRatio||1;
+    var shown=el&&getComputedStyle(el).display!=='none'&&r.width>0&&r.height>0;
+    document.documentElement.setAttribute('data-nw-rect',shown?JSON.stringify({left:Math.round(r.left*d),top:Math.round(r.top*d),
+      width:Math.round(r.width*d),height:Math.round(r.height*d)}):'none');
+    document.documentElement.setAttribute('data-nw-theme',(document.querySelector('[data-theme]')||{dataset:{}}).dataset.theme||'');
+  },800);
 });
 </script>
 "@
-    $page = $source -replace '(?i)<head>', ('<head><base href="' + $base + '">')
+    $page = [regex]::Replace($source, '(?i)<head>', $head, 1)
     $at = $page.LastIndexOf('</body>', [StringComparison]::OrdinalIgnoreCase)
-    if ($at -lt 0) { $page += $script } else { $page = $page.Substring(0, $at) + $script + $page.Substring($at) }
-    $file = Join-Path $work "$Theme-$Scene.html"
-    [IO.File]::WriteAllText($file, $page, (New-Object Text.UTF8Encoding($false)))
+    if ($at -lt 0) { $page += $measure } else { $page = $page.Substring(0, $at) + $measure + $page.Substring($at) }
+    $file = Join-Path $work ('pagina-' + [guid]::NewGuid().ToString('N') + '.html')
+    [IO.File]::WriteAllText($file, $page, $utf8)
     return $file
+}
+
+# Os processos filhos do navegador herdam a saída: a leitura é assíncrona e tem prazo próprio.
+function Invoke-Browser([string[]]$Arguments, [string]$Output) {
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $Browser
+    $info.Arguments = (@($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+    $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = $utf8
+    $process = [Diagnostics.Process]::Start($info)
+    $reading = $process.StandardOutput.ReadToEndAsync()
+    $null = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(90000)) { try { $process.Kill() } catch { }; return $false }
+    if ($reading.Wait(30000)) { [IO.File]::WriteAllText($Output, $reading.Result, $utf8) }
+    return $true
 }
 
 $made = 0
 try {
-    foreach ($key in $themes.Keys) {
-        $value = $themes[$key]
-        if (-not $value) { Write-Output "$key → ausente no mockup (sem tema equivalente)."; continue }
-        foreach ($scene in 'livro', 'edicao') {
-            $page = New-Page $value $scene
-            $target = Join-Path $OutDir "mockup-$scene-$key.png"
-            $profile = Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N'))
-            $arguments = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
-                '--allow-file-access-from-files', "--user-data-dir=$profile", "--window-size=$Width,$Height",
-                '--virtual-time-budget=5000', "--screenshot=$target", ([Uri]$page).AbsoluteUri)
+    foreach ($sceneName in $Scene) {
+        $pair = $pairs.pairs.PSObject.Properties[$sceneName]
+        if ($null -eq $pair) {
+            $why = $pairs.withoutPair.PSObject.Properties[$sceneName]
+            Write-Output ("{0} → sem par{1}" -f $sceneName, $(if ($why) { ': ' + $why.Value } else { ' (cena desconhecida)' }))
+            continue
+        }
+        $pageFile = Join-Path $MockupFolder $pair.Value.page
+        if (-not (Test-Path -LiteralPath $pageFile -PathType Leaf)) { Write-Output "Página do mockup não encontrada: '$pageFile'."; exit 2 }
+        foreach ($themeKey in $Theme) {
+            if ($themeKey -notmatch '^[a-z]{2,16}$') { Write-Output "$sceneName/$themeKey → tema inválido."; continue }
+            $page = New-Page $pageFile $themeKey
+            $url = ([Uri]$page).AbsoluteUri + '?page=' + [Uri]::EscapeDataString([string]$pair.Value.query)
+            $name = "mockup-$sceneName-$themeKey-${Width}x$Height"
+            $target = Join-Path $OutDir "$name.png"
             if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
-            $process = Start-Process -FilePath $Browser -ArgumentList $arguments -PassThru -WindowStyle Hidden
-            if (-not $process.WaitForExit(60000)) { $process.Kill(); Write-Output "$key/$scene → o navegador não respondeu em 60 s."; continue }
-            if (Test-Path -LiteralPath $target -PathType Leaf) { $made++; Write-Output "$key/$scene → $target" }
-            else { Write-Output "$key/$scene → o navegador não gravou a imagem." }
+            $common = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+                '--force-prefers-reduced-motion', '--force-device-scale-factor=1', '--allow-file-access-from-files',
+                "--window-size=$Width,$Height", '--virtual-time-budget=6000')
+            $dom = Join-Path $work "$name.dom.html"
+            $ok = Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", '--dump-dom', $url)) $dom
+            $rect = $null; $applied = ''
+            if ($ok -and (Test-Path -LiteralPath $dom)) {
+                $text = [IO.File]::ReadAllText($dom, $utf8)
+                $m = [regex]::Match($text, 'data-nw-rect="(?<r>[^"]*)"')
+                if ($m.Success -and $m.Groups['r'].Value -ne 'none') { $rect = [Net.WebUtility]::HtmlDecode($m.Groups['r'].Value) | ConvertFrom-Json }
+                $t = [regex]::Match($text, 'data-nw-theme="(?<t>[^"]*)"'); if ($t.Success) { $applied = $t.Groups['t'].Value }
+            }
+            $ok = Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", "--screenshot=$target", $url)) (Join-Path $work "$name.out.txt")
+            if (-not $ok -or -not (Test-Path -LiteralPath $target -PathType Leaf)) { Write-Output "$sceneName/$themeKey → o navegador não gravou a imagem."; continue }
+            $meta = [ordered]@{ scene = $sceneName; theme = $themeKey; appliedTheme = $applied; page = $pair.Value.page; query = $pair.Value.query
+                selector = $selector; width = $Width; height = $Height; rect = $rect; textSize = 'não reproduzível'; capturedAt = (Get-Date).ToString('s') }
+            [IO.File]::WriteAllText((Join-Path $OutDir "$name.json"), (ConvertTo-Json $meta -Depth 4), $utf8)
+            $made++
+            $note = if ($null -eq $rect) { ' (janela não medida: o par usa a imagem inteira)' } elseif ($applied -ne $themeKey) { " (tema aplicado: '$applied')" } else { '' }
+            Write-Output "$sceneName/$themeKey → $target$note"
         }
     }
 } finally {

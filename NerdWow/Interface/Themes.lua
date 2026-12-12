@@ -27,12 +27,12 @@ local shared = {
     -- Bolsa: fundo do espaço, faixa de reagente, moldura e poço das barras, nível do item.
     slot = "2a2018", slotEmpty = "3d2914", reagent = "3f7a4c", meterFrame = "8a6c44", meterWell = "2c1d12",
     itemLevel = "ffe9a8",
-    -- Livro de Configurações (interface.html, .cfg): fios rgba(80,50,20) e bordas rgba(60,35,15) com a
+    -- Livro de Configurações (livro aprovado na 0.19.0, .cfg): fios rgba(80,50,20) e bordas rgba(60,35,15) com a
     -- opacidade de cada regra; pino do interruptor; texto da etiqueta do modo de edição (#10200f).
     bookLine = "503214", bookLineDark = "3c230f", knobLight = "f3e9d2", knobDark = "b7a27c", onGlow = "10200f",
     white = "ffffff", black = "000000",
 }
--- Capa e papel do livro, de .cfg[data-theme] (interface.html, linhas 1798-1810): couro cover1→cover2 a 160°,
+-- Capa e papel do livro, de .cfg[data-theme] (livro aprovado na 0.19.0): couro cover1→cover2 a 160°,
 -- selo e papel próprios do livro (a conversa, o pergaminho, a bolsa e o vendedor seguem com seal/paper).
 -- Aros da capa: 2px na cor do aro (a2 a 55%), 5px de preto e 1px de a2 a 25%; a Horda troca por cinza 6a625c,
 -- preto a 45% e a faixa vermelha 8c1414. Quel'Thalas não tem .cfg: capa = panel/panel2, como Druida e Aliança.
@@ -50,8 +50,8 @@ local books = {
         ornament = "rivets" },
 }
 -- Por tema. Cena e papel vêm do mockup-dialogo.html (a1=accent, a2=secondary, seal, glow,
--- paper, paper-shade, rod1, rod2); painel vem do interface.html (.cfg[data-theme]).
--- Quel'Thalas não tem painel no interface.html: derivado das cores do próprio mockup.
+-- paper, paper-shade, rod1, rod2); painel vem do livro aprovado na 0.19.0 (.cfg[data-theme]).
+-- Quel'Thalas não tem painel nesse livro: derivado das cores do próprio mockup.
 local definitions = {
     quelthalas = { tone = "dark", accent = "e0a33f", secondary = "e8c46a", glow = "ffd38a", seal = "9e2a35",
         paper = "ecd9b0", paperShade = "c9a46e", rod = "6a2228", rodDark = "24080c",

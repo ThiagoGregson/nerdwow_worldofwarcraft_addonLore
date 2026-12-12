@@ -190,6 +190,8 @@ function Cinematic.New(p)
             motion=nil; returning=false
         end
     end
+    -- Câmera e HUD de volta: nenhum registro de câmera pendente e HUD sem esmaecimento (leitura do sentinela).
+    function d.Restored() return record==nil and not hud end
     function d.IsUpdating() return motion~=nil or waiting>0 or hudDirection~=nil or hud and opened and not blocked end
     return d
 end

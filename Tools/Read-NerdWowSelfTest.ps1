@@ -5,16 +5,21 @@ param(
     [string]$SavedVariablesFile,
     [string]$TaintLogFile,
     [string]$AddOnTocFile,
-    [string]$ScreenshotsPath
+    [string]$ScreenshotsPath,
+    [switch]$NoCompare,
+    [switch]$NoMockupCapture,
+    [string]$CompareOutDir
 )
 
-# Lê o resultado de /nerdwow autoteste depois de /reload ou logout. Só lê arquivos: não abre o
-# jogo, não envia teclas, não toca na memória do processo e não grava nada. O arquivo de
-# SavedVariables é interpretado como literal Lua (tabelas, textos, números, booleanos); nada
-# dele é executado.
+# Lê o resultado de /nerdwow autoteste e do sentinela passivo. O WoW grava o relatório no próximo /reload
+# ou ao sair do personagem; o leitor avisa quando há prints mais novos que a última gravação (relatório
+# ainda não gravado). Só lê os arquivos do jogo: não abre o jogo, não envia teclas, não toca na memória do
+# processo e não grava nada na pasta do jogo. O arquivo de SavedVariables é interpretado como literal Lua
+# (tabelas, textos, números, booleanos); nada dele é executado.
 # Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
-# gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Prints não mudam o resultado.
-# Saída: 0 aprovado, 1 reprovado, 2 relatório ausente ou ilegível.
+# gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Em seguida, o Compare-NerdWowShots.ps1
+# junta cada print ao mockup do mesmo estado e grava um relatório HTML em %TEMP% (-NoCompare pula essa etapa).
+# Saída: 0 aprovado, 1 reprovado, 2 relatório ausente, ilegível ou ainda não gravado.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -211,6 +216,18 @@ Write-Output "SavedVariables: $($savedItem.FullName) (gravado em $($savedItem.La
 if (@(Get-Process -Name 'Wow', 'WowT', 'WowB' -ErrorAction SilentlyContinue).Count -gt 0) {
     Write-Output 'Aviso: o jogo está aberto. O WoW só grava SavedVariables no /reload, logout ou ao sair.'
 }
+# Relatório ainda não gravado: uma sequência de prints (seis ou mais em até 15 minutos) depois da última
+# gravação do SavedVariables é a marca de um autoteste que terminou sem /reload nem saída do personagem.
+$unsaved = $null
+if (Test-Path -LiteralPath $ScreenshotsPath -PathType Container) {
+    $newer = @(Get-ChildItem -LiteralPath $ScreenshotsPath -File -Filter 'WoWScrnShot_*' |
+        Where-Object { $_.LastWriteTime -gt $savedItem.LastWriteTime.AddSeconds(5) } | Sort-Object LastWriteTime)
+    if ($newer.Count -ge 6 -and ($newer[-1].LastWriteTime - $newer[0].LastWriteTime).TotalMinutes -le 15) {
+        $unsaved = "{0} prints de {1} a {2}, depois da última gravação" -f $newer.Count,
+            $newer[0].LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss'), $newer[-1].LastWriteTime.ToString('HH:mm:ss')
+        Write-Output "RELATÓRIO NÃO GRAVADO: $unsaved. O autoteste mais recente ainda não está no arquivo: ele é gravado sozinho no próximo /reload ou ao sair do personagem (o botão Recarregar é um atalho). Abaixo, o último relatório gravado."
+    }
+}
 
 # Nomes dos seis temas (Temas.md); o relatório grava a chave.
 $themeNames = @{ quelthalas = "Quel'Thalas"; alliance = 'Aliança'; horde = 'Horda'; neutral = 'Neutro'; druid = 'Druida'; hunter = 'Caçador' }
@@ -234,9 +251,63 @@ try {
     Write-Output "RELATÓRIO ILEGÍVEL: $($_.Exception.Message)"
     exit 2
 }
+# Sentinela passivo (0.20.0): casos observados no jogo real e os que ainda aguardam acontecer.
+$sentinelCases = [ordered]@{
+    combat_dialog = 'Combate com conversa, missão ou comércio abertos'
+    combat_native = 'Nova abertura de conversa, missão ou comércio em combate fica nativa'
+    bag_combat = 'Bolsa do NerdWow em combate'
+    sync_combat = 'Sincronizar recusado em combate'
+    buyback = 'Recompra pelo pergaminho (MERCHANT_BUYBACK)'
+    quest_board = 'Missão de cartaz'
+    quest_repeated = 'Objetivo repetido aparece uma vez'
+    secret_capture = 'Captura em instância com valores secretos'
+    sort_bags = 'Organizar (SortBags)'
+}
+$sentinelProblems = New-Object System.Collections.Generic.List[string]
+function Write-Sentinel($Root) {
+    $data = Get-Field $Root 'sentinel'
+    $cases = Get-Field $data 'cases'
+    $seen = 0
+    $lines = New-Object System.Collections.Generic.List[string]
+    $waiting = New-Object System.Collections.Generic.List[string]
+    foreach ($id in $sentinelCases.Keys) {
+        $case = Get-Field $cases $id
+        $last = Get-Field $case 'last'
+        if ($null -eq $last) { $waiting.Add($sentinelCases[$id]); continue }
+        $seen++
+        $status = [string](Get-Field $last 'status')
+        $evidence = @(Get-List (Get-Field $last 'evidence')) -join ' · '
+        $shot = Get-Field $last 'shot'
+        $lines.Add(("  {0}: {1} em {2} (versão {3}, cena {4}; {5} aprovações, {6} reprovações){7}" -f $sentinelCases[$id],
+            $(if ($status -eq 'passed') { 'aprovado' } else { 'REPROVADO' }), (Format-Time (Get-Field $last 'at')), (Get-Field $last 'version'),
+            (Get-Field $last 'scene'), (Format-Number (Get-Field $case 'passed')), (Format-Number (Get-Field $case 'failed')),
+            $(if ($shot) { " · print WoWScrnShot_$shot" } else { '' })))
+        if ($evidence) { $lines.Add("    $evidence") }
+        $failure = Get-Field $case 'lastFailure'
+        if ($status -ne 'passed') { $sentinelProblems.Add("sentinela reprovou: $($sentinelCases[$id])") }
+        elseif ($null -ne $failure -and (Get-Field $failure 'version') -eq (Get-Field $last 'version')) {
+            $lines.Add(("    reprovação anterior nesta versão em {0}: {1}" -f (Format-Time (Get-Field $failure 'at')), (@(Get-List (Get-Field $failure 'evidence')) -join ' · ')))
+            $sentinelProblems.Add("sentinela reprovou antes nesta versão: $($sentinelCases[$id])")
+        }
+    }
+    Write-Output ''
+    Write-Output ("Sentinela passivo: {0} de {1} casos observados; {2} aguardando acontecer no jogo." -f $seen, $sentinelCases.Count, $waiting.Count)
+    foreach ($line in $lines) { Write-Output $line }
+    foreach ($title in $waiting) { Write-Output "  aguardando: $title" }
+    $perf = Get-Field $data 'perf'
+    if ($null -ne $perf) {
+        $events = Get-Field $perf 'events'; $total = Get-Field $perf 'totalMs'
+        $average = if ($events -is [double] -and $events -gt 0 -and $total -is [double]) { $total / $events } else { $null }
+        Write-Output ("  Custo medido na versão {0}: {1} eventos, {2} ms no total, média {3} ms, máximo {4} ms por evento." -f (Get-Field $perf 'version'),
+            (Format-Number $events), (Format-Number $total), $(if ($null -ne $average) { $average.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }),
+            (Format-Number (Get-Field $perf 'maxMs')))
+    }
+}
+
 $runs = @(Get-List (Get-Field $selfTest 'runs'))
 if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $runs.Count -eq 0) {
-    Write-Output 'RELATÓRIO AUSENTE: NerdWow_SelfTest sem execução gravada. Rode /nerdwow autoteste e clique em Recarregar.'
+    if ($null -ne $selfTest -and (Get-Field $selfTest 'schemaVersion') -eq 1) { Write-Sentinel $selfTest }
+    Write-Output 'RELATÓRIO AUSENTE: NerdWow_SelfTest sem execução gravada. Rode /nerdwow autoteste; o relatório é gravado no próximo /reload ou ao sair do personagem.'
     exit 2
 }
 
@@ -293,6 +364,7 @@ if ($shots.Count -gt 0) {
     $used = @{}
     $found = 0
     $lines = New-Object System.Collections.Generic.List[string]
+    $pairsInput = New-Object System.Collections.Generic.List[object]
     foreach ($shot in $shots) {
         $stamp = [string](Get-Field $shot 'stamp')
         $outcome = [string](Get-Field $shot 'outcome')
@@ -308,6 +380,14 @@ if ($shots.Count -gt 0) {
         if ($null -ne $match) {
             $used[$match.File.FullName] = $true; $found++
             $lines.Add("  $label → $($match.File.Name)")
+            $rect = Get-Field $shot 'rect'
+            $entry = [ordered]@{ scene = [string](Get-Field $shot 'scene'); theme = [string](Get-Field $shot 'theme'); file = $match.File.FullName }
+            if ($null -ne $size) { $entry.textSize = [int64]$size }
+            if ($rect -is [hashtable]) {
+                $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
+                    width = [int64](Get-Field $rect 'width'); height = [int64](Get-Field $rect 'height') }
+            }
+            $pairsInput.Add($entry)
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")
@@ -315,6 +395,25 @@ if ($shots.Count -gt 0) {
     }
     Write-Output ("Prints: {0} de {1} encontrados em '{2}'" -f $found, $shots.Count, $ScreenshotsPath)
     foreach ($line in $lines) { Write-Output $line }
+    # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
+    if ($pairsInput.Count -gt 0 -and -not $NoCompare) {
+        $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'
+        if ([string]::IsNullOrWhiteSpace($CompareOutDir)) {
+            $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+        }
+        New-Item -ItemType Directory -Path $CompareOutDir -Force | Out-Null
+        $compareInput = Join-Path $CompareOutDir 'entrada.json'
+        $payload = [ordered]@{ screenWidth = [int64](Get-Field $run 'screenWidth'); screenHeight = [int64](Get-Field $run 'screenHeight'); shots = $pairsInput.ToArray() }
+        [IO.File]::WriteAllText($compareInput, (ConvertTo-Json $payload -Depth 6), (New-Object Text.UTF8Encoding($false)))
+        Write-Output 'Prints × mockup:'
+        $compareArgs = @('-InputFile', $compareInput, '-OutDir', $CompareOutDir)
+        if ($NoMockupCapture) { $compareArgs += '-NoCapture' }
+        $compareOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compare @compareArgs 2>&1
+        $compareCode = $LASTEXITCODE
+        foreach ($line in $compareOutput) { Write-Output ([string]$line) }
+        if ($compareCode -eq 1) { $problems.Add('prints divergentes do mockup fora das exceções') }
+        elseif ($compareCode -ne 0) { Write-Output '  Comparação não concluída (entrada ou navegador indisponível); o resultado do autoteste não muda.' }
+    }
 }
 
 # Interface: TOC instalado contra o que o cliente informou.
@@ -461,7 +560,14 @@ if ($unexpected.Count -gt 0) {
 }
 Write-Output "  Taint atribuído ao autoteste: $expected; registros anteriores: $olderTaint."
 
+Write-Sentinel $selfTest
+foreach ($item in $sentinelProblems) { $problems.Add($item) }
+
 Write-Output ''
+if ($null -ne $unsaved) {
+    Write-Output "RESULTADO: RELATÓRIO NÃO GRAVADO — $unsaved. Rode /reload ou saia do personagem e leia de novo."
+    exit 2
+}
 if ($problems.Count -eq 0) {
     Write-Output 'RESULTADO: APROVADO'
     exit 0

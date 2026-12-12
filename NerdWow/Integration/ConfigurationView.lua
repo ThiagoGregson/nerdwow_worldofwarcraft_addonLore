@@ -1,8 +1,9 @@
 local _,addon=...
 local View={}
 addon.ConfigurationView=View
--- Livro de Configurações igual ao mockup (Identidade/interface.html): HTML nas linhas 2357-2380, CSS nas
--- 1788-1910 e controles base nas 939-983. Medidas pela regra k de Book.Layout (cada px do mockup vale k);
+-- Livro de Configurações igual ao livro aprovado na 0.19.0: HTML de #cfg (.nb-book), CSS das regras .cfg e .nb-*
+-- e controles base .c-sw, .c-range e .c-seg. A Tela 2 nova (tela-2-configuracoes.html, section.cw) é outro
+-- desenho; o alinhamento é a tarefa 0.19.1. Medidas pela regra k de Book.Layout (cada px do mockup vale k);
 -- fontes pelos papéis book* de Typography.lua; cores só de tokens (Temas.md): couro cover1/cover2, selo
 -- bookSeal, papel bookPaper/bookPaperShade, metal secondary (a2 do mockup), fios bookLine/bookLineDark.
 -- Formas que o jogo não desenha (cantos arredondados, losangos, sombras, ruído) vêm de Art/*.tga, geradas

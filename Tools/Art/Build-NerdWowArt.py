@@ -1,12 +1,15 @@
 """Gera as texturas do livro de Configurações e do modo de edição a partir do mockup aprovado.
 
-Origem: Identidade/interface.html (CSS do livro nas linhas 1788-1910, controles 939-983 e modo de
-edição 915-924). Cada textura reproduz um desenho do CSS em branco e preto: a cor vem do tema no
+Origem: o CSS do livro aprovado na 0.19.0 (regras .cfg, .nb-*, .c-sw, .c-range e
+.screen.cfg-edit [data-cfg-key]). A fonte padrão são as páginas novas do mockup, Identidade/tela-2-configuracoes.html
+e Identidade/nerdwow.css; --fonte troca a fonte (pode repetir). Se alguma regra exigida não existir na fonte, o
+gerador para e lista os seletores ausentes, sem procurar outra fonte. Cada textura reproduz um desenho do CSS em branco e preto: a cor vem do tema no
 jogo (SetVertexColor), então nenhuma cor de tema fica gravada aqui. As exceções são as artes de
 ornamento (cipó do Druida e espinhos da Horda), rasterizadas do SVG do mockup com as cores dele, e o
 ruído do papel, rasterizado do feTurbulence e convertido para o modo MOD.
 
-Uso, na pasta Addons:  python -I Tools/Art/Build-NerdWowArt.py
+Uso, na pasta Addons:  python -I Tools/Art/Build-NerdWowArt.py [--fonte ARQUIVO ...] [--addons PASTA]
+--addons grava em PASTA/NerdWow (para conferir a geração numa cópia, sem tocar no repositório).
 Saída: NerdWow/Art/*.tga (32 bits, sem compressão, potência de 2), NerdWow/Art/SOURCES.txt e
 NerdWow/Interface/BookArt.lua (catálogo: caminho, tamanho do desenho e coordenadas usadas).
 O Chrome (ou Edge) é chamado sem janela só para o SVG e o ruído do mockup.
@@ -23,7 +26,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADDONS = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(ADDONS, "NerdWow", "Art")
 CATALOG = os.path.join(ADDONS, "NerdWow", "Interface", "BookArt.lua")
-MOCKUP = os.path.join(os.path.dirname(ADDONS), "Identidade", "interface.html")
+IDENTIDADE = os.path.join(os.path.dirname(ADDONS), "Identidade")
+SOURCES = [os.path.join(IDENTIDADE, "tela-2-configuracoes.html"), os.path.join(IDENTIDADE, "nerdwow.css")]
+# Regras de onde o gerador lê SVG embutido (as demais texturas são desenhadas a partir dos valores do CSS).
+REQUIRED = ['.cfg[data-theme="druida"]::before', '.cfg[data-theme="horda"]::before', '.nb-page::after']
+THUMB = ".cfg .c-range input::-webkit-slider-thumb"
+RIVET = '.cfg[data-theme="cacador"]::before, .cfg[data-theme="pergaminho"]::before'
 BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
@@ -160,7 +168,7 @@ def ramp():
     w = 256
     px = [[(1.0, 1.0, 1.0, 1 - i / (w - 1)) for i in range(w)] for _ in range(4)]
     save("ramp", px, w, 4, "degradê linear (capa a 160°): alfa 1→0 em u, cor do tema por cima de outra",
-         "linear-gradient(160deg,var(--cover1),var(--cover2)) — linha 1795")
+         "linear-gradient(160deg,var(--cover1),var(--cover2)) — .cfg (background)")
 
 
 def stripe():
@@ -173,7 +181,7 @@ def stripe():
             x = (i + (s + .5) / SS) * 6 / w
             part += 1 if x < 2 else 0
         row.append((1.0, 1.0, 1.0, .018 * part / SS))
-    save("stripe", [row[:] for _ in range(w)], w, w, "veios do couro, um período de 6 px", "linha 1795")
+    save("stripe", [row[:] for _ in range(w)], w, w, "veios do couro, um período de 6 px", ".cfg (background)")
 
 
 def disk():
@@ -208,19 +216,19 @@ def corner():
             return (.4, .4, .4, 1.0)
         return (0.0, 0.0, 0.0, 0.0)
     save("corner", sampled(n, n, scale, value), n, n, "cantoneira de 38 px, ponta recortada no raio 12; branco = a2, cinza 0,4 = mix(a2 40%, #000)",
-         "background da .cfg — linha 1795")
+         ".cfg (background)")
 
 
 def diamond():
     n = 64
     m = coverage(n, n, 1, lambda x, y: abs(x - 32) + abs(y - 32) <= 32)
-    save("diamond", gray(m), n, n, "losango do filete do índice", "svg .nb-rule — linha 2364")
+    save("diamond", gray(m), n, n, "losango do filete do índice", "svg .nb-rule")
 
 
 def dash():
     px = [[(1.0, 1.0, 1.0, 1.0 if i < 4 else 0.0) for i in range(8)] for _ in range(8)]
     save("dash", px, 8, 8, "tracejado do contorno (metade cheia, metade vazia), repetido em NEAREST",
-         "outline:1px dashed — linha 920")
+         "outline:1px dashed — .screen.cfg-edit [data-cfg-key]")
 
 
 def thumb():
@@ -233,9 +241,9 @@ def thumb():
     edge = coverage(n, n, scale, lambda x, y: half - math.sqrt(2) < abs(x - c) + abs(y - c) <= half)
     body = coverage(n, n, scale, lambda x, y: abs(x - c) + abs(y - c - 1) <= half)
     shadow = blur(body, 1 * scale)
-    save("thumbFill", gray(fill), n, n, "miolo do losango do controle deslizante (a2)", "linha 1892", css=css)
-    save("thumbEdge", gray(edge), n, n, "borda do losango (rgba(60,35,15,.6))", "linha 1892")
-    save("thumbShadow", [[(0.0, 0.0, 0.0, .4 * a) for a in row] for row in shadow], n, n, "sombra do losango", "linha 1892")
+    save("thumbFill", gray(fill), n, n, "miolo do losango do controle deslizante (a2)", THUMB, css=css)
+    save("thumbEdge", gray(edge), n, n, "borda do losango (rgba(60,35,15,.6))", THUMB)
+    save("thumbShadow", [[(0.0, 0.0, 0.0, .4 * a) for a in row] for row in shadow], n, n, "sombra do losango", THUMB)
 
 
 def rivet():
@@ -261,8 +269,8 @@ def rivet():
             w = 1 - t / .6
             return (w, w, w, 1.0)
         return (0.0, 0.0, 0.0, 0.0)
-    save("rivetTint", sampled(n, n, scale, tint), n, n, "rebite: parte na cor a2 (BLEND)", "linha 1809")
-    save("rivetLight", sampled(n, n, scale, light), n, n, "rebite: brilho branco do centro (ADD)", "linha 1809")
+    save("rivetTint", sampled(n, n, scale, tint), n, n, "rebite: parte na cor a2 (BLEND)", RIVET)
+    save("rivetLight", sampled(n, n, scale, light), n, n, "rebite: brilho branco do centro (ADD)", RIVET)
 
 
 def knob():
@@ -279,10 +287,10 @@ def knob():
         return (1.0, 1.0, 1.0, 1 - t)
     base = coverage(n, n, scale, lambda x, y: (x - o - 10) ** 2 + (y - o - 10) ** 2 <= 100)
     body = coverage(n, n, scale, lambda x, y: (x - o - 10) ** 2 + (y - o - 11) ** 2 <= 100)
-    save("knobBase", gray(base), n, n, "pino do interruptor: cor escura do degradê", "linha 1886", css=css, pad=o)
-    save("knobLight", sampled(n, n, scale, fade), n, n, "pino do interruptor: cor clara com alfa 1 − t", "linha 1886")
+    save("knobBase", gray(base), n, n, "pino do interruptor: cor escura do degradê", ".cfg .c-sw i", css=css, pad=o)
+    save("knobLight", sampled(n, n, scale, fade), n, n, "pino do interruptor: cor clara com alfa 1 − t", ".cfg .c-sw i")
     save("knobShadow", [[(0.0, 0.0, 0.0, .35 * a) for a in row] for row in blur(body, scale)], n, n,
-         "sombra do pino", "linha 1886")
+         "sombra do pino", ".cfg .c-sw i")
 
 
 def pill_box(w, h, r, x, y):
@@ -300,8 +308,8 @@ def switch():
     th = pow2(int(math.ceil(h * scale)))
     fill = coverage(n, th, scale, lambda x, y: pill_box(w, h, h / 2, x, y))
     edge = coverage(n, th, scale, lambda x, y: pill_box(w, h, h / 2, x, y) and not pill_box(w - 2, h - 2, h / 2 - 1, x - 1, y - 1))
-    save("switchFill", gray(fill), n, h * scale, "trilho do interruptor", "linhas 972 e 1885")
-    save("switchEdge", gray(edge), n, h * scale, "borda do trilho (rgba(60,35,15,.45))", "linhas 972 e 1885")
+    save("switchFill", gray(fill), n, h * scale, "trilho do interruptor", ".c-sw e .cfg .c-sw")
+    save("switchEdge", gray(edge), n, h * scale, "borda do trilho (rgba(60,35,15,.45))", ".c-sw e .cfg .c-sw")
 
 
 def ribbon():
@@ -325,7 +333,7 @@ def ribbon():
         px.append([(g, g, g, a) for a in shape[j]])
     px = over(px, [[(0.0, 0.0, 0.0, .4 * a) for a in row] for row in shadow])
     save("ribbon", px, (w + 2 * pad) * scale, (h + 2 * pad) * scale,
-         "fita (cor do selo multiplica o cinza; a sombra fica preta); margem de 6 px em volta", "linhas 1820-1821", pad=6)
+         "fita (cor do selo multiplica o cinza; a sombra fica preta); margem de 6 px em volta", ".nb-ribbon", pad=6)
 
 
 # ---------------------------------------------------------------- carimbo
@@ -390,11 +398,11 @@ def stamp():
     shadow = blur(moved, 2 * scale)
     used = (size + 2 * pad) * scale
     save("stampTint", sampled(n, n, scale, a_layer, pad, pad), used, used,
-         "carimbo girado −12°: cinza multiplicado pelo selo (BLEND); margem de 10 px", "linhas 1852-1855", pad=10)
+         "carimbo girado −12°: cinza multiplicado pelo selo (BLEND); margem de 10 px", ".nb-saved", pad=10)
     save("stampLight", sampled(n, n, scale, b_layer, pad, pad), used, used,
-         "carimbo: claridade somada (ADD)", "linhas 1852-1855")
+         "carimbo: claridade somada (ADD)", ".nb-saved")
     save("stampShadow", [[(0.0, 0.0, 0.0, .35 * a) for a in row] for row in shadow], used, used,
-         "carimbo: sombra 0 2px 4px rgba(0,0,0,.35)", "linha 1855")
+         "carimbo: sombra 0 2px 4px rgba(0,0,0,.35)", ".nb-saved (box-shadow)")
 
 
 # ---------------------------------------------------------------- ícone das quatro setas
@@ -415,7 +423,7 @@ def arrows():
                 return True
         return False
     save("arrows", gray(coverage(n, n, scale, near)), n, n, "ícone do botão Modo de edição (viewBox 24, traço 2)",
-         "svg de #cfgEdit — linha 2376")
+         "svg de #cfgEdit")
 
 
 # ---------------------------------------------------------------- texturas de página e capa (proporção fixa)
@@ -428,7 +436,7 @@ def cover_glow():
         px.append([(1.0, 1.0, 1.0, .08 * max(0.0, 1 - math.hypot(((i + .5) / tw * W - W / 2) / (.7 * W), y / (.9 * H)) / .6))
                    for i in range(tw)])
     save("coverGlow", px, tw, th,
-         "brilho de cima da capa, esticado sobre ela", "linha 1795")
+         "brilho de cima da capa, esticado sobre ela", ".cfg (background)")
 
 
 def cover_shadow():
@@ -444,7 +452,7 @@ def cover_shadow():
         y = top + (j + .5) / th * (H + 2 * ext)
         px.append([(0.0, 0.0, 0.0, alpha(left + (i + .5) / tw * (W + 2 * ext), y)) for i in range(tw)])
     save("coverShadow", px, tw, th, "sombra da capa; cobre a capa mais 105 px de cada lado, descida 26 px",
-         "box-shadow da .cfg — linha 1796", padX=105, padTop=105 - 26, padBottom=105 + 26)
+         ".cfg (box-shadow)", padX=105, padTop=105 - 26, padBottom=105 + 26)
 
 
 def page_layers(name, W, H, shift):
@@ -465,8 +473,8 @@ def page_layers(name, W, H, shift):
             srow.append((1.0, 1.0, 1.0, .45 * (1 - inside)))
         glow.append(grow)
         shade.append(srow)
-    save(name + "Glow", glow, tw, th, "brilho do papel, esticado sobre a página", "linha 1816")
-    save(name + "Shade", shade, tw, th, "sombra interna da lombada (cor bookLine)", "linhas 1818-1819")
+    save(name + "Glow", glow, tw, th, "brilho do papel, esticado sobre a página", ".nb-page (background)")
+    save(name + "Shade", shade, tw, th, "sombra interna da lombada (cor bookLine)", ".nb-left e .nb-right (box-shadow)")
 
 
 # ---------------------------------------------------------------- rasterização pelo navegador
@@ -525,12 +533,39 @@ def render(html, width, height, dsf, tag):
     return read_png(shot)
 
 
+def source_text():
+    return "\n".join(open(path, encoding="utf-8").read() for path in SOURCES)
+
+
+def rule_svg(text, selector_start):
+    start = text.find(selector_start)
+    if start < 0:
+        return None
+    url_start = text.find('url("data:image/svg+xml,', start)
+    if url_start < 0:
+        return None
+    url_start += 5
+    return text[url_start:text.index('")', url_start)]
+
+
 def mockup_rule(selector_start):
-    text = open(MOCKUP, encoding="utf-8").read()
-    start = text.index(selector_start)
-    url_start = text.index('url("data:image/svg+xml,', start) + 5
-    url_end = text.index('")', url_start)
-    return text[url_start:url_end]
+    svg = rule_svg(source_text(), selector_start)
+    if svg is None:
+        sys.exit("Regra ausente na fonte: " + selector_start)
+    return svg
+
+
+def check_sources():
+    missing = [path for path in SOURCES if not os.path.isfile(path)]
+    if missing:
+        sys.exit("Fonte não encontrada: " + "; ".join(missing))
+    text = source_text()
+    absent = [selector for selector in REQUIRED if rule_svg(text, selector) is None]
+    if absent:
+        sys.exit("A fonte não tem o CSS do livro da 0.19.0. Seletores ausentes: " + "; ".join(absent) + ".\n"
+                 "Fonte lida: " + "; ".join(SOURCES) + ".\n"
+                 "A Tela 2 nova (classes cw-*) é outro desenho; o alinhamento do livro é a tarefa 0.19.1. "
+                 "Nada foi gravado. Para regerar a arte da 0.19.0, passe --fonte com a página que contém o livro aprovado.")
 
 
 def crop(rows, x0, y0, w, h):
@@ -569,12 +604,12 @@ def noise():
     # mix-blend-mode: multiply com opacity .32 → MOD: destino × (1 − 0,32·α·(1 − cor)).
     px = [[tuple(1 - .32 * a * (1 - c) for c in (r, g, b)) + (1.0,) for r, g, b, a in row] for row in rows]
     save("paperNoise", px, n, n, "ruído do papel, em modo MOD (multiply a 32% pré-calculado); ladrilho de 220 px",
-         ".nb-page::after — linha 1817")
+         ".nb-page::after")
 
 
 def catalog():
     lines = ["local _, addon = ...",
-             "-- Gerado por Tools/Art/Build-NerdWowArt.py a partir de Identidade/interface.html. Não editar à mão.",
+             "-- Gerado por Tools/Art/Build-NerdWowArt.py a partir do CSS do livro aprovado na 0.19.0. Não editar à mão.",
              "-- w, h: tamanho do arquivo; u, v: fração usada pelo desenho (o resto é margem de potência de 2).",
              "addon.BookArt = {"]
     for name, w, h, u, v, _, _, meta in entries:
@@ -586,14 +621,37 @@ def catalog():
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(OUT, "SOURCES.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("NerdWow - texturas do livro de Configurações e do modo de edição.\n")
-        f.write("Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup aprovado Identidade/interface.html.\n")
+        f.write("Geradas por Tools/Art/Build-NerdWowArt.py a partir do CSS do livro aprovado na 0.19.0 (.cfg, .nb-*).\n")
         f.write("Branco e cinza são tingidos no jogo com os tokens do tema; os ornamentos do Druida e da Horda\n")
-        f.write("guardam as cores do SVG do mockup. Arquivo, tamanho, uso e origem (linha ou regra CSS):\n\n")
+        f.write("guardam as cores do SVG do mockup. Arquivo, tamanho, uso e origem (regra CSS):\n\n")
         for name, w, h, _, _, use, origin, _ in entries:
             f.write("%s.tga %dx%d - %s. Origem: %s\n" % (name, w, h, use, origin))
 
 
+def arguments(argv):
+    global SOURCES, OUT, CATALOG
+    sources, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--fonte" and i + 1 < len(argv):
+            sources.append(os.path.abspath(argv[i + 1])); i += 2
+        elif argv[i] == "--addons" and i + 1 < len(argv):
+            root = os.path.abspath(argv[i + 1])
+            OUT = os.path.join(root, "NerdWow", "Art")
+            CATALOG = os.path.join(root, "NerdWow", "Interface", "BookArt.lua")
+            i += 2
+        else:
+            sys.exit("Argumento desconhecido: %s. Uso: [--fonte ARQUIVO ...] [--addons PASTA]" % argv[i])
+    if sources:
+        SOURCES = sources
+    if not os.path.isdir(OUT) or not os.path.isdir(os.path.dirname(CATALOG)):
+        sys.exit("Pasta de saída inexistente: " + OUT)
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    arguments(sys.argv[1:])
+    check_sources()
     ramp(); stripe(); disk()
     for radius, width in ((3, 1), (4, 1), (5, 1), (8, 3), (8, 4), (9, 1), (13, 1), (12, 2), (12, 7), (12, 8),
                           (5, 2), (6, 2), (7, 2), (16, 2)):

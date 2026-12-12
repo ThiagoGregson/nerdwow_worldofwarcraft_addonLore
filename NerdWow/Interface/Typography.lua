@@ -21,7 +21,7 @@ local ROLES={
     number={face="semibold",step="small"},   -- teclas, tempos, contagens e números em barras
     initial={face="bold",step="initial"},    -- capitular
 }
--- Livro de Configurações (interface.html, linhas 1788-1910): razão de cada tamanho do mockup sobre o
+-- Livro de Configurações (livro aprovado na 0.19.0, regras .cfg e .nb-*): razão de cada tamanho do mockup sobre o
 -- corpo de 17 px. Seguem o "Tamanho do texto" e o piso de 13 px físicos como os demais papéis.
 local BOOK={
     bookTitle={face="bold",ratio=27/17},          -- .nb-hd h3

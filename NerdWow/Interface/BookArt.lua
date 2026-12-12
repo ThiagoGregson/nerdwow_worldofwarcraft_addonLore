@@ -1,5 +1,5 @@
 local _, addon = ...
--- Gerado por Tools/Art/Build-NerdWowArt.py a partir de Identidade/interface.html. Não editar à mão.
+-- Gerado por Tools/Art/Build-NerdWowArt.py a partir do CSS do livro aprovado na 0.19.0. Não editar à mão.
 -- w, h: tamanho do arquivo; u, v: fração usada pelo desenho (o resto é margem de potência de 2).
 addon.BookArt = {
     ramp = { path = "Interface\\AddOns\\NerdWow\\Art\\ramp", w = 256, h = 4, u = 1.000000, v = 1.000000 },

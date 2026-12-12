@@ -186,7 +186,9 @@ function Window.Initialize(settings, options)
         input:Click(CLICK_BUTTON)
         return true
     end
-    function Window.Surface() if root then return { root = root, shown = root:IsShown(), theme = appliedTheme } end end
+    function Window.Surface()
+        if root then return { root = root, shown = root:IsShown(), theme = appliedTheme, scroll = bag and bag.Scroll and bag.Scroll() or nil } end
+    end
     for _, event in ipairs({ "ContainerFrame.OpenBag", "ContainerFrame.CloseBag" }) do
         EventRegistry:RegisterCallback(event, nativeChanged, events)
     end

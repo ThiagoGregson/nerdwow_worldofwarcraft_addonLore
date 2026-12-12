@@ -209,6 +209,7 @@ local function selfTestClient(options)
         if args[1]=="UIPanelButtonTemplate" and c.reloadWindow and parent==c.reloadWindow then
             local button={scripts={},SetSize=function() end,SetPoint=function() end,SetText=function() end}
             function button:SetScript(event,callback) self.scripts[event]=callback end
+            c.reloadButtons=c.reloadButtons or {}; c.reloadButtons[#c.reloadButtons+1]=button
             c.reloadButton=button
             return button
         end
@@ -478,7 +479,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.19.0")
+    equal(run.version,"0.20.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27); equal(run.counts.skipped,0) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -510,6 +511,20 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     equal(c.reloads,1)
     c.fire("PLAYER_LOGOUT")
     assert(run.taintEndedAt >= run.taintStartedAt)
+end)
+
+-- 0.20.0: o relatório é gravado no próximo /reload ou logout; Recarregar é atalho e Fechar dispensa a janela.
+test("autoteste: Recarregar é atalho; Fechar esconde a janela até o próximo pedido",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    equal(c.reloadWindow.shown,true); equal(#c.reloadButtons,2)
+    assert(c.find(c.namespace.Text.selfTestNext):find("/reload",1,true),"orientação sem passo manual obrigatório")
+    c.reloadButtons[1].scripts.OnClick(); equal(c.reloadWindow.shown,false); equal(c.reloads,0)
+    c.namespace.SelfTestAPI.InterfaceClosed(); c.flush(); equal(c.reloadWindow.shown,false)
+    c.command("autoteste"); equal(c.reloadWindow.shown,true)
+    assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_reload,1,true))
+    c.reloadButton.scripts.OnClick(); equal(c.reloads,1)
 end)
 
 test("autoteste: relatório identifica tecla, comando e variante; cena clica no botão do atalho",function()

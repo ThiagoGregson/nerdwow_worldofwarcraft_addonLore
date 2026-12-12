@@ -13,4 +13,8 @@ addon.DiagnosticOptions={Register=function(r)
     addon.Settings.Register("taintLogAlways",{type="boolean",default=false})
     r.RegisterOption("advanced",{id="taintLog",order=5,group="Diagnóstico",kind="switch",field="taintLogAlways",title="Manter o registro de taint",
         description="Liga o registro de taint do jogo (Logs\\taint.log) em toda sessão, para a observação passiva do autoteste. Desligar não altera a sessão atual."})
+    -- Sentinela passivo (0.20.0): observa combate, comércio, cartaz, instância e Organizar e grava no relatório do autoteste.
+    addon.Settings.Register("sentinelEnabled",{type="boolean",default=true})
+    r.RegisterOption("advanced",{id="sentinel",order=6,group="Diagnóstico",kind="switch",field="sentinelEnabled",title="Sentinela passivo",
+        description="Observa no jogo os casos que o autoteste não alcança (combate com diálogo, bolsa, Sincronizar, recompra, cartaz, instância, Organizar) e grava o resultado no relatório do autoteste. Não grava nomes nem chat."})
 end}

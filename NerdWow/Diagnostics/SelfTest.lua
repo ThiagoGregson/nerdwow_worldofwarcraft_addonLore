@@ -35,6 +35,14 @@ end
 local function dimension(value)
     return type(value) == "number" and value == value and value >= 0 and value < math.huge
 end
+local function pixels(rect)
+    if type(rect) ~= "table" then return nil end
+    for _, key in ipairs({ "left", "top", "width", "height" }) do
+        if not count(rect[key]) or rect[key] > 65535 then return nil end
+    end
+    if rect.width == 0 or rect.height == 0 then return nil end
+    return { left = rect.left, top = rect.top, width = rect.width, height = rect.height }
+end
 local function copy(value)
     if type(value) ~= "table" then return value end
     local result = {}
@@ -142,6 +150,7 @@ local function handle(root)
         end
         -- Print de uma cena (campo aditivo run.shots): stamp é a hora local "MMDDYY_HHMMSS" do pedido, a mesma
         -- do nome WoWScrnShot_<stamp>.jpg que o cliente grava em Screenshots; outcome: ok, failed ou timeout.
+        -- rect (aditivo, 0.20.0): retângulo da superfície em pixels da tela, origem no canto superior esquerdo.
         function writer.Shot(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.shots = run.shots or {}
@@ -150,7 +159,7 @@ local function handle(root)
             if outcome ~= "ok" and outcome ~= "failed" and outcome ~= "timeout" then return false end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
-                at = count(input.at) and input.at or nil, outcome = outcome }
+                at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect) }
             return true
         end
         function writer.MarkContaminated(at)
@@ -185,6 +194,12 @@ local function handle(root)
     function h.ReleaseTaintLog(outcome)
         root.taintLogRestore = nil
         if root.runs[1] then root.runs[1].taintLogRestored = text(outcome, 16) end
+    end
+    -- Sentinela passivo (campo aditivo root.sentinel); nil se o campo gravado for inválido.
+    local sentinel
+    function h.Sentinel()
+        if sentinel == nil then sentinel = addon.Sentinel.Open(root) or false end
+        return sentinel or nil
     end
     function h.Clear()
         local removed = #root.runs

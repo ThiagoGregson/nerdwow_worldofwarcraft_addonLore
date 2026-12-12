@@ -43,7 +43,7 @@ $brokenEvent = @'
 }, -- [1]
 '@
 # SavedVariables no formato que o WoW grava: chaves entre colchetes, `-- [n]` nas listas.
-function Saved([string]$Status, [string]$Failures, [string]$Diagnostics, [string]$Extra = '', [string]$Events = $brokenEvent) {
+function Saved([string]$Status, [string]$Failures, [string]$Diagnostics, [string]$Extra = '', [string]$Events = $brokenEvent, [string]$RootExtra = '') {
     return @"
 NerdWow_Journal = {
 ["schemaVersion"] = 1,
@@ -63,6 +63,7 @@ $Diagnostics
 }
 NerdWow_SelfTest = {
 ["schemaVersion"] = 1,
+$RootExtra
 ["runs"] = {
 {
 ["status"] = "$Status",
@@ -280,18 +281,59 @@ try {
     $askedA = $shotTime.ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $askedB = $shotTime.AddSeconds(20).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $savedA = $shotTime.AddSeconds(1).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "neutral", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok" }},' +
+    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "neutral", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok", ["rect"] = {{ ["left"] = 400, ["top"] = 160, ["width"] = 1140, ["height"] = 610 }} }},' +
         ' {{ ["scene"] = "edicao", ["theme"] = "horde", ["textSize"] = 130, ["stamp"] = "{1}", ["outcome"] = "timeout" }}, }},') -f $askedA, $askedB
     Write-Fixture $account (Saved 'passed' '' $oldError $shotsField)
     $screens = Join-Path $retail 'Screenshots'
     Write-Fixture (Join-Path $screens "WoWScrnShot_$savedA.jpg") 'jpg'
     Write-Fixture (Join-Path $screens 'WoWScrnShot_010101_000000.jpg') 'antigo'
     $before = Snapshot $screens
-    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+    # 0.20.0: cada print com arquivo vai para o comparador com o retângulo da cena; sem captura, o par fica sem mockup.
+    $compareDir = Join-Path $fixtureRoot 'comparacao'
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
         "livro_general · tema Neutro · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
+        'Prints × mockup:', 'PAR: livro_general · tema neutral · texto 85% → sem par · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
         'RESULTADO: APROVADO')
+    $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('RESULTADO: APROVADO')
+    Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
     $passed++
+
+    # Relatório ainda não gravado: seis prints novos depois da última gravação do SavedVariables.
+    (Get-Item -LiteralPath $account).LastWriteTime = (Get-Date).AddHours(-1)
+    $fresh = @()
+    for ($i = 0; $i -lt 6; $i++) {
+        $name = Join-Path $screens ('WoWScrnShot_' + (Get-Date).AddSeconds($i).ToString('MMddyy_HHmmss') + "_n$i.jpg")
+        Write-Fixture $name 'novo'; $fresh += $name
+    }
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('RELATÓRIO NÃO GRAVADO: \d+ prints de', 'próximo /reload ou ao sair do personagem',
+        'RESULTADO: RELATÓRIO NÃO GRAVADO')
+    foreach ($name in $fresh) { Remove-Item -LiteralPath $name -Force }
+
+    # Sentinela passivo: casos observados, reprovação com evidência, casos aguardando e custo medido.
+    $sentinel = @'
+["sentinel"] = {
+["cases"] = {
+["combat_dialog"] = { ["passed"] = 1, ["failed"] = 0, ["last"] = { ["status"] = "passed", ["version"] = "0.20.0", ["at"] = 1795000100, ["scene"] = "missao", ["shot"] = "121126_101010", ["evidence"] = { "HUD e câmera restaurados; escudo visível: não", "diálogo do NerdWow visível", }, }, },
+["buyback"] = { ["passed"] = 0, ["failed"] = 1, ["last"] = { ["status"] = "failed", ["version"] = "0.20.0", ["at"] = 1795000200, ["scene"] = "vendedor", ["evidence"] = { "recompra não gravada no diário", "código invalid_payload", }, }, },
+},
+["perf"] = { ["version"] = "0.20.0", ["events"] = 40, ["totalMs"] = 1.2, ["maxMs"] = 0.09, },
+},
+'@
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $sentinel)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('Sentinela passivo: 2 de 9 casos observados; 7 aguardando',
+        'Combate com conversa, missão ou comércio abertos: aprovado em .* \(versão 0\.20\.0, cena missao; 1 aprovações, 0 reprovações\) · print WoWScrnShot_121126_101010',
+        'HUD e câmera restaurados', 'Recompra pelo pergaminho \(MERCHANT_BUYBACK\): REPROVADO', 'código invalid_payload',
+        'aguardando: Missão de cartaz', 'aguardando: Organizar \(SortBags\)', 'Custo medido na versão 0\.20\.0: 40 eventos, 1\.2 ms no total, média 0\.03 ms, máximo 0\.09 ms',
+        'RESULTADO: REPROVADO — .*sentinela reprovou: Recompra pelo pergaminho')
+    # Só aprovações: o sentinela não reprova; sem execução do autoteste, o sentinela ainda aparece.
+    $onlyPassed = $sentinel -replace '\["buyback"\][^\n]*\n', ''
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $onlyPassed)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Sentinela passivo: 1 de 9', 'RESULTADO: APROVADO')
+    Write-Fixture $account ("NerdWow_SelfTest = {`n[`"schemaVersion`"] = 1,`n" + $onlyPassed + "[`"runs`"] = {`n},`n}`n")
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 9', 'sem execução gravada')
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

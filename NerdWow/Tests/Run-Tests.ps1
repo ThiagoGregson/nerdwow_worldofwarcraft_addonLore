@@ -69,6 +69,53 @@ foreach ($name in @('NotoSans-Regular','NotoSans-Italic','NotoSans-Medium','Noto
     }
 }
 Write-Output ('Fontes: {0} glifos do português e da pontuação confirmados nos cinco TTF da Noto Sans (cmap Unicode, glifo diferente de .notdef).' -f $required.Count)
+# Todo texto fixo do addon (Locales e textos montados no código): cada caractere das strings Lua fora de Tests\ precisa
+# existir nas cinco fontes embutidas; o cliente mostra "�" no lugar de um glifo ausente. Comentários não contam.
+function Get-LuaStringCodePoints([string]$Source) {
+    $points = New-Object 'Collections.Generic.HashSet[int]'
+    $lexer = '--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[([\s\S]*?)\]\2\]|"((?:\\[\s\S]|[^"\\\n])*)"|''((?:\\[\s\S]|[^''\\\n])*)'''
+    foreach ($match in [regex]::Matches($Source, $lexer)) {
+        $long = $match.Groups[3]; $double = $match.Groups[4]; $single = $match.Groups[5]
+        $body = if ($long.Success) { $long.Value } elseif ($double.Success) { $double.Value } elseif ($single.Success) { $single.Value } else { continue }
+        if (-not $long.Success) {
+            # Escapes decimais (\226\134\145) viram os bytes UTF-8 que o cliente recebe; os demais escapes são ASCII.
+            $bytes = New-Object 'Collections.Generic.List[byte]'
+            foreach ($piece in [regex]::Matches($body, '\\(\d{1,3})|\\[\s\S]|[^\\]+')) {
+                if ($piece.Groups[1].Success) { $bytes.Add([byte][int]$piece.Groups[1].Value) }
+                elseif ($piece.Value.StartsWith('\')) { $bytes.Add(32) }
+                else { $bytes.AddRange([Text.Encoding]::UTF8.GetBytes($piece.Value)) }
+            }
+            $body = [Text.Encoding]::UTF8.GetString($bytes.ToArray())
+        }
+        for ($i = 0; $i -lt $body.Length; $i++) {
+            $point = [char]::ConvertToUtf32($body, $i)
+            if ($point -gt 0xFFFF) { $i++ }
+            if ($point -ge 0x20 -and $point -ne 0x7F) { [void]$points.Add($point) }
+        }
+    }
+    return ,$points
+}
+$fontFiles = @{}
+foreach ($name in @('NotoSans-Regular','NotoSans-Italic','NotoSans-Medium','NotoSans-SemiBold','NotoSans-Bold')) {
+    $fontFiles[$name] = [IO.File]::ReadAllBytes((Join-Path $addonRoot ('Fonts\' + $name + '.ttf')))
+}
+$textPoints = @{}
+foreach ($file in @(Get-ChildItem -LiteralPath $addonRoot -Filter '*.lua' -Recurse -File | Where-Object { $_.FullName -notlike (Join-Path $addonRoot 'Tests\*') })) {
+    $relative = $file.FullName.Substring($addonRoot.Length + 1)
+    foreach ($point in (Get-LuaStringCodePoints ([IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)))) {
+        if (-not $textPoints.ContainsKey($point)) { $textPoints[$point] = New-Object 'Collections.Generic.List[string]' }
+        if (-not $textPoints[$point].Contains($relative)) { $textPoints[$point].Add($relative) }
+    }
+}
+$missing = @()
+foreach ($point in ($textPoints.Keys | Sort-Object)) {
+    $without = @($fontFiles.Keys | Sort-Object | Where-Object { (Get-UnicodeGlyph $fontFiles[$_] $point) -eq 0 })
+    if ($without.Count -gt 0) {
+        $missing += ('U+{0:X4} "{1}" em {2} (sem glifo em {3})' -f $point, [char]::ConvertFromUtf32($point), ($textPoints[$point] -join ', '), ($without -join ', '))
+    }
+}
+if ($missing.Count -gt 0) { throw ("Texto do addon com caractere ausente nas fontes embutidas:`n  " + ($missing -join "`n  ")) }
+Write-Output ('Fontes: {0} caracteres distintos do texto fixo do addon (strings Lua fora de Tests) confirmados nas cinco fontes.' -f $textPoints.Count)
 if (-not (Test-Path -LiteralPath $LuaDll -PathType Leaf)) {
     throw 'Runtime não encontrado. Informe -LuaDll com uma DLL Lua 5.1 de 64 bits instalada.'
 }

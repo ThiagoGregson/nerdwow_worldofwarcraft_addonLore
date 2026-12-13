@@ -75,4 +75,8 @@ addon.BookArt = {
     icon_i_ab_ok = { path = "Interface\\AddOns\\NerdWow\\Art\\icon_i_ab_ok", w = 64, h = 64, u = 1.000000, v = 1.000000 },
     icon_i_vortex = { path = "Interface\\AddOns\\NerdWow\\Art\\icon_i_vortex", w = 64, h = 64, u = 1.000000, v = 1.000000 },
     qrPortfolio = { path = "Interface\\AddOns\\NerdWow\\Art\\qrPortfolio", w = 256, h = 256, u = 0.609375, v = 0.609375 },
+    menuTip = { path = "Interface\\AddOns\\NerdWow\\Art\\menuTip", w = 64, h = 64, u = 1.000000, v = 1.000000 },
+    arrowUp = { path = "Interface\\AddOns\\NerdWow\\Art\\arrowUp", w = 64, h = 64, u = 1.000000, v = 1.000000 },
+    arrowDown = { path = "Interface\\AddOns\\NerdWow\\Art\\arrowDown", w = 64, h = 64, u = 1.000000, v = 1.000000 },
+    avatarGregson = { path = "Interface\\AddOns\\NerdWow\\Art\\avatarGregson", w = 256, h = 256, u = 1.000000, v = 1.000000 },
 }

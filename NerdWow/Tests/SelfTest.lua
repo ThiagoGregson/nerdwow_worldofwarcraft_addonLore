@@ -353,6 +353,42 @@ test("coletor do cliente converte escala, segue recorte e ignora o que não apar
     equal(#records,2); equal(total,5)
 end)
 
+-- 0.23.1: texto que passa do conteúdo útil da moldura da Identidade (corpo, rodapé, cabeçalho) reprova, mesmo recortado.
+test("geometria reprova texto fora do corpo ou do rodapé da janela da moldura, também quando recortado",function()
+    local n,node,ui=collectorScene()
+    ui.scale=1
+    local root=node("Frame",ui,{scale=1,l=0,b=0,w=400,h=300})
+    local head=node("Frame",root,{l=0,b=260,w=400,h=40})
+    local body=node("Frame",root,{l=0,b=60,w=400,h=200,clips=true})
+    local foot=node("Frame",root,{l=0,b=20,w=400,h=40})
+    node("FontString",body,{text="cabe",l=10,b=200,w=200,h=20,natural=50,tall=20,wrap=true,truncated=false,justifyH="LEFT",justifyV="TOP"})
+    node("FontString",body,{text="cortado",l=10,b=40,w=200,h=40,natural=50,tall=40,wrap=true,truncated=false,justifyH="LEFT",justifyV="TOP"})
+    node("FontString",body,{text="escondido",l=10,b=0,w=200,h=20,natural=50,tall=20,wrap=true,truncated=false,justifyH="LEFT",justifyV="TOP"})
+    node("FontString",foot,{text="aviso de duas linhas",l=10,b=10,w=380,h=40,natural=380,tall=40,wrap=true,truncated=false,justifyH="LEFT",justifyV="TOP"})
+    local scroll=node("ScrollFrame",body,{l=0,b=60,w=400,h=100})
+    local page=node("Frame",scroll,{l=0,b=-200,w=400,h=360})
+    node("FontString",page,{text="rolado",l=10,b=50,w=200,h=20,natural=50,tall=20,wrap=true,truncated=false,justifyH="LEFT",justifyV="TOP"})
+    local parts=n.LayoutCheck.WindowParts({head=head,body=body,foot=foot})
+    local records=n.SelfTestAPI.Collect(root,nil,parts)
+    local byName={}
+    for _,record in ipairs(records) do byName[record.name]=record end
+    equal(byName['texto "cabe"'].part,"corpo"); equal(byName['texto "aviso de duas linhas"'].part,"rodapé")
+    equal(byName['texto "escondido"'].part,"corpo")
+    equal(byName['texto "rolado"'].scrolled,true)
+    local window={["cabeçalho"]={left=0,bottom=260,width=400,height=40},corpo={left=0,bottom=60,width=400,height=200},
+        ["rodapé"]={left=0,bottom=20,width=400,height=40}}
+    local found=assert(n.LayoutCheck.Evaluate(records,{screen={left=0,bottom=0,width=2560,height=1440},window=window}))
+    local over={}
+    for _,failure in ipairs(found) do if failure.check=="window_overflow" then over[failure.region]=failure.detail end end
+    equal(over['texto "cabe"'],nil); equal(over['texto "rolado"'],nil)
+    equal(over['texto "cortado"'],"fora do corpo: base +20.0")
+    equal(over['texto "escondido"'],"fora do corpo: base +60.0")
+    equal(over['texto "aviso de duas linhas"'],"fora do rodapé: base +10.0")
+    -- Sem area.window, a regra não se aplica (cenas fora da moldura).
+    found=assert(n.LayoutCheck.Evaluate(records,{screen={left=0,bottom=0,width=2560,height=1440}}))
+    for _,failure in ipairs(found) do assert(failure.check~="window_overflow") end
+end)
+
 test("geometria do comércio detecta bloqueadores e vãos maiores que a união das bolsas",function()
     local n,node,ui=collectorScene()
     local api=n.SelfTestAPI
@@ -479,7 +515,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.23.0")
+    equal(run.version,"0.23.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)

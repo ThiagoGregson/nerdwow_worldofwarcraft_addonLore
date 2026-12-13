@@ -85,20 +85,28 @@ local function resolver(r)
 end
 
 -- Registros no formato de LayoutCheck.Evaluate para tudo o que descende de root.
-local function collect(r,root,paper,Layout)
+-- windowParts (0.23.1): { [frame] = "cabeçalho" | "corpo" | "rodapé" } da moldura da Identidade (LayoutCheck.WindowParts).
+local function collect(r,root,paper,Layout,windowParts)
     local rect,scaleOf=resolver(r)
     local records={}
     local function chain(object)
         local alpha,clip,inPaper,inControl,inside=object.alpha or 1,nil,object==paper,false,object==root
+        local part,scrolled
         local ancestor=object.parent
         if not object.shown then return nil end
         while ancestor and ancestor.kind~="UIParent" do
             if not ancestor.shown then return nil end
             alpha=alpha*(ancestor.alpha or 1)
+            if windowParts and windowParts[ancestor] and not part then part=windowParts[ancestor] end
+            if ancestor.kind=="ScrollFrame" and not part then scrolled=true end
             if ancestor.kind=="ScrollFrame" or ancestor.clips then
                 local b=rect(ancestor)
                 clip=clip and Layout.Intersect(clip,b) or (not clip and b) or nil
-                if not clip then return nil end
+                -- Todo recortado: numa rolagem não aparece; na parte da janela é texto escondido pela borda (window_overflow).
+                if not clip then
+                    if scrolled or not part then return nil end
+                    clip={left=0,bottom=0,width=0,height=0}
+                end
             end
             if ancestor==paper then inPaper=true end
             if ancestor==root then inside=true end
@@ -106,7 +114,7 @@ local function collect(r,root,paper,Layout)
             ancestor=ancestor.parent
         end
         if not inside or alpha<=.01 then return nil end
-        return {clip=clip,paper=inPaper,control=inControl}
+        return {clip=clip,paper=inPaper,control=inControl,part=part,scrolled=scrolled}
     end
     local captions={}
     for _,region in ipairs(r.regions) do
@@ -129,7 +137,7 @@ local function collect(r,root,paper,Layout)
             local tall=(region.wrap==false and (region.size or 12)*1.4 or region:GetStringHeight())*k
             records[#records+1]={name=Layout.Label("texto",region.text),kind="text",rect=box,clip=state.clip,paper=state.paper,
                 ink=Layout.Ink(box,natural,tall,region.justifyH,region.justifyV),
-                natural=natural,wrap=region.wrap~=false,truncated=truncated or false}
+                natural=natural,wrap=region.wrap~=false,truncated=truncated or false,part=state.part,scrolled=state.scrolled}
         elseif state and region.kind=="Texture" and not state.control then
             records[#records+1]={name="textura",kind="decor",rect=rect(region),clip=state.clip,paper=state.paper}
         end
@@ -201,7 +209,8 @@ local function bookScene(chapter)
         assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
         assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
         local root=s.open(); if chapter then s.select(chapter) end; settle(root)
-        return s,root,nil,s.n.ConfigurationUI.View().Parts().theme
+        local parts=s.n.ConfigurationUI.View().Parts()
+        return s,root,nil,parts.theme,parts.window
     end
 end
 scenes[#scenes+1]={id="livro_geral",open=bookScene(nil),sliders={"interfaceScale","textSize","pieceAlpha"}}
@@ -223,7 +232,7 @@ scenes[#scenes+1]={id="janela",open=function(width,height,percent,theme)
     assert(geometry.bodyHeight>0 and geometry.innerWidth>0,"janela sem corpo")
     w.Show(); w.SetMotion(true,true)
     local frame=w.Parts().frame; if frame.scripts.OnUpdate then for _=1,30 do frame.scripts.OnUpdate(frame,1/30) end end
-    return s,root,nil,resolved.key
+    return s,root,nil,resolved.key,w.Parts()
 end}
 scenes[#scenes+1]={id="edicao",open=function(width,height,percent,theme)
     local s=t.configuration.scene(); s.r.parent:SetSize(width,height)
@@ -239,8 +248,8 @@ local function cornersOpen(pick)
         assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
         assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
         s.ui.Apply()
-        local root=pick(s)
-        return s,root,nil,s.ui.Surface().theme
+        local root,window=pick(s)
+        return s,root,nil,s.ui.Surface().theme,window
     end
 end
 scenes[#scenes+1]={id="canto_esquerdo",open=cornersOpen(function(s) s.ui.SetLfgForTest("queue"); return s.ui.Surface().left end)}
@@ -249,7 +258,8 @@ scenes[#scenes+1]={id="menu_jogo",open=cornersOpen(function(s) s.ui.OpenMenu(); 
 scenes[#scenes+1]={id="menu_contexto",open=cornersOpen(function(s)
     local bags=s.ui.Surface().buttons.bags; bags.scripts.OnClick(bags,"RightButton"); return s.ui.Surface().context end)}
 scenes[#scenes+1]={id="sobre",open=cornersOpen(function(s)
-    local about=s.ui.Surface().buttons.about; about.scripts.OnClick(about,"LeftButton"); return s.ui.Surface().about end)}
+    local about=s.ui.Surface().buttons.about; about.scripts.OnClick(about,"LeftButton")
+    return s.ui.Surface().about,s.ui.Surface().aboutWindow.Parts() end)}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
@@ -281,7 +291,7 @@ for _,scene in ipairs(scenes) do
             for _,percent in ipairs(PERCENTS) do
               turn=turn+1
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
-                local s,root,paper,applied=scene.open(screen[1],screen[2],percent,theme)
+                local s,root,paper,applied,window=scene.open(screen[1],screen[2],percent,theme)
                 if applied==nil then
                     local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
                     applied=surface and surface.theme
@@ -289,13 +299,16 @@ for _,scene in ipairs(scenes) do
                 assert(applied==theme,scene.id..": tema aplicado "..tostring(applied).." em vez de "..theme)
                 themesSeen[theme]=true
                 local Layout=s.n.LayoutCheck or core().LayoutCheck
-                local records,rect=collect(s.r,root,paper,Layout)
+                local windowParts=window and Layout.WindowParts(window) or nil
+                local records,rect=collect(s.r,root,paper,Layout,windowParts)
+                local windowArea
+                if windowParts then windowArea={}; for frame,name in pairs(windowParts) do if frame.shown then windowArea[name]=rect(frame) end end end
                 assert(#records>0,"cena sem regiões "..scene.id)
                 -- Bolsas da Blizzard: controle fora do pergaminho; over_paper reprova se o tocarem.
                 if s.nativeBounds then
                     records[#records+1]={name="bolsas da Blizzard",kind="control",rect=s.nativeBounds,paper=false}
                 end
-                local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper)}))
+                local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper),window=windowArea}))
                 if scene.sliders then
                     for _,problem in ipairs(sliderCheck(s,scene.sliders,screen[1],screen[2],rect)) do
                         found[#found+1]={check="slider_proportion",region=problem:match("de (%S+)") or "controle",detail=problem}

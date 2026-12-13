@@ -31,6 +31,7 @@ CATALOG = os.path.join(ADDONS, "NerdWow", "Interface", "BookArt.lua")
 IDENTIDADE = os.path.join(os.path.dirname(ADDONS), "Identidade")
 SOURCES = [os.path.join(IDENTIDADE, "tela-2-configuracoes.html"), os.path.join(IDENTIDADE, "nerdwow.css")]
 CREST = os.path.join(IDENTIDADE, "brasoes", "nerdistorias-brasao.png")
+GREGSON = os.path.join(IDENTIDADE, "brasoes", "gregson.png")
 # Trechos que o gerador lê da fonte; sem algum deles, nada é gravado.
 REQUIRED = ['<symbol id="n-corner"', '<linearGradient id="gCorner"', '<radialGradient id="gCornerGem"',
             '--fx-star:url("data:image/png;base64,', "--grain:url(\"data:image/svg+xml", ".cw-in::before",
@@ -392,7 +393,7 @@ def source_text():
 
 
 def check_sources():
-    missing = [path for path in SOURCES + [CREST] if not os.path.isfile(path)]
+    missing = [path for path in SOURCES + [CREST, GREGSON] if not os.path.isfile(path)]
     if missing:
         sys.exit("Fonte não encontrada: " + "; ".join(missing) + ". Nada foi gravado.")
     text = source_text()
@@ -617,6 +618,40 @@ def crest():
          ratio=w / h)
 
 
+def polygon(points):
+    """inside(x, y) de um polígono (par-ímpar), em px da textura."""
+    def inside(x, y):
+        hit, n = False, len(points)
+        for k in range(n):
+            (x1, y1), (x2, y2) = points[k], points[(k + 1) % n]
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                hit = not hit
+        return hit
+    return inside
+
+
+def arrows():
+    """0.23.1: seta de menu dos botões dos cantos e setas do rodapé do menu do jogo (a Noto Sans não tem U+2191/U+2193)."""
+    n = 64
+    # .slot.has-menu .menu-tip: clip-path polygon(50% 8%, 100% 92%, 0 92%).
+    tri = coverage(n, n, 1, polygon([(32, 5.12), (64, 58.88), (0, 58.88)]))
+    save("menuTip", gray(tri), n, n, "seta de menu no canto de cima do botão (branco: o jogo pinta com o metal do tema)",
+         "nerdwow.css .slot.has-menu .menu-tip (clip-path polygon(50% 8%,100% 92%,0 92%))")
+    # "↑ ↓" do rodapé (MM_HINT): seta de haste e ponta, no peso do negrito da Noto Sans.
+    up = [(32, 6), (56, 32), (41, 32), (41, 58), (23, 58), (23, 32), (8, 32)]
+    for name, points, word in (("arrowUp", up, "cima"), ("arrowDown", [(x, 64 - y) for x, y in up], "baixo")):
+        save(name, gray(coverage(n, n, 1, polygon(points))), n, n,
+             "seta para %s do rodapé do menu do jogo (no lugar do glifo que a Noto Sans não tem)" % word,
+             "nerdwow.js MM_HINT (<b>↑ ↓</b> escolher)")
+
+
+def avatar():
+    """Logo do Gregson da janela Sobre (.ab-av, brasoes/gregson.png, 256 px, versão transparente)."""
+    rows = read_png(GREGSON)
+    save("avatarGregson", rows, len(rows[0]), len(rows), "logo do Gregson na janela Sobre (arte própria do desenvolvedor)",
+         "brasoes/gregson.png (.ab-av)")
+
+
 def catalog():
     lines = ["local _, addon = ...",
              "-- Gerado por Tools/Art/Build-NerdWowArt.py a partir do mockup da Identidade (Tela 2 e nerdwow.css). Não editar à mão.",
@@ -667,7 +702,7 @@ def main():
     for radius, width in ((3, 1), (4, 1), (5, 1), (9, 1), (13, 1), (5, 2), (6, 2), (7, 2), (16, 2)):
         ring(radius, width)
     dash(); thumb(); knob(); stamp(); cover_shadow()
-    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr()
+    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar()
     catalog()
     print("%d texturas em %s" % (len(entries), OUT))
 

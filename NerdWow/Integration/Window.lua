@@ -448,7 +448,9 @@ function Window.New(parent,options)
         run()
     end
     -- Desenha a janela. spec = { layout (WindowLayout.Window), theme, sizes (Typography), type (Kit.Typesetter),
-    -- title, subtitle, slotWidth, slotHeight, footHeight }. Devolve a geometria do conteúdo.
+    -- title, subtitle, slotWidth, slotHeight, footHeight, headless, closeRole }. Devolve a geometria do conteúdo.
+    -- headless (0.23.1): sem barra de título (a Sobre do mockup abre direto com a marca); fica só o "×" no canto de
+    -- cima, por cima do corpo, no papel closeRole (padrão winClose). O corpo começa no alto do couro.
     function w.Render(spec)
         local L,theme,ts=spec.layout,spec.theme,spec.type
         st.layout,st.theme=L,theme
@@ -571,7 +573,8 @@ function Window.New(parent,options)
         local tw,th=ts.line(ui.title,glass and Kit.IridescentText(theme,titleText) or titleText,"winTitle",theme.ink)
         local subtitleHeight=0
         local textLeft=leftPad+crestWidth+L.headGap+(theme.crestWide and -.3*L.uo or 0)
-        local closeWidth=ts.line(close.label,"×","winClose",theme.inkSoft)
+        local closeRole=spec.closeRole or "winClose"
+        local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
         local slotWidth=spec.slotWidth or 0
         local right=iw-L.headRight-closeBox-(slotWidth>0 and L.headGap or 0)-slotWidth
@@ -587,6 +590,8 @@ function Window.New(parent,options)
         local inner=math.max(crestFlow,block,spec.slotHeight or 0,sizes.winClose*NORMAL)
         local headHeight=L.headTop+inner+L.headBottom
         Kit.anchor(head,content,0,0,iw,headHeight)
+        for _,t in ipairs({ui.headFill,ui.headLine,ui.headLine2,ui.crest,ui.crestShadow}) do t:Show() end
+        head:SetFrameLevel(content:GetFrameLevel()+1)
         ui.headFill:SetAllPoints(head); Kit.vertical(ui.headFill,"ffffff",glass and .085 or .06,"000000",.12)
         Kit.anchor(ui.headLine,head,0,headHeight,iw,px); Kit.tint(ui.headLine,"000000",.6)
         Kit.anchor(ui.headLine2,head,0,headHeight+px,iw,px); Kit.tint(ui.headLine2,theme.metal,.2)
@@ -624,18 +629,28 @@ function Window.New(parent,options)
         local textTop=centerY-block/2
         Kit.anchor(ui.title,head,textLeft,textTop)
         if subtitleHeight>0 then Kit.anchor(ui.subtitle,head,textLeft,textTop+titleLine) end
-        Kit.anchor(close,head,iw-L.headRight-closeBox,centerY-sizes.winClose*NORMAL/2-.1*L.u,closeBox,sizes.winClose*NORMAL+.2*L.u)
+        Kit.anchor(close,head,iw-L.headRight-closeBox,centerY-sizes[closeRole]*NORMAL/2-.1*L.u,closeBox,sizes[closeRole]*NORMAL+.2*L.u)
         Kit.anchor(close.label,close,(closeBox-closeWidth)/2,.1*L.u)
         close.label:SetAlpha(close.hovered and 1 or .75)
         Kit.anchor(slot,head,right,centerY-(spec.slotHeight or 0)/2,slotWidth,spec.slotHeight or 0)
         slot:SetShown(slotWidth>0)
+        if spec.headless then
+            for _,t in ipairs({ui.headFill,ui.headLine,ui.headLine2,ui.crest,ui.crestShadow,ui.crestGlow,ui.title,ui.subtitle}) do t:Hide() end
+            st.sheenBox=nil; placeSheen(0); slot:Hide()
+            -- O cabeçalho vira só a caixa do "×", no canto de cima à direita e acima do corpo (recebe o clique).
+            local closeHeight=sizes[closeRole]*NORMAL+.2*L.u
+            headHeight=0
+            Kit.anchor(head,content,iw-closeBox-.35*L.u,.3*L.u,closeBox,closeHeight)
+            head:SetFrameLevel(content:GetFrameLevel()+20)
+            Kit.anchor(close,head,0,0,closeBox,closeHeight)
+        end
         -- Rodapé (.cw-foot): degradê de baixo para cima (preto .22 → .08) e fios de cima.
         local footHeight=spec.footHeight or 0
         Kit.anchor(foot,content,0,ih-footHeight,iw,footHeight); foot:SetShown(footHeight>0)
         ui.footFill:SetAllPoints(foot); Kit.vertical(ui.footFill,"000000",.08+(glass and -.03 or 0),"000000",.22)
         Kit.anchor(ui.footLine,foot,0,-px,iw,px); Kit.tint(ui.footLine,"000000",.6)
         Kit.anchor(ui.footLine2,foot,0,-2*px,iw,px); Kit.tint(ui.footLine2,theme.metal,.16)
-        local bodyTop=headHeight+2*px
+        local bodyTop=spec.headless and 0 or headHeight+2*px
         local bodyHeight=ih-bodyTop-footHeight-2*px
         Kit.anchor(body,content,0,bodyTop,iw,bodyHeight)
         -- Efeitos do vidro.

@@ -60,23 +60,31 @@ local function firstText(frame)
     end
 end
 local CONTROLS = { Button = "botão", CheckButton = "botão", EditBox = "campo", Slider = "controle", ItemButton = "item" }
--- Registros no formato de LayoutCheck.Evaluate, a partir dos frames do próprio NerdWow.
-function API.Collect(root, paper)
+-- Registros no formato de LayoutCheck.Evaluate, a partir dos frames do próprio NerdWow. windowParts (0.23.1, opcional):
+-- { [frame] = nome da parte } da moldura da Identidade (LayoutCheck.WindowParts); cada texto leva a parte que o contém.
+local EMPTY = { left = 0, bottom = 0, width = 0, height = 0 }
+function API.Collect(root, paper, windowParts)
     local records, total = {}, 0
     local function add(record)
         total = total + 1
         if #records < API.MAX_RECORDS then records[#records + 1] = record end
     end
-    local function walk(frame, clip, alpha, inPaper, inControl)
+    local function walk(frame, clip, alpha, inPaper, inControl, part, scrolled)
         if call(frame, "IsVisible") ~= true then return end
         alpha = alpha * (call(frame, "GetAlpha") or 1)
         if alpha <= .01 then return end
         inPaper = inPaper or (paper ~= nil and frame == paper)
         local kind = call(frame, "GetObjectType")
         local own = rectOf(frame)
+        if not part and windowParts and windowParts[frame] then part = windowParts[frame] end
+        if part and kind == "ScrollFrame" then scrolled = true end
         if own and (kind == "ScrollFrame" or call(frame, "DoesClipChildren") == true) then
             clip = clip and addon.LayoutCheck.Intersect(clip, own) or (not clip and own) or nil
-            if not clip then return end
+            -- Todo recortado: numa rolagem não aparece; na parte da janela é texto escondido pela borda (window_overflow).
+            if not clip then
+                if scrolled or not part then return end
+                clip = EMPTY
+            end
         end
         if CONTROLS[kind] and own then
             add({ name = addon.LayoutCheck.Label(CONTROLS[kind], firstText(frame)), kind = "control", rect = own, clip = clip, paper = inPaper })
@@ -96,7 +104,8 @@ function API.Collect(root, paper)
                         local tall = scaled(call(region, "GetStringHeight"), k)
                         add({ name = addon.LayoutCheck.Label("texto", value), kind = "text", rect = box, clip = clip, paper = inPaper,
                             ink = addon.LayoutCheck.Ink(box, natural, tall, call(region, "GetJustifyH"), call(region, "GetJustifyV")),
-                            natural = natural, wrap = call(region, "CanWordWrap"), truncated = call(region, "IsTruncated") })
+                            natural = natural, wrap = call(region, "CanWordWrap"), truncated = call(region, "IsTruncated"),
+                            part = part, scrolled = scrolled })
                     end
                 elseif regionKind == "Texture" and not inControl then
                     local box = rectOf(region, frame)
@@ -104,9 +113,9 @@ function API.Collect(root, paper)
                 end
             end
         end
-        for _, child in ipairs(list(frame, "GetChildren")) do walk(child, clip, alpha, inPaper, inControl) end
+        for _, child in ipairs(list(frame, "GetChildren")) do walk(child, clip, alpha, inPaper, inControl, part, scrolled) end
     end
-    walk(root, nil, 1, false, false)
+    walk(root, nil, 1, false, false, nil, false)
     return records, total
 end
 
@@ -591,11 +600,18 @@ local function expectHUD(scene, size, before, hidden)
     return failed
 end
 
-local function measure(scene, size, root, paper, expect)
-    local records, total = API.Collect(root, paper)
+-- window (0.23.1, opcional): Window.Parts() da moldura da Identidade; o texto precisa caber no conteúdo útil de cada parte.
+local function measure(scene, size, root, paper, expect, window)
+    local windowParts = window and addon.LayoutCheck.WindowParts(window) or nil
+    local records, total = API.Collect(root, paper, windowParts)
     local screen = rectOf(UIParent) or { left = 0, bottom = 0, width = 0, height = 0 }
     screen.left, screen.bottom = 0, 0
-    local failures = addon.LayoutCheck.Evaluate(records, { screen = screen, paper = paper and rectOf(paper) or nil }) or {}
+    local windowArea
+    if windowParts then
+        windowArea = {}
+        for frame, name in pairs(windowParts) do if call(frame, "IsVisible") == true then windowArea[name] = rectOf(frame) end end
+    end
+    local failures = addon.LayoutCheck.Evaluate(records, { screen = screen, paper = paper and rectOf(paper) or nil, window = windowArea }) or {}
     if total > #records then result({ scene = scene, textSize = size, check = "layout_limit", passed = false,
         detail = string.format("%d de %d regiões", #records, total) }) end
     for _, failure in ipairs(failures) do
@@ -796,7 +812,7 @@ local function bagWheel(scene, size, window)
     wheel(before.grid, 1); local up = offset()
     wheel(before.grid, 1); local top = offset()
     result({ scene = scene, textSize = size, check = "bag_wheel", passed = down == expected and up == before.offset and top == 0,
-        detail = string.format("deslocamento %s → %s → %s → %s; fim %d", tostring(before.offset), tostring(down), tostring(up),
+        detail = string.format("deslocamento %s, depois %s, %s e %s; fim %d", tostring(before.offset), tostring(down), tostring(up),
             tostring(top), before.maxOffset) })
 end
 
@@ -864,6 +880,10 @@ local function bookScene(scene)
         return parts.theme
     end
     local function isOpen() local root = UI.Surface(); return root and call(root, "IsVisible") == true end
+    local function bookWindow()
+        local view = UI.View and UI.View()
+        return view and view.Parts and view.Parts().window or nil
+    end
     local function close(size)
         UI.Close()
         local closed = waitFor(function() return not isOpen() end, 3)
@@ -880,7 +900,7 @@ local function bookScene(scene)
             frameCheck(size, theme)
             for _, chapter in ipairs(BOOK_CHAPTERS) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
-                measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
+                measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, bookWindow())
                 shot(scene.id .. "_" .. chapter, size, UI.Surface())
             end
         end
@@ -902,7 +922,7 @@ local function bookScene(scene)
         end
         UI.Select(chapter); wait(API.SETTLE * 3)
         checkTheme(scene.id .. "_" .. chapter, size, frameCheck(size, theme))
-        measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil)
+        measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, bookWindow())
         lastSize = size
     end
     if lastSize then close(lastSize) end
@@ -1030,6 +1050,22 @@ local function cornersScene(scene)
     local function record(id, size, check, passed, detail)
         result({ scene = id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
     end
+    -- 0.23.1: peça padrão, menus e Sobre não cobrem o chat da Blizzard (mensagens, caixa de digitação e abas), lidos
+    -- na posição real. Canto que o jogador deslocou no Modo de Edição fica fora: a posição escolhida é dele.
+    local function chatClear(id, size, frame, side)
+        local placed = side and C.Surface().placed and C.Surface().placed[side]
+        if placed and ((placed.x or 0) ~= 0 or (placed.y or 0) ~= 0) then
+            run.writer.Skip({ scene = id, textSize = size, check = "chat_clear", detail = "canto deslocado pelo jogador" }); return
+        end
+        local rect, screen = frame and rectOf(frame), rectOf(UIParent)
+        if not rect or not screen or not C.ChatRects then return end
+        local hits = {}
+        for _, c in ipairs(C.ChatRects(screen.width, screen.height)) do
+            local box = { left = c.left, bottom = screen.height - c.top - c.height, width = c.width, height = c.height }
+            if overlaps(rect, box) then hits[#hits + 1] = c.name end
+        end
+        record(id, size, "chat_clear", #hits == 0, "cobre " .. table.concat(hits, ", "))
+    end
     if not C or not C.Surface or not C.Surface().left then
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "cantos indisponíveis neste cliente" }); return
     end
@@ -1043,16 +1079,16 @@ local function cornersScene(scene)
         checkTheme("cantos_esquerdo", size, s.theme)
         record("cantos_esquerdo", size, "corners_shown", call(s.left, "IsVisible") == true and call(s.right, "IsVisible") == true
             and s.eye and call(s.eye, "IsVisible") == true, "cantos ou olho escondidos")
-        measure("cantos_esquerdo", size, s.left, nil); shot("cantos_esquerdo", size, s.left)
+        measure("cantos_esquerdo", size, s.left, nil); chatClear("cantos_esquerdo", size, s.left, "left"); shot("cantos_esquerdo", size, s.left)
         C.SetLfgForTest(nil); wait(API.SETTLE)
-        measure("cantos_direito", size, s.right, nil); shot("cantos_direito", size, s.right)
+        measure("cantos_direito", size, s.right, nil); chatClear("cantos_direito", size, s.right, "right"); shot("cantos_direito", size, s.right)
         -- Menu do jogo: abre, busca sem acento, setas e Esc com o foco de volta ao botão Menu.
         C.OpenMenu(); wait(API.SETTLE)
         s = C.Surface()
         local opened = s.menu and call(s.menu, "IsVisible") == true
         record("menu_jogo", size, "opened", opened, "menu não abriu")
         if opened then
-            measure("menu_jogo", size, s.menu, nil); shot("menu_jogo", size, s.menu)
+            measure("menu_jogo", size, s.menu, nil); chatClear("menu_jogo", size, s.menu); shot("menu_jogo", size, s.menu)
             C.Query("colecoes")
             local order = table.concat(C.Surface().menu.order or {}, ",")
             record("menu_jogo", size, "menu_search", order == "collections", "busca devolveu " .. order)
@@ -1067,7 +1103,7 @@ local function cornersScene(scene)
         s = C.Surface()
         record("menu_contexto", size, "opened", context and s.context and call(s.context, "IsVisible") == true, "menu de contexto não abriu")
         if context and s.context then
-            measure("menu_contexto", size, s.context, nil); shot("menu_contexto", size, s.context)
+            measure("menu_contexto", size, s.context, nil); chatClear("menu_contexto", size, s.context); shot("menu_contexto", size, s.context)
             C.Key("ESCAPE"); wait(API.SETTLE)
             record("menu_contexto", size, "menu_focus_return", C.Surface().focus == "bags", "foco em " .. tostring(C.Surface().focus))
         end
@@ -1079,7 +1115,7 @@ local function cornersScene(scene)
         if about then
             record("sobre", size, "about_url", s.url and s.url:GetText() == C.ABOUT.site, "endereço ausente")
             local frame = s.aboutWindow and s.aboutWindow.Parts().frame
-            measure("sobre", size, frame, nil); shot("sobre", size, frame)
+            measure("sobre", size, frame, nil, nil, s.aboutWindow.Parts()); chatClear("sobre", size, frame); shot("sobre", size, frame)
         end
         C.ToggleAbout(false); wait(API.SETTLE)
     end

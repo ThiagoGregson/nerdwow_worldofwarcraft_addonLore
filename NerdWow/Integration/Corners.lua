@@ -37,9 +37,64 @@ local function viewport()
     return d.viewportWidth,d.viewportHeight
 end
 
+-- Retângulo de um frame em unidades do UIParent, origem no canto superior esquerdo (left, top, width, height).
+local function frameRect(frame,height)
+    if not frame or not frame.GetLeft then return nil end
+    local left,top,right,bottom=plain(frame:GetLeft()),plain(frame:GetTop()),plain(frame:GetRight()),plain(frame:GetBottom())
+    local scale,parent=plain(frame:GetEffectiveScale()),plain(UIParent:GetEffectiveScale())
+    for _,v in ipairs({left,top,right,bottom,scale,parent}) do if type(v)~="number" or v~=v then return nil end end
+    if parent<=0 or right<=left or top<=bottom then return nil end
+    local k=scale/parent
+    return {left=left*k,top=height-top*k,width=(right-left)*k,height=(top-bottom)*k}
+end
+
+-- Chat da Blizzard (0.23.1): mensagens, caixa de digitação e abas. O jogador move e redimensiona o chat no Modo de
+-- Edição: a posição é lida a cada leiaute. A caixa de digitação conta mesmo escondida (aparece ao digitar).
+UI.CHAT={"ChatFrame1","ChatFrame1EditBox","GeneralDockManager"}
+function UI.ChatRects(width,height)
+    local result={}
+    for _,name in ipairs(UI.CHAT) do
+        local frame=rawget(_G,name)
+        local shown=frame and frame.IsShown and (frame:IsShown() or name=="ChatFrame1EditBox")
+        local rect=shown and frameRect(frame,height)
+        if rect then rect.name=name; result[#result+1]=rect end
+    end
+    return result
+end
+-- Barras da base (o mesmo HUD do livro) como retângulos: um canto deslocado não as cobre.
+local HUD={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
+    "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","StatusTrackingBarManager"}
+local function hudRects(height)
+    local result={}
+    for _,name in ipairs(HUD) do
+        local frame=rawget(_G,name)
+        if frame and frame.IsVisible and frame:IsVisible() then local rect=frameRect(frame,height); if rect then result[#result+1]=rect end end
+    end
+    return result
+end
+-- Obstáculos de um canto ou menu: chat e barras da base, mais `extra` (o próprio canto, para os menus).
+local function obstacles(width,height,extra)
+    local list=UI.ChatRects(width,height)
+    for _,rect in ipairs(hudRects(height)) do list[#list+1]=rect end
+    for _,rect in ipairs(extra or {}) do list[#list+1]=rect end
+    return list
+end
+
+-- Lugar de um menu ou janela w×h aberto a partir de `opener` (botão ou canto, retângulo de UIParent): acima do canto,
+-- como o mockup; se ali cobrir o chat ou as barras, para o lado livre (Corners.PopupCandidates e Corners.Pick).
+local function popupRect(w,h,opener,side,corner)
+    local width,height=viewport()
+    local u=units(width,height)
+    local chat=Corners.Union(UI.ChatRects(width,height))
+    local extra=corner and {corner} or nil
+    return Corners.Pick(Corners.PopupCandidates(w,h,opener,side,chat,.3*u),obstacles(width,height,extra),{width=width,height=height},.6*u)
+end
+UI.PopupRect=popupRect
+
 -- Peças -------------------------------------------------------------------------------------------------------------
 -- Lugar padrão: .corner--left/right do mockup, 1,4u da borda e 31/34,4u da base. O canto direito sobe acima da barra de
--- micro menu e bolsas da Blizzard (MicroButtonAndBagsBar) quando ela está visível e no caminho.
+-- micro menu e bolsas da Blizzard (MicroButtonAndBagsBar) quando ela está visível e no caminho. 0.23.1: se o chat da
+-- Blizzard estiver no caminho, o canto vai para o lado do chat, na mesma linha, ou para cima dele (Corners.Pick).
 local function blizzardBottomRight(height)
     local bar=rawget(_G,"MicroButtonAndBagsBar")
     if not bar or not bar.IsShown or not bar:IsShown() then return nil end
@@ -58,7 +113,11 @@ local function bounds(side)
             if bar and bar<bottom then bottom=bar-.3*u end
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
-        return {left=left,top=bottom-h,width=w,height=h}
+        local base={left=left,top=bottom-h,width=w,height=h}
+        local chat=Corners.Union(UI.ChatRects(width,height))
+        if not chat then return base end
+        local rect=Corners.Pick(Corners.CornerCandidates(base,side,chat,.6*u),obstacles(width,height),{width=width,height=height},.6*u)
+        return {left=rect.left,top=rect.top,width=w,height=h}
     end
 end
 addon.Pieces.Register({id="cornerLeft",title="Canto esquerdo",chapter="corners",anchor="BOTTOMLEFT",bounds=bounds("left"),
@@ -67,8 +126,6 @@ addon.Pieces.Register({id="cornerRight",title="Canto direito",chapter="corners",
     pair="cornerLeft",mirror=true,hideable=true})
 
 -- Topo do HUD (Configurações acima dele): o mais alto entre as barras da Blizzard da base que cruzam a coluna central.
-local HUD={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
-    "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","StatusTrackingBarManager"}
 function UI.HudTop(width,height)
     local parent=plain(UIParent:GetEffectiveScale())
     if type(parent)~="number" or parent<=0 then return nil end
@@ -104,6 +161,20 @@ local function font(object,role,size,hex,alpha)
     if hex then Kit.ink(object,hex,alpha) end
 end
 local function fx(t,name) return t[name] or t.glow end
+-- Ícone dentro do texto (|T…|t), na altura da linha e tingido: as setas do rodapé no lugar de "↑ ↓", que a Noto Sans não tem.
+local function inline(name,hex)
+    local art=ART[name]
+    if not art then return "" end
+    local r,g,b=Kit.rgb(hex)
+    return string.format("|T%s:0:0:0:0:%d:%d:0:%d:0:%d:%d:%d:%d|t",art.path,art.w,art.h,math.floor(art.w*art.u+.5),math.floor(art.h*art.v+.5),
+        math.floor(r*255+.5),math.floor(g*255+.5),math.floor(b*255+.5))
+end
+local function hint()
+    local t=st.theme
+    if not t then return Corners.Hint() end
+    return Corners.Hint(inline("arrowUp",t.ink).." "..inline("arrowDown",t.ink),function(key) return "|cff"..t.ink..key.."|r" end)
+end
+UI.Hint=hint
 -- Versalete (text-transform: uppercase): string.upper não converte as letras acentuadas do português.
 local UPPER={["á"]="Á",["à"]="À",["â"]="Â",["ã"]="Ã",["é"]="É",["ê"]="Ê",["í"]="Í",["ó"]="Ó",["ô"]="Ô",["õ"]="Õ",["ú"]="Ú",["ç"]="Ç"}
 local function upper(text) return (text:gsub("[\195][\128-\191]",UPPER):upper()) end
@@ -117,6 +188,8 @@ local function decorate(button)
     button.sheen=Kit.texture(button,"ARTWORK",1)
     button.dot=Kit.texture(button,"OVERLAY",0,"disk")
     button.focusRing=Kit.ringRect(button,"OVERLAY",1,"ring9_1")
+    -- Seta de menu (.slot.has-menu .menu-tip): triângulo de .2·btn no canto de cima, do lado de fora; vira com o menu aberto.
+    button.tip=Kit.texture(button,"OVERLAY",2,"menuTip")
     button:SetScript("OnEnter",function(self) self.hover=true; UI.Paint(self); UI.Tip(self) end)
     button:SetScript("OnLeave",function(self) self.hover=false; UI.Paint(self); if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
 end
@@ -141,6 +214,12 @@ function UI.Paint(button)
     Kit.tint(button.dot,fx(t,"fx2"),1); button.dot:SetShown(button.open==true)
     button.focusRing.Place(-size*.06,-size*.06,size*1.12,size*1.12,r+size*.06,math.max(1,size*.05))
     button.focusRing.Color(t.glow,1); button.focusRing.SetShown(st.focus==button)
+    if button.tip then
+        local tip,inset=.2*size,.07*size
+        Kit.anchor(button.tip,button,button.cornerSide=="right" and inset or size-inset-tip,inset,tip,tip)
+        Kit.tint(button.tip,t.metalHi or t.metal,.9); button.tip:SetRotation(button.open and math.pi or 0)
+        button.tip:SetShown(button.hasMenu==true)
+    end
 end
 function UI.Tip(button)
     local title,description,note
@@ -204,7 +283,7 @@ function UI.Mark(target)
     end
     if list.foot then
         if target and target.spec then list.foot:SetText("|cff"..st.theme.ink..target.spec.title.."|r — "..(target.spec.description or ""))
-        else list.foot:SetText(Corners.HINT) end
+        else list.foot:SetText(hint()) end
     end
     -- Enter aciona a linha marcada: uma tecla de verdade (atalho temporário) chega ao botão seguro sem contaminar.
     if ui.keys and not combat() then
@@ -411,7 +490,7 @@ function UI.LayoutMenu()
     for _,spec in ipairs(Corners.MICRO) do
         m.foot:SetText(spec.title.." — "..spec.description); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
     end
-    m.foot:SetText(Corners.HINT); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
+    m.foot:SetText(hint()); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
     if tallest<=0 then tallest=3*f*.84*1.4 end
     local fh=math.ceil(tallest+f*.84*.5)+f*.9
     m.footBg.Place(pad,y,w-2*pad,fh,f*.7,nil,m); m.footBg.Color("000000",.28)
@@ -419,12 +498,20 @@ function UI.LayoutMenu()
     y=y+fh+pad
     m:SetSize(w,y)
     paintPanel(m,w,y,.8*u)
+    -- Lugar: calculado com a altura do menu inteiro (sem busca) e preso pela base; a busca encolhe o menu para baixo.
+    if st.query=="" or not m.fullHeight then m.fullHeight=y end
+    local opener=ui.buttons.menu
+    local side=opener and opener:IsShown() and opener.cornerSide or "left"
+    local corner=opener and opener:IsShown() and st.placed and st.placed[side] or nil
+    local rect=popupRect(w,m.fullHeight,corner or {left=1.4*u,top=height-6*u,width=0,height=0},side,corner)
+    m:ClearAllPoints(); m:SetPoint("BOTTOMLEFT",UIParent,"TOPLEFT",rect.left,-(rect.top+m.fullHeight))
+    m.placed=rect.side
     if st.list and st.list.frame==m then
         st.list.rows={}
         for _,id in ipairs(m.order) do st.list.rows[#st.list.rows+1]=ui.menuRows[id] end
         local first=st.query~="" and st.list.rows[1] or nil
         st.cursor=0; UI.Mark(first)
-    else m.foot:SetText(Corners.HINT) end
+    else m.foot:SetText(hint()) end
 end
 
 -- Menus de contexto (.cmenu) ------------------------------------------------------------------------------------------
@@ -493,8 +580,12 @@ function UI.OpenContext(opener,items)
     c:SetSize(w,y)
     paintPanel(c,w,y,.55*u)
     c:ClearAllPoints()
-    local corner=opener.cornerSide=="right" and "BOTTOMRIGHT" or "BOTTOMLEFT"
-    c:SetPoint(corner,opener,opener.cornerSide=="right" and "TOPRIGHT" or "TOPLEFT",0,.25*u)
+    -- Acima do botão, alinhado ao lado do canto; se cobrir o chat ou as barras, para o lado livre.
+    local corner=st.placed and st.placed[opener.cornerSide] or nil
+    local anchor=frameRect(opener,height) or corner or {left=0,top=height,width=0,height=0}
+    local rect=popupRect(w,y,anchor,opener.cornerSide,corner)
+    c:SetPoint("TOPLEFT",UIParent,"TOPLEFT",rect.left,-rect.top)
+    c.placed=rect.side
     c:Show()
     opener.open=true; UI.Paint(opener)
     st.list={frame=c,rows=rows,opener=opener,kind="context"}
@@ -547,6 +638,44 @@ local function queuedFor()
         end
     end
 end
+-- Dados para Corners.LfgActions. Valores secretos ou ausentes contam como "não".
+local LFG_CATEGORIES={"LE_LFG_CATEGORY_LFD","LE_LFG_CATEGORY_RF","LE_LFG_CATEGORY_SCENARIO","LE_LFG_CATEGORY_LFR","LE_LFG_CATEGORY_FLEXRAID"}
+local function ask(name,...)
+    local fn=rawget(_G,name)
+    if type(fn)~="function" then return nil end
+    local ok,a,b=pcall(fn,...)
+    if not ok then return nil end
+    return plain(a),plain(b)
+end
+local function lfgInfo()
+    if st.lfgActionsOverride then return st.lfgActionsOverride end
+    local rules=rawget(_G,"C_GameRules"); local enum=rawget(_G,"Enum")
+    local exitSpell=false
+    if rules and rules.IsGameRuleActive and enum and enum.GameRule and enum.GameRule.InstanceExitSpellEnabled then
+        local ok,value=pcall(rules.IsGameRuleActive,enum.GameRule.InstanceExitSpellEnabled); exitSpell=ok and plain(value)==true
+    end
+    local info={exitSpell=exitSpell,partyLFG=ask("IsPartyLFG")==true,canTeleport=ask("IsAllowedToUserTeleport")==true,
+        inBattlefield=ask("IsInLFDBattlefield")==true,inDungeon=ask("IsInLFGDungeon")==true,backfill=ask("IsServerControlledBackfill")==true,
+        categories={}}
+    for _,name in ipairs(LFG_CATEGORIES) do
+        local category=rawget(_G,name)
+        if type(category)=="number" then
+            local mode,submode=ask("GetLFGMode",category)
+            if type(mode)=="string" then
+                info.categories[#info.categories+1]={category=category,mode=mode,submode=type(submode)=="string" and submode or nil,
+                    active=ask("IsLFGModeActive",category)==true}
+            end
+        end
+    end
+    return info
+end
+local function lfgRun(name,arg)
+    if combat() then return end
+    local fn=name=="LeaveInstanceBySpell" and rawget(_G,"C_LFGInfo") and C_LFGInfo.LeaveInstanceBySpell or rawget(_G,name)
+    if type(fn)~="function" then return end
+    if arg~=nil then fn(arg) else fn() end
+    if addon.SentinelAPI and addon.SentinelAPI.LfgAction then addon.SentinelAPI.LfgAction(name) end
+end
 function UI.OpenEye(eye)
     local state=Corners.LFG[st.lfg]
     if not state then return end
@@ -560,20 +689,42 @@ function UI.OpenEye(eye)
         items[#items+1]={title=text,disabled=true}
     end
     items[#items+1]={title=st.lfg=="raid" and "Abrir o Localizador de Raides" or "Abrir o Localizador de Grupos",icon="icon_i_mm_lfg",target="LFDMicroButton"}
-    items[#items+1]={title=st.lfg=="queue" and "Sair da fila: no olho da Blizzard" or "Teleportar e sair: no olho da Blizzard",disabled=true}
+    -- 0.23.1: teleportar e sair pelas mesmas funções do olho da Blizzard (não protegidas), num clique do jogador em
+    -- linha não segura. O menu de contexto não abre em combate, então nada disso roda em combate.
+    for _,action in ipairs(Corners.LfgActions(lfgInfo())) do
+        local fn=action.action
+        items[#items+1]={title=action.title,disabled=action.disabled,run=function() lfgRun(fn,action.arg) end}
+    end
     UI.OpenContext(eye,items)
 end
 
 -- Janela Sobre (.about) -----------------------------------------------------------------------------------------------
+-- 0.23.1: igual à .about de tela-1-jogo.html. Sem barra de título (a moldura da Identidade fica, sem cabeçalho: o
+-- mockup abre direto com a marca); duas colunas (marca e cartão do addon | quem desenvolve, etiquetas, QR e links) e o
+-- aviso de fã no rodapé. Tamanhos pelos papéis tipográficos, na proporção de .about-in (font max(15px,.5u) quando o
+-- corpo tem 18): e = corpo × 15/18 é o "em" do mockup.
 local ABOUT={site="gregson.com.br",game="Retail · Midnight",
     links={{"Portfólio","Projetos","https://gregson.com.br/portfolio"},{"Contato","Iniciar um projeto","https://gregson.com.br/contato"},
         {"GitHub","Downloads","https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore"}},
-    feats={"Diário","Diálogos e missões","Vendedor","Bolsa","Conversas","Cinemáticas"}}
+    -- Recursos com o matiz do ponto de cada etiqueta (hsl(h 80% 66%) do mockup).
+    feats={{"Diário",120},{"Diálogos e missões",45},{"Vendedor",30},{"Bolsa",200},{"Conversas",285},{"Cinemáticas",330}},
+    skills={"Desenvolvimento personalizado","Integrações e APIs","Automação de processos","Addons e interfaces"}}
 UI.ABOUT=ABOUT
 local function version()
     local read=C_AddOns and C_AddOns.GetAddOnMetadata or rawget(_G,"GetAddOnMetadata")
     local value=read and read("NerdWow","Version")
     return type(value)=="string" and value~="" and value or addon.Wow.Version()
+end
+-- hsl(h, s, l) do CSS em hex.
+local function hsl(h,s,l)
+    local c=(1-math.abs(2*l-1))*s; local x=c*(1-math.abs((h/60)%2-1)); local m=l-c/2
+    local r,g,b=0,0,0
+    if h<60 then r,g=c,x elseif h<120 then r,g=x,c elseif h<180 then g,b=c,x elseif h<240 then g,b=x,c elseif h<300 then r,b=x,c else r,b=c,x end
+    return string.format("%02x%02x%02x",math.floor((r+m)*255+.5),math.floor((g+m)*255+.5),math.floor((b+m)*255+.5))
+end
+local function card(parent) return {fill=Kit.roundRect(parent,"BACKGROUND",1,1),edge=Kit.ringRect(parent,"BORDER",0,"ring9_1")} end
+local function selectUrl(a,value)
+    a.url.value=value; a.url:SetText(value); a.url:SetFocus(); a.url:HighlightText()
 end
 local function buildAbout()
     if ui.about then return ui.about end
@@ -581,31 +732,64 @@ local function buildAbout()
     table.insert(UISpecialFrames,"NerdWowAbout")
     local win=addon.Window.New(root,{Close=function() UI.ToggleAbout(false,true) end,Error=function(fault,stage)
         addon.DiagnosticAPI.Record("interface","about_failed",fault,{stage=stage}) end})
-    local a={root=root,win=win,texts={}}
+    local a={root=root,win=win,texts={},chips={},skills={},links={}}
     local body=win.body
-    local function text(key) local l=Kit.label(body,"OVERLAY"); a.texts[key]=l; return l end
-    for _,key in ipairs({"kicker","brand","motto","addonName","addonNote","addonText","chips","metaVersion","metaGame","metaLang",
-        "whoKicker","whoName","whoText","skills","ctaTitle","ctaText","l1","l2","l3","l1n","l2n","l3n"}) do text(key) end
+    local function text(key,parent) local l=Kit.label(parent or body,"OVERLAY"); a.texts[key]=l; return l end
+    for _,key in ipairs({"kicker","brand","motto","addonName","addonNote","ver","addonText","m1k","m2k","m3k","m1v","m2v","m3v",
+        "whoKicker","whoName","whoText","ctaTitle","ctaText"}) do text(key) end
     a.texts.foot=Kit.label(win.foot,"OVERLAY")
     a.crest=Kit.texture(body,"ARTWORK",0)
-    a.cards={Kit.roundRect(body,"BACKGROUND",1,1),Kit.roundRect(body,"BACKGROUND",1,1),Kit.roundRect(body,"BACKGROUND",1,1)}
-    a.links={}
-    for index=1,3 do
-        local b=CreateFrame("Button",nil,body); b:RegisterForClicks("LeftButtonUp")
-        b.bg=Kit.roundRect(b,"BACKGROUND",0,1)
-        b:SetScript("OnClick",function() a.url:SetText(ABOUT.links[index][3]); a.url:SetFocus(); a.url:HighlightText() end)
-        a.links[index]=b
+    a.avatar=Kit.texture(body,"ARTWORK",0,"avatarGregson")
+    a.cards={addon=card(body),who=card(body),cta=card(body)}
+    a.logo=Kit.roundRect(body,"BORDER",1,1); a.logoEdge=Kit.ringRect(body,"BORDER",2,"ring9_1"); a.star=Kit.texture(body,"ARTWORK",0,"icon_i_nd_star")
+    a.pill=Kit.roundRect(body,"BORDER",1,1)
+    a.rule=Kit.texture(body,"BORDER",1)
+    for index=1,#ABOUT.feats do
+        a.chips[index]={bg=Kit.roundRect(body,"BORDER",1,1),edge=Kit.ringRect(body,"BORDER",2,"ring9_1"),dot=Kit.texture(body,"ARTWORK",0,"disk"),
+            label=Kit.label(body,"OVERLAY")}
     end
-    a.qr=Kit.texture(body,"ARTWORK",0); a.qrBg=Kit.texture(body,"BACKGROUND",2)
-    local url=CreateFrame("EditBox",nil,body); url:SetAutoFocus(false); url.bg=Kit.roundRect(url,"BACKGROUND",0,1)
+    for index=1,#ABOUT.skills do
+        a.skills[index]={bg=Kit.roundRect(body,"BORDER",1,1),edge=Kit.ringRect(body,"BORDER",2,"ring9_1"),label=Kit.label(body,"OVERLAY")}
+    end
+    a.qrFrame=Kit.roundRect(body,"BORDER",1,1); a.qrBg=Kit.roundRect(body,"BORDER",2,1); a.qr=Kit.texture(body,"ARTWORK",0)
+    local url=CreateFrame("EditBox",nil,body); url:SetAutoFocus(false)
+    url.bg=Kit.roundRect(url,"BACKGROUND",0,1); url.edge=Kit.ringRect(url,"BORDER",0,"ring9_1")
     url:SetScript("OnEditFocusGained",function(self) self:HighlightText() end)
     url:SetScript("OnTextChanged",function(self,user) if user then self:SetText(self.value or ABOUT.site); self:HighlightText() end end)
     url:SetScript("OnEscapePressed",function(self) self:ClearFocus(); UI.ToggleAbout(false,true) end)
     a.url=url
+    -- Botão de copiar (.ab-btn): o jogo não copia sozinho; seleciona o endereço para o Ctrl+C e confirma com o ícone.
+    local copy=CreateFrame("Button",nil,body); copy:RegisterForClicks("LeftButtonUp")
+    copy.bg=Kit.roundRect(copy,"BACKGROUND",0,1); copy.icon=Kit.texture(copy,"ARTWORK",0,"icon_i_ch_copy"); copy.ok=Kit.texture(copy,"ARTWORK",0,"icon_i_ab_ok")
+    copy:SetScript("OnClick",function(self)
+        selectUrl(a,ABOUT.site); self.done=true; self.icon:Hide(); self.ok:Show()
+        C_Timer.After(1.4,function() self.done=false; self.ok:Hide(); self.icon:Show() end)
+    end)
+    copy:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("Copiar o endereço",1,.82,0)
+        GameTooltip:AddLine("Seleciona o endereço: Ctrl+C copia.",1,1,1,true); GameTooltip:Show() end)
+    copy:SetScript("OnLeave",function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    a.copy=copy
+    for index=1,#ABOUT.links do
+        local b=CreateFrame("Button",nil,body); b:RegisterForClicks("LeftButtonUp")
+        b.bg=Kit.roundRect(b,"BACKGROUND",0,1); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1")
+        b.name=Kit.label(b,"OVERLAY"); b.note=Kit.label(b,"OVERLAY"); b.go=Kit.texture(b,"ARTWORK",0,"menuTip")
+        b:SetScript("OnClick",function() selectUrl(a,ABOUT.links[index][3]) end)
+        b:SetScript("OnEnter",function(self) self.hover=true; UI.PaintLink(self) end)
+        b:SetScript("OnLeave",function(self) self.hover=false; UI.PaintLink(self) end)
+        a.links[index]=b
+    end
     ui.about=a
     return a
 end
--- Leiaute da Sobre: duas colunas como .about-in (marca e addon | quem desenvolve, QR e links) e o aviso de fã no rodapé.
+function UI.PaintLink(b)
+    local t=st.theme
+    if not t or not b.w then return end
+    b.bg.Color(b.hover and fx(t,"fx1") or "ffffff",b.hover and .1 or .04)
+    b.edge.Color(b.hover and fx(t,"fx1") or t.metal,b.hover and .45 or .24)
+    Kit.tint(b.go,b.hover and fx(t,"fx1") or t.inkSoft,1)
+end
+-- Leiaute da Sobre (.about-in): colunas 1,04fr e 1fr com espaço .55cu × .7cu; colunas com espaço .5cu.
 function UI.LayoutAbout()
     local a=ui.about
     if not a then return end
@@ -617,116 +801,211 @@ function UI.LayoutAbout()
     local sizes=addon.FontAPI.Scale(st.settings.Read("textSize"))
     for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,sizes.body) end
     local ts=Kit.Typesetter(function() return sizes end)
-    local u=L.u
     local su,sp=units(width,height)
     local cu=math.max(su,17*sp)
-    -- .about-in: cerca de 45cu de largura (861 px em 1920×1080 no mockup), nunca além da tela.
-    L.width=math.min(width-2.8*su,math.max(26*u,45*cu))
-    L.x=(width-L.width)/2
+    local px=L.px
+    local e=sizes.body*15/18
+    local tx,B=a.texts,a.win.body
+    local white="ffffff"
+    local function at(o,x,y) o:ClearAllPoints(); o:SetPoint("TOPLEFT",B,"TOPLEFT",x,-y) end
+    local function wrap(l,value,role,w,hex,alpha) ts.font(l,role,hex,alpha); return ts.text(l,value,role,w,1.3) end
+    local function line(l,value,role,hex,alpha) return ts.line(l,value,role,hex,alpha) end
+    -- .about-in: min(44cu, 90u) de largura (861 px em 1920×1080 com a moldura), nunca além da tela.
+    L.width=math.min(width-2.8*su,math.max(26*L.u,45*cu))
     local inner=L.width-2*L.rim
-    local pad=L.pageSide
-    local gap=.7*u
-    local col=(inner-2*pad-gap)/2
-    -- Mede as colunas para a altura da janela.
-    local function block(key,value,role,w,hex,alpha)
-        local l=a.texts[key]; ts.font(l,role,hex,alpha); local h=ts.text(l,value,role,w,1.35); return h
-    end
-    local tx=a.texts
+    local pad=L.seamInset+.55*e
+    local gapX,gapY,gapCol=.7*cu,.55*cu,.5*cu
+    local avail=inner-2*pad-gapX
+    local c1=avail*1.04/2.04
+    local c2=avail-c1
+    local x1,x2=pad,pad+c1+gapX
     local v=version()
-    local y1=0
-    local crestH=2.4*u
+    -- Coluna 1: marca (.ab-brand) --------------------------------------------------------------------------------------
+    local y=pad
+    local bw,bh=line(tx.brand,t.glass and Kit.IridescentText(t,"Nerdistórias") or "|cff"..t.ink.."Nerdistórias|r","winTitle")
+    -- Brasão de 7,4em (840/462), margens −.6 −.4 −.6 −.8em; encolhe se o nome não couber ao lado.
+    local cw=math.max(3.6*e,math.min(7.4*e,c1-bw-.5*e))
+    local ch=cw*462/840
+    local textX=x1+cw-1.2*e+.9*e
+    local textW=x1+c1-textX
+    local hk=wrap(tx.kicker,upper("Um projeto"),"winNavGroup",textW,t.inkSoft)
+    local hm=wrap(tx.motto,"Para quem joga pela história.","winSubtitle",textW,t.inkSoft)
+    local block=hk+bh+.15*e+hm
+    local rowH=math.max(ch-1.2*e,block)+.3*e
+    local ty=y+.2*e+(rowH-.3*e-block)/2
+    at(tx.kicker,textX,ty); at(tx.brand,textX,ty+hk); at(tx.motto,textX,ty+hk+bh+.15*e)
     if t.crest then
         a.crest:SetTexture(t.crest); local c=t.crestCoords or {0,1,0,1}; a.crest:SetTexCoord(c[1],c[2],c[3],c[4]); a.crest:Show()
+        Kit.anchor(a.crest,B,x1-.8*e,y+.2*e+(rowH-.3*e-ch)/2,cw,ch)
     else a.crest:Hide() end
-    local function at(l,x,y) l:ClearAllPoints(); l:SetPoint("TOPLEFT",a.win.body,"TOPLEFT",x,-y) end
-    -- Coluna 1: marca e cartão do addon.
-    local cx=pad+crestH*1.6+.5*u
-    block("kicker","Um projeto","winGroup",col-crestH*1.6,t.inkSoft); at(tx.kicker,cx,y1)
-    local hk=tx.kicker:GetStringHeight()
-    tx.brand:SetText(""); ts.font(tx.brand,"winTitle"); local hb=ts.text(tx.brand,t.glass and Kit.IridescentText(t,"Nerdistórias") or "|cff"..t.ink.."Nerdistórias|r","winTitle",col-crestH*1.6)
-    at(tx.brand,cx,y1+hk+.1*u)
-    local hm=block("motto","Para quem joga pela história.","winRowNote",col-crestH*1.6,t.inkSoft); at(tx.motto,cx,y1+hk+hb+.1*u)
-    Kit.anchor(a.crest,a.win.body,pad,y1,crestH*1.5,crestH*1.5)
-    y1=y1+math.max(crestH*1.5,hk+hb+hm)+gap
-    local cardTop=y1
-    local ci=.55*u
-    local hn=block("addonName","|cff"..t.ink.."NerdWow|r  |cff"..t.glow.."v"..v.."|r","winCardTitle",col-2*ci); at(tx.addonName,pad+ci,y1+ci)
-    local hn2=block("addonNote","Diário de eventos do personagem","winCardNote",col-2*ci,t.inkSoft); at(tx.addonNote,pad+ci,y1+ci+hn)
-    local ht=block("addonText","Guarda os diálogos, as missões, as compras e as conversas da sua jornada e mostra tudo como um livro, no visual do seu tema.",
-        "winRow",col-2*ci,t.ink); at(tx.addonText,pad+ci,y1+ci+hn+hn2+.3*u)
-    local hc=block("chips",table.concat(ABOUT.feats," · "),"winRowNote",col-2*ci,fx(t,"fx1")); at(tx.chips,pad+ci,y1+ci+hn+hn2+ht+.5*u)
-    local my=y1+ci+hn+hn2+ht+hc+.8*u
-    local mw=(col-2*ci)/3
-    local h1=block("metaVersion","|cff"..t.inkSoft.."Versão|r\n"..v,"winRowNote",mw,t.ink); at(tx.metaVersion,pad+ci,my)
-    block("metaGame","|cff"..t.inkSoft.."Jogo|r\n"..ABOUT.game,"winRowNote",mw,t.ink); at(tx.metaGame,pad+ci+mw,my)
-    block("metaLang","|cff"..t.inkSoft.."Idioma|r\nPortuguês (Brasil)","winRowNote",mw,t.ink); at(tx.metaLang,pad+ci+2*mw,my)
-    y1=my+h1+ci
-    a.cards[1].Place(pad,cardTop,col,y1-cardTop,.5*u,nil,a.win.body); a.cards[1].Color(t.cover1,.5,t.cover2,.6)
-    -- Coluna 2: quem desenvolve, QR e links.
-    local x2=pad+col+gap
-    local y2=0
-    local hw1=block("whoKicker","Desenvolvido por","winGroup",col-2*ci,t.inkSoft); at(tx.whoKicker,x2+ci,y2+ci)
-    local hw2=block("whoName","|cff"..t.ink.."Gregson|r","winCardTitle",col-2*ci); at(tx.whoName,x2+ci,y2+ci+hw1)
-    local hw3=block("whoText","Sites, sistemas e integrações sob medida, do planejamento à produção.","winRowNote",col-2*ci,t.inkSoft)
-    at(tx.whoText,x2+ci,y2+ci+hw1+hw2)
-    local hs=block("skills","Desenvolvimento personalizado · Integrações e APIs · Automação de processos · Addons e interfaces","winRowNote",col-2*ci,fx(t,"fx4"))
-    at(tx.skills,x2+ci,y2+ci+hw1+hw2+hw3+.3*u)
-    local whoH=ci+hw1+hw2+hw3+.3*u+hs+ci
-    a.cards[2].Place(x2,y2,col,whoH,.5*u,nil,a.win.body); a.cards[2].Color(t.cover1,.5,t.cover2,.6)
-    y2=y2+whoH+gap
-    local ctaTop=y2
-    local qs=math.min(col*.36,6*u)
+    y=y+rowH+gapCol
+    -- Cartão do addon (.ab-card.ab-addon): padding .75em .85em.
+    local cardX,cardY,cardW=x1,y,c1
+    local ix,iw=cardX+.85*e,cardW-1.7*e
+    y=cardY+.75*e
+    local logo=2.3*e
+    local vw,vh=line(tx.ver,"v"..v,"winBadge","14091c")
+    local pw,ph=vw+.9*e,vh+.45*e
+    local nameX=ix+logo+.65*e
+    local nameW=math.max(e,ix+iw-pw-.65*e-nameX)
+    local nw,nh=line(tx.addonName,"NerdWow","winCardTitle",white)
+    local hn2=wrap(tx.addonNote,"Diário de eventos do personagem","winCardNote",nameW,t.inkSoft)
+    local headH=math.max(logo,nh+.1*e+hn2)
+    a.logo.Place(ix,y+(headH-logo)/2,logo,logo,.7*e,nil,B); a.logo.Stops({{0,Kit.mix(fx(t,"fx2"),.5,Kit.mix(t.metal,.3,"0c0a14")),1},{1,"08060e",1}})
+    a.logoEdge.Place(ix,y+(headH-logo)/2,logo,logo,.7*e,px,B); a.logoEdge.Color(t.metal,.5)
+    Kit.anchor(a.star,B,ix+(logo-1.45*e)/2,y+(headH-1.45*e)/2,1.45*e,1.45*e); Kit.tint(a.star,fx(t,"fx1"),1)
+    at(tx.addonName,nameX,y+(headH-nh-.1*e-hn2)/2); at(tx.addonNote,nameX,y+(headH-nh-.1*e-hn2)/2+nh+.1*e)
+    a.pill.Place(ix+iw-pw,y+(headH-ph)/2,pw,ph,ph/2,nil,B); a.pill.Stops({{0,fx(t,"fx1"),1},{1,fx(t,"fx2"),1}})
+    at(tx.ver,ix+iw-pw+(pw-vw)/2,y+(headH-ph)/2+(ph-vh)/2)
+    y=y+headH+.6*e
+    local hp=wrap(tx.addonText,"Guarda os diálogos, as missões, as compras e as conversas da sua jornada e mostra tudo como um livro, no visual do seu tema.",
+        "winLead",iw,t.ink)
+    at(tx.addonText,ix,y); y=y+hp+.55*e
+    -- Etiquetas dos recursos (.ab-chips): ponto colorido, padding .28em .66em (em da etiqueta = .8em), espaço .32em.
+    local cx,rowTop,rowHeight=ix,y,0
+    local chipEm=.8*e
+    for index,chip in ipairs(a.chips) do
+        local feat=ABOUT.feats[index]
+        local lw,lh=line(chip.label,feat[1],"winGroup",t.ink)
+        local w,h=lw+2*.66*chipEm+.84*chipEm,lh+2*.28*chipEm
+        if cx>ix and cx+w>ix+iw+.5 then cx=ix; rowTop=rowTop+rowHeight+.32*e; rowHeight=0 end
+        chip.bg.Place(cx,rowTop,w,h,h/2,nil,B); chip.bg.Color(white,.05)
+        chip.edge.Place(cx,rowTop,w,h,h/2,px,B); chip.edge.Color(t.metal,.22)
+        local dot=.42*chipEm
+        Kit.anchor(chip.dot,B,cx+.66*chipEm,rowTop+(h-dot)/2,dot,dot); Kit.tint(chip.dot,hsl(feat[2],.8,.66),1)
+        at(chip.label,cx+.66*chipEm+.84*chipEm,rowTop+(h-lh)/2)
+        cx=cx+w+.32*e; rowHeight=math.max(rowHeight,h)
+    end
+    y=rowTop+rowHeight+.7*e
+    -- Ficha (.ab-meta): fio de cima, padding .55em, itens com espaço 1,1em; quebra de linha se não couber.
+    Kit.anchor(a.rule,B,ix,y,iw,px); Kit.tint(a.rule,t.metal,.18)
+    y=y+.55*e
+    local meta={{"m1k","m1v","Versão",v},{"m2k","m2v","Jogo",ABOUT.game},{"m3k","m3v","Idioma","Português (Brasil)"}}
+    local mx,mTop,mHeight=ix,y,0
+    for _,item in ipairs(meta) do
+        local kw,kh=line(tx[item[1]],upper(item[3]),"winBadge",t.inkSoft)
+        local dw,dh=line(tx[item[2]],item[4],"winGroup",t.ink)
+        local w=math.max(kw,dw)
+        if mx>ix and mx+w>ix+iw+.5 then mx=ix; mTop=mTop+mHeight+.4*e; mHeight=0 end
+        at(tx[item[1]],mx,mTop); at(tx[item[2]],mx,mTop+kh+.1*e)
+        mx=mx+w+1.1*e; mHeight=math.max(mHeight,kh+.1*e+dh)
+    end
+    y=mTop+mHeight+.75*e
+    local addonCard=a.cards.addon
+    addonCard.fill.Place(cardX,cardY,cardW,y-cardY,.85*e,nil,B); addonCard.fill.Color(white,.055,"000000",.22)
+    addonCard.edge.Place(cardX,cardY,cardW,y-cardY,.85*e,px,B); addonCard.edge.Color(t.metal,.26)
+    local col1=y
+    -- Coluna 2: quem desenvolve (.ab-who): padding .75em .85em, 2,4em à direita (o "×"), logo de 4,1em. ---------------
+    y=pad
+    local whoX,whoY,whoW=x2,y,c2
+    local av=4.1*e
+    local wx=whoX+.85*e+av+.85*e
+    local ww=whoX+whoW-2.4*e-wx
+    local hw1=wrap(tx.whoKicker,upper("Desenvolvido por"),"winNavGroup",ww,t.inkSoft)
+    local _,hw2=line(tx.whoName,"Gregson","winRow",white)
+    local hw3=wrap(tx.whoText,"Sites, sistemas e integrações sob medida, do planejamento à produção.","winCardNote",ww,t.inkSoft)
+    local whoText=hw1+hw2+.2*e+hw3
+    local whoH=math.max(av,whoText)+1.5*e
+    Kit.anchor(a.avatar,B,whoX+.85*e,whoY+(whoH-av)/2,av,av)
+    local wy=whoY+(whoH-whoText)/2
+    at(tx.whoKicker,wx,wy); at(tx.whoName,wx,wy+hw1); at(tx.whoText,wx,wy+hw1+hw2+.2*e)
+    a.cards.who.fill.Place(whoX,whoY,whoW,whoH,.85*e,nil,B); a.cards.who.fill.Color(white,.055,"000000",.22)
+    a.cards.who.edge.Place(whoX,whoY,whoW,whoH,.85*e,px,B); a.cards.who.edge.Color(t.metal,.26)
+    y=whoY+whoH+gapCol
+    -- Etiquetas do que ele faz (.ab-skills): padding .3em .7em (em = .8em), raio .5em, espaço .32em.
+    local sx,sTop,sHeight=x2,y,0
+    for index,tag in ipairs(a.skills) do
+        local lw,lh=line(tag.label,ABOUT.skills[index],"winGroup",t.ink)
+        local w,h=lw+2*.7*chipEm,lh+2*.3*chipEm
+        if sx>x2 and sx+w>x2+c2+.5 then sx=x2; sTop=sTop+sHeight+.32*e; sHeight=0 end
+        tag.bg.Place(sx,sTop,w,h,.5*chipEm,nil,B); tag.bg.Color(fx(t,"fx1"),.12)
+        tag.edge.Place(sx,sTop,w,h,.5*chipEm,px,B); tag.edge.Color(fx(t,"fx1"),.35)
+        at(tag.label,sx+.7*chipEm,sTop+(h-lh)/2)
+        sx=sx+w+.32*e; sHeight=math.max(sHeight,h)
+    end
+    y=sTop+sHeight+gapCol
+    -- Chamada (.ab-cta): QR de 8,2em com borda iridescente de .22em e o endereço com o botão de copiar.
+    local ctaX,ctaY,ctaW=x2,y,c2
+    local qs=8.2*e
+    local gx=ctaX+.8*e+qs+.85*e
+    local gw=ctaX+ctaW-.8*e-gx
+    local hq1=wrap(tx.ctaTitle,"Conheça o portfólio","winCardTitle",gw,white)
+    local hq2=wrap(tx.ctaText,"O jogo não abre links: aponte a câmera do celular para o código ou copie o endereço com Ctrl+C.","winCardNote",gw,t.inkSoft)
+    local bs=2.3*.88*e
+    local uh=bs+2*.28*e
+    local goH=hq1+.3*e+hq2+.6*e+uh
+    local ctaH=math.max(qs,goH)+1.6*e
+    local qy=ctaY+(ctaH-qs)/2
+    a.qrFrame.Place(ctaX+.8*e,qy,qs,qs,.8*e,nil,B); a.qrFrame.Stops({{0,fx(t,"fx1"),1},{.5,fx(t,"fx4"),1},{1,fx(t,"fx2"),1}})
+    local qi=.22*e
+    a.qrBg.Place(ctaX+.8*e+qi,qy+qi,qs-2*qi,qs-2*qi,.6*e,nil,B); a.qrBg.Color("f6f2ff",1)
     local qr=ART.qrPortfolio
-    if qr then a.qr:SetTexture(qr.path,"CLAMP","CLAMP","NEAREST"); a.qr:SetTexCoord(0,qr.u,0,qr.v); a.qr:Show(); a.qrBg:Show()
-    else a.qr:Hide(); a.qrBg:Hide() end
-    Kit.anchor(a.qrBg,a.win.body,x2+ci,y2+ci,qs,qs); a.qrBg:SetColorTexture(1,1,1,1)
-    Kit.anchor(a.qr,a.win.body,x2+ci,y2+ci,qs,qs)
-    local gx=x2+ci+qs+.6*u
-    local gw=col-(gx-x2)-ci
-    local hq1=block("ctaTitle","|cff"..t.ink.."Conheça o portfólio|r","winCardTitle",gw); at(tx.ctaTitle,gx,y2+ci)
-    local hq2=block("ctaText","O jogo não abre links: aponte a câmera do celular para o código ou copie o endereço com Ctrl+C.","winRowNote",gw,t.inkSoft)
-    at(tx.ctaText,gx,y2+ci+hq1)
-    local uh=sizes.winSearch*2
-    Kit.anchor(a.url,a.win.body,gx,y2+ci+hq1+hq2+.3*u,gw,uh)
-    a.url.bg.Place(0,0,gw,uh,.3*u); a.url.bg.Color("000000",.4)
-    a.url:SetTextInsets(.4*u,.4*u,0,0); font(a.url,"winCode",sizes.winSearch,t.ink)
+    if qr then a.qr:SetTexture(qr.path,"CLAMP","CLAMP","NEAREST"); a.qr:SetTexCoord(0,qr.u,0,qr.v); a.qr:Show() else a.qr:Hide() end
+    Kit.anchor(a.qr,B,ctaX+.8*e+qi+.15*e,qy+qi+.15*e,qs-2*qi-.3*e,qs-2*qi-.3*e)
+    local gy=ctaY+(ctaH-goH)/2
+    at(tx.ctaTitle,gx,gy); at(tx.ctaText,gx,gy+hq1+.3*e)
+    local uy=gy+hq1+.3*e+hq2+.6*e
+    Kit.anchor(a.url,B,gx,uy,gw-bs-.68*e,uh)
+    a.url.bg.Place(0,0,gw,uh,.75*e,nil,a.url); a.url.bg.Color("000000",.42)
+    a.url.edge.Place(0,0,gw,uh,.75*e,px,a.url); a.url.edge.Color(t.metal,.3)
+    a.url:SetTextInsets(.75*e,.3*e,0,0); font(a.url,"winSegment",sizes.winSegment,white)
     a.url.value=a.url.value or ABOUT.site
-    local ctaH=math.max(qs,hq1+hq2+.3*u+uh)+2*ci
-    a.cards[3].Place(x2,ctaTop,col,ctaH,.5*u,nil,a.win.body); a.cards[3].Color(t.cover1,.5,t.cover2,.6)
-    y2=y2+ctaH+gap
-    local lw=(col-2*.3*u)/3
+    Kit.anchor(a.copy,B,gx+gw-.28*e-bs,uy+.28*e,bs,bs)
+    a.copy.bg.Place(0,0,bs,bs,.6*.88*e,nil,a.copy); a.copy.bg.Stops({{0,fx(t,"fx1"),1},{1,fx(t,"fx2"),1}})
+    local is=1.15*.88*e
+    for _,icon in ipairs({a.copy.icon,a.copy.ok}) do Kit.anchor(icon,a.copy,(bs-is)/2,(bs-is)/2,is,is); Kit.tint(icon,"14091c",1) end
+    a.copy.icon:SetShown(not a.copy.done); a.copy.ok:SetShown(a.copy.done==true)
+    a.cards.cta.fill.Place(ctaX,ctaY,ctaW,ctaH,.95*e,nil,B)
+    a.cards.cta.fill.Stops({{0,Kit.mix(fx(t,"fx1"),.14,"000000"),.42},{1,Kit.mix(fx(t,"fx2"),.16,"000000"),.42}})
+    a.cards.cta.edge.Place(ctaX,ctaY,ctaW,ctaH,.95*e,px,B); a.cards.cta.edge.Color(fx(t,"fx2"),.4)
+    y=ctaY+ctaH+gapCol
+    -- Links (.ab-links): três colunas com espaço .4em; padding .55em .7em; seta no canto (copiar o endereço).
+    local lw=(c2-2*.4*e)/3
+    local tallest=0
     for index,b in ipairs(a.links) do
         local link=ABOUT.links[index]
-        local name,note=tx["l"..index],tx["l"..index.."n"]
-        local lh=sizes.winRow*3
-        Kit.anchor(b,a.win.body,x2+(index-1)*(lw+.3*u),y2,lw,lh)
-        b.bg.Place(0,0,lw,lh,.35*u); b.bg.Color(t.glow,.12,t.glow,.06)
-        ts.font(name,"winButton",t.ink); ts.text(name,link[1],"winButton",lw-.6*u); at(name,x2+(index-1)*(lw+.3*u)+.3*u,y2+.25*u)
-        ts.font(note,"winRowNote",t.inkSoft); ts.text(note,link[2],"winRowNote",lw-.6*u); at(note,x2+(index-1)*(lw+.3*u)+.3*u,y2+.25*u+sizes.winButton*1.4)
+        local _,h1=line(b.name,link[1],"winGroup",white)
+        local h2=wrap(b.note,link[2],"winCardNote",lw-1.4*e,t.inkSoft)
+        b.h1=h1; tallest=math.max(tallest,h1+.1*e+h2)
     end
-    y2=y2+sizes.winRow*3
-    local bodyHeight=math.max(y1,y2)+gap
-    local hf=block("foot","Projeto de fã, sem vínculo com a Blizzard Entertainment. World of Warcraft é marca registrada da Blizzard Entertainment, Inc.",
-        "winRowNote",inner-2*pad,t.inkSoft,.85)
-    -- Altura da janela: cabeçalho + corpo + rodapé (o aviso), dentro do espaço acima do HUD.
-    local head=L.headTop+L.headBottom+math.max(L.crest,sizes.winTitle*1.4+sizes.winSubtitle*1.4)
-    L.height=math.min(base.height,head+L.pageTop+bodyHeight+hf+L.footY*2+2*L.rim)
-    local hud=base.hudTop or height
-    L.top=math.max(.6*L.uo,1.6*L.uo+math.max(0,(hud-3.2*L.uo-L.height)/2))
-    -- Com o botão Sobre num canto visível: a janela abre acima dele, alinhada à borda do canto (como o mockup).
+    local lh=tallest+1.1*e
+    for index,b in ipairs(a.links) do
+        local x=x2+(index-1)*(lw+.4*e)
+        Kit.anchor(b,B,x,y,lw,lh); b.w=lw
+        b.bg.Place(0,0,lw,lh,.7*e,nil,b); b.edge.Place(0,0,lw,lh,.7*e,px,b)
+        Kit.anchor(b.name,b,.7*e,.55*e); Kit.anchor(b.note,b,.7*e,.55*e+b.h1+.1*e)
+        local gs=.62*e
+        Kit.anchor(b.go,b,lw-.55*e-gs,.6*e,gs,gs); b.go:SetRotation(math.pi/4)
+        UI.PaintLink(b)
+    end
+    y=y+lh
+    local col2=y
+    local bodyHeight=math.max(col1,col2)+.55*e
+    -- Rodapé (.ab-foot): aviso de fã centrado, .72em.
+    local foot=tx.foot
+    ts.font(foot,"winCardNote",t.inkSoft,.9)
+    local hf=ts.text(foot,"Projeto de fã, sem vínculo com a Blizzard Entertainment. World of Warcraft é marca registrada da Blizzard Entertainment, Inc.",
+        "winCardNote",inner-2*pad,1.3)
+    foot:SetJustifyH("CENTER")
+    local footHeight=math.ceil(hf+sizes.winCardNote*.35)+2*.5*e
+    L.height=math.ceil(bodyHeight+footHeight+2*px+2*L.rim)
+    -- Lugar: acima do canto do botão Sobre, alinhada à borda do canto (como o mockup); se cobrir o chat ou as barras,
+    -- para o lado livre. Sem o botão num canto visível, centrada acima do HUD.
     local opener=ui.buttons.about
     local corner=opener and opener:IsShown() and st.placed and st.placed[opener.cornerSide]
     if corner then
-        local bottom=corner.top-.5*su
-        L.height=math.min(L.height,bottom-1.6*L.uo)
-        L.top=bottom-L.height
-        L.x=opener.cornerSide=="right" and corner.left+corner.width-L.width or corner.left
-        L.x=math.max(.6*L.uo,math.min(width-L.width-.6*L.uo,L.x))
+        local rect=popupRect(L.width,L.height,corner,opener.cornerSide,corner)
+        L.x,L.top=rect.left,rect.top
+        a.placed=rect.side
+    else
+        local hud=base.hudTop or height
+        L.x=(width-L.width)/2
+        L.top=math.max(.6*L.uo,1.6*L.uo+math.max(0,(hud-3.2*L.uo-L.height)/2))
+        a.placed="center"
     end
-    local geometry=a.win.Render({layout=L,theme=t,sizes=sizes,type=ts,title="Sobre o NerdWow",subtitle="O addon, a marca e quem desenvolve",
-        slotWidth=1,slotHeight=1,footHeight=hf+2*L.footY})
+    local geometry=a.win.Render({layout=L,theme=t,sizes=sizes,type=ts,headless=true,closeRole="winCardTitle",footHeight=footHeight})
     a.win.body:SetClipsChildren(true)
-    tx.foot:ClearAllPoints(); tx.foot:SetPoint("TOPLEFT",a.win.foot,"TOPLEFT",pad,-L.footY)
+    foot:ClearAllPoints(); foot:SetPoint("TOPLEFT",a.win.foot,"TOPLEFT",pad,-.5*e)
     a.geometry=geometry
     a.win.SetMotion(st.settings.Read("animations")~=false,true)
 end
@@ -774,6 +1053,8 @@ local function cornerButton(side,id)
     b=CreateFrame("Button",name,ui.corners[side],template)
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b.spec=id; b.cornerSide=side
+    -- Todos os botões prontos abrem algo com menu: o menu do jogo, a Sobre ou o menu de contexto do clique direito.
+    b.hasMenu=spec.kind=="menu" or spec.kind=="about" or CONTEXT[id]~=nil
     decorate(b)
     if spec.kind=="click" then
         secure(b,spec.target)
@@ -882,15 +1163,7 @@ function UI.Apply()
             corner:Show()
         end
     end
-    if ui.menu then
-        ui.menu:ClearAllPoints()
-        local opener=ui.buttons.menu
-        if opener and opener:IsShown() then
-            local side=opener.cornerSide
-            ui.menu:SetPoint(side=="right" and "BOTTOMRIGHT" or "BOTTOMLEFT",ui.corners[side],side=="right" and "TOPRIGHT" or "TOPLEFT",0,.3*u)
-        else ui.menu:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",1.4*u,6*u) end
-        UI.LayoutMenu()
-    end
+    if ui.menu then UI.LayoutMenu() end
 end
 local function schedule()
     if st.queued then return end
@@ -953,7 +1226,7 @@ function UI.Surface()
     local result={left=ui.corners.left,right=ui.corners.right,lists=st.lists,lfg=st.lfg,pending=st.pending,menu=ui.menu,context=ui.ctx,
         about=ui.about and ui.about.root,aboutWindow=ui.about and ui.about.win,url=ui.about and ui.about.url,eye=ui.eye,
         list=st.list and st.list.kind,cursor=st.cursor,focus=st.focus and (st.focus.spec or (st.focus.eye and "lfg")) or nil,
-        theme=st.theme and st.theme.key,buttons={}}
+        theme=st.theme and st.theme.key,placed=st.placed,buttons={}}
     for key,b in pairs(ui.buttons) do if type(key)=="string" and key:find(":",1,true) and b:IsShown() then result.buttons[b.spec]=b end end
     return result
 end
@@ -968,4 +1241,6 @@ function UI.Context(id)
     return false
 end
 -- Autoteste e testes: força um estado do olho (nil volta aos dados reais) e refaz os cantos.
+-- Testes: dados fixos para as ações do olho (nil volta aos dados reais).
+function UI.SetLfgActionsForTest(info) st.lfgActionsOverride=info end
 function UI.SetLfgForTest(state) st.lfgOverride=state; if state=="queue" then st.lfgSince=GetTime()-125 end; UI.Apply() end

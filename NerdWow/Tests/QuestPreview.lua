@@ -193,6 +193,22 @@ if configuration then
         local close=s.button("Fechar"); close.scripts.OnEnter(close)
         html[#html+1]='<h2>Hover · '..theme..' · capítulo, linha, interruptor e botão</h2>'..draw(s)
     end
+    -- 0.23.1: cantos com o chat da Blizzard na posição do autoteste real (área marcada), menu do jogo e Sobre.
+    if configuration.cornersScene then
+        for _,case in ipairs({{"menu",100},{"sobre",100},{"sobre",130},{"contexto",100}}) do
+            local s=configuration.cornersScene(1920,1080); s.version=configuration.version; s.source={moment="CORNERS"..#html}
+            s.settings.Set("textSize",case[2]); s.ui.Apply()
+            local surface=s.ui.Surface()
+            if case[1]=="menu" then s.ui.OpenMenu()
+            elseif case[1]=="contexto" then local b=surface.buttons.bags; b.scripts.OnClick(b,"RightButton")
+            else local b=surface.buttons.about; b.scripts.OnClick(b,"LeftButton") end
+            local k=1280/s.r.parent:GetWidth() -- o SVG da prévia sempre ocupa 1280x720
+            local chat=configuration.chatRect and configuration.chatRect("ChatFrame1",s.r.parent:GetWidth(),s.r.parent:GetHeight())
+            local mark=chat and string.format('<div style="position:relative;height:0"><div style="position:absolute;left:%gpx;top:%gpx;width:%gpx;height:%gpx;outline:2px dashed #ff5a5a;z-index:9;pointer-events:none" title="ChatFrame1"></div></div>',
+                chat.left*k,chat.top*k,chat.width*k,chat.height*k) or ""
+            html[#html+1]='<h2>Cantos · '..case[1]..' · '..case[2]..'% · 1920x1080 (tracejado: ChatFrame1)</h2>'..mark..draw(s)
+        end
+    end
     html[#html+1]='</main></html>'
 end
 return table.concat(html)

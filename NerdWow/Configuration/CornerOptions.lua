@@ -26,5 +26,5 @@ addon.CornerOptions={Register=function(r)
         value=table.concat(waiting,", "),description="Entram nos cantos quando a peça que eles abrem chegar ao NerdWow."})
     r.RegisterOption("corners",{id="cornersBlizzard",order=21,group="Interface da Blizzard",kind="info",title="Micro menu e bolsas da Blizzard",
         fullWidth=true,value="Visíveis",description="O Modo de Edição do jogo não tem opção para escondê-los, e escondê-los por addon contamina "
-            .."(taint) o Modo de Edição. Para liberar o canto, mova-os ou reduza-os no Modo de Edição da Blizzard (Esc → Modo de Edição)."})
+            .."(taint) o Modo de Edição. Para liberar o canto, mova-os ou reduza-os no Modo de Edição da Blizzard (Esc, depois Modo de Edição)."})
 end}

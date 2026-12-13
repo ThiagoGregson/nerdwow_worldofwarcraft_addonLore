@@ -295,6 +295,22 @@ function API.CornerOpened(target)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
     end)
 end
+-- Olho do Localizador (0.23.1): `action` é a função do jogo chamada (LFGTeleport, LeaveLFG, ConfirmOrLeaveParty ou
+-- LeaveInstanceBySpell). Ação bloqueada ou proibida do NerdWow, ou erro de Lua, na janela de API.SETTLE s reprova.
+local LFG_ACTIONS = { LFGTeleport = true, LeaveLFG = true, ConfirmOrLeaveParty = true, LeaveInstanceBySpell = true }
+function API.LfgAction(action)
+    if not enabled() or not LFG_ACTIONS[action] then return end
+    local mark, faultMark = #blocked, faults
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        record("lfg_action", #errors == 0 and newFaults == 0, "cantos", {
+            action .. " chamado pelo menu do olho, fora de combate",
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+    end)
+end
 local function comparable(value)
     if type(value) ~= "string" then return nil end
     value = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")

@@ -19,6 +19,8 @@ Sentinel.CASES = {
     -- 0.23.0: janelas da Blizzard abertas pelos botões seguros dos cantos e do menu do jogo.
     { id = "corner_window", title = "Janela da Blizzard aberta pelos cantos fora de combate" },
     { id = "corner_combat", title = "Janela da Blizzard aberta pelos cantos em combate" },
+    -- 0.23.1: teleportar e sair pelo olho do Localizador do NerdWow.
+    { id = "lfg_action", title = "Teleportar ou sair pelo olho do Localizador" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

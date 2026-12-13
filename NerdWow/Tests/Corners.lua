@@ -42,7 +42,9 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local groups,items={},0
     for _,entry in ipairs(list) do if entry.kind=="group" then groups[#groups+1]=entry.title else items=items+1 end end
     equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,12)
-    equal(C.HINT,"↑ ↓ escolher · Enter abrir · Esc fechar")
+    -- 0.23.1: sem "↑"/"↓" (a Noto Sans não tem esses glifos): as setas vêm da integração como ícones.
+    equal(C.Hint(),"Setas escolher · Enter abrir · Esc fechar")
+    equal(C.Hint("[^][v]",function(k) return "<"..k..">" end),"[^][v] escolher · <Enter> abrir · <Esc> fechar")
     -- Sem acento e sem caixa: "GUIA" acha "Guia de Aventura"; "missoes" acha "Registro de Missões".
     local found=C.MenuList("missoes",nil); equal(found[1].title,"Personagem"); equal(found[2].spec.id,"quests")
     found=C.MenuList("  GUIA ",nil); equal(found[2].spec.id,"journal")
@@ -74,13 +76,57 @@ test("estado do olho do Localizador vem dos modos reais da fila e da instância"
     equal(C.LfgState({[LFD]="proposal"},RF,false,"none"),"queue")
     equal(C.LfgState({[LFD]="lfgparty"},RF,true,"party"),"dungeon")
     equal(C.LfgState({[RF]="lfgparty"},RF,true,"raid"),"raid")
-    equal(C.LfgState({[LFD]="lfgparty"},RF,false,"none"),"off")
-    equal(C.LfgState({[LFD]="lfgparty",[RF]="queued"},RF,false,"none"),"queue")
+    -- 0.23.1: grupo do Localizador fora da instância mantém o olho (para teleportar de volta).
+    equal(C.LfgState({[LFD]="lfgparty"},RF,false,"none"),"dungeon")
+    equal(C.LfgState({[RF]="lfgparty"},RF,false,"none"),"raid")
+    equal(C.LfgState({[LFD]="abandonedInDungeon",[RF]="queued"},RF,false,"none"),"dungeon")
+    equal(C.LfgState({[RF]="queued"},RF,false,"none"),"queue")
     equal(C.Clock(125),"2:05"); equal(C.Clock(-1),"0:00"); equal(C.Clock(0/0),"0:00"); equal(C.Clock(3600),"60:00")
 end)
 
+-- 0.23.1: as mesmas condições do menu do olho da Blizzard (QueueStatusFrame.lua, 12.1.7.71423).
+test("ações do olho seguem as condições do QueueStatusButton da Blizzard",function()
+    local C=t.core().Corners
+    local function names(list) local out={} for _,a in ipairs(list) do out[#out+1]=a.action..(a.arg~=nil and "("..tostring(a.arg)..")" or "")..(a.disabled and "-" or "") end return table.concat(out,",") end
+    equal(names(C.LfgActions(nil)),"")
+    equal(names(C.LfgActions({categories={{category=1,mode="queued",submode="empowered"}}})),"LeaveLFG(1)")
+    -- Sem "empowered" (fila do líder), a linha aparece desabilitada, como na Blizzard.
+    equal(names(C.LfgActions({categories={{category=1,mode="queued",submode="unempowered"}}})),"LeaveLFG(1)-")
+    local party={partyLFG=true,canTeleport=true,inDungeon=true,categories={{category=1,mode="lfgparty",active=true}}}
+    equal(names(C.LfgActions(party)),"LFGTeleport(true),ConfirmOrLeaveParty")
+    party.inDungeon=false; equal(names(C.LfgActions(party)),"LFGTeleport(false),ConfirmOrLeaveParty")
+    party.canTeleport=false; equal(names(C.LfgActions(party)),"ConfirmOrLeaveParty")
+    party.inBattlefield=true; equal(names(C.LfgActions(party)),"")
+    -- noteleport fica fora; regra do feitiço de saída substitui tudo; reforço controlado pelo servidor não sai da fila.
+    equal(names(C.LfgActions({partyLFG=true,canTeleport=true,categories={{category=1,mode="lfgparty",submode="noteleport",active=true}}})),"")
+    equal(names(C.LfgActions({exitSpell=true,categories={{category=1,mode="queued",submode="empowered"}}})),"LeaveInstanceBySpell")
+    equal(names(C.LfgActions({backfill=true,partyLFG=true,categories={{category=1,mode="queued",submode="empowered",active=true}}})),"ConfirmOrLeaveParty")
+    -- Duas categorias no mesmo grupo: teleportar e sair do grupo uma vez só.
+    equal(names(C.LfgActions({partyLFG=true,canTeleport=true,categories={{category=1,mode="lfgparty",active=true},{category=3,mode="lfgparty",active=true},
+        {category=4,mode="suspended",submode="empowered"}}})),"LFGTeleport(false),ConfirmOrLeaveParty,LeaveLFG(4)")
+end)
+
+-- Chat da Blizzard (0.23.1) na posição do autoteste real de 13/12 (1920×1080): mensagens de 1,6% a 34,6% da largura e
+-- de 7,4% a 60,6% da altura, caixa de digitação logo abaixo e abas em cima. Frações da tela, origem embaixo à esquerda.
+local CHAT={ChatFrame1={.016,.074,.346,.606},ChatFrame1EditBox={.014,.042,.348,.07},GeneralDockManager={.016,.606,.346,.625}}
+local function chatFrames(env,width,height,parent)
+    for name,f in pairs(CHAT) do
+        env[name]={GetLeft=function() return f[1]*width end,GetRight=function() return f[3]*width end,
+            GetBottom=function() return f[2]*height end,GetTop=function() return f[4]*height end,
+            GetEffectiveScale=function() return parent:GetEffectiveScale() end,IsShown=function() return true end,
+            IsVisible=function() return true end}
+    end
+end
+-- Retângulo do chat simulado, origem no alto à esquerda (como Corners.Pick).
+local function chatRect(name,width,height)
+    local f=CHAT[name]
+    return {left=f[1]*width,top=height-f[4]*height,width=(f[3]-f[1])*width,height=(f[4]-f[2])*height}
+end
+t.chatRect=chatRect
+t.configuration.chatRect=chatRect
 -- Cliente simulado com a API de botões seguros: atributos, referências, trechos seguros e atalhos temporários.
-local function scene(width,height)
+-- options.chat = false: sem o chat da Blizzard (o lugar padrão do mockup).
+local function scene(width,height,options)
     local s=t.configuration.scene(); local r=s.r
     r.parent:SetSize(width or 1920,height or 1080)
     local env=r.env
@@ -135,6 +181,7 @@ local function scene(width,height)
         local b=create("Button",nil,r.parent); b:Show(); env[name]=b
     end
     env.HousingMicroButton:SetEnabled(false); env.StoreMicroButton:Hide()
+    if not options or options.chat~=false then chatFrames(env,width or 1920,height or 1080,r.parent) end
     s.n.BagWindow={ClickBinding=function(command) s.clicks[#s.clicks+1]=command; return true end}
     t.loadModule("Integration/Corners.lua",s.n,env)
     local ui=s.n.CornersUI
@@ -143,6 +190,18 @@ local function scene(width,height)
     s.events=events
     function s.fire(event) events.scripts.OnEvent(events,event) end
     s.ui=ui
+    -- Retângulo (origem no alto à esquerda) de um frame preso a UIParent por um ponto TOPLEFT ou BOTTOMLEFT.
+    function s.box(frame)
+        local p=assert(frame.points and frame.points[1],"frame sem ponto")
+        local target,relative,x,y=p[2],p[3],p[4] or 0,p[5] or 0
+        assert(target==r.parent or (type(target)=="table" and target.all==r.parent),"âncora fora do UIParent")
+        assert(relative=="TOPLEFT","ponto relativo inesperado: "..tostring(relative))
+        local k=frame.scale or 1
+        local w,h=(frame.width or 0)*k,(frame.height or 0)*k
+        local top=-y*k
+        if p[1]=="BOTTOMLEFT" then top=top-h end
+        return {left=x*k,top=top,width=w,height=h}
+    end
     s.fire("PLAYER_ENTERING_WORLD")
     return s
 end
@@ -228,7 +287,17 @@ test("olho do Localizador aparece no canto com o tempo na fila e só abre o Loca
     local open
     for _,b in ipairs(ctx.secureRows) do if b:IsShown() then open=b end end
     equal(open:GetAttribute("clickbutton"),s.r.env.LFDMicroButton)
-    s.ui.Key("ESCAPE"); s.ui.SetLfgForTest("off"); equal(s.ui.Surface().eye:IsShown(),false)
+    s.ui.Key("ESCAPE")
+    -- 0.23.1: "Sair da fila" chama LeaveLFG(categoria) num clique em linha não segura; fora de combate.
+    local left
+    s.r.env.LeaveLFG=function(category) left=category end
+    s.ui.SetLfgActionsForTest({categories={{category=1,mode="queued",submode="empowered"}}})
+    surface.eye.scripts.OnClick(surface.eye,"LeftButton")
+    local leave
+    for _,b in ipairs(s.ui.Surface().context.plainRows) do if b:IsShown() and b.label.text=="Sair da fila" then leave=b end end
+    assert(leave,"linha Sair da fila ausente"); leave.scripts.OnClick(leave,"LeftButton"); equal(left,1)
+    equal(s.ui.Surface().context:IsShown(),false)
+    s.ui.SetLfgActionsForTest(nil); s.ui.SetLfgForTest("off"); equal(s.ui.Surface().eye:IsShown(),false)
 end)
 
 test("janela Sobre lê a versão do TOC e deixa o endereço selecionado para Ctrl+C",function()
@@ -238,10 +307,65 @@ test("janela Sobre lê a versão do TOC e deixa o endereço selecionado para Ctr
     local surface=s.ui.Surface()
     local faults={}; for _,entry in ipairs(s.records) do faults[#faults+1]=tostring(entry.code)..": "..tostring(entry.message) end
     assert(surface.about:IsShown(),table.concat(faults," | "))
-    assert(s.region("|cfff3eefaNerdWow|r  |cffb69bffv9.8.7|r") or s.region("NerdWow  v9.8.7"),"versão do TOC ausente")
+    assert(s.region("NerdWow") and s.region("v9.8.7"),"versão do TOC ausente")
+    -- 0.23.1: sem barra de título (como o mockup); assuntos do Gregson em etiquetas; copiar seleciona o endereço.
+    equal(s.region("Sobre o NerdWow"),nil)
+    for _,skill in ipairs(s.ui.ABOUT.skills) do assert(s.region(skill),"etiqueta ausente: "..skill) end
+    equal(s.region("Desenvolvimento personalizado · Integrações e APIs · Automação de processos · Addons e interfaces"),nil)
     equal(surface.url.text,"gregson.com.br"); equal(surface.url.highlighted,true)
     assert(s.region("Projeto de fã, sem vínculo com a Blizzard Entertainment. World of Warcraft é marca registrada da Blizzard Entertainment, Inc."))
     about.scripts.OnClick(about,"LeftButton"); equal(surface.about:IsShown(),false)
+end)
+
+test("desvio de áreas escolhe o primeiro lugar livre e, sem nenhum, o que cobre menos",function()
+    local C=t.core().Corners
+    local screen={width=1000,height=600}
+    equal(C.Overlap({left=0,top=0,width=10,height=10},{left=5,top=5,width=10,height=10}),25)
+    equal(C.Overlap({left=0,top=0,width=10,height=10},{left=10,top=0,width=10,height=10}),0)
+    local chat={left=0,top=300,width=400,height=280}
+    -- Canto padrão sobre o chat: vai para o lado, na mesma linha.
+    local base={left=20,top=540,width=100,height=50}
+    local candidates=C.CornerCandidates(base,"left",chat,10)
+    local rect,index,cost=C.Pick(candidates,{chat},screen,10)
+    equal(index,2); equal(rect.left,410); equal(rect.top,540); equal(cost,0)
+    -- Com o lado ocupado (barras), sobe para cima do chat.
+    rect,index=C.Pick(candidates,{chat,{left=400,top=500,width=600,height=100}},screen,10)
+    equal(index,3); equal(rect.top,240)
+    -- Menu de 300×400 aberto do canto sobre o chat: acima e ao lado cobrem o chat; vai para o lado do chat.
+    local opener={left=20,top=540,width=100,height=50}
+    rect,index=C.Pick(C.PopupCandidates(300,400,opener,"left",chat,8),{chat,opener},screen,10)
+    equal(rect.side,"chat"); equal(rect.left,408); equal(cost,0)
+    -- Nenhum lugar livre: fica o que cobre menos, dentro da tela.
+    rect=C.Pick({{left=0,top=0,width=500,height=500},{left=600,top=100,width=500,height=500}},{{left=0,top=0,width=1000,height=600}},screen,10)
+    equal(rect.left+rect.width<=990,true)
+    equal(C.Union({{left=0,top=10,width=10,height=10},{left=5,top=0,width=20,height=5}}).width,25)
+    equal(C.Union({}),nil)
+end)
+
+test("cantos, menu do jogo, menu de contexto e Sobre não cobrem o chat da Blizzard",function()
+    for _,size in ipairs({{1920,1080},{1280,720},{3440,1440}}) do
+        local s=scene(size[1],size[2])
+        local W,H=size[1],size[2]
+        local function hits(frame,label)
+            local r=s.box(frame)
+            for name in pairs(CHAT) do
+                local c=chatRect(name,W,H)
+                local o=t.core().Corners.Overlap(r,c)
+                assert(o<=1,label.." cobre "..name.." em "..W.."x"..H.." ("..string.format("%.0f",o)..")")
+            end
+        end
+        local surface=s.ui.Surface()
+        hits(surface.left,"canto esquerdo"); hits(surface.right,"canto direito")
+        s.ui.OpenMenu(); hits(s.ui.Surface().menu,"menu do jogo"); s.ui.Key("ESCAPE")
+        local bags=surface.buttons.bags; bags.scripts.OnClick(bags,"RightButton"); hits(s.ui.Surface().context,"menu de contexto"); s.ui.Key("ESCAPE")
+        local about=surface.buttons.about; about.scripts.OnClick(about,"LeftButton")
+        hits(s.ui.Surface().aboutWindow.Parts().frame,"Sobre")
+    end
+    -- Sem o chat: o lugar do mockup (1,4u da borda esquerda).
+    local s=scene(1920,1080,{chat=false})
+    local u=math.min(1920,1080*3440/1440)/100
+    local box=s.box(s.ui.Surface().left)
+    assert(math.abs(box.left-1.4*u)<.01,"canto fora do lugar do mockup: "..box.left)
 end)
 
 test("livro de Configurações fica centrado acima do HUD e nunca mais alto que a Tela 2",function()

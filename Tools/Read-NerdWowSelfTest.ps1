@@ -269,6 +269,7 @@ $sentinelCases = [ordered]@{
     sort_bags = 'Organizar (SortBags)'
     corner_window = 'Janela da Blizzard aberta pelos cantos fora de combate'
     corner_combat = 'Janela da Blizzard aberta pelos cantos em combate'
+    lfg_action = 'Teleportar ou sair pelo olho do Localizador'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 function Write-Sentinel($Root) {

@@ -70,8 +70,24 @@ function Check.Ink(rect, natural, height, justifyH, justifyV)
     return { left = left, bottom = bottom, width = width, height = tall }
 end
 
--- records: lista de { name, kind = "text" | "control" | "decor", rect, ink?, clip?, natural?, wrap?, truncated?, paper? }
--- area: { screen = rect, paper = rect? }. Devolve a lista de falhas { check, region, detail }.
+-- Partes da janela da moldura (Window.Parts(): head, body, foot) com o nome usado em record.part e area.window.
+Check.WINDOW_PARTS = { head = "cabeçalho", body = "corpo", foot = "rodapé" }
+function Check.WindowParts(parts)
+    local result = {}
+    if type(parts) ~= "table" then return result end
+    for key, name in pairs(Check.WINDOW_PARTS) do
+        if parts[key] ~= nil then result[parts[key]] = name end
+    end
+    return result
+end
+
+-- records: lista de { name, kind = "text" | "control" | "decor", rect, ink?, clip?, natural?, wrap?, truncated?, paper?,
+-- part?, scrolled? }. area: { screen = rect, paper = rect?, window = { [parte] = rect }? }. Devolve a lista de falhas
+-- { check, region, detail }.
+-- 0.23.1: janela da moldura da Identidade (Configurações, Sobre). area.window traz o conteúdo útil de cada parte
+-- (cabeçalho, corpo e rodapé, já dentro da borda e do aro); record.part diz em qual parte o texto está. O texto inteiro,
+-- sem o recorte, precisa caber na parte: texto cortado pela borda do corpo ou que passa do rodapé reprova
+-- (window_overflow). Numa rolagem (record.scrolled) o recorte vertical é o próprio rolar: só a largura conta.
 function Check.Evaluate(records, area)
     if type(records) ~= "table" or type(area) ~= "table" or not valid(area.screen) then return nil, "invalid_layout_input" end
     local failures, texts = {}, {}
@@ -79,6 +95,13 @@ function Check.Evaluate(records, area)
         failures[#failures + 1] = { check = check, region = record.name or record.kind or "região", detail = detail }
     end
     for _, record in ipairs(records) do
+        if type(record) == "table" and valid(record.rect) and record.kind == "text" and record.part ~= nil
+            and type(area.window) == "table" and valid(area.window[record.part]) then
+            local ink, box = valid(record.ink) and record.ink or record.rect, area.window[record.part]
+            if record.scrolled then box = { left = box.left, bottom = ink.bottom, width = box.width, height = ink.height } end
+            local out = outside(ink, box)
+            if out then fail("window_overflow", record, string.format("fora do %s: %s", record.part, out)) end
+        end
         if type(record) == "table" and valid(record.rect) then
             local seen = record.rect
             if record.clip ~= nil then seen = Check.Intersect(record.rect, record.clip) end

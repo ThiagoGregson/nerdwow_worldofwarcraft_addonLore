@@ -119,6 +119,17 @@ test("sentinela: janela da Blizzard pelos cantos fora e dentro de combate",funct
     local other=scene(); other.api.CornerOpened("MainMenuMicroButton"); other.flush(); equal(other.case("corner_window"),nil)
 end)
 
+-- 0.23.1: teleportar e sair pelo olho do Localizador.
+test("sentinela: ação do olho do Localizador sem bloqueio e reprovada com ação bloqueada",function()
+    local s=scene()
+    s.api.LfgAction("LFGTeleport"); s.flush()
+    local case=s.case("lfg_action"); equal(case.status,"passed"); equal(case.scene,"cantos")
+    assert(case.evidence[1]:find("LFGTeleport chamado pelo menu do olho",1,true))
+    s.api.LfgAction("LeaveLFG"); s.api.Handle("ADDON_ACTION_FORBIDDEN","NerdWow","LeaveLFG()"); s.flush()
+    equal(s.case("lfg_action").status,"failed")
+    local other=scene(); other.api.LfgAction("RunScript"); other.flush(); equal(other.case("lfg_action"),nil)
+end)
+
 test("sentinela: bolsa em combate, Organizar e Sincronizar recusado",function()
     local s=scene()
     s.bag=true; s.api.Handle("PLAYER_REGEN_DISABLED")
@@ -196,7 +207,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.23.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.23.1")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

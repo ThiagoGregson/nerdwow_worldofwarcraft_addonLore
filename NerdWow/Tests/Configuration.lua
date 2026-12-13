@@ -143,7 +143,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
     equal(chapters[12].title,"Identidade de RP")
-    for _,id in ipairs({"cards","center","map","party","tooltip","character"}) do
+    for _,id in ipairs({"cards","center","party","tooltip","character"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
@@ -155,7 +155,14 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     local notifications; for _,spec in ipairs(chapters) do if spec.id=="notifications" then notifications=spec end end
     equal(notifications.soon,nil); equal(notifications.title,"Notificações")
     for _,option in ipairs(r.Options("notifications")) do assert(option.kind=="info" or option.field,option.id) end
-    local fields=r.Fields(); equal(#fields,54) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos
+    -- 0.26.0: Minimapa é capítulo real (Configuration/MinimapOptions.lua), com 15 campos de perfil e nenhuma opção em breve.
+    local map; for _,spec in ipairs(chapters) do if spec.id=="map" then map=spec end end
+    equal(map.soon,nil); equal(map.title,"Minimapa")
+    local mapFields=0
+    for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
+        equal(n.Settings.Describe(option.field).profile,true) end
+    equal(mapFields,15)
+    local fields=r.Fields(); equal(#fields,69) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

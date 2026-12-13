@@ -75,6 +75,8 @@ icon_i_mm_shop.tga 64x64 - ícone i-mm-shop do índice e dos botões da janela (
 icon_i_ch_copy.tga 64x64 - ícone i-ch-copy do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ch-copy — .cw-nav button svg
 icon_i_ab_ok.tga 64x64 - ícone i-ab-ok do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-ab-ok — .cw-nav button svg
 icon_i_vortex.tga 64x64 - ícone i-vortex do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #i-vortex — .cw-nav button svg
+icon_mp_track.tga 64x64 - ícone mp-track do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #mp-track — .cw-nav button svg
+icon_mp_mail.tga 64x64 - ícone mp-mail do índice e dos botões da janela (branco: o jogo pinta com a tinta do tema). Origem: tela-2-configuracoes.html #mp-mail — .cw-nav button svg
 qrPortfolio.tga 256x256 - QR code do portfólio (https://gregson.com.br/?utm_source=nerdwow&utm_medium=addon), 4 px por módulo e zona de silêncio de 3 módulos. Origem: nerdwow.js qrMake(ABOUT.qr)
 menuTip.tga 64x64 - seta de menu no canto de cima do botão (branco: o jogo pinta com o metal do tema). Origem: nerdwow.css .slot.has-menu .menu-tip (clip-path polygon(50% 8%,100% 92%,0 92%))
 arrowUp.tga 64x64 - seta para cima do rodapé do menu do jogo (no lugar do glifo que a Noto Sans não tem). Origem: nerdwow.js MM_HINT (<b>↑ ↓</b> escolher)
@@ -93,3 +95,12 @@ ntf_level.tga 64x64 - glifo do tipo level nos cartões de notificação (branco:
 ntf_rep.tga 64x64 - glifo do tipo rep nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.rep — .ntf-hd svg
 ntf_system.tga 64x64 - glifo do tipo system nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.system — .ntf-hd svg
 ntf_bell.tga 64x64 - glifo do tipo bell nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.bell — .ntf-hd svg
+mmRim_neutral.tga 256x256 - aro do minimapa no tema neutral (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_quelthalas.tga 256x256 - aro do minimapa no tema quelthalas (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_alliance.tga 256x256 - aro do minimapa no tema alliance (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_horde.tga 256x256 - aro do minimapa no tema horde (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_druid.tga 256x256 - aro do minimapa no tema druid (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_nerdistorias.tga 256x256 - aro do minimapa no tema nerdistorias (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmRim_hunter.tga 256x256 - aro do minimapa no tema hunter (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
+mmSweep.tga 256x256 - brilho que gira no aro do minimapa (Nerdistórias, 9 s por volta; o jogo gira a textura). Origem: nerdwow.css .mmap-rim::after
+mmShade.tga 256x256 - sombra interna e brilho do disco do minimapa, por cima do mapa. Origem: nerdwow.css .mmap-view::after

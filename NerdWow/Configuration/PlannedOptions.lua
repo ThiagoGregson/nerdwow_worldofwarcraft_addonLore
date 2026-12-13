@@ -32,16 +32,7 @@ local chapters={
             {"slider","Altura do centro",nil,{min=0,max=20,step=.5,value=0}},
             {"switch","Conjuração do alvo",nil,{value=true}},
             {"switch","Sua conjuração",nil,{value=true}}}}}},
-    {id="map",order=4,title="Minimapa",description="O minimapa no canto da tela e o mapa do mundo.",groups={
-        {"Minimapa",{
-            {"slider","Escala","A missão em foco e as notificações descem junto.",{min=70,max=150,step=5,value=100,suffix="%"}},
-            {"select","Canto da tela",nil,{value="a",values=side("Direita","Esquerda")}},
-            {"switch","Nome do local",nil,{value=true}},
-            {"switch","Relógio e coordenadas",nil,{value=true}},
-            {"switch","Botões no aro","Rastreamento, calendário e zoom.",{value=true}}}},
-        {"Mapa do mundo",{
-            {"action","Mapa do mundo","M abre e fecha; Shift+M alterna janela e tela inteira. Escala, filtros, posição e alfinete ficam salvos no próprio mapa.",
-                {button="Abrir o mapa"}}}}}},
+    -- 0.26.0: Minimapa saiu daqui (Configuration/MinimapOptions.lua).
     {id="party",order=5,title="Grupo",description="Os retratos de quem joga com você.",groups={
         {"Grupo",{
             {"switch","Mostrar o grupo",nil,{value=true}},

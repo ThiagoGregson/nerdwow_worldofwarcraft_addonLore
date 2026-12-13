@@ -2,6 +2,12 @@
   "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
   "exceptions": [
     {
+      "scene": "minimapa",
+      "theme": "nerdistorias",
+      "since": "0.26.0",
+      "motivo": "Dentro do disco está o mapa real do jogo (o Minimap da Blizzard, com a zona, os pontos e as setas de missão do lugar onde o personagem está); o mockup mostra a arte fixa de Dornogal com pontos de exemplo. A faixa (rastreamento, nome do local, calendário), o aro, as peças da borda, as coordenadas e o relógio seguem o .mmap."
+    },
+    {
       "scene": "livro_general",
       "theme": "nerdistorias",
       "since": "0.21.0",

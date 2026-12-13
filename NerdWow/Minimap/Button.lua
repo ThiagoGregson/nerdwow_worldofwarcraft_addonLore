@@ -2,21 +2,24 @@ local _, addon = ...
 local Button = { EDGE_OFFSET = 8, DRAG_THRESHOLD = 4 }
 addon.MinimapButton = Button
 
--- Coordenadas locais do minimapa: direita = 0 graus; acima = 90 graus.
-function Button.Position(angle, width, height, shape)
+-- Coordenadas locais do minimapa: direita = 0 graus; acima = 90 graus. edge (0.26.0): distância da borda; sem ele,
+-- EDGE_OFFSET (o botão no aro do minimapa do NerdWow usa a distância do mockup).
+function Button.Position(angle, width, height, shape, edge)
+    edge = edge or Button.EDGE_OFFSET
     local radians = math.rad(angle)
     local x, y = math.cos(radians), math.sin(radians)
     if shape == "SQUARE" then
         local edge = math.max(math.abs(x), math.abs(y))
         x, y = x / edge, y / edge
     end
-    return x * (width / 2 + Button.EDGE_OFFSET), y * (height / 2 + Button.EDGE_OFFSET)
+    return x * (width / 2 + edge), y * (height / 2 + edge)
 end
 
-function Button.Angle(x, y, width, height)
+function Button.Angle(x, y, width, height, edge)
+    edge = edge or Button.EDGE_OFFSET
     if x == 0 and y == 0 then return nil end
-    return math.deg(math.atan2(y / (height / 2 + Button.EDGE_OFFSET),
-        x / (width / 2 + Button.EDGE_OFFSET))) % 360
+    return math.deg(math.atan2(y / (height / 2 + edge),
+        x / (width / 2 + edge))) % 360
 end
 
 function Button.NewGesture()

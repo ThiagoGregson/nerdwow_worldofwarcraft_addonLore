@@ -304,6 +304,40 @@ local function notifyCheck(s,width,height,rect)
 end
 scenes[#scenes+1]={id="notificacoes",open=notifyOpen(function(s) return s.nui.Surface().root end),check=notifyCheck}
 scenes[#scenes+1]={id="notificacoes_historico",open=notifyOpen(function(s) s.nui.ToggleHistory(true); return s.nui.Surface().root end),check=notifyCheck}
+-- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua) com correio, compartimento e um sinal, contra a faixa de
+-- bônus e o rastreador da Blizzard (no padrão do Modo de edição), a pilha de notificações e os cantos.
+local function minimapOpen(width,height,percent,theme)
+    local s=t.configuration.minimapScene(width,height,{neighbors=true})
+    assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+    assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+    s.ui.Apply(); s.mm.Apply(); s.mail=true; s.mm.SetNearbyForTest({"Raro da Fissura"})
+    for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
+    s.now=100; s.fire("MINIMAP_PING","party1",-.1,.2); s.events.scripts.OnUpdate(s.events,.3)
+    s.mm.Refresh(); s.nui.Layout()
+    return s,s.mm.Surface().root,nil,s.mm.Surface().theme
+end
+local function minimapCheck(s,width,height,rect)
+    local problems={}
+    local u=math.min(width,height*3440/1440)/100
+    local mm=s.mm.Rect()
+    local function cross(a,b) return a.left<b.right-.5 and b.left<a.right-.5 and a.bottom<b.top-.5 and b.bottom<a.top-.5 end
+    local box={left=mm.left,right=mm.left+mm.width,top=height-mm.top,bottom=height-mm.top-mm.height}
+    if box.left<-.5 or box.right>width+.5 or box.bottom<-.5 or box.top>height+.5 then problems[#problems+1]="minimapa fora da tela" end
+    if box.bottom<s.cluster.bottom-.5 then problems[#problems+1]=string.format("minimapa passa da base do MinimapCluster (%.1f < %.1f)",box.bottom,s.cluster.bottom) end
+    if cross(box,s.bonus) then problems[#problems+1]="minimapa sobre a faixa de bônus" end
+    if cross(box,s.tracker) then problems[#problems+1]="minimapa sobre o rastreador de objetivos" end
+    local r=s.nui.Surface().rect
+    if r and r.top<mm.top+mm.height+.35*u-.5 then problems[#problems+1]=string.format("pilha acima da base do minimapa (%.1f < %.1f)",r.top,mm.top+mm.height+.35*u) end
+    for _,side in ipairs({"left","right"}) do
+        local corner=s.ui.Surface()[side]
+        if corner and corner.shown then
+            local c=rect(corner)
+            if cross(box,{left=c.left,right=c.left+c.width,bottom=c.bottom,top=c.bottom+c.height}) then problems[#problems+1]="minimapa sobre o canto "..side end
+        end
+    end
+    return problems
+end
+scenes[#scenes+1]={id="minimapa",open=minimapOpen,check=minimapCheck,checkName="minimap_place"}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
@@ -360,7 +394,7 @@ for _,scene in ipairs(scenes) do
                 end
                 if scene.check then
                     for _,problem in ipairs(scene.check(s,screen[1],screen[2],rect)) do
-                        found[#found+1]={check="notify_place",region="pilha",detail=problem}
+                        found[#found+1]={check=scene.checkName or "notify_place",region=scene.checkName and "minimapa" or "pilha",detail=problem}
                     end
                 end
                 combinations=combinations+1

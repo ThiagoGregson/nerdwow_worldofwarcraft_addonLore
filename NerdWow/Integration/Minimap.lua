@@ -48,10 +48,14 @@ function MinimapUI.Create(options)
         local shade = down and 0.65 or 1
         icon:SetVertexColor(shade, shade, shade)
     end
+    -- 0.26.0: no aro do minimapa do NerdWow o botão ganha o desenho do mockup (skin.Paint) e a distância da borda dele
+    -- (skin.edge), em unidades do próprio Minimap. Sem skin, volta ao desenho original.
+    local skin
+    local native = { border, background, icon }
     local function position()
         local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
         local x, y = geometry.Position(options.GetSettings().minimapAngle,
-            Minimap:GetWidth(), Minimap:GetHeight(), shape)
+            Minimap:GetWidth(), Minimap:GetHeight(), shape, skin and skin.edge or nil)
         button:ClearAllPoints()
         button:SetPoint("CENTER", Minimap, "CENTER", x, y)
     end
@@ -75,7 +79,7 @@ function MinimapUI.Create(options)
         if gesture.Move(x, y) then
             hideTooltip()
             local centerX, centerY = Minimap:GetCenter()
-            local angle = geometry.Angle(x - centerX, y - centerY, Minimap:GetWidth(), Minimap:GetHeight())
+            local angle = geometry.Angle(x - centerX, y - centerY, Minimap:GetWidth(), Minimap:GetHeight(), skin and skin.edge or nil)
             if angle then options.SetAngle(angle); position() end
         end
     end
@@ -111,6 +115,17 @@ function MinimapUI.Create(options)
     Minimap:HookScript("OnSizeChanged", position)
     local handle = {}
     function handle.Surface() return button end
+    function handle.Skin(value)
+        skin = value
+        local size = skin and skin.size or 32
+        button:SetSize(size, size)
+        for _, texture in ipairs(native) do texture:SetShown(skin == nil) end
+        button:GetHighlightTexture():SetAlpha(skin and 0 or 1)
+        button:GetPushedTexture():SetAlpha(skin and 0 or 1)
+        if skin and skin.Paint then skin.Paint(button) end
+        if button.skinParts then for _, part in pairs(button.skinParts) do part:SetShown(skin ~= nil) end end
+        position()
+    end
     function handle.Refresh()
         position()
         button:SetShown(not options.GetSettings().minimapHidden)

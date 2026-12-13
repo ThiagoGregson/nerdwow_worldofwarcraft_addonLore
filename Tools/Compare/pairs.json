@@ -14,7 +14,8 @@
     "menu_jogo": { "page": "tela-1-jogo.html", "query": "", "selector": ".micro", "click": ".corner--left .slot.is-micro", "label": "Tela 1 · Menu do jogo" },
     "sobre": { "page": "tela-1-jogo.html", "query": "", "selector": ".about", "click": ".corner--left .slot.is-about", "label": "Tela 1 · Sobre o NerdWow" },
     "notificacoes": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "label": "Tela 1 · Notificações abaixo do minimapa" },
-    "notificacoes_historico": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "click": ".ntf-bell", "label": "Tela 1 · Histórico do sino" }
+    "notificacoes_historico": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "click": ".ntf-bell", "label": "Tela 1 · Histórico do sino" },
+    "minimapa": { "page": "tela-1-jogo.html", "query": "", "selector": ".mmap", "label": "Tela 1 · Minimapa" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",

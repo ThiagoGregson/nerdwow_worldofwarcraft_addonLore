@@ -35,7 +35,7 @@ GREGSON = os.path.join(IDENTIDADE, "brasoes", "gregson.png")
 # Trechos que o gerador lê da fonte; sem algum deles, nada é gravado.
 REQUIRED = ['<symbol id="n-corner"', '<linearGradient id="gCorner"', '<radialGradient id="gCornerGem"',
             '--fx-star:url("data:image/png;base64,', "--grain:url(\"data:image/svg+xml", ".cw-in::before",
-            ".screen,.tcard,.doc{"]
+            ".screen,.tcard,.doc{", ".mmap-rim::before", ".mmap-view::after"]
 THUMB = ".cw-range input::-webkit-slider-thumb"
 KNOB = ".cw-sw i"
 STAMP = "carimbo do modo de edição (.nb-saved do livro da 0.19.0)"
@@ -474,7 +474,9 @@ ICONS = ["n-cog", "n-user", "n-bars", "i-mmap", "i-mm-lfg", "i-bell", "i-tip", "
          "i-ck-scroll", "n-palette", "n-profile", "i-mm-cog", "i-mm-ej", "n-search", "n-check", "n-move", "n-reset",
          # 0.23.0: botões dos cantos (CORNER_BTNS) e itens do menu do jogo (MICRO) de nerdwow.js.
          "i-mm-menu", "i-mm-chat", "i-mm-bars", "i-nd-star", "i-ck-horse", "i-ck-cash", "i-mm-ach", "i-mm-char", "i-mm-prof",
-         "i-mm-spells", "i-mm-quest", "i-mm-house", "i-mm-guild", "i-mm-coll", "i-mm-shop", "i-ch-copy", "i-ab-ok", "i-vortex"]
+         "i-mm-spells", "i-mm-quest", "i-mm-house", "i-mm-guild", "i-mm-coll", "i-mm-shop", "i-ch-copy", "i-ab-ok", "i-vortex",
+         # 0.26.0: rastreamento e correio do minimapa (.mmap-track, .mmap-mail).
+         "mp-track", "mp-mail"]
 
 
 def icons(text):
@@ -663,6 +665,86 @@ def notify_glyphs():
              "nerdwow.js NTF_G.%s — .ntf-hd svg" % name)
 
 
+def theme_values(text):
+    """Variáveis CSS cruas de cada tema (bloco padrão + [data-theme]), como em theme_vars."""
+    def block(start):
+        i = text.index(start)
+        return text[i + len(start):text.index("}", i)]
+
+    def parse(chunk):
+        return {name: value.strip() for name, value in re.findall(r"--([\w-]+):([^;]+?)(?:;|$)", chunk)}
+    base = parse(block(".screen,.tcard,.doc{"))
+    out = {}
+    for key in THEMES:
+        values = dict(base)
+        if key != "neutral":
+            values.update(parse(block('[data-theme="%s"]{' % key)))
+        out[key] = values
+    return out
+
+
+# 0.26.0: minimapa (.mmap de tela-1-jogo.html, nerdwow.css .mmap-rim e .mmap-view::after). O aro é desenhado pelo
+# navegador com as mesmas regras do mockup (máscara radial, degradê cônico, fios escuros, quatro rebites e sombra),
+# um por tema, e o brilho que gira (.mmap-rim::after do Nerdistórias) e a sombra interna do disco à parte.
+# Medidas em u do mockup: disco 7,4u, aro a .34u do disco. Desenhado com u = 59,4 px (caixa do aro de 480 px numa tela de
+# 512, margem para a sombra) e reduzido à metade: 256 px, caixa do aro em 240 px.
+MM_U = 480 / 8.08
+
+
+def minimap_art(text):
+    css_u = MM_U
+    box = 8.08 * css_u
+    values = theme_values(text)
+    tv = theme_vars(text)
+    def var(c):
+        return css_hex(c)
+    mask = ("radial-gradient(closest-side,transparent calc(100%% - %.3fpx),#000 calc(100%% - %.3fpx) calc(100%% - 1px),transparent)"
+            % (.38 * css_u, .36 * css_u))
+    for key in THEMES:
+        c = tv[key]
+        hi, mid, lo = var(c["metalHi"]), var(c["metal"]), var(c["metalLo"])
+        glass = key == "nerdistorias"
+        dark = "rgba(0,0,0,.7)" if glass else "rgba(0,0,0,.85)"
+        lines = ("radial-gradient(closest-side,transparent calc(100%% - %.3fpx),%s calc(100%% - %.3fpx),transparent calc(100%% - %.3fpx) "
+                 "calc(100%% - %.3fpx),%s calc(100%% - %.3fpx))" % (.37 * css_u, dark, .35 * css_u, .3 * css_u, .06 * css_u, dark, .02 * css_u))
+        if glass:
+            fx = [values[key].get("fx%d" % i, d) for i, d in ((1, "#6ee4b4"), (4, "#8cead9"), (2, "#b69bff"), (3, "#f6a28c"))]
+            conic = "conic-gradient(from 210deg,%s,%s,%s,%s,%s)" % (fx[0], fx[1], fx[2], fx[3], fx[0])
+            fx2 = values[key].get("fx2", "#b69bff")
+            rivet = "radial-gradient(circle at 35%% 30%%,#fff,%s 45%%,color-mix(in srgb,%s 40%%,#000))" % (fx2, fx2)
+        else:
+            conic = ("conic-gradient(from 200deg,%s,%s 16%%,%s 32%%,%s 50%%,%s 64%%,%s 82%%,%s)" % (hi, mid, lo, mid, hi, lo, hi))
+            rivet = "radial-gradient(circle at 35%% 30%%,#fff,%s 35%%,%s)" % (hi, lo)
+        r = .3 * css_u
+        inset = .17 * css_u
+        rivets = "".join('<i style="position:absolute;width:%.3fpx;height:%.3fpx;border-radius:50%%;left:%s;top:%s;transform:translate(-50%%,-50%%);'
+                         'background:%s;box-shadow:0 1px 1px rgba(0,0,0,.8)"></i>' % (r, r, x, y, rivet)
+                         for x, y in (("50%", "%.3fpx" % inset), ("calc(100%% - %.3fpx)" % inset, "50%"),
+                                      ("50%", "calc(100%% - %.3fpx)" % inset), ("%.3fpx" % inset, "50%")))
+        html = ('<div style="position:absolute;left:16px;top:16px;width:%.3fpx;height:%.3fpx;border-radius:50%%;'
+                'filter:drop-shadow(0 %.3fpx %.3fpx rgba(0,0,0,.65))">'
+                '<div style="position:absolute;inset:0;border-radius:50%%;-webkit-mask:%s;mask:%s;background:%s,%s"></div>%s</div>'
+                % (box, box, .08 * css_u, .2 * css_u, mask, mask, lines, conic, rivets))
+        rows = shrink(render(html, 512, 512, 1, "mmrim_" + key), 2)
+        save("mmRim_" + key, rows, 256, 256, "aro do minimapa no tema %s (degradê do mockup, fios escuros, rebites e sombra); "
+             "caixa do aro em 240 px a partir de 8 px" % key, "nerdwow.css .mmap-rim (::before e i)", box=240, pad=8)
+    # Brilho que gira (.mmap-rim::after do Nerdistórias): branco na faixa do aro, de 76% a 95% do giro, pico a 86%.
+    html = ('<div style="position:absolute;left:16px;top:16px;width:%.3fpx;height:%.3fpx;border-radius:50%%;-webkit-mask:%s;mask:%s;'
+            'background:conic-gradient(from 0deg,transparent 0 76%%,rgba(255,255,255,.55) 86%%,transparent 95%%)"></div>'
+            % (box, box, mask, mask))
+    save("mmSweep", shrink(render(html, 512, 512, 1, "mmsweep"), 2), 256, 256,
+         "brilho que gira no aro do minimapa (Nerdistórias, 9 s por volta; o jogo gira a textura)", "nerdwow.css .mmap-rim::after",
+         box=240, pad=8)
+    # Sombra interna do disco (.mmap-view::after): fio escuro, sombra de 1,1u e brilho no alto à esquerda.
+    d = 7.4 * css_u
+    html = ('<div style="position:absolute;left:%.3fpx;top:%.3fpx;width:%.3fpx;height:%.3fpx;border-radius:50%%;'
+            'box-shadow:inset 0 0 0 %.3fpx rgba(0,0,0,.85),inset 0 0 %.3fpx rgba(0,0,0,.62);'
+            'background:radial-gradient(circle at 38%% 26%%,rgba(255,255,255,.1),transparent 45%%)"></div>'
+            % ((512 - d) / 2, (512 - d) / 2, d, d, .05 * css_u, 1.1 * css_u))
+    save("mmShade", shrink(render(html, 512, 512, 1, "mmshade"), 2), 256, 256,
+         "sombra interna e brilho do disco do minimapa, por cima do mapa", "nerdwow.css .mmap-view::after", box=d / 2, pad=(256 - d / 2) / 2)
+
+
 def avatar():
     """Logo do Gregson da janela Sobre (.ab-av, brasoes/gregson.png, 256 px, versão transparente)."""
     rows = read_png(GREGSON)
@@ -721,6 +803,7 @@ def main():
         ring(radius, width)
     dash(); thumb(); knob(); stamp(); cover_shadow()
     glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar(); notify_glyphs()
+    minimap_art(text)
     catalog()
     print("%d texturas em %s" % (len(entries), OUT))
 

@@ -1216,7 +1216,9 @@ local function notificationsScene(scene)
     local function placeChecks(id, size, s)
         if s.moved then run.writer.Skip({ scene = id, textSize = size, check = "notify_place", detail = "pilha deslocada pelo jogador" }); return end
         local stack = rectOf(s.root)
-        local minimap = call(rawget(_G, "Minimap"), "IsVisible") == true and rectOf(Minimap) or nil
+        -- 0.26.0: com o minimapa do NerdWow, a base é a da peça inteira (faixa, disco e relógio).
+        local own = addon.MinimapFrameUI and addon.MinimapFrameUI.Surface and addon.MinimapFrameUI.Surface().root
+        local minimap = call(own, "IsVisible") == true and rectOf(own) or call(rawget(_G, "Minimap"), "IsVisible") == true and rectOf(Minimap) or nil
         if minimap then
             record(id, size, "notify_below_minimap", stack and stack.bottom + stack.height <= minimap.bottom + 1, "pilha acima da base do minimapa")
             record(id, size, "notify_right_edge", stack and stack.left + stack.width <= minimap.left + minimap.width + 1, "pilha passa da borda direita do minimapa")
@@ -1275,6 +1277,85 @@ local function notificationsScene(scene)
     for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
 end
 
+-- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua). Correio e coordenadas por dados fictícios de teste
+-- (nenhum remetente real); o sinal sem unidade (nenhum nome na tela); zoom e opções do jogador devolvidos no fim. Nenhum
+-- botão seguro é clicado (o mapa, o calendário e o relógio da Blizzard não abrem no autoteste).
+local function minimapScene(scene)
+    local deps, Mm = run.deps, addon.MinimapFrameUI
+    local function record(id, size, check, passed, detail)
+        result({ scene = id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not Mm or not Mm.Surface or not Mm.Surface().root then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "minimapa indisponível neste cliente" }); return
+    end
+    local keys = { "minimapEnabled", "minimapZone", "minimapTracking", "minimapCalendar", "minimapZoomButtons", "minimapMail",
+        "minimapClock", "minimapCoords", "minimapPing" }
+    local saved = {}
+    for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key); deps.Settings.Set(key, true) end
+    local level = Mm.ZoomState()
+    local function cross(a, b)
+        return a and b and a.left < b.left + b.width - .5 and b.left < a.left + a.width - .5 and a.bottom < b.bottom + b.height - .5
+            and b.bottom < a.bottom + a.height - .5
+    end
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        Mm.SetMailForTest({ "Correio de exemplo" }); Mm.SetCoordsForTest({ x = .5281, y = .4302 })
+        Mm.Apply(); wait(API.SETTLE)
+        local s = Mm.Surface()
+        checkTheme("minimapa", size, s.theme)
+        local opened = call(s.root, "IsVisible") == true and s.adopted == true
+        record("minimapa", size, "opened", opened, "minimapa escondido ou sem o Minimap da Blizzard")
+        if opened then
+            record("minimapa", size, "minimap_head", call(s.head, "IsVisible") == true and call(s.zone, "IsVisible") == true
+                and call(s.tracking, "IsVisible") == true and call(s.calendar, "IsVisible") == true and (call(s.zone.label, "GetText") or "") ~= "",
+                "faixa incompleta (rastreamento, nome do local ou calendário)")
+            record("minimapa", size, "minimap_rim", call(s.rim, "IsVisible") == true and call(Minimap, "GetParent") == s.disc, "aro ausente ou mapa fora do disco")
+            record("minimapa", size, "minimap_mail", call(s.mail, "IsVisible") == true, "aviso de correio escondido")
+            local text = Mm.CoordsText()
+            record("minimapa", size, "minimap_coords", text ~= "" and text ~= "—", "coordenadas fora de instância: " .. tostring(text))
+            record("minimapa", size, "minimap_clock", (call(s.clock.label, "GetText") or "") ~= "", "relógio vazio")
+            -- Nativos trocados: transparentes e sem clique, nunca escondidos nem movidos.
+            local native = true
+            for frame, entry in pairs(s.hidden) do
+                if call(frame, "GetAlpha") ~= 0 then native = false end
+                if entry.mouse and call(frame, "IsMouseEnabled") ~= false then native = false end
+            end
+            record("minimapa", size, "minimap_natives", native, "botão nativo trocado ainda visível ou clicável")
+            -- Rastreador e faixa de bônus da Blizzard nunca cobertos.
+            local box = rectOf(s.root)
+            local hits = {}
+            for _, name in ipairs({ "ObjectiveTrackerFrame", "UIWidgetBelowMinimapContainerFrame" }) do
+                local frame = rawget(_G, name)
+                if call(frame, "IsVisible") == true and cross(box, rectOf(frame)) then hits[#hits + 1] = name end
+            end
+            record("minimapa", size, "minimap_clear", #hits == 0, "cobre " .. table.concat(hits, ", "))
+            measure("minimapa", size, s.root, nil); shot("minimapa", size, s.root)
+        end
+        Mm.SetMailForTest(nil)
+    end
+    -- Zoom em mais de um nível (os do jogo) e de volta ao do jogador.
+    local _, levels = Mm.ZoomState()
+    local up = Mm.Zoom(1); local up2 = Mm.Zoom(1)
+    record("minimapa", nil, "minimap_zoom", levels > 2 and up2 ~= level and up2 >= up, "zoom não mudou: de " .. tostring(level) .. " para " .. tostring(up2))
+    for _ = 1, 12 do
+        local now = Mm.ZoomState()
+        if now == level then break end
+        Mm.Zoom(now > level and -1 or 1)
+    end
+    -- Coordenadas em instância (o jogo não informa a posição): traço, sem erro.
+    Mm.SetCoordsForTest(false); Mm.Refresh()
+    record("minimapa", nil, "minimap_coords_instance", Mm.CoordsText() == "—", "instância sem o traço: " .. tostring(Mm.CoordsText()))
+    Mm.SetCoordsForTest(nil)
+    -- Sinal: ondas no ponto, sem nome (unidade nula: nenhum nome de jogador na tela).
+    Mm.OnPing(nil, .1, .1); wait(API.SETTLE)
+    local s = Mm.Surface()
+    record("minimapa", nil, "minimap_ping", s.pings > 0 and s.waves[1] and call(s.waves[1].a, "IsShown") == true and call(s.pingName, "IsShown") ~= true,
+        "sinal sem ondas ou com nome")
+    for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
+    Mm.Apply()
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -1292,6 +1373,7 @@ local function body()
         { id = "edicao", edit = true },
         { id = "cantos", corners = true },
         { id = "notificacoes", notify = true },
+        { id = "minimapa", minimap = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1305,6 +1387,7 @@ local function body()
         elseif scene.edit then editScene(scene)
         elseif scene.corners then cornersScene(scene)
         elseif scene.notify then notificationsScene(scene)
+        elseif scene.minimap then minimapScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end

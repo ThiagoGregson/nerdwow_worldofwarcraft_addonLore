@@ -99,6 +99,9 @@ UI.Metrics=metrics
 -- Peça e lugar -------------------------------------------------------------------------------------------------------
 -- Lugar padrão: abaixo do minimapa real (.35u), alinhado à borda direita dele. Sem minimapa visível, no alto à direita.
 local function minimapRect(width,height)
+    -- 0.26.0: com o minimapa do NerdWow, abaixo da peça inteira (faixa, disco e relógio), onde quer que ela esteja.
+    local own=addon.MinimapFrameUI and addon.MinimapFrameUI.Rect and addon.MinimapFrameUI.Rect()
+    if own then return own end
     local rect=visible(G("Minimap")) and frameRect(G("Minimap"),height)
     if rect then return rect end
     local u=units(width,height)
@@ -1164,6 +1167,9 @@ function UI.Initialize(settings,options)
         end
     end)
 end
+
+-- O minimapa mudou de lugar, de escala ou de tamanho: refaz a pilha no próximo quadro (0.26.0).
+function UI.Invalidate() st.dirty=true end
 
 -- Inspeção e amostras (testes e autoteste) ---------------------------------------------------------------------------
 function UI.Surface()

@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.25.0")
+    equal(run.version,"0.26.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -540,7 +540,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
     -- 0.24.0: pelo mesmo motivo a cena "notificacoes" fica pulada com o motivo.
-    equal(run.counts.skipped,3)
+    equal(run.counts.skipped,4) -- 0.26.0: + minimapa (o cliente simulado não tem o Minimap da Blizzard)
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
@@ -788,7 +788,7 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,3) -- temas aguardando revisão (livro fechado), cantos e notificações (sem API segura)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,4) -- temas aguardando revisão (livro fechado), cantos e notificações (sem API segura); 0.26.0: minimapa (sem o Minimap da Blizzard)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)

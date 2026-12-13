@@ -308,3 +308,82 @@ test("fontes reais montam os cartões e nome ou texto de chat nunca chegam ao qu
     end
     equal(s.nui.Surface().model.history[1].type,"invite")
 end)
+
+-- 0.24.1: o sentinela nunca tira print. Pilha real e sentinela real no mesmo cliente: sussurro e convite de verdade
+-- (simulados pelos eventos do jogo) são observados, a evidência é gravada e nenhum Screenshot é chamado.
+local function withSentinel(s)
+    local env=s.r.env
+    s.shots=0
+    env.Screenshot=function() s.shots=s.shots+1 end
+    env.date=os.date
+    env.GetServerTime=env.GetServerTime or function() return 1795000000 end
+    env.IsInInstance=function() return false,"none" end
+    env.debugprofilestop=env.debugprofilestop or function() return 0 end
+    t.loadModule("Diagnostics/Sentinel.lua",s.n,env)
+    t.loadModule("Integration/Sentinel.lua",s.n,env)
+    s.selfTestRoot={schemaVersion=1,runs={}}
+    s.store=assert(s.n.Sentinel.Open(s.selfTestRoot))
+    s.n.SentinelAPI.Initialize({Store=function() return s.store end,Enabled=function() return true end,
+        Version=function() return "0.24.1" end,Effects=function() return nil end,Dialog=function() return nil end})
+    return s
+end
+
+test("sentinela não tira print com sussurro ou convite real na pilha e grava só tipo e resultado",function()
+    local s=withSentinel(scene())
+    s.popupShown=true
+    s.nui.Handle("CHAT_MSG_WHISPER","segredo de Thalyra","Thalyra-Reino")
+    s.nui.Handle("PARTY_INVITE_REQUEST","Morgrim-Reino",false,false,false,true,false,"Player-2",false)
+    s.nui.Tick(.5)
+    -- Os dois cartões estão na pilha, com nome e fala visíveis.
+    local kinds={}
+    for _,card in ipairs(s.cards()) do kinds[card.notice.type]=true end
+    assert(kinds.whisper and kinds.invite,"sussurro e convite na pilha")
+    -- Resposta e Aceitar também passam pelo sentinela (ntf_action).
+    local whisper
+    for _,card in ipairs(s.cards()) do if card.notice.type=="whisper" then whisper=card end end
+    whisper.actions[1].scripts.OnClick(whisper.actions[1])
+    whisper.input.text="já vou"; whisper.input.scripts.OnEnterPressed(whisper.input)
+    -- Demais tipos reais e o combate também não tiram print.
+    s.nui.Handle("PLAYER_LEVEL_UP",80)
+    s.n.SentinelAPI.Handle("PLAYER_REGEN_DISABLED"); s.n.SentinelAPI.Handle("PLAYER_REGEN_ENABLED")
+    s.n.SentinelAPI.CornerOpened("GuildMicroButton"); s.n.SentinelAPI.LfgAction("LeaveLFG")
+    equal(s.shots,0)
+    local cases=s.selfTestRoot.sentinel.cases
+    equal(cases.ntf_whisper.last.status,"passed"); equal(cases.ntf_invite.last.status,"passed")
+    equal(cases.ntf_action.last.evidence[1],"ação reply fora de combate")
+    for id,case in pairs(cases) do equal(case.last.shot,nil,id) end
+end)
+
+-- 0.24.1: nada vindo dos eventos de chat ou de grupo chega aos três SavedVariables de dados.
+-- 1) A composição completa (Bootstrap: diário, diagnóstico, autoteste e sentinela) não escuta esses eventos.
+-- 2) O único consumidor, a pilha, roda com o sentinela real (NerdWow_SelfTest) e o diagnóstico real
+--    (NerdWow_Diagnostics), inclusive com uma falha no meio, e nada do que eles gravam contém nome ou texto.
+local CHAT_OR_GROUP={"^CHAT_MSG_","^PARTY_INVITE","^GROUP_","^TALKINGHEAD_","^BN_","^CLUB_","^GUILD_","^LFG_INVITE"}
+test("nenhum nome ou texto dos eventos de chat ou de grupo chega a NerdWow_SelfTest, NerdWow_Diagnostics ou NerdWow_Journal",function()
+    local c=t.client()
+    c.start(); c.flush()
+    for event in pairs(c.registered) do
+        for _,pattern in ipairs(CHAT_OR_GROUP) do assert(not event:find(pattern),"a composição escuta "..event) end
+    end
+    local s=withSentinel(scene())
+    local names={"Thalyra","Morgrim","Grumak","Vexa","Lunaris"}
+    local texts={"segredo do cofre","senha 1234","encontro na ponte"}
+    s.popupShown=true
+    s.nui.Handle("CHAT_MSG_WHISPER",texts[1],names[1].."-Reino")
+    s.nui.Handle("PARTY_INVITE_REQUEST",names[2].."-Reino",false,false,false,true,false,"Player-2",false)
+    s.nui.Handle("CHAT_MSG_MONSTER_WHISPER",texts[2],names[3])
+    s.nui.Handle("CHAT_MSG_SYSTEM",names[4].." "..texts[3])
+    s.nui.Handle("PARTY_INVITE_CANCEL")
+    -- Falha no meio do convite (prompt quebrado): o diagnóstico grava a etapa, nunca os argumentos do evento.
+    s.r.env.StaticPopup_FindVisible=function() error("prompt quebrado") end
+    s.nui.Handle("PARTY_INVITE_REQUEST",names[5].."-Reino",false,false,false,true,false,"Player-5",false)
+    s.nui.Tick(.5)
+    assert(#s.records>0,"a falha foi para o diagnóstico")
+    local saved={selfTest=t.serialize(s.selfTestRoot),diagnostics=t.serialize(s.records),
+        journal=t.serialize(c.saved() or {}),clientDiagnostics=t.serialize(c.diagnostics() or {}),
+        clientSelfTest=t.serialize(rawget(c.env,"NerdWow_SelfTest") or {}),settings=t.serialize(s.root)}
+    for where,text in pairs(saved) do
+        for _,secret in ipairs(names) do assert(not text:find(secret,1,true),where..": gravou "..secret) end
+        for _,secret in ipairs(texts) do assert(not text:find(secret,1,true),where..": gravou "..secret) end
+    end
+end)

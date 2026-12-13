@@ -190,7 +190,7 @@ O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, 
 - Addons de WoW não têm acesso à internet: nenhuma informação sai do seu computador.
 - O diário guarda os **5000 eventos mais recentes**. Os mais antigos são descartados automaticamente.
 - O mesmo arquivo guarda, em partes separadas do diário, as suas Configurações, os erros registrados (`/nerdwow diagnostico`) e o relatório do autoteste. Os erros e o relatório têm tamanho limitado e não contêm falas nem nomes de NPCs reais.
-- O **sentinela passivo** observa, no jogo normal, alguns casos que só acontecem jogando (por exemplo, combate com o pergaminho aberto, bolsa em combate, recompra) e grava se deram certo, com um print na primeira vez de cada caso por versão. Ele não grava nomes de jogadores nem chat, e pode ser desligado em **Sentinela passivo**, no capítulo Avançado das Configurações.
+- O **sentinela passivo** observa, no jogo normal, alguns casos que só acontecem jogando (por exemplo, combate com o pergaminho aberto, bolsa em combate, recompra) e grava se deram certo, só em texto. Ele não tira print, porque a tela do jogo normal pode mostrar nomes e falas de outros jogadores; também não grava nomes de jogadores nem chat, e pode ser desligado em **Sentinela passivo**, no capítulo Avançado das Configurações.
 - Para apagar o diário, feche o jogo e exclua o arquivo `NerdWow.lua` dessa pasta.
 - A sincronização não funciona durante o combate. Saia do combate e tente de novo.
 

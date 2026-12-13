@@ -90,22 +90,14 @@ local function blockedSince(mark)
     return list
 end
 
--- Um print por caso e versão, na primeira observação: o cliente grava em Screenshots e o leitor liga o arquivo.
-local function record(id, passed, scene, evidence, wantShot)
+-- 0.24.1: o sentinela não tira print. Ele observa situações reais, e a tela inteira pode mostrar nome ou fala de
+-- outro jogador (chat, placas de nome, quadros de grupo e raide, cartões de sussurro e convite, janelas de guilda e do
+-- Localizador). Cada caso grava só a evidência em texto, sem nomes nem falas. Prints automáticos ficam com o
+-- autoteste, que usa dados fictícios (Dev/Decisões-confirmadas.md).
+local function record(id, passed, scene, evidence)
     local store = deps and deps.Store()
     if not store then return false end
-    local version = deps.Version()
-    local stamp
-    if wantShot then
-        local previous = store.Cases()[id]
-        local screenshot, date = global("Screenshot"), global("date")
-        if not (previous and previous.last and previous.last.version == version and previous.last.shot)
-            and type(screenshot) == "function" and type(date) == "function" then
-            local ok, value = pcall(date, "%m%d%y_%H%M%S")
-            if ok and pcall(screenshot) then stamp = value end
-        end
-    end
-    return store.Record(id, { passed = passed, version = version, at = now(), scene = scene, evidence = evidence, shot = stamp })
+    return store.Record(id, { passed = passed, version = deps.Version(), at = now(), scene = scene, evidence = evidence })
 end
 
 -- Casos ---------------------------------------------------------------------------------------
@@ -127,7 +119,7 @@ local function evaluateCombatDialog(state)
         open and string.format("diálogo %s", surfaceShown() and "do NerdWow visível" or native and ("nativo visível (" .. native .. ")") or "SEM janela visível")
             or "diálogo fechado antes da medida",
         #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
-        newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+        newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
 end
 
 local function evaluateNativeOpening(event, scene, mark, faultMark)
@@ -140,7 +132,7 @@ local function evaluateNativeOpening(event, scene, mark, faultMark)
         event .. " em combate",
         native and ("janela nativa visível (" .. native .. ")") or "nenhuma janela nativa visível",
         surfaceShown() and "janela do NerdWow aberta em combate" or "NerdWow não abriu",
-        #errors == 0 and newFaults == 0 and "nenhum bloqueio nem erro" or string.format("bloqueios %d; erros %d", #errors, newFaults) }, true)
+        #errors == 0 and newFaults == 0 and "nenhum bloqueio nem erro" or string.format("bloqueios %d; erros %d", #errors, newFaults) })
 end
 
 local function combatStarted()
@@ -237,9 +229,9 @@ function API.Rejected(kind, code)
     end
     local where = instance()
     if where and SECRET[code] then
-        record("secret_capture", true, "instancia", { "recusado por valor secreto (" .. code .. ") em " .. where, "nenhum dado inventado" }, true)
+        record("secret_capture", true, "instancia", { "recusado por valor secreto (" .. code .. ") em " .. where, "nenhum dado inventado" })
     elseif where and code == CAPTURE_ERROR then
-        record("secret_capture", false, "instancia", { "erro de Lua na captura em instância (" .. where .. ")", "código " .. code }, true)
+        record("secret_capture", false, "instancia", { "erro de Lua na captura em instância (" .. where .. ")", "código " .. code })
     end
 end
 -- Wow.RequestSync recusou por combate; popup: a confirmação já estava aberta.
@@ -292,7 +284,7 @@ function API.CornerOpened(target)
             string.format("%s acionado por botão seguro %s", target, id == "corner_combat" and "em combate" or "fora de combate"),
             call(global(frame), "IsVisible") == true and (frame .. " visível") or (frame .. " não visível (o jogo pode recusar)"),
             #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
-            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
 -- Olho do Localizador (0.23.1): `action` é a função do jogo chamada (LFGTeleport, LeaveLFG, ConfirmOrLeaveParty ou
@@ -308,7 +300,7 @@ function API.LfgAction(action)
         record("lfg_action", #errors == 0 and newFaults == 0, "cantos", {
             action .. " chamado pelo menu do olho, fora de combate",
             #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
-            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
 -- Notificações (0.24.0): o primeiro aviso real de cada tipo por versão grava o tipo e o resultado da pilha ("show",
@@ -333,7 +325,7 @@ function API.NotifyShown(kind, result)
         local newFaults = faults - faultMark
         record(id, #errors == 0 and newFaults == 0, "notificacoes", { "tipo " .. kind, NTF_RESULTS[result],
             #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
-            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
 -- Ação de um cartão: quest, map, achievement, orders (botão seguro do micro botão), accept, decline (botões do prompt
@@ -350,7 +342,7 @@ function API.NotifyAction(kind)
         record("ntf_action", #errors == 0 and newFaults == 0, "notificacoes", {
             "ação " .. kind .. (fought and " em combate" or " fora de combate"),
             #errors == 0 and "nenhuma ação bloqueada nem proibida" or ("bloqueado: " .. table.concat(errors, "; ")),
-            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
 local function comparable(value)
@@ -367,7 +359,7 @@ function API.QuestShown(model, view, code)
         record("quest_board", view ~= nil and name > 0, "missao", {
             view and "pergaminho montado para missão de cartaz" or ("pergaminho recusado (" .. tostring(code) .. ")"),
             name > 0 and string.format("nome do cartaz presente (%d bytes; o texto não é gravado)", name) or "cartaz sem nome",
-            "momento " .. tostring(model.moment) }, true)
+            "momento " .. tostring(model.moment) })
     end
     local quest = type(model.quest) == "table" and model.quest or {}
     local key = model.moment == "OFFER" and comparable(quest.objectiveText)
@@ -382,7 +374,7 @@ function API.QuestShown(model, view, code)
         if comparable(objective.text) == key then shown = shown + 1 end
     end
     record("quest_repeated", shown == 1, "missao", { "texto do objetivo igual a um objetivo da lista",
-        string.format("aparece %d vez(es) no pergaminho", shown) }, true)
+        string.format("aparece %d vez(es) no pergaminho", shown) })
 end
 -- Leitura (testes e leitor): contadores em memória.
 function API.State() return { blocked = #blocked, faults = faults, combat = combat ~= nil, perf = { events = perf.events, total = perf.total, max = perf.max } } end

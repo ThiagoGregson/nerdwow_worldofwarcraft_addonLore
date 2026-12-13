@@ -71,7 +71,7 @@ function Sentinel.Open(root)
         root.sentinel.cases = root.sentinel.cases or {}
         return root.sentinel
     end
-    -- input = { passed, version, at, scene, evidence = { texto, ... }, shot }
+    -- input = { passed, version, at, scene, evidence = { texto, ... }, shot } (shot: só registros até a 0.24.0; desde a 0.24.1 o sentinela não tira print)
     function h.Record(id, input)
         if not KNOWN[id] or type(input) ~= "table" or type(input.passed) ~= "boolean" then return false end
         local cases = ensure().cases

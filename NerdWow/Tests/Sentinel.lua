@@ -1,6 +1,7 @@
 -- Sentinela passivo (0.20.0): registro em NerdWow_SelfTest e observação com eventos simulados. O jogo real
 -- confirma cada caso quando ele acontece; aqui se prova o contrato: gatilhos, evidência, aprovado e reprovado,
--- privacidade (nenhum nome gravado), um print por caso e versão, parada durante o autoteste e opção desligada.
+-- privacidade (nenhum nome gravado), nenhum print (0.24.1: a tela real pode mostrar outros jogadores), parada
+-- durante o autoteste e opção desligada.
 local t=...
 local test,equal,core,client,roundtrip=t.test,t.equal,t.core,t.client,t.roundtrip
 
@@ -63,7 +64,7 @@ test("sentinela: registro aditivo, limites, reprovação persistente e raiz inv�
     local fine=assert(core().SelfTest.Open({schemaVersion=1,runs={}})); assert(fine.Sentinel())
 end)
 
-test("sentinela: combate com diálogo aberto mede HUD, câmera, diálogo e bloqueios e tira um print por versão",function()
+test("sentinela: combate com diálogo aberto mede HUD, câmera, diálogo e bloqueios sem tirar print",function()
     local s=scene()
     s.dialog="missao"; s.surface=true
     s.api.Handle("PLAYER_REGEN_DISABLED"); equal(#s.timers,1); equal(s.timers[1].delay,1)
@@ -71,16 +72,16 @@ test("sentinela: combate com diálogo aberto mede HUD, câmera, diálogo e bloqu
     local last=s.case("combat_dialog")
     equal(last.status,"passed"); equal(last.scene,"missao"); equal(last.version,"0.20.0"); equal(last.at,1795000000)
     assert(last.evidence[1]:find("restaurados",1,true)); assert(last.evidence[2]:find("NerdWow visível",1,true))
-    equal(s.shots,1); assert(last.shot)
+    equal(s.shots,0); equal(last.shot,nil)
     s.api.Handle("PLAYER_REGEN_ENABLED")
-    -- Segunda vez na mesma versão: sem novo print. Câmera não restaurada e ação bloqueada reprovam.
+    -- Segunda vez na mesma versão. Câmera não restaurada e ação bloqueada reprovam.
     s.restored=false
     s.api.Handle("PLAYER_REGEN_DISABLED")
     s.api.Handle("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     s.api.Handle("ADDON_ACTION_BLOCKED","OutroAddon","CastSpellByName()")
     s.flush()
     local failed,case=s.case("combat_dialog")
-    equal(failed.status,"failed"); equal(case.failed,1); equal(s.shots,1)
+    equal(failed.status,"failed"); equal(case.failed,1); equal(s.shots,0)
     assert(failed.evidence[1]:find("NÃO restaurados",1,true))
     assert(failed.evidence[3]:find("UseContainerItem",1,true)); assert(not failed.evidence[3]:find("CastSpellByName",1,true))
     -- Diálogo aberto sem janela nenhuma visível também reprova.
@@ -224,7 +225,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.24.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.24.1")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

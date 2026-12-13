@@ -6,6 +6,8 @@ local addonName, addon = ...
 -- grava no diário; não guarda nome de jogador, nome de NPC nem texto de chat (a evidência é feita de códigos,
 -- contagens, nomes de evento e de função). Os eventos chegam pelo receptor do Bootstrap (SentinelAPI.Handle).
 -- Ligado por padrão; a opção "Sentinela passivo" do capítulo Avançado desliga. Parado durante o autoteste.
+-- Exceção (0.26.1): o caso addon_blocked grava todo bloqueio atribuído ao NerdWow sempre, com a opção desligada e
+-- durante o autoteste também; é diagnóstico do próprio addon, sem dado de outro jogador.
 local API = {}
 addon.SentinelAPI = API
 API.EVENTS = { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "BAG_UPDATE_DELAYED" }
@@ -177,15 +179,63 @@ end
 --   Effects() → efeitos (Restored, ShieldParts) ou nil, Dialog() → "conversa" | "missao" | "vendedor" | nil }
 function API.Initialize(options) deps = options end
 
+-- 0.26.1: caso genérico addon_blocked. Cena aproximada: o que estava aberto ou acontecendo no instante do aviso.
+local entered = false
+local function openNow()
+    local parts = {}
+    if addon.SelfTestAPI and addon.SelfTestAPI.Running() then parts[#parts + 1] = "autoteste" end
+    if not entered then parts[#parts + 1] = "entrada no jogo" end
+    local dialog = deps and deps.Dialog and deps.Dialog()
+    if dialog then parts[#parts + 1] = dialog end
+    if surfaceShown() then parts[#parts + 1] = "conversa do NerdWow" end
+    if bagShown() then parts[#parts + 1] = "bolsa" end
+    if inCombat() then parts[#parts + 1] = "combate" end
+    local where = instance()
+    if where then parts[#parts + 1] = "instância (" .. tostring(where) .. ")" end
+    if #parts == 0 then parts[1] = "mundo" end
+    return parts
+end
+-- Linhas arquivo:linha do NerdWow na pilha do aviso (sem as do próprio sentinela). Quando o jogo entrega o aviso dentro
+-- da chamada barrada, a linha que a fez aparece aqui; quando entrega depois, só o receptor de eventos.
+local function origin()
+    local stack = global("debugstack")
+    if type(stack) ~= "function" then return nil end
+    local ok, text = pcall(stack, 2, 24, 0)
+    if not ok or type(text) ~= "string" then return nil end
+    local list, seen = {}, {}
+    for path, line in text:gmatch("AddOns[\\/]NerdWow[\\/]([%w_/\\]+%.lua)%]?:(%d+)") do
+        local item = path:gsub("\\", "/") .. ":" .. line
+        if not path:find("Sentinel%.lua$") and not seen[item] then seen[item] = true; list[#list + 1] = item end
+        if #list >= 5 then break end
+    end
+    return #list > 0 and table.concat(list, ", ") or nil
+end
+local function noteBlocked(event, fn)
+    local store = deps and deps.Store and deps.Store()
+    if not store then return end
+    local parts = openNow()
+    local where = origin()
+    store.Record("addon_blocked", { passed = false, version = deps.Version(), at = now(), scene = parts[1], evidence = {
+        event .. ": " .. (fn ~= "" and fn or "função não informada pelo jogo"),
+        "aberto: " .. table.concat(parts, ", "),
+        where and ("pilha do NerdWow no aviso: " .. where) or "pilha do aviso sem linha do NerdWow",
+        "versão " .. tostring(deps.Version()) .. (inCombat() and "; em combate" or "; fora de combate") } })
+end
+
 function API.Handle(event, a, b)
+    if event == "PLAYER_ENTERING_WORLD" then entered = true end
+    -- Bloqueio do NerdWow: sempre gravado (addon_blocked), mesmo desligado e durante o autoteste.
+    if (event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN") and plain(a) == addonName then
+        local fn = type(plain(b)) == "string" and plain(b):sub(1, 48) or ""
+        blocked[#blocked + 1] = { at = clock(), event = event, fn = fn ~= "" and fn or "?" }
+        if #blocked > 40 then table.remove(blocked, 1); if combat then combat.mark = math.max(0, combat.mark - 1) end end
+        if deps then pcall(noteBlocked, event, fn) end
+    end
     if not enabled() then return end
     local started = global("debugprofilestop")
     local t0 = type(started) == "function" and started() or nil
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
-        if plain(a) == addonName then
-            blocked[#blocked + 1] = { at = clock(), event = event, fn = type(plain(b)) == "string" and plain(b):sub(1, 48) or "?" }
-            if #blocked > 40 then table.remove(blocked, 1); if combat then combat.mark = math.max(0, combat.mark - 1) end end
-        end
+        -- já tratado acima
     elseif event == "PLAYER_REGEN_DISABLED" then combatStarted()
     elseif event == "PLAYER_REGEN_ENABLED" then combatEnded()
     elseif event == "BAG_UPDATE_DELAYED" then

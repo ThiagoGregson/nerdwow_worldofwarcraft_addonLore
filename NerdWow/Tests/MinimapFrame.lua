@@ -64,15 +64,34 @@ local function scene(width,height,options)
     width,height=width or 1920,height or 1080
     local s=t.configuration.cornersScene(width,height,{chat=false})
     local env,parent=s.r.env,s.r.parent
-    s.menus={}; s.lines={}; s.cvars={}; s.zoomLevel=1; s.pvp="sanctuary"
+    s.menus={}; s.lines={}; s.cvars={}; s.zoomLevel=1; s.pvp="sanctuary"; s.forbidden={}; s.ping={0,0}
     local create=env.CreateFrame
     local function frame(kind,name,owner,template)
         local f=create(kind,name,owner,template)
-        f.SetParent=function(self,p) self.parent=p end
+        -- Como no jogo: ao trocar de pai, estrato e nível são refeitos a partir do pai novo, salvo se travados.
+        f.SetParent=function(self,p)
+            self.parent=p
+            if not self.fixedStrata and p then self.strata=p.strata or self.strata end
+            if not self.fixedLevel and p then self.level=p:GetFrameLevel()+1 end
+        end
+        f.SetFixedFrameStrata=function(self,value) self.fixedStrata=value end
+        f.SetFixedFrameLevel=function(self,value) self.fixedLevel=value end
+        f.HasFixedFrameStrata=function(self) return self.fixedStrata==true end
+        f.HasFixedFrameLevel=function(self) return self.fixedLevel==true end
+        f.GetEffectiveScale=function(self) local k,p=self.scale or 1,self.parent; while p do k=k*(p.scale or 1); p=p.parent end; return k end
+        f.GetEffectiveAlpha=function(self) return self.alpha or 1 end
         f.GetPoint=function(self,index) local p=(self.points or {})[index or 1]; if p then return unpack(p) end end
         f.GetScale=function(self) return self.scale or 1 end
         f.GetFrameStrata=function(self) return self.strata or "MEDIUM" end
         f.IsMouseEnabled=function(self) return self.mouse==true end
+        -- 12.1.7: MINIMAP_PING é CallbackEvent (não entra por RegisterEvent) com HasRestrictions (o RegisterEventCallback
+        -- dele por addon é ADDON_ACTION_FORBIDDEN).
+        local register=f.RegisterEvent
+        f.RegisterEvent=function(self,event)
+            if event=="MINIMAP_PING" then error("MINIMAP_PING não é registrável por RegisterEvent") end
+            return register(self,event)
+        end
+        f.RegisterEventCallback=function(_,event) s.forbidden[#s.forbidden+1]="RegisterEventCallback "..tostring(event) end
         return f
     end
     env.CreateFrame=function(kind,name,owner,template) return frame(kind,name,owner,template) end
@@ -86,10 +105,20 @@ local function scene(width,height,options)
     cluster.MinimapContainer=frame("Frame",nil,cluster); cluster.MinimapContainer:SetSize(215,226); cluster.MinimapContainer:Show()
     cluster.MinimapContainer.PlayerCoords=frame("Frame",nil,cluster.MinimapContainer)
     local map=frame("Frame","Minimap",cluster.MinimapContainer); map:SetSize(198,198); map:SetPoint("CENTER",cluster.MinimapContainer,"CENTER",0,0); map:Show()
-    map:EnableMouse(true)
+    map:EnableMouse(true); map:SetFrameStrata("LOW"); map:SetFrameLevel(3)
+    s.nativeLayers={strata="LOW",level=3}
     function map:GetZoom() return s.zoomLevel end
     function map:GetZoomLevels() return 6 end
-    function map:SetZoom(level) assert(level>=0 and level<=5); s.zoomLevel=level end
+    -- Camada do terreno: o jogo só a refaz na troca de zoom, na escala efetiva daquele momento.
+    function map:SetZoom(level) assert(level>=0 and level<=5); s.zoomLevel=level; s.renderedAt=self:GetEffectiveScale() end
+    function map:GetPingPosition() return s.ping[1],s.ping[2] end
+    s.renderedAt=map:GetEffectiveScale()
+    -- Terreno desenhado no disco: estrato e nível nativos e a camada feita na escala efetiva atual.
+    function s.terrainDrawn()
+        return map.strata==s.nativeLayers.strata and map.level==s.nativeLayers.level and s.renderedAt~=nil
+            and math.abs(s.renderedAt-map:GetEffectiveScale())<1e-9
+    end
+    env.C_Minimap={GetDrawGroundTextures=function() return true end}
     map.ZoomIn=frame("Button",nil,map); map.ZoomIn:EnableMouse(true); map.ZoomOut=frame("Button",nil,map); map.ZoomOut:EnableMouse(true)
     cluster.MinimapContainer.Minimap=map
     env.MinimapCluster,env.Minimap=cluster,map
@@ -123,7 +152,7 @@ local function scene(width,height,options)
     local ui=s.n.MinimapFrameUI
     ui.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end,Button=button})
     s.mm=ui
-    for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.MINIMAP_PING then s.events=f end end
+    for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.MINIMAP_UPDATE_ZOOM then s.events=f end end
     function s.fire(event,...) s.events.scripts.OnEvent(s.events,event,...) end
     if options.enter~=false then s.fire("PLAYER_ENTERING_WORLD") end
     -- Vizinhos (geometria): MinimapCluster no padrão do Modo de edição (256×256 no alto à direita), faixa de bônus logo
@@ -160,8 +189,9 @@ test("minimapa adota o Minimap da Blizzard no disco e esconde só os nativos tro
     local surface=s.mm.Surface()
     local map=s.r.env.Minimap
     assert(surface.root:IsShown(),t.serialize(s.records)); assert(surface.adopted,t.serialize(s.records))
-    equal(map.parent,surface.disc); local p=map.points[1]; equal(p[1],"CENTER"); equal(p[2],surface.disc)
-    assert(near(map.scale,surface.layout.d/198,1e-9),"escala do Minimap fora do disco")
+    equal(map.parent,surface.holder); equal(surface.holder.parent,surface.disc); local p=map.points[1]; equal(p[1],"CENTER"); equal(p[2],surface.holder)
+    -- Como no Modo de edição da Blizzard: a escala vai no suporte; o Minimap fica em escala 1 e no tamanho nativo.
+    assert(near(surface.holder.scale,surface.layout.d/198,1e-9),"escala do suporte fora do disco"); equal(map:GetScale(),1)
     -- O MinimapCluster (Modo de edição da Blizzard) nunca muda: nem posição, nem alfa, nem pai.
     local cluster=s.r.env.MinimapCluster
     assert(cluster.alpha==nil or cluster.alpha==1); equal(#cluster.points,1); equal(cluster.parent,s.r.parent)
@@ -232,21 +262,61 @@ test("correio calendário coordenadas relógio e rótulo vêm do jogo e nada pes
     for _,secret in ipairs({"Thalyra","Casa de Leilões","Raro da Fissura"}) do assert(not saved:find(secret,1,true),"gravado: "..secret) end
 end)
 
-test("sinal desenha as ondas e o nome só na tela e some sozinho",function()
+test("sinal lido por GetPingPosition desenha as ondas sem nome e some sozinho",function()
     local s=scene()
     s.now=100
-    s.fire("MINIMAP_PING","party1",-.1,.2)
+    local tick=function() s.events.scripts.OnUpdate(s.events,.3) end
+    -- Primeira leitura: só o ponto de partida (um sinal antigo não vira onda ao entrar).
+    s.ping={.3,.1}; tick(); equal(s.mm.Surface().pings,0)
+    s.ping={.2,-.1}; tick()
     local surface=s.mm.Surface(); equal(surface.pings,1)
-    s.events.scripts.OnUpdate(s.events,.3)
-    equal(surface.pingName.text,"Thalyra"); equal(surface.pingName.shown,true)
+    -- As ondas são desenhadas no quadro seguinte ao da leitura.
+    s.events.scripts.OnUpdate(s.events,.05)
     local wave=surface.waves[1]; equal(wave.a.shown,true)
-    -- Fora do disco ou valor ilegível: nada.
-    s.fire("MINIMAP_PING","player",.6,.6); equal(s.mm.Surface().pings,1)
-    s.now=102; s.events.scripts.OnUpdate(s.events,.3)
-    equal(s.mm.Surface().pings,0); equal(surface.pingName.shown,false)
+    -- A posição não traz a unidade: nenhum nome na tela.
+    equal(surface.pingName.shown,false)
+    -- Mesma posição: o mesmo sinal. Fora do disco: nada.
+    tick(); equal(s.mm.Surface().pings,1)
+    s.ping={.6,.6}; tick(); equal(s.mm.Surface().pings,1)
+    -- Em unidades do Minimap (maior que 1): lido como fração do tamanho nativo.
+    s.ping={19.8,-9.9}; tick(); equal(s.mm.Surface().pings,2)
+    s.now=102; tick()
+    equal(s.mm.Surface().pings,0)
     -- Opção desligada: sem ondas.
-    assert(s.settings.Set("minimapPing",false)); s.fire("MINIMAP_PING","party1",.1,.1); equal(s.mm.Surface().pings,0)
-    assert(not t.serialize(s.root):find("Thalyra",1,true),"nome do sinal gravado")
+    assert(s.settings.Set("minimapPing",false)); s.ping={.1,.1}; tick(); equal(s.mm.Surface().pings,0)
+end)
+
+-- 0.26.1: reproduz os dois defeitos da 0.26.0 no Retail. (1) ADDON_ACTION_FORBIDDEN: Initialize tentava
+-- RegisterEvent("MINIMAP_PING") e, recusado, RegisterEventCallback (proibido para addon na 12.1.7). (2) Disco preto:
+-- o Minimap trocava de pai e de nível (o jogo refaz o nível no SetParent) e ganhava escala sem nova volta de zoom, e a
+-- camada do terreno ficava no tamanho antigo.
+test("minimapa não registra evento restrito e mantém o terreno desenhado ao adotar mudar a escala e devolver",function()
+    local s=scene()
+    local map,surface=s.r.env.Minimap,s.mm.Surface()
+    equal(#s.forbidden,0,table.concat(s.forbidden,", "))
+    equal(s.events.events.MINIMAP_PING,nil)
+    assert(s.terrainDrawn(),"terreno sem desenhar ao adotar: nível "..tostring(map.level)..", camada "..tostring(s.renderedAt).." x "..map:GetEffectiveScale())
+    equal(map.fixedStrata,true); equal(map.fixedLevel,true)
+    local ok,why,m=s.mm.Terrain(); assert(ok,table.concat(why,"; ")); equal(m.nativeLevel,3)
+    -- Tamanho, escala da interface e tamanho do texto mudam a escala: a camada é refeita a cada vez.
+    local renders=surface.renders
+    assert(s.settings.Set("minimapSize",140)); assert(s.terrainDrawn(),"terreno no tamanho antigo depois de 140%")
+    assert(s.settings.Set("interfaceScale",80)); assert(s.terrainDrawn(),"terreno na escala antiga depois de 80%")
+    assert(s.mm.Surface().renders>renders)
+    -- O zoom do jogador volta ao mesmo nível depois da volta.
+    equal(s.zoomLevel,1)
+    -- Reaplicar sem mudar a escala não mexe no zoom.
+    renders=s.mm.Surface().renders; s.mm.Apply(); equal(s.mm.Surface().renders,renders)
+    -- Desligado: devolvido ao MinimapContainer com estrato, nível e travas nativos, e o terreno desenhado lá.
+    assert(s.settings.Set("minimapEnabled",false))
+    equal(map.parent,s.r.env.MinimapCluster.MinimapContainer); equal(map.level,3); equal(map.strata,"LOW")
+    equal(map.fixedStrata,false); equal(map.fixedLevel,false); assert(s.terrainDrawn(),"terreno sem desenhar ao devolver")
+    -- A medida reprova o que a 0.26.0 fazia: nível trocado e camada na escala velha.
+    local bad,list=s.n.MinimapFrame.Terrain({visible=true,alpha=1,strata="LOW",level=5,nativeStrata="LOW",nativeLevel=3,ground=true,
+        renderScale=1,scale=.6})
+    equal(bad,false); equal(#list,2)
+    equal((s.n.MinimapFrame.Terrain({visible=true,alpha=1,ground=false,hybrid=true,canvas=true,renderScale=.5,scale=.5})),true)
+    equal((s.n.MinimapFrame.Terrain({visible=true,alpha=1,ground=false,hybrid=false,renderScale=.5,scale=.5})),false)
 end)
 
 test("opções devolvem os nativos e o minimapa desligado volta exatamente ao da Blizzard",function()
@@ -290,7 +360,7 @@ test("em combate nada muda até sair dele e a peça segue o perfil e o modo de e
     s.combat=true; s.fire("PLAYER_REGEN_DISABLED")
     assert(s.settings.Set("minimapSize",150))
     equal(s.mm.Surface().layout.d,before); equal(s.mm.Surface().pending,true)
-    assert(s.settings.Set("minimapEnabled",false)); equal(map.parent,s.mm.Surface().disc)
+    assert(s.settings.Set("minimapEnabled",false)); equal(map.parent,s.mm.Surface().holder)
     s.combat=false; s.fire("PLAYER_REGEN_ENABLED")
     equal(map.parent,s.r.env.MinimapCluster.MinimapContainer)
     assert(s.settings.Set("minimapEnabled",true))

@@ -14,7 +14,7 @@ local function scene(options)
         InCombatLockdown=function() return s.combat end,
         IsInInstance=function() if s.instance then return true,s.instance end; return false,"none" end,
         C_Timer={After=function(delay,callback) s.timers[#s.timers+1]={delay=delay,callback=callback} end},
-        Screenshot=function() s.shots=s.shots+1 end,date=os.date,
+        Screenshot=function() s.shots=s.shots+1 end,date=os.date,debugstack=options.debugstack,
         debugprofilestop=function() s.clock=s.clock+.0001; return s.clock*1000 end}
     for _,name in ipairs({"GossipFrame","QuestFrame","MerchantFrame"}) do
         env[name]={IsVisible=function() return s.native[name]==true end}
@@ -220,12 +220,47 @@ test("sentinela: desligado ou durante o autoteste não observa; custo medido e g
     equal(perf.version,"0.20.0"); assert(perf.events>=5); assert(perf.maxMs>=0 and perf.totalMs>=perf.maxMs)
 end)
 
+-- 0.26.1: na 0.26.0 o RegisterEventCallback do MINIMAP_PING foi proibido ao entrar no jogo e nada foi gravado (o
+-- bloqueio fora dos casos observados ficava só em memória). O caso genérico grava qualquer bloqueio do NerdWow.
+test("sentinela: todo bloqueio do NerdWow é gravado com função, cena, pilha e versão, também desligado e no autoteste",function()
+    local stack="[Interface/AddOns/NerdWow/Integration/Sentinel.lua]:200: in function 'Handle'\n"..
+        "[Interface/AddOns/NerdWow/Bootstrap.lua]:499: in function <Interface/AddOns/NerdWow/Bootstrap.lua:381>\n"..
+        "[C]: in function 'RegisterEventCallback'\n"..
+        "[Interface/AddOns/NerdWow/Integration/MinimapFrame.lua]:712: in function 'Initialize'\n"..
+        "[Interface/AddOns/NerdWow/Bootstrap.lua]:458: in function <Interface/AddOns/NerdWow/Bootstrap.lua:381>\n"
+    local s=scene({version="0.26.1",debugstack=function() return stack end})
+    -- Entrada no jogo (antes do PLAYER_ENTERING_WORLD), sentinela desligado: grava assim mesmo.
+    s.enabled=false
+    s.api.Handle("ADDON_ACTION_FORBIDDEN","NerdWow","")
+    local last,case=s.case("addon_blocked")
+    equal(last.status,"failed"); equal(last.version,"0.26.1"); equal(last.scene,"entrada no jogo"); equal(case.failed,1)
+    equal(last.evidence[1],"ADDON_ACTION_FORBIDDEN: função não informada pelo jogo")
+    assert(last.evidence[3]:find("Integration/MinimapFrame.lua:712",1,true),last.evidence[3])
+    assert(not last.evidence[3]:find("Sentinel.lua",1,true),last.evidence[3])
+    -- Durante o autoteste, em combate, com a bolsa aberta: a função e a cena.
+    s.enabled=true; s.running=true; s.combat=true; s.bag=true
+    s.api.Handle("PLAYER_ENTERING_WORLD")
+    s.api.Handle("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
+    last,case=s.case("addon_blocked")
+    equal(case.failed,2); equal(last.scene,"autoteste")
+    equal(last.evidence[1],"ADDON_ACTION_BLOCKED: UseContainerItem()")
+    assert(last.evidence[2]:find("bolsa",1,true) and last.evidence[2]:find("combate",1,true),last.evidence[2])
+    equal(case.lastFailure.version,"0.26.1")
+    -- Bloqueio de outro addon: nada.
+    s.api.Handle("ADDON_ACTION_FORBIDDEN","OutroAddon","x()"); equal(select(2,s.case("addon_blocked")).failed,2)
+    -- Sem pilha do NerdWow (aviso entregue depois da chamada): diz isso, sem inventar origem.
+    local plain=scene({version="0.26.1"})
+    plain.api.Handle("ADDON_ACTION_BLOCKED","NerdWow","CastSpellByName()")
+    equal(plain.case("addon_blocked").evidence[3],"pilha do aviso sem linha do NerdWow")
+    roundtrip(s.root)
+end)
+
 test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas e opção do capítulo Avançado",function()
     local c=client()
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.26.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.26.1")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

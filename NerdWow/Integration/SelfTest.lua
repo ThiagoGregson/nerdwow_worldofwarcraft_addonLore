@@ -1310,7 +1310,12 @@ local function minimapScene(scene)
             record("minimapa", size, "minimap_head", call(s.head, "IsVisible") == true and call(s.zone, "IsVisible") == true
                 and call(s.tracking, "IsVisible") == true and call(s.calendar, "IsVisible") == true and (call(s.zone.label, "GetText") or "") ~= "",
                 "faixa incompleta (rastreamento, nome do local ou calendário)")
-            record("minimapa", size, "minimap_rim", call(s.rim, "IsVisible") == true and call(Minimap, "GetParent") == s.disc, "aro ausente ou mapa fora do disco")
+            record("minimapa", size, "minimap_rim", call(s.rim, "IsVisible") == true and call(Minimap, "GetParent") == s.holder, "aro ausente ou mapa fora do disco")
+            -- 0.26.1: terreno visível (a 0.26.0 deixou o disco preto). Um addon não lê a cor dos pixels; mede as condições
+            -- em que o jogo desenha o terreno: Minimap visível e opaco, estrato e nível nativos, terreno ligado (ou o
+            -- HybridMinimap com o mapa dele) e a camada refeita na escala atual.
+            local terrain, why = Mm.Terrain()
+            record("minimapa", size, "minimap_terrain", terrain, "disco sem terreno: " .. table.concat(why or {}, "; "))
             record("minimapa", size, "minimap_mail", call(s.mail, "IsVisible") == true, "aviso de correio escondido")
             local text = Mm.CoordsText()
             record("minimapa", size, "minimap_coords", text ~= "" and text ~= "—", "coordenadas fora de instância: " .. tostring(text))

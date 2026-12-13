@@ -12,6 +12,11 @@ local _,addon=...
 --     Nameplates.lua e Interface.lua), com C_CVar.SetCVar e releitura. As CVars ficam gravadas pelo jogo: o valor
 --     original vai antes para NerdWow_SelfTest (HoldShotCVars) e volta no próximo login se o jogo fechar no meio.
 --   * Nada aqui roda em combate: Hide recusa com "combat".
+--   * 0.26.1: o próprio chat da Blizzard regrava o alfa das abas no meio do print (FCFTab_UpdateAlpha e o desvanecimento
+--     de FloatingChatFrame.lua ao chegar mensagem, que chamam tab:SetAlpha). Cada quadro escondido ganha uma vez um
+--     hooksecurefunc(quadro, "SetAlpha"): pós-gancho seguro, que não muda a chamada da Blizzard nem contamina. Ele só
+--     age com um print em andamento: guarda o alfa que o chat pediu e reaplica o zero. Fora do print não faz nada; no
+--     fim, o quadro volta ao último alfa que o chat pediu (ou ao de antes, se nada mudou).
 local P={}
 addon.ShotPrivacy=P
 
@@ -146,11 +151,34 @@ local function targets(options)
     return list
 end
 
+-- Print em andamento (sessão de Hide até Restore) e quadros que já têm o pós-gancho de SetAlpha.
+local active
+local guarded=setmetatable({},{__mode="k"})
+local function keepHidden(frame)
+    if guarded[frame] then return end
+    local hook=G("hooksecurefunc")
+    if type(hook)~="function" then return end
+    local ok=pcall(hook,frame,"SetAlpha",function(self,value)
+        local s=active
+        local entry=s and s.byFrame[self]
+        if not entry or entry.forcing then return end
+        value=plain(value)
+        if type(value)=="number" then entry.wanted=value end
+        if value~=0 then
+            entry.forcing=true
+            pcall(self.SetAlpha,self,0)
+            entry.forcing=false
+            s.reapplied=(s.reapplied or 0)+1
+        end
+    end)
+    if ok then guarded[frame]=true end
+end
+
 -- Esconde. Devolve a sessão (para Check e Restore) ou nil e o motivo. store = handle de NerdWow_SelfTest (guarda as
 -- CVars originais antes de mudar). Uma CVar já guardada e não devolvida (queda anterior) mantém o original antigo.
 function P.Hide(store,options)
     if combat() then return nil,"combat" end
-    local s={frames={},cvars={},unknown={},refused={}}
+    local s={frames={},cvars={},unknown={},refused={},byFrame={}}
     for _,name in ipairs(P.CVARS) do
         local value=readCVar(name)
         if value==nil then s.unknown[#s.unknown+1]=name
@@ -163,10 +191,13 @@ function P.Hide(store,options)
     for _,entry in ipairs(targets(options)) do
         local alpha=call(entry.frame,"GetAlpha")
         if type(alpha)=="number" then
-            s.frames[#s.frames+1]={name=entry.name,frame=entry.frame,alpha=alpha}
+            local item={name=entry.name,frame=entry.frame,alpha=alpha}
+            s.frames[#s.frames+1]=item; s.byFrame[entry.frame]=item
+            keepHidden(entry.frame)
             pcall(entry.frame.SetAlpha,entry.frame,0)
         end
     end
+    active=s
     -- A pilha regrava o próprio alfa a cada leiaute: esconde pelo estado dela, que o leiaute respeita.
     local own=addon.NotificationsUI
     if not (options and options.keepOwn) and own and own.SetShotHidden and G(P.OWN) then
@@ -205,15 +236,18 @@ end
 function P.Restore(s,store)
     if type(s)~="table" or s.restored then return true,{} end
     s.restored=true
+    if active==s then active=nil end
     local wrong={}
     if s.own then
         addon.NotificationsUI.SetShotHidden(false)
         if call(s.own,"GetAlpha")==0 then wrong[#wrong+1]=P.OWN end
     end
     for _,entry in ipairs(s.frames) do
-        pcall(entry.frame.SetAlpha,entry.frame,entry.alpha)
+        -- O último alfa que o chat pediu durante o print (aba acesa por mensagem nova) ou o de antes.
+        local target=entry.wanted or entry.alpha
+        pcall(entry.frame.SetAlpha,entry.frame,target)
         local alpha=call(entry.frame,"GetAlpha")
-        if type(alpha)~="number" or math.abs(alpha-entry.alpha)>.001 then wrong[#wrong+1]=entry.name end
+        if type(alpha)~="number" or math.abs(alpha-target)>.001 then wrong[#wrong+1]=entry.name end
     end
     for _,entry in ipairs(s.cvars) do
         if not combat() and writeCVar(entry.name,entry.value) then

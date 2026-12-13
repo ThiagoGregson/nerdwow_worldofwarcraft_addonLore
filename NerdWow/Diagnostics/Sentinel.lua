@@ -34,6 +34,10 @@ Sentinel.CASES = {
     { id = "ntf_level", title = "Notificação real: Nível" },
     { id = "ntf_rep", title = "Notificação real: Reputação" },
     { id = "ntf_action", title = "Ação de um cartão de notificação" },
+    -- 0.26.1: caso genérico. Todo ADDON_ACTION_BLOCKED ou ADDON_ACTION_FORBIDDEN atribuído ao NerdWow, a qualquer
+    -- momento (também com o sentinela desligado e durante o autoteste): só reprovações, com a função, a cena aproximada,
+    -- as linhas do NerdWow na pilha do aviso e a versão. Na 0.26.0 o bloqueio do MINIMAP_PING passou sem registro.
+    { id = "addon_blocked", title = "Ação bloqueada ou proibida atribuída ao NerdWow" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

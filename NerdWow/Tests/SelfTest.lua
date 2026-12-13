@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.26.0")
+    equal(run.version,"0.26.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -939,6 +939,31 @@ test("autoteste: em todo print o chat, os nomes, o grupo e o alvo jogador estão
     c.assertRestored()
     -- O foco escondido (sem unidade) não foi tocado; a CVar já desligada não foi regravada.
     equal(c.frames.FocusFrame.alpha,1)
+end)
+
+-- 0.26.1: nos prints notificacoes_historico e notificacoes_discreto da 0.26.0, ChatFrame1Tab e ChatFrame2Tab ficaram
+-- visíveis: o chat da Blizzard reacende a aba (FCFTab_UpdateAlpha, desvanecimento ao chegar mensagem) depois do Hide.
+test("autoteste: aba do chat acesa por mensagem no meio do print continua escondida e volta ao alfa que o chat pediu",function()
+    local c=privacyClient()
+    local P=c.namespace.ShotPrivacy
+    local hide=P.Hide
+    local messages=0
+    -- Mensagem chegando logo depois de esconder: o chat da Blizzard acende as abas pelo SetAlpha delas.
+    P.Hide=function(...)
+        local session,why=hide(...)
+        if session then messages=messages+1; c.frames.ChatFrame1Tab:SetAlpha(1); c.frames.ChatFrame2Tab:SetAlpha(.7) end
+        return session,why
+    end
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    assert(messages>0 and c.shotsTaken>0,"nenhum print")
+    equal(#c.leaks,0,table.concat(c.leaks,", "))
+    equal(#failed(run,"shot_private"),0); equal(#failed(run,"shot_restored"),0)
+    -- No fim, cada aba fica no último alfa que o chat pediu; o resto volta ao de antes.
+    equal(c.frames.ChatFrame1Tab.alpha,1); equal(c.frames.ChatFrame2Tab.alpha,.7); equal(c.frames.ChatFrame1.alpha,1)
+    -- Fora do print o gancho não faz nada.
+    c.frames.ChatFrame1Tab:SetAlpha(.3); equal(c.frames.ChatFrame1Tab.alpha,.3)
 end)
 
 test("autoteste: interrupção no meio do print (combate, Esc, erro) devolve tudo e registra",function()

@@ -360,6 +360,21 @@ try {
         'observado na versão anterior 0\.20\.0; aguarda observação na 0\.22\.0 \(não reprova\)', 'RESULTADO: APROVADO')
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n## Version: 0.20.0`n"
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('RESULTADO: REPROVADO — .*sentinela reprovou: Recompra pelo pergaminho')
+    # 0.26.1: bloqueio do NerdWow (caso genérico addon_blocked) em destaque; na versão instalada reprova, em versão
+    # anterior é histórico. Sem bloqueio gravado, a linha diz que não há nenhum.
+    $blockedCase = @'
+["addon_blocked"] = { ["passed"] = 0, ["failed"] = 2, ["last"] = { ["status"] = "failed", ["version"] = "0.20.0", ["at"] = 1795000300, ["scene"] = "entrada no jogo", ["evidence"] = { "ADDON_ACTION_FORBIDDEN: função não informada pelo jogo", "aberto: entrada no jogo", "pilha do NerdWow no aviso: Integration/MinimapFrame.lua:712, Bootstrap.lua:458", "versão 0.20.0; fora de combate", }, }, },
+'@
+    $withBlocked = $onlyPassed -replace '(\["cases"\] = \{\r?\n)', ('$1' + $blockedCase.Replace('$', '$$') + "`n")
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $withBlocked)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('!!! BLOQUEIO DO NERDWOW NA VERSÃO 0\.20\.0: 2 registro\(s\) no total; o último em .* \(cena entrada no jogo\) !!!',
+        'ADDON_ACTION_FORBIDDEN: função não informada pelo jogo', 'Integration/MinimapFrame\.lua:712',
+        'RESULTADO: REPROVADO — .*ação bloqueada ou proibida do NerdWow na versão 0\.20\.0')
+    Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n## Version: 0.20.1`n"
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Bloqueios do NerdWow: o último foi na versão anterior 0\.20\.0, .*aguarda a 0\.20\.1 \(não reprova\)',
+        'RESULTADO: APROVADO')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $onlyPassed)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Bloqueios do NerdWow \(ADDON_ACTION_BLOCKED/FORBIDDEN\): nenhum registrado\.')
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n"
     Write-Fixture $account ("NerdWow_SelfTest = {`n[`"schemaVersion`"] = 1,`n" + $onlyPassed + "[`"runs`"] = {`n},`n}`n")
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 24', 'sem execução gravada')

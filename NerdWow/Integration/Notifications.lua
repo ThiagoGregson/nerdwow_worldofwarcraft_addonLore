@@ -723,9 +723,30 @@ local function hovered(frame)
     if st.hover~=nil then return st.hover==frame end
     return frame and frame.IsMouseOver and frame:IsVisible() and frame:IsMouseOver() or false
 end
+-- 0.26.1: a pilha só desenha com a Noto Sans pronta. Antes (até a 0.26.0) o leiaute errava no meio com font_pending e
+-- a recusa caía no diagnóstico (notifications_failed). Fonte pendente: nada é desenhado; FontAPI.Watch avisa quando
+-- ela carrega (ou cai na alternativa) e o leiaute roda de novo.
+local function fontsReady()
+    local F=addon.FontAPI
+    for _,role in ipairs(F.Roles()) do
+        local ok,ready=pcall(F.Prepare,role,12)
+        if ok and ready==false then return false end
+    end
+    return true
+end
+local function waitFonts()
+    st.fontWait=true
+    addon.FontAPI.Watch(function() if st.fontWait then st.fontWait=nil; st.dirty=true end end,"notifications")
+end
+local function pendingFont(fault)
+    return type(fault)=="table" and fault.message=="font_pending" or fault=="font_pending"
+end
+UI.FontsReady=fontsReady
 function UI.Layout()
     if not ui.root or not st.settings or not st.ready then return end
     st.dirty=false
+    if not fontsReady() then waitFonts(); return end
+    st.fontWait=nil
     local ok,fault=addon.DiagnosticAPI.Try(function()
         st.theme=theme()
         st.M=metrics()
@@ -805,7 +826,9 @@ function UI.Layout()
         syncSecure()
     end)
     if not ok then
-        if tostring(fault):find("font_pending",1,true) then st.dirty=true; return end
+        -- Fonte carregada mas ainda aplicando neste texto: tenta de novo no quadro seguinte. Diagnostics.Capture devolve
+        -- uma tabela; o código está em fault.message (o tostring dela não o mostra, e a recusa caía no diagnóstico).
+        if pendingFont(fault) then st.dirty=true; return end
         addon.DiagnosticAPI.Record("interface","notifications_failed",fault,{stage="layout"})
     end
 end

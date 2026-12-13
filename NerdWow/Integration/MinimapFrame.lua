@@ -3,8 +3,14 @@ local _,addon=...
 -- .mmap*, nerdwow.js buildMinimap). Regras puras: Interface/MinimapFrame.lua.
 -- Caminho escolhido (pesquisa em Dev/Minimapa.md, código da Blizzard 12.1.7.71423):
 --   * O mapa continua o próprio Minimap da Blizzard (blips, setas de missão na borda, sinal nativo, roda do mouse,
---     HybridMinimap). Ele entra no disco do NerdWow por SetParent/SetPoint/SetScale, só fora de combate; o Minimap não é
+--     HybridMinimap). Ele entra no disco do NerdWow por SetParent/SetPoint, só fora de combate; o Minimap não é
 --     protegido. O MinimapCluster (sistema do Modo de edição da Blizzard) nunca é movido, escondido nem reparentado.
+--   * 0.26.1 (terreno preto na 0.26.0): como a Blizzard no Modo de edição (MinimapContainer:SetScale), a escala vai num
+--     quadro-suporte e o Minimap fica em escala 1; estrato e nível do Minimap são travados nos nativos antes do
+--     SetParent (o jogo não os refaz ao trocar de pai); e a cada escala nova o zoom dá uma volta a um nível vizinho, que
+--     é o que faz o jogo refazer a camada do terreno no tamanho novo (o mesmo que o BasicMinimap faz na 12.x).
+--   * 0.26.1: MINIMAP_PING é CallbackEvent com HasRestrictions na 12.1.7: RegisterEventCallback por addon é proibido
+--     (ADDON_ACTION_FORBIDDEN). O sinal é lido por Minimap:GetPingPosition(), sem restrição e sem a unidade.
 --   * Os botões nativos que o NerdWow troca ficam transparentes (SetAlpha 0) e sem clique (EnableMouse false), nunca
 --     Hide/SetParent/SetPoint, e só quando a peça equivalente do NerdWow está ligada; "Visíveis" devolve tudo.
 --   * Nome da zona, calendário e relógio abrem pelas próprias funções da Blizzard por botões seguros
@@ -18,7 +24,7 @@ addon.MinimapFrameUI=UI
 local MF,Kit=addon.MinimapFrame,addon.Window.Kit
 local ART=addon.BookArt
 local st={ready=false,pending=false,adopted=false,native=nil,hidden={},pings={},elapsed=0,sweep=0,clockAt=0,rect=nil,
-    mailTest=nil,coordsTest=nil,combat=false}
+    mailTest=nil,coordsTest=nil,combat=false,renderScale=nil,renders=0,lastPing=nil}
 local ui={}
 local minimapButton
 UI.SECURE={zone="NerdWowMinimapZone",calendar="NerdWowMinimapCalendar",clock="NerdWowMinimapClock"}
@@ -144,6 +150,33 @@ local function applyNatives(active)
 end
 
 -- O Minimap da Blizzard no disco ---------------------------------------------------------------------------------------
+local function flag(frame,method)
+    if type(frame[method])~="function" then return nil end
+    local ok,value=pcall(frame[method],frame)
+    return ok and plain(value)==true or false
+end
+local function effectiveScale(frame)
+    local value=frame and frame.GetEffectiveScale and plain(frame:GetEffectiveScale())
+    return type(value)=="number" and value>0 and value or nil
+end
+-- Estrato e nível nativos travados (SetFixedFrameStrata/Level): ao trocar de pai, o jogo não os refaz.
+local function lockLayers(map,native)
+    if native.strata then map:SetFrameStrata(native.strata) end
+    if native.level then map:SetFrameLevel(native.level) end
+    if map.SetFixedFrameStrata then map:SetFixedFrameStrata(true) end
+    if map.SetFixedFrameLevel then map:SetFixedFrameLevel(true) end
+end
+-- Camada do terreno no tamanho novo: o jogo só a refaz quando o zoom muda. Ida a um nível vizinho e volta ao mesmo.
+local function refreshRender(map)
+    local level=plain(map:GetZoom()) or 0
+    local levels=plain(map:GetZoomLevels()) or 1
+    if levels>=2 then
+        map:SetZoom(level>0 and level-1 or level+1)
+        map:SetZoom(level)
+    end
+    st.renderScale=effectiveScale(map)
+    st.renders=st.renders+1
+end
 local function adopt(scale)
     local map=G("Minimap")
     if not map then return false end
@@ -151,13 +184,16 @@ local function adopt(scale)
         local points={}
         for index=1,map:GetNumPoints() do points[index]={map:GetPoint(index)} end
         st.native={parent=map:GetParent(),points=points,scale=plain(map:GetScale()) or 1,level=plain(map:GetFrameLevel()),
-            strata=plain(map:GetFrameStrata())}
+            strata=plain(map:GetFrameStrata()),fixedStrata=flag(map,"HasFixedFrameStrata"),fixedLevel=flag(map,"HasFixedFrameLevel")}
     end
-    map:SetParent(ui.disc)
-    map:ClearAllPoints(); map:SetPoint("CENTER",ui.disc,"CENTER",0,0)
-    map:SetScale(scale)
-    map:SetFrameLevel(ui.disc:GetFrameLevel()+1)
+    lockLayers(map,st.native)
+    if map:GetParent()~=ui.holder then map:SetParent(ui.holder) end
+    map:ClearAllPoints(); map:SetPoint("CENTER",ui.holder,"CENTER",0,0)
+    if plain(map:GetScale())~=st.native.scale then map:SetScale(st.native.scale) end
+    ui.holder:SetScale(scale)
     st.adopted=true
+    local now=effectiveScale(map)
+    if not st.renderScale or not now or math.abs(now-st.renderScale)>1e-4 then refreshRender(map) end
     return true
 end
 local function release()
@@ -170,8 +206,12 @@ local function release()
         map:ClearAllPoints()
         for _,point in ipairs(native.points) do map:SetPoint(unpack(point)) end
         map:SetScale(native.scale)
+        if map.SetFixedFrameStrata then map:SetFixedFrameStrata(native.fixedStrata==true) end
+        if map.SetFixedFrameLevel then map:SetFixedFrameLevel(native.fixedLevel==true) end
         if native.strata then map:SetFrameStrata(native.strata) end
         if native.level then map:SetFrameLevel(native.level) end
+        st.renderScale=nil
+        refreshRender(map)
     end
     st.adopted=false
 end
@@ -406,6 +446,8 @@ local function build()
     hook(ui.calendar,calendarTip)
     -- Disco: o Minimap da Blizzard entra aqui; por cima, a sombra, o aro, as coordenadas, as ondas e as peças da borda.
     local disc=CreateFrame("Frame",nil,root); disc:SetFrameLevel(root:GetFrameLevel()+2); ui.disc=disc
+    -- Suporte do Minimap (o papel do MinimapContainer): leva a escala do disco; o Minimap dentro dele fica em escala 1.
+    local holder=CreateFrame("Frame",nil,disc); holder:EnableMouse(false); holder:SetPoint("CENTER",disc,"CENTER",0,0); ui.holder=holder
     local over=CreateFrame("Frame",nil,disc); ui.over=over; over:EnableMouse(false)
     over.shade=Kit.texture(over,"BACKGROUND",0,"mmShade")
     over.rim=Kit.texture(over,"BORDER",0)
@@ -585,14 +627,17 @@ local function draw(L,t,alpha)
     Kit.anchor(ui.disc,ui.root,disc.left,disc.top,L.d,L.d)
     ui.over:SetAllPoints(ui.disc); ui.orbit:SetAllPoints(ui.disc)
     local map=G("Minimap")
-    -- O Minimap guarda o tamanho nativo (198); o disco muda a escala dele, não o tamanho.
+    -- O Minimap guarda o tamanho nativo (198); o suporte leva a escala do disco, o Minimap não muda de tamanho nem de escala.
     if not st.nativeSize then local size=map and plain(map:GetWidth()); st.nativeSize=type(size)=="number" and size>0 and size or 198 end
     local scale=L.d/st.nativeSize
+    ui.holder:SetSize(st.nativeSize,st.nativeSize)
     adopt(scale)
+    -- Por cima do Minimap (nível nativo travado): sombra, aro, coordenadas e ondas; peças da borda acima delas.
     local base=map and map:GetFrameLevel() or ui.disc:GetFrameLevel()+1
     ui.over:SetFrameLevel(base+3); ui.orbit:SetFrameLevel(base+10)
+    -- box da arte = diâmetro do disco na textura de 256 (o aro usa a mesma regra com 240).
     local shade=ART.mmShade
-    local ss=L.d*256/(shade and shade.box*2 or 256)
+    local ss=L.d*256/(shade and shade.box or 256)
     Kit.anchor(ui.over.shade,ui.over,(L.d-ss)/2,(L.d-ss)/2,ss,ss)
     local rimArt=art(ui.over.rim,"mmRim_"..(t.key or "neutral")) or art(ui.over.rim,"mmRim_neutral")
     local rs=disc.rim*256/240
@@ -694,6 +739,37 @@ function UI.OnPing(unit,y,x)
     st.pings[#st.pings+1]={at=GetTime(),dx=dx,dy=dy,name=name}
     if #st.pings>6 then table.remove(st.pings,1) end
 end
+-- Sinal novo = posição do último sinal diferente da lida antes (a primeira leitura só marca o ponto de partida). Sem
+-- unidade: nenhum nome na tela. Limite: dois sinais seguidos no mesmo ponto exato contam como um.
+function UI.PollPing()
+    local map=G("Minimap")
+    if not st.L or not map or type(map.GetPingPosition)~="function" then return end
+    local ok,x,y=pcall(map.GetPingPosition,map)
+    if not ok then return end
+    x,y=MF.PingFraction(readable(x),readable(y),st.nativeSize)
+    if not x then return end
+    local key=string.format("%.4f:%.4f",x,y)
+    if st.lastPing==nil then st.lastPing=key; return end
+    if key==st.lastPing then return end
+    st.lastPing=key
+    if x==0 and y==0 then return end
+    UI.OnPing(nil,y,x)
+end
+-- Medida do terreno (autoteste e testes): as condições em que o jogo desenha o terreno no disco (MinimapFrame.Terrain).
+function UI.Terrain()
+    local map=G("Minimap")
+    if not map then return false,{"sem Minimap"},{} end
+    local m={visible=plain(map:IsVisible()),alpha=map.GetEffectiveAlpha and plain(map:GetEffectiveAlpha()) or plain(map:GetAlpha()),
+        strata=plain(map:GetFrameStrata()),level=plain(map:GetFrameLevel()),scale=effectiveScale(map),renderScale=st.renderScale}
+    if st.native then m.nativeStrata,m.nativeLevel=st.native.strata,st.native.level end
+    local api=G("C_Minimap")
+    if api and api.GetDrawGroundTextures then local okDraw,draw=pcall(api.GetDrawGroundTextures); m.ground=okDraw and plain(draw) or nil end
+    local hybrid=G("HybridMinimap")
+    m.hybrid=hybrid and hybrid.IsVisible and plain(hybrid:IsVisible())==true or false
+    m.canvas=m.hybrid and hybrid.MapCanvas and plain(hybrid.MapCanvas:IsVisible())==true or false
+    local passed,why=MF.Terrain(m)
+    return passed,why,m
+end
 
 -- options: { Settings, Pieces = função da camada de posições do perfil, Button = handle do botão do NerdWow }
 function UI.Initialize(settings,options)
@@ -706,17 +782,15 @@ function UI.Initialize(settings,options)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","ZONE_CHANGED","ZONE_CHANGED_INDOORS",
         "ZONE_CHANGED_NEW_AREA","UPDATE_PENDING_MAIL","CALENDAR_UPDATE_PENDING_INVITES","MINIMAP_UPDATE_ZOOM","DISPLAY_SIZE_CHANGED",
         "UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE","VIGNETTE_MINIMAP_UPDATED"}) do pcall(events.RegisterEvent,events,event) end
-    -- MINIMAP_PING é "CallbackEvent" na 12.1.7 (MinimapDocumentation): o Minimap da Blizzard o recebe por
-    -- RegisterEventCallback. Tenta os dois caminhos sem erro.
-    local pingOK=pcall(events.RegisterEvent,events,"MINIMAP_PING")
-    if not pingOK and events.RegisterEventCallback then pcall(events.RegisterEventCallback,events,"MINIMAP_PING",function(_,...) safe(UI.OnPing,"minimap_ping")(...) end) end
+    -- MINIMAP_PING não é registrado: na 12.1.7 ele é CallbackEvent com HasRestrictions e SecretPayloads
+    -- (MinimapDocumentation); o RegisterEventCallback dele por addon dá ADDON_ACTION_FORBIDDEN (taint.log da 0.26.0,
+    -- MinimapFrame.lua:712). O sinal vem de Minimap:GetPingPosition() (pollPing, no relógio de 0,2 s).
     events:SetScript("OnEvent",function(_,event,...)
         local a,b,c=...
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then st.ready=true; enterZoom(); UI.Apply(); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
             if event=="PLAYER_REGEN_ENABLED" then st.combat=false; if st.pending then UI.Apply() end; return end
-            if event=="MINIMAP_PING" then UI.OnPing(a,b,c); return end
             if event=="ZONE_CHANGED_NEW_AREA" then enterZoom() end
             if event=="ADDON_LOADED" then if a=="Blizzard_TimeManager" then schedule() end; return end
             if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then schedule(); return end
@@ -731,7 +805,7 @@ function UI.Initialize(settings,options)
             st.sweep=(st.sweep+elapsed*2*math.pi/9)%(2*math.pi); ui.over.sweep:SetRotation(-st.sweep)
         end
         if #st.pings>0 or ui.over.pingName:IsShown() then layoutWaves(st.L) end
-        if st.elapsed>=.2 then st.elapsed=0; safe(refreshLive,"minimap_tick")() end
+        if st.elapsed>=.2 then st.elapsed=0; safe(refreshLive,"minimap_tick")(); safe(UI.PollPing,"minimap_ping")() end
     end)
     ui.events=events
     settings.Subscribe(function(keys)
@@ -744,7 +818,8 @@ end
 
 -- Inspeção e testes -----------------------------------------------------------------------------------------------
 function UI.Surface()
-    return {root=ui.root,head=ui.head,zone=ui.zone,tracking=ui.tracking,calendar=ui.calendar,disc=ui.disc,over=ui.over,rim=ui.over and ui.over.rim,
+    return {root=ui.root,head=ui.head,zone=ui.zone,tracking=ui.tracking,calendar=ui.calendar,disc=ui.disc,holder=ui.holder,renders=st.renders,
+        shade=ui.over and ui.over.shade,over=ui.over,rim=ui.over and ui.over.rim,
         sweep=ui.over and ui.over.sweep,coords=ui.over and ui.over.coords,mail=ui.mail,zoomIn=ui.zoomIn,zoomOut=ui.zoomOut,
         compartment=ui.compartment,clock=ui.clock,waves=ui.waves,pings=#st.pings,pingName=ui.over and ui.over.pingName,
         layout=st.L,rect=UI.Rect(),theme=st.theme and st.theme.key,adopted=st.adopted,hidden=st.hidden,pending=st.pending}

@@ -128,6 +128,33 @@ function M.Ping(x,y,diameter)
     if math.sqrt(dx*dx+dy*dy)>diameter/2 then return nil end
     return dx,dy
 end
+-- 0.26.1: o sinal chega por Minimap:GetPingPosition() (o MINIMAP_PING é restrito na 12.1.7). A posição vem em fração
+-- do mapa, como o antigo Minimap_SetPing; um valor maior que 1 é lido como unidades do Minimap (size, 198 no Retail).
+function M.PingFraction(x,y,size)
+    if not number(x) or not number(y) then return nil end
+    if (math.abs(x)>1 or math.abs(y)>1) and number(size) and size>0 then return x/size,y/size end
+    return x,y
+end
+
+-- 0.26.1: terreno do Minimap visível no disco (Dev/Minimapa.md). m = { visible, alpha (efetivo), strata e level atuais,
+-- nativeStrata e nativeLevel (do MinimapCluster), ground (C_Minimap.GetDrawGroundTextures), hybrid e canvas (HybridMinimap
+-- e o mapa dele visíveis), renderScale (escala efetiva da última volta de zoom) e scale (escala efetiva agora) }.
+-- O jogo não deixa um addon ler a cor dos pixels: o que se mede são as condições em que o terreno é desenhado.
+-- Devolve ok e a lista dos motivos.
+function M.Terrain(m)
+    local why={}
+    if type(m)~="table" then return false,{"sem medida"} end
+    if m.visible~=true then why[#why+1]="Minimap escondido" end
+    if not number(m.alpha) or m.alpha<.99 then why[#why+1]="Minimap transparente ("..tostring(m.alpha)..")" end
+    if m.nativeStrata and m.strata~=m.nativeStrata then why[#why+1]="estrato "..tostring(m.strata).." (o nativo é "..tostring(m.nativeStrata)..")" end
+    if m.nativeLevel and m.level~=m.nativeLevel then why[#why+1]="nível "..tostring(m.level).." (o nativo é "..tostring(m.nativeLevel)..")" end
+    if m.ground~=true and not (m.hybrid==true and m.canvas==true) then why[#why+1]="terreno desligado (GetDrawGroundTextures falso, sem HybridMinimap)" end
+    if not number(m.renderScale) or not number(m.scale) or math.abs(m.renderScale-m.scale)>1e-4 then
+        why[#why+1]="camada do terreno sem refazer depois da escala (de "..tostring(m.renderScale).." para "..tostring(m.scale)..")"
+    end
+    return #why==0,why
+end
+
 -- Ondas do sinal (.mmap-ping): duas ondas de 1,5 s (a segunda .25 s depois) e o ponto. t em segundos desde o sinal.
 M.PING_LIFE=1.75
 function M.PingWave(t,delay)

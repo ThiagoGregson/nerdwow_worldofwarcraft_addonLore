@@ -284,9 +284,30 @@ $sentinelCases = [ordered]@{
     ntf_action = 'Ação de um cartão de notificação'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
+# 0.26.1: caso genérico addon_blocked (todo ADDON_ACTION_BLOCKED/FORBIDDEN atribuído ao NerdWow, a qualquer momento).
+# Mostrado à parte e com destaque; bloqueio gravado na versão instalada reprova a leitura.
+function Write-Blocked($Cases) {
+    $case = Get-Field $Cases 'addon_blocked'
+    $last = Get-Field $case 'last'
+    Write-Output ''
+    if ($null -eq $last) { Write-Output 'Bloqueios do NerdWow (ADDON_ACTION_BLOCKED/FORBIDDEN): nenhum registrado.'; return }
+    $version = [string](Get-Field $last 'version')
+    $current = (-not $installedVersion) -or $version -eq $installedVersion
+    $total = Format-Number (Get-Field $case 'failed')
+    if ($current) {
+        Write-Output ('!!! BLOQUEIO DO NERDWOW NA VERSÃO {0}: {1} registro(s) no total; o último em {2} (cena {3}) !!!' -f $version, $total,
+            (Format-Time (Get-Field $last 'at')), (Get-Field $last 'scene'))
+        $sentinelProblems.Add("ação bloqueada ou proibida do NerdWow na versão $version")
+    } else {
+        Write-Output ('Bloqueios do NerdWow: o último foi na versão anterior {0}, em {1}; aguarda a {2} (não reprova). {3} registro(s) no total.' -f $version,
+            (Format-Time (Get-Field $last 'at')), $installedVersion, $total)
+    }
+    foreach ($line in @(Get-List (Get-Field $last 'evidence'))) { Write-Output "  $line" }
+}
 function Write-Sentinel($Root) {
     $data = Get-Field $Root 'sentinel'
     $cases = Get-Field $data 'cases'
+    Write-Blocked $cases
     $seen = 0
     $lines = New-Object System.Collections.Generic.List[string]
     $waiting = New-Object System.Collections.Generic.List[string]

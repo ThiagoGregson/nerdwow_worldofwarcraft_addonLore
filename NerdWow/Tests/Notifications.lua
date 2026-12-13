@@ -296,6 +296,34 @@ test("combate só com importantes resume ao sair e a opção esconde o alerta de
     assert(s.settings.Set("ntfHideAchievementAlert",false)); equal(s.alert.registered,1)
 end)
 
+-- 0.26.1: ao entrar no jogo, a 0.26.0 registrou notifications_failed com font_pending (Window.lua:153 pelo leiaute da
+-- pilha): a recusa por fonte pendente era testada com tostring(fault), e o fault do diagnóstico é uma tabela.
+test("pilha espera a fonte carregar sem desenhar e sem registrar erro no diagnóstico",function()
+    local s=scene()
+    local records={}
+    s.n.DiagnosticAPI.Bind(function(entry) records[#records+1]=entry end)
+    local F=s.n.FontAPI
+    local prepare,watch,apply=F.Prepare,F.Watch,F.Apply
+    local watched
+    F.Watch=function(callback,key) if key=="notifications" then watched=callback end; return watch(callback,key) end
+    -- Fonte carregada, ainda aplicando no texto do cartão: sem erro; tenta de novo depois.
+    F.Apply=function() return nil,false end
+    s.nui.Sample("quest"); s.nui.Layout()
+    equal(#records,0,records[1] and tostring(records[1].code)..": "..tostring(records[1].message))
+    F.Apply=apply
+    s.nui.Layout(); assert(#s.cards()>=1,"cartão não montado depois da fonte")
+    -- Fonte ainda carregando: nada é desenhado, nada vai ao diagnóstico, e o aviso de carga chama o leiaute de novo.
+    F.Prepare=function() return false end
+    local before=#s.cards()
+    s.nui.Sample("loot"); s.nui.Layout()
+    equal(#s.cards(),before); equal(s.nui.FontsReady(),false); assert(watched,"leiaute não espera o aviso da fonte")
+    equal(#records,0)
+    F.Prepare=prepare
+    watched(); s.nui.Tick(0); s.nui.Layout()
+    equal(#s.cards(),before+1); equal(#records,0)
+    F.Watch=watch
+end)
+
 test("fontes reais montam os cartões e nome ou texto de chat nunca chegam ao que é salvo",function()
     local s=scene()
     local env=s.r.env

@@ -103,6 +103,23 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     equal(w.Result({check="tarde",passed=false}),false); equal(w.Finish("combat"),"failed")
     local summary=w.Summary(); summary.counts.checks=0; equal(run.counts.checks,S.MAX_FAILURES+6)
     local clean=store.Begin({}); clean.Result({check="layout",passed=true}); equal(clean.Finish(nil),"passed")
+    -- 0.24.3: nada some em silêncio. A execução real da 0.24.2 tirou 57 prints com limite 48 e perdeu 9 sem aviso.
+    assert(S.MAX_SHOTS>=57*2,"limite de prints sem folga para a execução real (57)")
+    local full=store.Begin({})
+    for index=1,S.MAX_SHOTS+9 do equal(full.Shot({scene="conversa",outcome="ok",stamp="121326_2100"..index%10}),index<=S.MAX_SHOTS) end
+    for _=1,S.MAX_NOTES+2 do full.Skip({check="nota"}) end
+    for index=1,S.MAX_THEMES+1 do full.Theme("tema"..index) end
+    local fullRun=root.runs[1]
+    equal(#fullRun.shots,S.MAX_SHOTS); equal(fullRun.shotsDropped,9); equal(fullRun.notesDropped,2); equal(fullRun.themesDropped,1)
+    equal(fullRun.counts.failed,0)
+    -- Print perdido reprova shots_recorded no fim, com o número de perdidos e o limite.
+    equal(full.Finish(nil,400),"failed"); equal(fullRun.counts.failed,1)
+    equal(fullRun.failures[1].check,"shots_recorded")
+    assert(fullRun.failures[1].detail:find("^9 print%(s%)") and fullRun.failures[1].detail:find(tostring(S.MAX_SHOTS),1,true),fullRun.failures[1].detail)
+    -- Interrompida também reprova a verificação (o status continua interrupted).
+    local cut=store.Begin({}); for _=1,S.MAX_SHOTS+1 do cut.Shot({outcome="ok"}) end
+    equal(cut.Finish("combat",500),"interrupted"); equal(root.runs[1].failures[1].check,"shots_recorded")
+    clean=store.Begin({}); clean.Result({check="layout",passed=true}); equal(clean.Finish(nil),"passed")
     local stopped=store.Begin({}); equal(stopped.Finish("combat",300),"interrupted"); equal(root.runs[1].reason,"combat")
     store.Begin({screenWidth=1280,screenHeight=720})
     equal(#root.runs,S.MAX_RUNS); equal(root.runs[1].ratio,"16:9"); equal(root.runs[3].status,"passed")
@@ -515,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.24.2")
+    equal(run.version,"0.24.3")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)

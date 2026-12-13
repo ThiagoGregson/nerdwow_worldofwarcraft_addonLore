@@ -188,8 +188,9 @@ end
 
 -- Localizador de Grupos (QueueStatusButton): estado do olho a partir dos dados reais. modes = { [categoria] = modo
 -- de GetLFGMode }, raid = categoria de raide (LE_LFG_CATEGORY_RF) e inInstance/instanceType de IsInInstance.
--- Devolve "off", "queue", "dungeon" ou "raid" (os estados do mockup).
-function Corners.LfgState(modes, raidCategory, inInstance, instanceType)
+-- Devolve "off", "queue", "dungeon" ou "raid" (os estados do mockup). otherQueued (0.24.3): há fila de campo de
+-- batalha, JxJ mundial ou batalha de mascotes (o olho da Blizzard também aparece para elas).
+function Corners.LfgState(modes, raidCategory, inInstance, instanceType, otherQueued)
     local queued, party, raid = false, false, false
     for category, mode in pairs(modes or {}) do
         if mode == "queued" or mode == "proposal" or mode == "rolecheck" or mode == "suspended" then queued = true end
@@ -204,8 +205,41 @@ function Corners.LfgState(modes, raidCategory, inInstance, instanceType)
         if raid or (inInstance and instanceType == "raid") then return "raid" end
         return "dungeon"
     end
-    if queued then return "queue" end
+    if queued or otherQueued == true then return "queue" end
     return "off"
+end
+-- Tempos do olho (0.24.3), como QueueStatusEntry_SetFullDisplay e AddQueuedTimeToEntry
+-- (Blizzard_QueueStatusFrame/Mainline/QueueStatusFrame.lua, 12.1.7.71423):
+--   * "Tempo médio de espera" (LFG_STATISTIC_AVERAGE_WAIT com SecondsToTime(espera, false, false, 1)) só quando o jogo
+--     tem estimativa (espera > 0); sem estimativa a Blizzard esconde a linha, e aqui também;
+--   * "Tempo na fila" (TIME_IN_QUEUE com SecondsToTime(decorrido)); abaixo de 60 s, ou sem o início, LESS_THAN_ONE_MINUTE.
+-- queues = { { title, since = GetTime() do início, wait = segundos estimados } … }; now = GetTime();
+-- text = { average, inQueue, lessMinute, duration = function(segundos, curto) → texto }.
+-- Devolve { { title, average = texto ou nil, inQueue = texto } … }, na ordem recebida.
+function Corners.LfgTimes(queues, now, text)
+    local list = {}
+    if type(text) ~= "table" or type(text.duration) ~= "function" then return list end
+    local function format(pattern, value)
+        local ok, result = pcall(string.format, pattern, value)
+        return ok and result or tostring(value)
+    end
+    for _, queue in ipairs(type(queues) == "table" and queues or {}) do
+        if type(queue) == "table" then
+            local entry = { title = type(queue.title) == "string" and queue.title ~= "" and queue.title or nil }
+            local wait = queue.wait
+            if type(wait) == "number" and wait == wait and wait > 0 and wait < math.huge then
+                entry.average = format(text.average, text.duration(wait, true))
+            end
+            local spent = text.lessMinute
+            if type(queue.since) == "number" and type(now) == "number" then
+                local elapsed = now - queue.since
+                if elapsed == elapsed and elapsed >= 60 and elapsed < math.huge then spent = text.duration(elapsed, false) end
+            end
+            entry.inQueue = format(text.inQueue, spent)
+            list[#list + 1] = entry
+        end
+    end
+    return list
 end
 -- Ações do olho (0.23.1), as mesmas condições de QueueStatusDropdown_AddLFGButtons e de
 -- QueueStatusButtonMixin:ShowContextMenu (Blizzard_QueueStatusFrame/Mainline/QueueStatusFrame.lua, 12.1.7.71423).

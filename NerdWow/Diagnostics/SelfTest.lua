@@ -2,8 +2,12 @@ local _, addon = ...
 -- Relatório do autoteste: raiz própria NerdWow_SelfTest, esquema 1, separada do diário e do
 -- diagnóstico. Lua puro; recebe horário, tela e versões por parâmetro. Guarda só as três
 -- execuções mais recentes, com até 60 falhas e 20 notas cada, textos cortados em limite UTF-8.
-local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20,
-    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 48 }
+-- 0.24.3: MAX_SHOTS 48 → 160. A execução real da 0.24.2 tirou 57 prints e perdeu 9 sem aviso; cada print ocupa cerca
+-- de 220 B no SavedVariables (cena, tamanho, tema, variante, hora, retângulo), 160 × 3 execuções ≈ 105 KB. Nada é
+-- descartado em silêncio: falhas, notas, temas e prints acima do limite são contados (failuresDropped, notesDropped,
+-- themesDropped, shotsDropped) e print perdido reprova a verificação shots_recorded no fim da execução.
+local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20, MAX_THEMES = 12,
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 160 }
 addon.SelfTest = SelfTest
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
 -- 0.19.0: os limites do capítulo Geral (85 a 130) e o padrão.
@@ -98,7 +102,7 @@ local function handle(root)
     function h.Begin(info)
         info = type(info) == "table" and info or {}
         local run = { status = "running", counts = { checks = 0, passed = 0, failed = 0, skipped = 0 },
-            failures = {}, notes = {}, failuresDropped = 0,
+            failures = {}, notes = {}, failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0,
             version = text(info.version, 32), clientVersion = text(info.clientVersion, 32), clientBuild = text(info.clientBuild, 32),
             clientInterface = count(info.clientInterface) and info.clientInterface or nil,
             tocInterface = count(info.tocInterface) and info.tocInterface or nil,
@@ -132,7 +136,8 @@ local function handle(root)
         function writer.Skip(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.counts.skipped = run.counts.skipped + 1
-            if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input) end
+            if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input)
+            else run.notesDropped = math.min(SAFE_INTEGER, run.notesDropped + 1) end
             return true
         end
         -- Temas exercitados nesta execução, sem repetição e na ordem de uso (campo aditivo).
@@ -141,7 +146,8 @@ local function handle(root)
             if not key then return false end
             run.themes = run.themes or {}
             for _, seen in ipairs(run.themes) do if seen == key then return true end end
-            if #run.themes < 12 then run.themes[#run.themes + 1] = key end
+            if #run.themes < SelfTest.MAX_THEMES then run.themes[#run.themes + 1] = key
+            else run.themesDropped = math.min(SAFE_INTEGER, run.themesDropped + 1) end
             return true
         end
         -- Print de uma cena (campo aditivo run.shots): stamp é a hora local "MMDDYY_HHMMSS" do pedido, a mesma
@@ -150,9 +156,10 @@ local function handle(root)
         function writer.Shot(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.shots = run.shots or {}
-            if #run.shots >= SelfTest.MAX_SHOTS then return false end
             local outcome = input.outcome
             if outcome ~= "ok" and outcome ~= "failed" and outcome ~= "timeout" then return false end
+            -- Acima do limite o print existe no disco mas não no relatório: conta, e Finish reprova shots_recorded.
+            if #run.shots >= SelfTest.MAX_SHOTS then run.shotsDropped = math.min(SAFE_INTEGER, run.shotsDropped + 1); return false end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
                 at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect) }
@@ -175,6 +182,11 @@ local function handle(root)
         end
         function writer.Finish(reason, finishedAt)
             if run.status ~= "running" then return run.status end
+            if run.shotsDropped > 0 then
+                writer.Result({ passed = false, scene = "autoteste", check = "shots_recorded",
+                    detail = string.format("%d print(s) tirado(s) sem registro no relatório: limite de %d prints por execução",
+                        run.shotsDropped, SelfTest.MAX_SHOTS) })
+            end
             run.reason = text(reason, 48)
             run.finishedAt = count(finishedAt) and finishedAt or nil
             run.status = run.reason and "interrupted" or (run.counts.failed > 0 and "failed" or "passed")

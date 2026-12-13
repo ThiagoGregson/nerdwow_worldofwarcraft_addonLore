@@ -57,18 +57,31 @@ test("textos vêm das GlobalStrings e os padrões leem as mensagens do jogo",fun
     local strings={ERR_QUEST_ACCEPTED_S="Quest accepted: %s",LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d.",LOOT_ITEM_SELF="You receive loot: %s.",
         ERR_ZONE_EXPLORED="Discovered: %s",FACTION_STANDING_CHANGED="You are now %s with %s.",ACHIEVEMENT_BROADCAST_SELF="You have earned the achievement %s!"}
     local G=function(name) return strings[name] end
-    local q=N.Build.Quest(G,1,"Teste",true); equal(q.type,"quest"); equal(q.desc,"Quest accepted: Teste"); equal(q.actions[1].kind,"quest")
+    -- 0.24.3: a linha de baixo da missão não repete o título: objetivo na aceita, recompensa na concluída.
+    local q=N.Build.Quest(G,1,"Teste",true); equal(q.type,"quest"); equal(q.desc,nil); equal(q.actions[1].kind,"quest")
+    equal(N.Build.Quest(G,1,"Teste",true,"|cffffffffLobos mortos: 0/8|r").desc,"Lobos mortos: 0/8")
+    local done=N.Build.QuestReward(N.Build.Quest(G,1,"Teste",false),"5 ouro"); equal(done.type,"done"); equal(done.desc,"Recompensa: 5 ouro")
+    assert(not (done.desc or ""):find("Teste",1,true))
     local link="|cff1eff00|Hitem:210796::::|h[Fio]|h|r"
     local found,count=N.Build.LootParts(G,"You receive loot: "..link.."x3."); equal(found,link); equal(count,3)
     found,count=N.Build.LootParts(G,"You receive loot: "..link.."."); equal(found,link); equal(count,1)
     -- Saque de outro jogador (LOOT_ITEM) não casa com os formatos do próprio personagem.
     equal(N.Build.LootParts(G,"Thalyra receives loot: "..link.."."),nil)
     local loot=N.Build.Loot(G,"msg",link,3,nil,2,nil); equal(loot.title,"Fio"); equal(loot.key,"l:210796"); equal(loot.quality,2)
+    -- 0.24.3: linha de baixo sem colchetes, códigos de link nem a quantidade da mensagem (a marca ×N é que soma).
+    equal(loot.desc,"You receive loot: Fio."); equal(loot.count,3)
+    -- Qualidade pela cor do link quando a API ainda não respondeu (|cnIQ<n>:).
+    equal(N.Build.Loot(G,"msg","|cnIQ4:|Hitem:9::::|h[Lâmina]|h|r",1,nil,nil,nil).quality,4)
+    local q2=N.New(); q2.Push(loot,{now=1}); local _,merged=q2.Push(N.Build.Loot(G,"msg",link,2,nil,2,nil),{now=2})
+    equal(merged.count,5); equal(merged.desc,"You receive loot: Fio.")
+    -- Histórico: sussurro com remetente e trecho; os demais com o título.
+    equal(N.HistoryLine(N.Build.Whisper(G,"Grumak","tá on?")),"Grumak: tá on?")
+    equal(N.HistoryLine(N.Build.Whisper(G,nil,nil)),"Novo sussurro"); equal(N.HistoryLine(loot),"Fio")
     local e=N.Build.Explore(G,"Discovered: Campo Aberto"); equal(e.title,"Campo Aberto"); equal(e.actions[1].kind,"map")
     local r=N.Build.Standing(G,"You are now Honored with Dornogal."); equal(r.title,"Honored"); equal(r.key,"r:Dornogal")
     equal(N.Build.Achievement(G,1,"Herói",10).desc,"You have earned the achievement Herói! · 10 pontos")
     -- Sem a global: o texto do ptBR do jogo (fallback) e o padrão com caracteres mágicos escapados.
-    equal(N.Build.Quest(nil,1,"X",false).desc,"X concluída.")
+    equal(N.Build.Loot(nil,"m","|Hitem:1|h[X]|h",1).desc,"Você recebe o saque: X.")
     equal(N.Match("Ganho (%d%%): %s.","Ganho (5%): ouro."),"5")
     equal(N.Plain("|cffffffffA|r |Hitem:1|h[B]|h|T1:0|t"),"A [B]")
 end)
@@ -286,13 +299,25 @@ end)
 test("fontes reais montam os cartões e nome ou texto de chat nunca chegam ao que é salvo",function()
     local s=scene()
     local env=s.r.env
-    env.C_QuestLog={GetTitleForQuestID=function(id) return id==7 and "Missão Sete" or nil end}
+    env.C_QuestLog={GetTitleForQuestID=function(id) return id==7 and "Missão Sete" or nil end,
+        GetQuestObjectives=function(id) return id==7 and {{text="Lobos mortos: 0/8",numRequired=8}} or {} end}
+    env.GetCoinTextureString=function(money) return math.floor(money/10000).." ouro" end
     env.GetGameMessageInfo=function(kind) return kind==99 and "ERR_ZONE_EXPLORED" or "ERR_OTHER" end
     env.GetAchievementInfo=function(id) return id,"Feito",10,true,1,1,26,"desc",0,"icone" end
     env.C_Item={GetItemInfoInstant=function() return 1,"t","s","e","icone" end,GetItemQualityByID=function() return 0 end}
-    s.nui.Fire("QUEST_ACCEPTED",7); equal(s.cards()[1].notice.title,"Missão Sete")
+    s.nui.Fire("QUEST_ACCEPTED",7); equal(s.cards()[1].notice.title,"Missão Sete"); equal(s.cards()[1].notice.desc,"Lobos mortos: 0/8")
     s.nui.Fire("QUEST_TURNED_IN",7,0,0); equal(s.cards()[1].notice.type,"done"); equal(s.cards()[1].notice.title,"Missão Sete")
-    s.nui.Fire("UI_INFO_MESSAGE",98,"outro aviso"); equal(s.cards()[1].notice.type,"done")
+    equal(s.cards()[1].notice.desc,nil)
+    s.nui.Fire("QUEST_ACCEPTED",8); s.nui.Fire("QUEST_TURNED_IN",8,0,50000); equal(s.cards()[1].notice.desc,"Recompensa: 5 ouro")
+    -- Item comum ×3 + ×2: título limpo, ×5 na marca, linha de baixo sem colchetes nem códigos (o relato da 0.24.2).
+    env.C_Item.GetItemQualityByID=function() return 1 end
+    s.nui.Fire("CHAT_MSG_LOOT","Você recebe o saque: |cffffffff|Hitem:6::::|h[Fio de Tecido Tecelão]|h|rx3.")
+    s.nui.Fire("CHAT_MSG_LOOT","Você recebe o saque: |cffffffff|Hitem:6::::|h[Fio de Tecido Tecelão]|h|rx2.")
+    local lootCard=s.cards()[1].notice
+    equal(lootCard.title,"Fio de Tecido Tecelão"); equal(lootCard.count,5); equal(lootCard.desc,"Você recebe o saque: Fio de Tecido Tecelão.")
+    assert(not lootCard.desc:find("[%[%]|]"),lootCard.desc)
+    env.C_Item.GetItemQualityByID=function() return 0 end
+    s.nui.Fire("UI_INFO_MESSAGE",98,"outro aviso"); equal(s.cards()[1].notice.type,"loot")
     s.nui.Fire("UI_INFO_MESSAGE",99,"Descoberto: Campo Aberto"); equal(s.cards()[1].notice.title,"Campo Aberto")
     s.nui.Fire("ACHIEVEMENT_EARNED",5); equal(s.cards()[1].notice.title,"Feito")
     -- Item cinza (abaixo de Comum): só o histórico.
@@ -307,6 +332,13 @@ test("fontes reais montam os cartões e nome ou texto de chat nunca chegam ao qu
         assert(not saved:find(secret,1,true),"gravado: "..secret)
     end
     equal(s.nui.Surface().model.history[1].type,"invite")
+    -- Histórico (memória da sessão): o sussurro mostra remetente e trecho.
+    s.nui.ToggleHistory(true)
+    local whisperRow
+    for _,row in ipairs(s.nui.Surface().rows) do if row:IsShown() and tostring(row.title.text):find("^Thalyra%-Reino: segredo") then whisperRow=row end end
+    assert(whisperRow,"sussurro sem remetente e trecho no histórico")
+    saved=t.serialize(s.root)
+    assert(not saved:find("Thalyra",1,true),"histórico gravado")
 end)
 
 -- 0.24.1: o sentinela nunca tira print. Pilha real e sentinela real no mesmo cliente: sussurro e convite de verdade

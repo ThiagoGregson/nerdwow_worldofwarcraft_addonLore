@@ -555,7 +555,7 @@ function UI.OpenContext(opener,items)
     if items.head then local hh=math.ceil(f*.72*1.6); Kit.anchor(c.head,c,pad+f*.6,y+f*.3,w-2*pad-f*.6,hh); y=y+f*.3+hh+f*.2 end
     for _,b in ipairs(c.secureRows) do b:Hide() end
     for _,b in ipairs(c.plainRows) do b:Hide() end
-    local rows,si,pi={},0,0
+    local rows,si,pi,live={},0,0,{}
     for _,item in ipairs(items) do
         local isSecure=item.target~=nil and not item.disabled
         if isSecure then si=si+1 else pi=pi+1 end
@@ -569,7 +569,9 @@ function UI.OpenContext(opener,items)
         local art=item.icon and ART[item.icon]
         if art then b.icon:SetTexture(art.path); b.icon:SetTexCoord(0,art.u,0,art.v); b.icon:Show() else b.icon:Hide() end
         Kit.anchor(b.icon,b,f*.45,(rh-f*1.1)/2,f*1.1,f*1.1); Kit.tint(b.icon,fx(t,"fx2"),1)
-        font(b.label,"winRow",f,t.ink,item.disabled and .55 or 1); b.label:SetText(item.title)
+        -- Linha informativa (tempos do olho): texto pleno, sem ícone nem clique; "live" a reescreve com o menu aberto.
+        font(b.label,"winRow",f,t.ink,item.disabled and not item.info and .55 or (item.info and .85) or 1); b.label:SetText(item.title)
+        if item.live then live[#live+1]={label=b.label,read=item.live} end
         Kit.anchor(b.label,b,f*2.1,(rh-f*1.4)/2,w-2*pad-f*2.6,f*1.4)
         b.key:SetText(""); b.keyPlate.SetShown(false); b.plate.SetShown(false)
         b:SetEnabled(not item.disabled)
@@ -588,7 +590,7 @@ function UI.OpenContext(opener,items)
     c.placed=rect.side
     c:Show()
     opener.open=true; UI.Paint(opener)
-    st.list={frame=c,rows=rows,opener=opener,kind="context"}
+    st.list={frame=c,rows=rows,opener=opener,kind="context",live=live[1] and live or nil,liveAt=GetTime()}
     st.cursor=0; UI.Mark(rows[1])
     openKeys()
 end
@@ -611,6 +613,13 @@ function UI.Bags()
 end
 
 -- Olho do Localizador de Grupos (.lfg-eye) ---------------------------------------------------------------------------
+local function ask(name,...)
+    local fn=rawget(_G,name)
+    if type(fn)~="function" then return nil end
+    local ok,a,b=pcall(fn,...)
+    if not ok then return nil end
+    return plain(a),plain(b)
+end
 local function readLfg()
     if st.lfgOverride then return st.lfgOverride,{} end
     local modes={}
@@ -624,29 +633,99 @@ local function readLfg()
     end
     local inside,kind=false,nil
     if IsInInstance then inside,kind=IsInInstance() end
-    return Corners.LfgState(modes,rawget(_G,"LE_LFG_CATEGORY_RF"),plain(inside)==true,plain(kind)),modes
+    return Corners.LfgState(modes,rawget(_G,"LE_LFG_CATEGORY_RF"),plain(inside)==true,plain(kind),UI.OtherQueued()),modes
 end
-local function queuedFor()
-    local stats=rawget(_G,"GetLFGQueueStats")
-    if type(stats)~="function" then return nil end
-    for _,name in ipairs({"LE_LFG_CATEGORY_LFD","LE_LFG_CATEGORY_RF","LE_LFG_CATEGORY_SCENARIO"}) do
-        local category=rawget(_G,name)
-        if type(category)=="number" then
-            -- Retornos de GetLFGQueueStats: hasData, …, averageWait (17º), …, myWait (16º? varia), queuedTime (18º).
-            local values={stats(category)}
-            if values[1] then return values[17],values[18] end
+-- Filas com tempo (0.24.3), pelas mesmas leituras de QueueStatusFrameMixin:Update e das QueueStatusEntry_SetUp*
+-- (Blizzard_QueueStatusFrame/Mainline/QueueStatusFrame.lua, 12.1.7.71423). Só leitura; valor secreto ou ausente vira
+-- "sem dado" (sem estimativa, ou LESS_THAN_ONE_MINUTE no tempo na fila), nunca um número inventado.
+local function pack(name,...)
+    local fn=rawget(_G,name)
+    if type(fn)~="function" then return {} end
+    local values={pcall(fn,...)}
+    if not values[1] then return {} end
+    table.remove(values,1)
+    for index=1,table.maxn(values) do values[index]=plain(values[index]) end
+    return values
+end
+local function number(value) return type(value)=="number" and value==value and value or nil end
+local function readQueues()
+    if st.lfgQueuesOverride then return st.lfgQueuesOverride end
+    local list={}
+    local now=GetTime()
+    -- Localizador (masmorra, raide, cenário…): só "queued" tem tempos (QueueStatusEntry_SetUpLFG).
+    local worldPvp=rawget(_G,"LE_LFG_CATEGORY_WORLDPVP")
+    for category=1,tonumber(rawget(_G,"NUM_LE_LFG_CATEGORYS")) or 0 do
+        local mode=ask("GetLFGMode",category)
+        if mode=="queued" and category~=worldPvp then
+            local activeID=pack("GetLFGQueueStats",category)[18]
+            local stats=activeID~=nil and pack("GetLFGQueueStats",category,activeID) or pack("GetLFGQueueStats",category)
+            local title=ask("GetDisplayNameFromCategory",category)
+            list[#list+1]={title=type(title)=="string" and title or nil,wait=number(stats[16]),since=number(stats[17])}
         end
     end
+    -- Campos de batalha e arenas (QueueStatusEntry_SetUpBattlefield).
+    for index=1,tonumber(ask("GetMaxBattlefieldID")) or 0 do
+        local status=pack("GetBattlefieldStatus",index)
+        if status[1]=="queued" and not status[5] then
+            local waited=number(ask("GetBattlefieldTimeWaited",index))
+            local estimate=number(ask("GetBattlefieldEstimatedWaitTime",index))
+            list[#list+1]={title=type(status[2])=="string" and status[2] or nil,since=waited and now-waited/1000 or nil,wait=estimate and estimate/1000 or nil}
+        end
+    end
+    -- JxJ mundial (QueueStatusEntry_SetUpWorldPvP).
+    for index=1,tonumber(rawget(_G,"MAX_WORLD_PVP_QUEUES")) or 0 do
+        local status=pack("GetWorldPVPQueueStatus",index)
+        if status[1]=="queued" and not status[7] then
+            local queued,average=number(status[6]),number(status[5])
+            list[#list+1]={title=type(status[2])=="string" and status[2] or nil,since=queued and queued/1000 or nil,wait=average and average/1000 or nil}
+        end
+    end
+    -- Batalha de mascotes JxJ (QueueStatusEntry_SetUpPetBattlePvP).
+    local pets=rawget(_G,"C_PetBattles")
+    if type(pets)=="table" and type(pets.GetPVPMatchmakingInfo)=="function" then
+        local values={pcall(pets.GetPVPMatchmakingInfo)}
+        if values[1] and plain(values[2])=="queued" then
+            local title=rawget(_G,"PET_BATTLE_PVP_QUEUE")
+            list[#list+1]={title=type(title)=="string" and title or nil,wait=number(plain(values[3])),since=number(plain(values[4]))}
+        end
+    end
+    return list
 end
+-- Há fila fora do Localizador (campo de batalha, JxJ mundial, mascotes)? O olho da Blizzard aparece também para elas.
+function UI.OtherQueued()
+    if st.lfgOverride then return false end
+    for index=1,tonumber(ask("GetMaxBattlefieldID")) or 0 do if ask("GetBattlefieldStatus",index)=="queued" then return true end end
+    for index=1,tonumber(rawget(_G,"MAX_WORLD_PVP_QUEUES")) or 0 do if ask("GetWorldPVPQueueStatus",index)=="queued" then return true end end
+    local pets=rawget(_G,"C_PetBattles")
+    if type(pets)=="table" and type(pets.GetPVPMatchmakingInfo)=="function" then
+        local ok,status=pcall(pets.GetPVPMatchmakingInfo)
+        if ok and plain(status)=="queued" then return true end
+    end
+    return false
+end
+-- Textos do jogo (GlobalStrings) e o formato de tempo da Blizzard (SecondsToTime, Blizzard_SharedXML/TimeUtil.lua).
+-- As reservas em pt-BR só valem fora do cliente (testes); no jogo vêm sempre do cliente.
+local TIME_FALLBACK={average="Tempo médio de espera: %s",inQueue="Tempo na fila: %s",lessMinute="< 1 min"}
+local function global(name,fallback) local value=rawget(_G,name); return type(value)=="string" and value or fallback end
+local function duration(seconds,short)
+    local fn=rawget(_G,"SecondsToTime")
+    if type(fn)=="function" then
+        local ok,text=pcall(fn,seconds,false,false,short and 1 or nil)
+        if ok and type(text)=="string" and text~="" then return text end
+    end
+    seconds=math.floor(seconds)
+    local h,m,sec=math.floor(seconds/3600),math.floor(seconds%3600/60),seconds%60
+    if h>0 then return short and h.." h" or string.format("%d h %d min",h,m) end
+    if m>0 then return short and m.." min" or string.format("%d min %d s",m,sec) end
+    return sec.." s"
+end
+local function timeText()
+    return {average=global("LFG_STATISTIC_AVERAGE_WAIT",TIME_FALLBACK.average),inQueue=global("TIME_IN_QUEUE",TIME_FALLBACK.inQueue),
+        lessMinute=global("LESS_THAN_ONE_MINUTE",TIME_FALLBACK.lessMinute),duration=duration}
+end
+function UI.LfgTimes() return Corners.LfgTimes(readQueues(),GetTime(),timeText()) end
 -- Dados para Corners.LfgActions. Valores secretos ou ausentes contam como "não".
 local LFG_CATEGORIES={"LE_LFG_CATEGORY_LFD","LE_LFG_CATEGORY_RF","LE_LFG_CATEGORY_SCENARIO","LE_LFG_CATEGORY_LFR","LE_LFG_CATEGORY_FLEXRAID"}
-local function ask(name,...)
-    local fn=rawget(_G,name)
-    if type(fn)~="function" then return nil end
-    local ok,a,b=pcall(fn,...)
-    if not ok then return nil end
-    return plain(a),plain(b)
-end
 local function lfgInfo()
     if st.lfgActionsOverride then return st.lfgActionsOverride end
     local rules=rawget(_G,"C_GameRules"); local enum=rawget(_G,"Enum")
@@ -680,13 +759,15 @@ function UI.OpenEye(eye)
     local state=Corners.LFG[st.lfg]
     if not state then return end
     local items={head=state.title}
-    if st.lfg=="queue" then
-        local average,since=queuedFor()
-        local now=GetTime()
-        local waited=type(since)=="number" and now-since or (st.lfgSince and now-st.lfgSince) or 0
-        local text="Na fila há "..Corners.Clock(waited)
-        if type(average)=="number" and average>0 then text=text.." · estimado "..Corners.Clock(average) end
-        items[#items+1]={title=text,disabled=true}
+    -- 0.24.3: cada fila com o nome (quando há mais de uma), o tempo médio de espera e o tempo na fila, como o olho da
+    -- Blizzard. As linhas de tempo se atualizam com o menu aberto (UI.RefreshLive).
+    local times=UI.LfgTimes()
+    for index,entry in ipairs(times) do
+        if #times>1 and entry.title then items[#items+1]={title=entry.title,disabled=true,info=true} end
+        if entry.average then
+            items[#items+1]={title=entry.average,disabled=true,info=true,live=function() local now=UI.LfgTimes()[index]; return now and now.average end}
+        end
+        items[#items+1]={title=entry.inQueue,disabled=true,info=true,live=function() local now=UI.LfgTimes()[index]; return now and now.inQueue end}
     end
     items[#items+1]={title=st.lfg=="raid" and "Abrir o Localizador de Raides" or "Abrir o Localizador de Grupos",icon="icon_i_mm_lfg",target="LFDMicroButton"}
     -- 0.23.1: teleportar e sair pelas mesmas funções do olho da Blizzard (não protegidas), num clique do jogador em
@@ -1222,6 +1303,8 @@ function UI.Initialize(settings,options)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","UPDATE_BINDINGS",
         "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","LFG_UPDATE","LFG_QUEUE_STATUS_UPDATE","LFG_PROPOSAL_SUCCEEDED","GROUP_ROSTER_UPDATE",
         "ZONE_CHANGED_NEW_AREA","STORE_STATUS_CHANGED"}) do events:RegisterEvent(event) end
+    -- Filas fora do Localizador (0.24.3): o olho também aparece para elas. pcall: evento ausente no cliente não quebra.
+    for _,event in ipairs({"UPDATE_BATTLEFIELD_STATUS","PET_BATTLE_QUEUE_STATUS"}) do pcall(events.RegisterEvent,events,event) end
     events:SetScript("OnEvent",function(_,event)
         if event=="PLAYER_ENTERING_WORLD" then st.ready=true; if not st.preloaded then st.preloaded=true; UI.Preload() end end
         if event=="PLAYER_REGEN_DISABLED" then
@@ -1237,7 +1320,8 @@ function UI.Initialize(settings,options)
             if ui.menu and ui.menu.search then ui.menu.search:EnableMouse(true) end
             if st.list and st.list.frame==ui.menu and ui.menu:IsShown() then openKeys() end
         end
-        if event=="LFG_UPDATE" or event=="LFG_QUEUE_STATUS_UPDATE" or event=="LFG_PROPOSAL_SUCCEEDED" or event=="GROUP_ROSTER_UPDATE" then
+        if event=="LFG_UPDATE" or event=="LFG_QUEUE_STATUS_UPDATE" or event=="LFG_PROPOSAL_SUCCEEDED" or event=="GROUP_ROSTER_UPDATE"
+            or event=="UPDATE_BATTLEFIELD_STATUS" or event=="PET_BATTLE_QUEUE_STATUS" then
             local state=readLfg()
             if state=="queue" and st.lfg~="queue" then st.lfgSince=GetTime() end
             if state==st.lfg and event~="GROUP_ROSTER_UPDATE" then return end
@@ -1246,6 +1330,7 @@ function UI.Initialize(settings,options)
     end)
     -- Foco visível que volta ao botão: some sozinho depois de 3 s ou ao passar o mouse em outro lugar.
     events:SetScript("OnUpdate",function()
+        UI.RefreshLive()
         if st.focus and st.focusAt and GetTime()-st.focusAt>3 then local f=st.focus; st.focus=nil; if f.size then if f.eye then paintEye(f,f.size) else UI.Paint(f) end end end
     end)
     settings.Subscribe(function(keys)
@@ -1254,6 +1339,19 @@ function UI.Initialize(settings,options)
                 or key=="pieces" or key=="profile" or key=="bagEnabled" then schedule(); return end
         end
     end)
+end
+-- Tempos do olho ao vivo: com o menu de contexto aberto, reescreve as linhas "live" a cada 0,5 s (a Blizzard usa 0,1 s
+-- no QueueStatusEntry_OnUpdate; o texto só muda de minuto em minuto). Só FontString de quadro comum.
+function UI.RefreshLive(force)
+    local list=st.list
+    if not list or list.kind~="context" or not list.live or not list.frame:IsShown() then return end
+    local now=GetTime()
+    if not force and now-(list.liveAt or 0)<.5 then return end
+    list.liveAt=now
+    for _,row in ipairs(list.live) do
+        local ok,text=pcall(row.read)
+        if ok and type(text)=="string" then row.label:SetText(text) end
+    end
 end
 -- Inspeção (autoteste e testes).
 function UI.Surface()
@@ -1278,4 +1376,10 @@ end
 -- Autoteste e testes: força um estado do olho (nil volta aos dados reais) e refaz os cantos.
 -- Testes: dados fixos para as ações do olho (nil volta aos dados reais).
 function UI.SetLfgActionsForTest(info) st.lfgActionsOverride=info end
-function UI.SetLfgForTest(state) st.lfgOverride=state; if state=="queue" then st.lfgSince=GetTime()-125 end; UI.Apply() end
+function UI.SetLfgForTest(state)
+    st.lfgOverride=state
+    -- Fila fixa de 2 min 5 s, sem estimativa; UI.SetLfgQueuesForTest troca as filas (nil volta aos dados reais).
+    if state=="queue" then st.lfgSince=GetTime()-125; st.lfgQueuesOverride={{since=GetTime()-125}} else st.lfgQueuesOverride=nil end
+    UI.Apply()
+end
+function UI.SetLfgQueuesForTest(list) st.lfgQueuesOverride=list end

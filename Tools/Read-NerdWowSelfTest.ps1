@@ -365,6 +365,16 @@ foreach ($failure in @(Get-List (Get-Field $run 'failures'))) {
 }
 $dropped = Get-Field $run 'failuresDropped'
 if ($dropped -is [double] -and $dropped -gt 0) { Write-Output "  (+$(Format-Number $dropped) falhas além do limite gravado)" }
+# 0.24.3: notas e temas acima do limite também são contados (nada some em silêncio).
+$notesDropped = Get-Field $run 'notesDropped'
+if ($notesDropped -is [double] -and $notesDropped -gt 0) { Write-Output "  (+$(Format-Number $notesDropped) notas além do limite gravado)" }
+$themesDropped = Get-Field $run 'themesDropped'
+if ($themesDropped -is [double] -and $themesDropped -gt 0) { Write-Output "  (+$(Format-Number $themesDropped) temas além do limite gravado)" }
+$shotsDropped = Get-Field $run 'shotsDropped'
+if ($shotsDropped -is [double] -and $shotsDropped -gt 0) {
+    Write-Output "  PRINTS PERDIDOS: $(Format-Number $shotsDropped) print(s) tirados além do limite do relatório"
+    $problems.Add("$(Format-Number $shotsDropped) prints sem registro no relatório")
+}
 foreach ($note in @(Get-List (Get-Field $run 'notes'))) {
     $size = Get-Field $note 'textSize'
     Write-Output ("  ignorado: {0}{1}{2} · {3} · {4}" -f (Get-Field $note 'scene'), (Format-Variant $note),
@@ -420,6 +430,19 @@ if ($shots.Count -gt 0) {
     }
     Write-Output ("Prints: {0} de {1} encontrados em '{2}'" -f $found, $shots.Count, $ScreenshotsPath)
     foreach ($line in $lines) { Write-Output $line }
+    # 0.24.3: arquivo de print da janela da execução (do início ao fim, + 5 s) sem registro correspondente. A 0.24.2
+    # perdeu 9 prints assim (limite de 48 no gravador) sem que nada apontasse.
+    $runFrom = if ($started -is [double]) { [DateTimeOffset]::FromUnixTimeSeconds([int64]$started).ToLocalTime().DateTime } else { $null }
+    $finished = Get-Field $run 'finishedAt'
+    $runTo = if ($finished -is [double]) { [DateTimeOffset]::FromUnixTimeSeconds([int64]$finished).ToLocalTime().DateTime.AddSeconds(5) } else { $null }
+    if ($null -ne $runFrom -and $null -ne $runTo) {
+        $orphans = @($shotFiles | Where-Object { -not $used.ContainsKey($_.File.FullName) -and $_.Time -ge $runFrom -and $_.Time -le $runTo } | Sort-Object Time)
+        if ($orphans.Count -gt 0) {
+            Write-Output ("  PRINTS SEM REGISTRO: {0} arquivo(s) da execução sem entrada no relatório ({1})" -f $orphans.Count,
+                ((($orphans | Select-Object -First 5 | ForEach-Object { $_.File.Name }) -join ', ') + $(if ($orphans.Count -gt 5) { ', …' } else { '' })))
+            $problems.Add("$($orphans.Count) arquivos de print sem registro")
+        }
+    }
     # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
     if ($pairsInput.Count -gt 0 -and -not $NoCompare) {
         $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'

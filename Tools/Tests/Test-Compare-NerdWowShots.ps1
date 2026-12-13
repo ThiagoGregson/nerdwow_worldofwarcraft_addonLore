@@ -135,6 +135,15 @@ try {
         Assert ([bool]$repoPairs.withoutPair.PSObject.Properties[$scene]) "Cena do autoteste sem par nem motivo: $scene"
     }
     foreach ($scene in 'livro_general', 'livro_cards', 'livro_themes', 'livro_profiles') { Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Livro sem par: $scene" }
+    # 0.24.3: toda cena com print literal no autoteste tem par ou motivo; as notificações têm par (a 0.24.2 perdeu os
+    # 9 prints delas pelo limite do gravador, e o comparador nunca as mostrou).
+    $selfTestLua = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'NerdWow\Integration\SelfTest.lua'), $utf8)
+    $shotScenes = @([regex]::Matches($selfTestLua, 'shot\("([a-z_]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    Assert ($shotScenes.Count -ge 7) "Cenas com print não encontradas no autoteste: $($shotScenes -join ',')"
+    foreach ($scene in $shotScenes) {
+        Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene] -or [bool]$repoPairs.withoutPair.PSObject.Properties[$scene]) "Cena com print sem par nem motivo: $scene"
+    }
+    foreach ($scene in 'notificacoes', 'notificacoes_historico') { Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Notificações sem par: $scene" }
     # 0.21.0: sem exceção genérica; cada cena do livro divergente tem a própria, com motivo.
     foreach ($rule in @($repo.exceptions)) { Assert (-not ([string]$rule.scene).Contains('*')) "Exceção genérica de cena: $($rule.scene)" }
     # 0.22.0: só o Nerdistórias está aprovado; pares e exceções versionados não dependem dos outros temas.

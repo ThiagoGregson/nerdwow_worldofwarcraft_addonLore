@@ -81,7 +81,26 @@ test("estado do olho do Localizador vem dos modos reais da fila e da instância"
     equal(C.LfgState({[RF]="lfgparty"},RF,false,"none"),"raid")
     equal(C.LfgState({[LFD]="abandonedInDungeon",[RF]="queued"},RF,false,"none"),"dungeon")
     equal(C.LfgState({[RF]="queued"},RF,false,"none"),"queue")
+    -- 0.24.3: fila de campo de batalha, JxJ mundial ou mascotes também acende o olho, como o da Blizzard.
+    equal(C.LfgState({},RF,false,"none",true),"queue")
+    equal(C.LfgState({[LFD]="lfgparty"},RF,true,"party",true),"dungeon")
     equal(C.Clock(125),"2:05"); equal(C.Clock(-1),"0:00"); equal(C.Clock(0/0),"0:00"); equal(C.Clock(3600),"60:00")
+end)
+
+-- 0.24.3: tempos como QueueStatusEntry_SetFullDisplay e AddQueuedTimeToEntry (QueueStatusFrame.lua, 12.1.7.71423).
+test("tempos do olho seguem o QueueStatusFrame: média só com estimativa, menos de 1 min, uma entrada por fila",function()
+    local C=t.core().Corners
+    local text={average="Tempo médio de espera: %s",inQueue="Tempo na fila: %s",lessMinute="< 1 min",
+        duration=function(seconds,short) return (short and "c" or "l")..math.floor(seconds) end}
+    local list=C.LfgTimes({{title="Masmorra",since=1000,wait=600},{title="Campo",since=1170,wait=0},{since=nil,wait=nil}},1200,text)
+    equal(#list,3)
+    equal(list[1].title,"Masmorra"); equal(list[1].average,"Tempo médio de espera: c600"); equal(list[1].inQueue,"Tempo na fila: l200")
+    -- Sem estimativa (0 ou ausente): a Blizzard esconde a linha da média.
+    equal(list[2].average,nil); equal(list[2].inQueue,"Tempo na fila: < 1 min")
+    equal(list[3].average,nil); equal(list[3].inQueue,"Tempo na fila: < 1 min")
+    equal(#C.LfgTimes({},1200,text),0)
+    -- Rótulo do cliente sem %s ou malformado não quebra.
+    equal(C.LfgTimes({{since=0,wait=90}},1200,{average="%d",inQueue="x",lessMinute="<",duration=text.duration})[1].inQueue~=nil,true)
 end)
 
 -- 0.23.1: as mesmas condições do menu do olho da Blizzard (QueueStatusFrame.lua, 12.1.7.71423).
@@ -283,7 +302,24 @@ test("olho do Localizador aparece no canto com o tempo na fila e só abre o Loca
     local ctx=s.ui.Surface().context
     local texts={}
     for _,b in ipairs(ctx.plainRows) do if b:IsShown() then texts[#texts+1]=b.label.text end end
-    assert(table.concat(texts,"|"):find("Na fila há 2:05",1,true),table.concat(texts,"|"))
+    -- 0.24.3: rótulos das GlobalStrings (reserva pt-BR fora do cliente); sem estimativa, sem a linha da média.
+    assert(table.concat(texts,"|"):find("Tempo na fila: 2 min 5 s",1,true),table.concat(texts,"|"))
+    assert(not table.concat(texts,"|"):find("Tempo médio",1,true),table.concat(texts,"|"))
+    s.ui.Key("ESCAPE")
+    -- Duas filas: cada uma com o nome e os seus tempos, vindos das GlobalStrings e de SecondsToTime do cliente.
+    s.r.env.TIME_IN_QUEUE="Na fila: %s"; s.r.env.LFG_STATISTIC_AVERAGE_WAIT="Média: %s"; s.r.env.LESS_THAN_ONE_MINUTE="<1m"
+    s.r.env.SecondsToTime=function(seconds,_,_,count) return (count==1 and "~" or "")..math.floor(seconds).."s" end
+    s.now=1000
+    s.ui.SetLfgQueuesForTest({{title="Masmorra Heroica",since=880,wait=300},{title="Vale Alterac",since=990}})
+    surface.eye.scripts.OnClick(surface.eye,"LeftButton")
+    local function shown() local out={} for _,b in ipairs(s.ui.Surface().context.plainRows) do if b:IsShown() then out[#out+1]=b.label.text end end return table.concat(out,"|") end
+    equal(shown():match("^Masmorra Heroica|Média: ~300s|Na fila: 120s|Vale Alterac|Na fila: <1m") and true,true,shown())
+    -- Ao vivo: com o menu aberto, o tempo na fila avança sem reabrir.
+    s.now=1065; s.events.scripts.OnUpdate(s.events)
+    assert(shown():find("Na fila: 185s",1,true) and shown():find("Vale Alterac|Na fila: 75s",1,true),shown())
+    s.ui.Key("ESCAPE")
+    s.r.env.TIME_IN_QUEUE=nil; s.r.env.LFG_STATISTIC_AVERAGE_WAIT=nil; s.r.env.LESS_THAN_ONE_MINUTE=nil; s.r.env.SecondsToTime=nil
+    s.ui.SetLfgForTest("queue")
     local open
     for _,b in ipairs(ctx.secureRows) do if b:IsShown() then open=b end end
     equal(open:GetAttribute("clickbutton"),s.r.env.LFDMicroButton)

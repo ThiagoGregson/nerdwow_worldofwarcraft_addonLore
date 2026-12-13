@@ -542,7 +542,7 @@ local function layoutHistory(y,avail)
             local tw=math.max(e,listW-tx-aw-.9*e)
             ts.line(b.small,N.TYPES[item.type].label..((item.count or 1)>1 and (" ×"..item.count) or ""),ROLES.small,tc)
             clamp(ts,b.small,b.small:GetText(),ROLES.small,tw,1,1.2); Kit.ink(b.small,tc,1)
-            clamp(ts,b.title,N.Plain(item.title or ""),ROLES.row,tw,1,1.2); Kit.ink(b.title,"ffffff",1)
+            clamp(ts,b.title,N.HistoryLine(item),ROLES.row,tw,1,1.2); Kit.ink(b.title,"ffffff",1)
             -- Caixas inteiras (com a folga da região) empilhadas: rótulo e título nunca se cobrem.
             local sh,th=b.small:GetHeight(),b.title:GetHeight()
             local rh=math.max(ih+.6*e,sh+th+.2*e)
@@ -958,7 +958,12 @@ H.QUEST_ACCEPTED=function(questID)
     local log=G("C_QuestLog")
     local title=log and log.GetTitleForQuestID and readable(log.GetTitleForQuestID(questID))
     if title then st.titles[questID]=title end
-    real(N.Build.Quest(G,questID,title,true))
+    local objective
+    if log and log.GetQuestObjectives then
+        local ok,list=pcall(log.GetQuestObjectives,questID)
+        if ok and type(list)=="table" and type(list[1])=="table" then objective=readable(list[1].text) end
+    end
+    real(N.Build.Quest(G,questID,title,true,objective))
 end
 H.QUEST_TURNED_IN=function(questID,_,money)
     local log=G("C_QuestLog")
@@ -966,7 +971,7 @@ H.QUEST_TURNED_IN=function(questID,_,money)
     local n=N.Build.Quest(G,questID,title,false)
     money=readable(money)
     local coins=G("C_CurrencyInfo") and G("C_CurrencyInfo").GetCoinTextureString or G("GetCoinTextureString")
-    if type(money)=="number" and money>0 and coins then n.desc=(n.desc or "").." · "..coins(money) end
+    if type(money)=="number" and money>0 and coins then N.Build.QuestReward(n,readable(coins(money))) end
     st.titles[questID]=nil
     real(n)
 end
@@ -1182,8 +1187,13 @@ end
 -- Amostras de todos os tipos (autoteste e prints): nomes fictícios, nada é gravado.
 UI.SAMPLES={
     talk=function() return N.Build.Talk(G,"Brann Barbabronze","Achei inscrições titânicas perto do Campo Aberto. Venha ver antes que a areia cubra tudo!") end,
-    quest=function() return N.Build.Quest(G,12928,"Normal é a nova ordem",true) end,
-    done=function() return N.Build.Quest(G,12824,"Demonstração de valor",false) end,
+    quest=function() return N.Build.Quest(G,12928,"Normal é a nova ordem",true,"Invólucro de Norgannon: 0/1") end,
+    done=function()
+        local n=N.Build.Quest(G,12824,"Demonstração de valor",false)
+        local coins=G("C_CurrencyInfo") and G("C_CurrencyInfo").GetCoinTextureString or G("GetCoinTextureString")
+        if coins then local ok,text=pcall(coins,320000); if ok then N.Build.QuestReward(n,readable(text)) end end
+        return n
+    end,
     explore=function() return N.Build.Explore(G,N.Format(G,"ERR_ZONE_EXPLORED","Campo Aberto")) end,
     loot=function() local n=N.Build.Loot(G,N.Format(G,"LOOT_ITEM_SELF_MULTIPLE","[Fio de Tecido Tecelão]",3),"|cff1eff00|Hitem:210796::::::::80:::::|h[Fio de Tecido Tecelão]|h|r",3,nil,2,nil); return n end,
     ach=function() return N.Build.Achievement(G,40435,"Herói de Khaz Algar",10,nil) end,

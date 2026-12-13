@@ -309,6 +309,16 @@ try {
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('RESULTADO: APROVADO')
     Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
+    # 0.24.3: print além do limite do gravador (shotsDropped) e arquivo da janela da execução sem registro reprovam.
+    $orphan = Join-Path $screens ('WoWScrnShot_' + $shotTime.AddSeconds(50).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture) + '.jpg')
+    Write-Fixture $orphan 'perdido'
+    Write-Fixture $account (Saved 'passed' '' $oldError ($shotsField + ' ["shotsDropped"] = 9, ["notesDropped"] = 2,'))
+    $lost = Invoke-Reader @('-RetailPath', $retail, '-NoCompare')
+    Expect $lost 1 @('PRINTS PERDIDOS: 9 print\(s\) tirados além do limite do relatório', '\(\+2 notas além do limite gravado\)',
+        "PRINTS SEM REGISTRO: 1 arquivo\(s\) da execução sem entrada no relatório \($([regex]::Escape((Split-Path $orphan -Leaf)))\)")
+    Assert ($lost.Text -notmatch 'WoWScrnShot_010101_000000\.jpg\)') 'Print antigo, fora da execução, acusado como sem registro'
+    Remove-Item -LiteralPath $orphan -Force
+    Write-Fixture $account (Saved 'passed' '' $oldError $shotsField)
     $passed++
 
     # Relatório ainda não gravado: seis prints novos depois da última gravação do SavedVariables.

@@ -224,11 +224,18 @@ end
 -- Todos recebem G (leitor de GlobalStrings) e valores já legíveis (N.Readable); o que falta vira texto genérico.
 local B={}
 N.Build=B
-function B.Quest(G,questID,title,accepted)
+-- 0.24.3: a linha de baixo não repete o título (o rótulo do tipo já diz "Missão aceita" ou "Missão concluída"). Aceita:
+-- o primeiro objetivo legível (como o mockup, "· objetivo 0/N"); concluída: a recompensa em dinheiro, quando há.
+function B.Quest(G,questID,title,accepted,objective)
     local name=title or "Missão"
-    local key=accepted and "ERR_QUEST_ACCEPTED_S" or "ERR_QUEST_COMPLETE_S"
-    return {type=accepted and "quest" or "done",title=name,desc=N.Format(G,key,name),quest=questID,
+    local desc
+    if accepted then desc=type(objective)=="string" and objective~="" and N.Plain(objective) or nil end
+    return {type=accepted and "quest" or "done",title=name,desc=desc,quest=questID,
         actions={{label="Ver missão",kind="quest",primary=true}}}
+end
+function B.QuestReward(n,coins)
+    if type(coins)=="string" and coins~="" then n.desc="Recompensa: "..coins end
+    return n
 end
 function B.Explore(G,message)
     local area
@@ -250,10 +257,16 @@ function B.LootParts(G,message)
         if link then return link,1 end
     end
 end
+-- 0.24.3: título = nome limpo (a cor da qualidade vem de quality, lida da API ou da cor do link |cnIQ<n>:); a
+-- quantidade fica só na marca ×N, que soma com a junção. A linha de baixo é LOOT_ITEM_SELF com o nome limpo, sem
+-- colchetes, códigos de link nem a quantidade da última mensagem (que ficaria incoerente com a soma).
 function B.Loot(G,message,link,count,name,quality,icon)
     local itemName=name or (type(link)=="string" and link:match("|h%[(.-)%]|h")) or "Item"
+    itemName=N.Plain(itemName)
     local itemID=type(link)=="string" and tonumber(link:match("item:(%d+)")) or nil
-    return {type="loot",title=itemName,desc=message,link=link,count=count or 1,quality=quality,icon=icon,key=itemID and ("l:"..itemID) or nil}
+    if quality==nil and type(link)=="string" then quality=tonumber(link:match("|cnIQ(%d+):")) end
+    return {type="loot",title=itemName,desc=N.Format(G,"LOOT_ITEM_SELF",itemName),link=link,count=count or 1,quality=quality,icon=icon,
+        key=itemID and ("l:"..itemID) or nil}
 end
 function B.Achievement(G,id,name,points,icon)
     local title=name or "Conquista"
@@ -278,6 +291,12 @@ function B.Whisper(G,who,text)
     return {type="whisper",title=readable and N.Format(G,"CHAT_WHISPER_GET",who) or "Novo sussurro",say=text,
         desc=not text and "Abra o chat para ler." or nil,who=who,key=readable and ("w:"..who) or nil,reply=readable,
         actions=readable and {{label="Responder",kind="reply",primary=true},{label="Abrir conversa",kind="chat"}} or nil}
+end
+-- Linha do histórico (0.24.3): o sussurro mostra remetente e trecho da mensagem; os demais, o título. O histórico só
+-- existe na memória da sessão (q.history); nada disso vai para o SavedVariables.
+function N.HistoryLine(n)
+    if n.type=="whisper" and n.who and type(n.say)=="string" and n.say~="" then return N.Plain(n.who)..": "..N.Plain(n.say) end
+    return N.Plain(n.title or "")
 end
 function B.Invite(G,who,mode)
     local desc=who and N.Format(G,"INVITATION",who) or "Você recebeu um convite para um grupo."

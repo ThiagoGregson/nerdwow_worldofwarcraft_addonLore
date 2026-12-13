@@ -108,6 +108,46 @@ local function status(ok,code,message)
     else profileState.status=addon.Text.profileErrors[code] or tostring(code) end
     return ok,code
 end
+-- 0.27.0: itens da conta (Configuration/InventoryOptions.lua). Lista dos personagens guardados e "Esquecer" pelo
+-- contrato público de addon.AccountInventoryAPI; nada daqui lê NerdWow_Inventory direto.
+local inventoryPick
+local function seenText(at)
+    if type(at)~="number" or at<=0 then return "sem foto" end
+    local d=rawget(_G,"date")
+    return d and ("visto em "..d("%d/%m %H:%M",at)) or "visto"
+end
+local function inventoryInfo(key)
+    local inv=addon.AccountInventoryAPI
+    if not inv then return nil end
+    if key=="inventory.characters" then
+        local values={}
+        for _,c in ipairs(inv.Characters()) do
+            values[#values+1]={value=c.guid,text=(c.name or "?").." · "..(c.realm or "?").." · "..seenText(c.updated)}
+        end
+        if #values==0 then values[1]={value="",text="Nenhum personagem guardado ainda"} end
+        return values
+    end
+    if key=="inventory.pick" then
+        if inventoryPick then return inventoryPick end
+        local first=inv.Characters()[1]
+        return first and first.guid or ""
+    end
+    if key=="inventory.forgettable" then return #inv.Characters()>0 end
+end
+local function inventoryAction(operation)
+    local inv=addon.AccountInventoryAPI
+    if operation=="open" then
+        if addon.AccountItemsUI and addon.AccountItemsUI.Toggle then UI.Close(); addon.AccountItemsUI.Toggle(true); return true end
+        return nil,"inventory_unavailable"
+    end
+    if operation=="forget" and inv then
+        local guid=inventoryInfo("inventory.pick")
+        if type(guid)~="string" or guid=="" then return nil,"inventory_none" end
+        local ok=inv.Forget(guid); inventoryPick=nil; UI.Refresh()
+        return ok and true or nil,ok and nil or "inventory_none"
+    end
+    return nil,"unknown_action"
+end
 function UI.EditMode()
     if not addon.EditMode then return nil,"edit_mode_unavailable" end
     return addon.EditMode.Open()
@@ -186,6 +226,7 @@ function UI.Initialize(options)
             local ok,code=profileAction(operation,argument); UI.Refresh(); return ok,code
         end,
         EditMode=UI.EditMode,
+        Inventory=inventoryAction,
         ResetPieces=function()
             if not services.Profiles then return nil,"profile_unknown" end
             return services.Profiles.SetPieces({})
@@ -211,9 +252,11 @@ function UI.Initialize(options)
             if key=="about.github" then return "https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore" end
             if key=="about.credits" then return addon.Text.configCredits end
             if key:find("^profiles%.") then return profileInfo(key) end
+            if key:find("^inventory%.") then return inventoryInfo(key) end
             return options.ReadInfo(key)
         end,
         WriteInfo=function(key,value)
+            if key=="inventory.pick" then inventoryPick=value; UI.Refresh(); return true end
             local ok,code=profileWrite(key,value)
             -- A digitação no campo do código não refaz o livro (o EditBox mantém foco e cursor).
             if key~="profiles.code" then UI.Refresh() end

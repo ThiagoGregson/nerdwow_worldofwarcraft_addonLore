@@ -378,6 +378,30 @@ function API.NotifyShown(kind, result)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
+-- Inventário da conta (0.27.0): a primeira foto real de cada lugar por versão grava o lugar, quantos espaços foram lidos
+-- e o custo (ms, debugprofilestop). Nunca nome de personagem, de guilda nem de item. Reprova com ação bloqueada ou erro de
+-- Lua de interface do NerdWow na janela de API.SETTLE s.
+local INV_PLACES = { bags = "bolsas", bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
+function API.InventoryPhoto(place, slots, ms)
+    if not enabled() or not INV_PLACES[place] then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local id = "inv_" .. place
+    local previous = store.Cases()[id]
+    if previous and previous.last and previous.last.version == deps.Version() then return end
+    local mark, faultMark = #blocked, faults
+    local fought = inCombat()
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        record(id, #errors == 0 and newFaults == 0, "inventario", {
+            string.format("%s: %d espaços lidos em %.2f ms%s", INV_PLACES[place], type(slots) == "number" and slots or 0,
+                type(ms) == "number" and ms or 0, fought and " (em combate)" or ""),
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
+    end)
+end
 -- Ação de um cartão: quest, map, achievement, orders (botão seguro do micro botão), accept, decline (botões do prompt
 -- de convite da Blizzard), reply (C_ChatInfo.SendChatMessage) ou chat (ChatFrameUtil.SendTell).
 local NTF_ACTIONS = { quest = true, map = true, achievement = true, orders = true, accept = true, decline = true, reply = true, chat = true }

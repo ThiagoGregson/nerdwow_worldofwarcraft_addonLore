@@ -456,6 +456,15 @@ Wow.Listen(function(event, loadedName, experience, money)
         addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         -- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua); o botão do NerdWow entra no aro dele.
         addon.MinimapFrameUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end,Button=minimap})
+        -- 0.27.0: inventário da conta (Inventory/Account.lua, Integration/AccountInventory.lua) e a janela Itens da conta.
+        local inventoryOK,inventoryFault=addon.DiagnosticAPI.Try(function()
+            local inventory,inventoryRoot,inventoryCode=addon.AccountInventory.Open(addon.database.ReadInventory())
+            if not inventory.ReadOnly() then addon.database.BindInventory(inventoryRoot) end
+            if inventoryCode then addon.DiagnosticAPI.Record("interface","inventory_"..inventoryCode,{message=inventoryCode},{stage="inventory_open"}) end
+            addon.AccountInventoryAPI.Initialize({Store=inventory,Settings=settings})
+            addon.AccountItemsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        end)
+        if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end
         -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).
         addon.NotificationsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         settings.Subscribe(function(keys)

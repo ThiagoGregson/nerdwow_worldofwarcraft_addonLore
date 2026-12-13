@@ -4,4 +4,8 @@
 	<Binding name="NERDWOW_ADDON_MENU" category="BINDING_HEADER_NERDWOW">
 		NerdWow_ToggleAddonMenu()
 	</Binding>
+	<!-- 0.27.0: "Abrir os itens da conta", também sem tecla padrão. Nome em Integration/AccountItems.lua. -->
+	<Binding name="NERDWOW_ACCOUNT_ITEMS" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleAccountItems()
+	</Binding>
 </Bindings>

@@ -15,7 +15,8 @@
     "sobre": { "page": "tela-1-jogo.html", "query": "", "selector": ".about", "click": ".corner--left .slot.is-about", "label": "Tela 1 · Sobre o NerdWow" },
     "notificacoes": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "label": "Tela 1 · Notificações abaixo do minimapa" },
     "notificacoes_historico": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "click": ".ntf-bell", "label": "Tela 1 · Histórico do sino" },
-    "minimapa": { "page": "tela-1-jogo.html", "query": "", "selector": ".mmap", "label": "Tela 1 · Minimapa" }
+    "minimapa": { "page": "tela-1-jogo.html", "query": "", "selector": ".mmap", "label": "Tela 1 · Minimapa" },
+    "itens_conta": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-item]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Itens" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",

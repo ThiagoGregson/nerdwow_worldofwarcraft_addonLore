@@ -2,6 +2,12 @@
   "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
   "exceptions": [
     {
+      "scene": "itens_conta",
+      "theme": "nerdistorias",
+      "since": "0.27.0",
+      "motivo": "A janela Itens da conta do jogo é só a aba Itens da janela Bolsas e profissões do mockup: sem as abas Bolsas e Profissões (próximas entregas), sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+    },
+    {
       "scene": "minimapa",
       "theme": "nerdistorias",
       "since": "0.26.0",

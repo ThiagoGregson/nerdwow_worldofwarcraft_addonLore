@@ -282,6 +282,10 @@ $sentinelCases = [ordered]@{
     ntf_level = 'Notificação real: Nível'
     ntf_rep = 'Notificação real: Reputação'
     ntf_action = 'Ação de um cartão de notificação'
+    inv_bags = 'Inventário da conta: foto real das bolsas'
+    inv_bank = 'Inventário da conta: foto real do banco do personagem'
+    inv_warband = 'Inventário da conta: foto real do banco do Bando de Guerra'
+    inv_guild = 'Inventário da conta: foto real do banco da guilda'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 # 0.26.1: caso genérico addon_blocked (todo ADDON_ACTION_BLOCKED/FORBIDDEN atribuído ao NerdWow, a qualquer momento).

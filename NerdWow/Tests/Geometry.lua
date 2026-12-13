@@ -338,6 +338,47 @@ local function minimapCheck(s,width,height,rect)
     return problems
 end
 scenes[#scenes+1]={id="minimapa",open=minimapOpen,check=minimapCheck,checkName="minimap_place"}
+-- 0.27.0: janela Itens da conta (Integration/AccountItems.lua) com o inventário de exemplo e a busca composta, contra os
+-- cantos, o minimapa, a pilha de notificações e o chat; e a mesma janela com o painel de filtros aberto.
+local function itemsOpen(panel)
+    return function(width,height,percent,theme)
+        local s=t.configuration.accountFixtureScene(width,height)
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        s.ui.Apply(); s.mm.Apply()
+        for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
+        assert(s.items.Toggle(true))
+        s.items.SetQueryForTest("prof:alfaiataria -lugar:bando")
+        if panel then s.items.TogglePanel(true) end
+        s.nui.Layout(); s.items.Layout()
+        local surface=s.items.Surface()
+        return s,surface.root,nil,surface.theme,surface.window.Parts()
+    end
+end
+local function itemsCheck(s,width,height,rect)
+    local problems={}
+    local function cross(a,b) return a.left<b.left+b.width-.5 and b.left<a.left+a.width-.5 and a.bottom<b.bottom+b.height-.5 and b.bottom<a.bottom+a.height-.5 end
+    local box=rect(s.items.Surface().frame)
+    if box.left<-.5 or box.bottom<-.5 or box.left+box.width>width+.5 or box.bottom+box.height>height+.5 then problems[#problems+1]="janela fora da tela" end
+    for _,side in ipairs({"left","right"}) do
+        local corner=s.ui.Surface()[side]
+        if corner and corner.shown and cross(box,rect(corner)) then problems[#problems+1]="janela sobre o canto "..side end
+    end
+    local mm=s.mm.Rect()
+    if mm and cross(box,{left=mm.left,bottom=height-mm.top-mm.height,width=mm.width,height=mm.height}) then problems[#problems+1]="janela sobre o minimapa" end
+    local stack=s.nui.Surface()
+    if stack.rect and not stack.quiet and not stack.history then
+        local r=stack.rect
+        if cross(box,{left=r.left,bottom=height-r.top-r.height,width=r.width,height=r.height}) then problems[#problems+1]="janela sobre a pilha de notificações" end
+    end
+    for _,name in ipairs({"ChatFrame1","ChatFrame1EditBox","GeneralDockManager"}) do
+        local c=t.configuration.chatRect(name,width,height)
+        if cross(box,{left=c.left,bottom=height-c.top-c.height,width=c.width,height=c.height}) then problems[#problems+1]="janela sobre o chat ("..name..")" end
+    end
+    return problems
+end
+scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
+scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
@@ -394,7 +435,7 @@ for _,scene in ipairs(scenes) do
                 end
                 if scene.check then
                     for _,problem in ipairs(scene.check(s,screen[1],screen[2],rect)) do
-                        found[#found+1]={check=scene.checkName or "notify_place",region=scene.checkName and "minimapa" or "pilha",detail=problem}
+                        found[#found+1]={check=scene.checkName or "notify_place",region=scene.region or (scene.checkName and "minimapa" or "pilha"),detail=problem}
                     end
                 end
                 combinations=combinations+1

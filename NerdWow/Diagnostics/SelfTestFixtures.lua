@@ -73,3 +73,65 @@ function Fixtures.Merchant()
         buyback = { { index = 1, itemID = 2589, name = "Linho", icon = 132889, price = 48, quantity = 4, usable = true } },
         canRepair = true, repairCost = 31240, guildRepair = true, durability = .64 }
 end
+
+-- 0.27.0: inventário da conta de exemplo (janela Itens da conta). Personagens, reino e guilda fictícios; itens com os
+-- dados já resolvidos (o autoteste não depende do cache do cliente). seen: segundos atrás da última foto.
+local INV_ICON = "Interface\\Icons\\"
+function Fixtures.Inventory()
+    local function item(id, name, quality, classID, subclassID, className, subclassName, expansion, icon, extra)
+        local t = { itemID = id, name = name, quality = quality, classID = classID, subclassID = subclassID, className = className,
+            subclassName = subclassName, expansion = expansion, icon = INV_ICON .. icon, bindType = 0, reqLevel = 0, reagent = classID == 7 }
+        for key, value in pairs(extra or {}) do t[key] = value end
+        return t
+    end
+    local info = {
+        ["2589"] = item(2589, "Tecido de Linho", 1, 7, 5, "Material", "Tecido", 0, "INV_Fabric_Linen_01"),
+        ["4306"] = item(4306, "Tecido de Seda", 1, 7, 5, "Material", "Tecido", 0, "INV_Fabric_Silk_01"),
+        ["2592"] = item(2592, "Tecido de Lã", 1, 7, 5, "Material", "Tecido", 0, "INV_Fabric_Wool_01"),
+        ["222730"] = item(222730, "Fio Ondulante (exemplo)", 2, 7, 5, "Material", "Tecido", 10, "INV_Fabric_Silk_02"),
+        ["210796"] = item(210796, "Micoflor (exemplo)", 1, 7, 9, "Material", "Erva", 10, "INV_Misc_Herb_10"),
+        ["210799"] = item(210799, "Lírio Abençoado (exemplo)", 2, 7, 9, "Material", "Erva", 10, "INV_Misc_Herb_11"),
+        ["2770"] = item(2770, "Minério de Cobre", 1, 7, 7, "Material", "Metal e Pedra", 0, "INV_Ore_Copper_01"),
+        ["2318"] = item(2318, "Couro Leve", 1, 7, 6, "Material", "Couro", 0, "INV_Misc_LeatherScrap_03"),
+        ["212345::::::::80:::::2:10354"] = item(212345, "Elmo do Abismo Rúnico (exemplo)", 4, 4, 4, "Armadura", "Placa", 10, "INV_Helmet_03",
+            { ilvl = 636, reqLevel = 80, bindType = 2 }),
+        ["212346::::::::80"] = item(212346, "Botas do Andarilho (exemplo)", 3, 4, 2, "Armadura", "Couro", 10, "INV_Boots_05",
+            { ilvl = 610, reqLevel = 80, bindType = 2 }),
+        ["212347::::::::80"] = item(212347, "Cajado da Garra Selvagem (exemplo)", 4, 2, 10, "Arma", "Bastões", 10, "INV_Staff_08",
+            { ilvl = 619, reqLevel = 80, bindType = 1 }),
+        ["19019"] = item(19019, "Espada Lendária (exemplo)", 5, 2, 7, "Arma", "Espadas de Uma Mão", 0, "INV_Sword_39",
+            { ilvl = 80, reqLevel = 60, bindType = 1 }),
+        ["6948"] = item(6948, "Pedra de Regresso", 1, 15, 0, "Diversos", "Lixo", nil, "INV_Misc_Rune_01", { bindType = 1 }),
+        ["118"] = item(118, "Poção de Cura Menor", 1, 0, 1, "Consumível", "Poção", 0, "INV_Potion_51"),
+        ["67538"] = item(67538, "Receita: Ampola das Areias (exemplo)", 4, 9, 6, "Receita", "Alquimia", 3, "INV_Scroll_04"),
+    }
+    local guild = { key = "Guilda de Exemplo-Exemplo", name = "Guilda de Exemplo", realm = "Exemplo" }
+    local chars = {
+        { guid = "Player-0000-EXEMPLO1", name = "Thalyss", realm = "Exemplo", class = "PRIEST", level = 80, faction = "Alliance", guild = guild.key },
+        { guid = "Player-0000-EXEMPLO2", name = "Lunaris", realm = "Exemplo", class = "DRUID", level = 80, faction = "Alliance", guild = guild.key },
+        { guid = "Player-0000-EXEMPLO3", name = "Bronn", realm = "Exemplo", class = "WARRIOR", level = 72, faction = "Alliance" },
+        { guid = "Player-0000-EXEMPLO4", name = "Seraphine", realm = "Exemplo", class = "MAGE", level = 80, faction = "Alliance" },
+    }
+    local tabs = {
+        { owner = chars[1].guid, place = "bags", tab = 1, seen = 0, entries = { { item = "2589", count = 35 }, { item = "210796", count = 5 }, { item = "118", count = 12 } } },
+        { owner = chars[1].guid, place = "bank", tab = 1, seen = 3 * 3600, entries = { { item = "210796", count = 40 }, { item = "212346::::::::80", count = 1 } } },
+        { owner = chars[1].guid, place = "equip", tab = 1, seen = 0, entries = { { item = "212347::::::::80", count = 1, bound = true } } },
+        { owner = chars[2].guid, place = "bags", tab = 1, seen = 2 * 86400, entries = { { item = "222730", count = 12 }, { item = "19019", count = 1, bound = true }, { item = "2318", count = 60 } } },
+        { owner = chars[2].guid, place = "bags", tab = 2, seen = 2 * 86400, entries = { { item = "210799", count = 18 } } },
+        { owner = chars[2].guid, place = "equip", tab = 1, seen = 2 * 86400, entries = { { item = "212345::::::::80:::::2:10354", count = 1, bound = true } } },
+        { owner = chars[3].guid, place = "bank", tab = 2, seen = 6 * 86400, entries = { { item = "4306", count = 60 }, { item = "2592", count = 140 }, { item = "2770", count = 85 } } },
+        { owner = chars[4].guid, place = "bags", tab = 1, seen = 3600, entries = { { item = "67538", count = 1 }, { item = "2589", count = 20 } } },
+        { owner = "warband", place = "warband", tab = 2, seen = 2 * 3600, entries = { { item = "210796", count = 120 }, { item = "222730", count = 30 }, { item = "212346::::::::80", count = 1 } } },
+        { owner = guild.key, place = "guild", tab = 3, seen = 5 * 3600, entries = { { item = "222730", count = 200 }, { item = "6948", count = 1 }, { item = "2592", count = 40 } } },
+    }
+    return { chars = chars, guild = guild, tabs = tabs, info = info }
+end
+-- Monta uma base em memória (AccountInventory) com o exemplo. now: hora do servidor para o "visto em".
+function Fixtures.InventoryStore(now)
+    local data = Fixtures.Inventory()
+    local store = addon.AccountInventory.Open(nil)
+    for _, c in ipairs(data.chars) do store.SetCharacter(c.guid, c, now) end
+    store.SetGuild(data.guild.key, data.guild)
+    for _, t in ipairs(data.tabs) do store.SetTab(t.owner, t.place, t.tab, t.entries, now - t.seen) end
+    return store, data
+end

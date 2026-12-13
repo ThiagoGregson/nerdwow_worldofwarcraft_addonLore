@@ -1356,6 +1356,93 @@ local function minimapScene(scene)
     Mm.Apply()
 end
 
+-- 0.27.0: janela Itens da conta (Integration/AccountItems.lua) com o inventário de exemplo (SelfTestFixtures.Inventory:
+-- personagens, reino e guilda fictícios, numa base em memória; a base real da conta não é tocada). Confere a busca
+-- composta, o erro de sintaxe, o painel de filtros, a ordenação, a dica dos itens e o lugar da janela; prints nos três
+-- tamanhos de texto. Ordem, filtros salvos e opções do jogador voltam no fim.
+local function itemsScene(scene)
+    local deps, Items, Inv = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI
+    local function record(size, check, passed, detail)
+        result({ scene = "itens_conta", textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not Items or not Inv or not Inv.Store() or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "itens da conta indisponíveis neste cliente" }); return
+    end
+    local keys = { "invSort", "invFilters", "invTooltip" }
+    local saved = {}
+    for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key) end
+    local store, data = addon.SelfTestFixtures.InventoryStore((type(GetServerTime) == "function" and GetServerTime()) or 0)
+    Inv.UseStoreForTest(store, data.info)
+    deps.Settings.Set("invSort", "name"); deps.Settings.Set("invTooltip", true)
+    local function names(rows)
+        local out = {}
+        for _, r in ipairs(rows) do out[#out + 1] = (r.item.name or "?") .. "=" .. r.total end
+        return table.concat(out, "|")
+    end
+    local function cross(a, b)
+        return a and b and a.left < b.left + b.width - .5 and b.left < a.left + a.width - .5 and a.bottom < b.bottom + b.height - .5
+            and b.bottom < a.bottom + a.height - .5
+    end
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        Items.Toggle(true); Items.TogglePanel(false)
+        Items.SetQueryForTest("prof:alfaiataria -lugar:bando"); wait(API.SETTLE)
+        local s = Items.Surface()
+        checkTheme("itens_conta", size, s.theme)
+        local opened = s.shown == true and call(s.frame, "IsVisible") == true
+        record(size, "opened", opened, "janela escondida")
+        if opened then
+            -- Busca composta: tecelagem fora do Bando de Guerra, com o total só das posses que combinam.
+            local got = names(s.rows)
+            record(size, "items_query", got == "Fio Ondulante (exemplo)=212|Tecido de Lã=180|Tecido de Linho=55|Tecido de Seda=60", got)
+            -- Janela fora dos cantos, do minimapa e do chat.
+            local box = rectOf(s.frame)
+            local hits = {}
+            local corners = addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
+            for _, side in ipairs({ "left", "right" }) do
+                local c = corners and corners[side]
+                if c and call(c, "IsVisible") == true and cross(box, rectOf(c)) then hits[#hits + 1] = "canto " .. side end
+            end
+            local mm = addon.MinimapFrameUI and addon.MinimapFrameUI.Surface and addon.MinimapFrameUI.Surface()
+            if mm and mm.root and call(mm.root, "IsVisible") == true and cross(box, rectOf(mm.root)) then hits[#hits + 1] = "minimapa" end
+            for _, name in ipairs({ "ChatFrame1", "ChatFrame1EditBox" }) do
+                local frame = rawget(_G, name)
+                if call(frame, "IsVisible") == true and cross(box, rectOf(frame)) then hits[#hits + 1] = name end
+            end
+            record(size, "items_place", #hits == 0, "cobre " .. table.concat(hits, ", "))
+            measure("itens_conta", size, s.root, nil, nil, s.window)
+            shot("itens_conta", size, s.frame)
+        end
+    end
+    -- Erro de sintaxe: mensagem clara, sem erro de Lua.
+    Items.SetQueryForTest("(tecido")
+    local s = Items.Surface()
+    record(nil, "items_error", s.err ~= nil and s.err.code == "paren" and #s.rows == 0, "parêntese aberto sem erro claro")
+    -- Painel: o clique escreve o termo na busca e outro tira.
+    Items.SetQueryForTest("tecido"); Items.TogglePanel(true)
+    s = Items.Surface()
+    local raro
+    for _, b in ipairs(s.panelChips or {}) do if call(b, "IsShown") == true and call(b.label, "GetText") == "Raro" then raro = b end end
+    if raro then raro:GetScript("OnClick")(raro) end
+    local on = Items.Surface().query
+    if raro then raro:GetScript("OnClick")(raro) end
+    record(nil, "items_panel", on == "tecido q:raro" and Items.Surface().query == "tecido", "painel e busca fora de sincronia: " .. tostring(on))
+    Items.TogglePanel(false)
+    -- Ordenação por nível do item.
+    Items.SetQueryForTest("tipo:equipamento")
+    deps.Settings.Set("invSort", "ilvl"); Items.SetQueryForTest("tipo:equipamento")
+    local levels = {}
+    for _, r in ipairs(Items.Surface().rows) do levels[#levels + 1] = tostring(r.item.ilvl) end
+    record(nil, "items_sort", table.concat(levels, ",") == "636,619,610,80", "ordem: " .. table.concat(levels, ","))
+    -- Dica dos itens: "Na conta" com quem tem e onde (base de exemplo).
+    local lines = Inv.TooltipLines(212346)
+    record(nil, "items_tooltip", lines ~= nil and lines[1].text == "Na conta: 2" and #lines == 3, "linhas da dica: " .. tostring(lines and lines[1] and lines[1].text))
+    Items.SetQueryForTest(""); Items.Toggle(false)
+    Inv.UseStoreForTest(nil)
+    for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -1374,6 +1461,7 @@ local function body()
         { id = "cantos", corners = true },
         { id = "notificacoes", notify = true },
         { id = "minimapa", minimap = true },
+        { id = "itens_conta", items = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1388,6 +1476,7 @@ local function body()
         elseif scene.corners then cornersScene(scene)
         elseif scene.notify then notificationsScene(scene)
         elseif scene.minimap then minimapScene(scene)
+        elseif scene.items then itemsScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end

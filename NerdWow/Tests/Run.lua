@@ -33,6 +33,8 @@ local function core()
     loadModule("Commerce/Merchant.lua", namespace, environment)
     loadModule("Commerce/MerchantSession.lua", namespace, environment)
     loadModule("Inventory/Bag.lua", namespace, environment)
+    loadModule("Inventory/Account.lua", namespace, environment)
+    loadModule("Inventory/ItemSearch.lua", namespace, environment)
     loadModule("Interface/Themes.lua", namespace, environment)
     loadModule("Interface/Typography.lua", namespace, environment)
     loadModule("Interface/WindowLayout.lua", namespace, environment)
@@ -53,7 +55,7 @@ local function core()
     loadModule("Configuration/Profiles.lua", namespace, environment)
     loadModule("Minimap/Button.lua", namespace, environment)
     for _,path in ipairs({"Configuration/Registry.lua","Configuration/GeneralOptions.lua","Interface/ConversationOptions.lua","Interface/CinematicOptions.lua",
-        "Configuration/BagOptions.lua","Configuration/CornerOptions.lua","Configuration/NotificationOptions.lua","Configuration/MinimapOptions.lua","Configuration/PlannedOptions.lua","Configuration/ProfileOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
+        "Configuration/BagOptions.lua","Configuration/InventoryOptions.lua","Configuration/CornerOptions.lua","Configuration/NotificationOptions.lua","Configuration/MinimapOptions.lua","Configuration/PlannedOptions.lua","Configuration/ProfileOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
         "Configuration/Catalog.lua","Configuration/Book.lua"}) do loadModule(path,namespace,environment) end
     return namespace
 end
@@ -642,7 +644,7 @@ local function client(saved, settings, absentSettings)
         if state.registered.SCREENSHOT_SUCCEEDED then state.fire("SCREENSHOT_SUCCEEDED") end
     end
     setmetatable(env, { __index = function(_, key)
-        if key == "NerdWow_Journal" or key == "NerdWow_Settings" or key == "NerdWow_Diagnostics" or key == "NerdWow_SelfTest" then return nil end
+        if key == "NerdWow_Journal" or key == "NerdWow_Settings" or key == "NerdWow_Diagnostics" or key == "NerdWow_SelfTest" or key == "NerdWow_Inventory" then return nil end
         error("API não simulada: " .. key)
     end })
     local namespace = {}
@@ -686,9 +688,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.26.2")
-    equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
-    equal(#order, 82) -- 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
+    equal(metadata.Version, "0.27.0")
+    equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
+    equal(#order, 87) -- 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -723,7 +725,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.26.2 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.27.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -888,8 +890,13 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local xml = assert(sources["Bindings.xml"], "Bindings.xml ausente")
     local bindings = {}
     for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
-    equal(#bindings, 1)
+    -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão.
+    equal(#bindings, 2)
     local binding = bindings[1]
+    local items = bindings[2]
+    equal(items.attributes:match('name="([^"]+)"'), "NERDWOW_ACCOUNT_ITEMS")
+    equal(items.attributes:match('category="([^"]+)"'), "BINDING_HEADER_NERDWOW")
+    equal(items.attributes:find("default", 1, true), nil)
     equal(binding.attributes:match('name="([^"]+)"'), "NERDWOW_ADDON_MENU")
     equal(binding.attributes:match('category="([^"]+)"'), "BINDING_HEADER_NERDWOW")
     equal(binding.attributes:find("default", 1, true), nil)
@@ -907,6 +914,11 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     config.Close = function() calls[#calls + 1] = "close"; open = false end
     run(); run(); run()
     equal(table.concat(calls, ","), "open,close,open")
+    equal(c.env.BINDING_NAME_NERDWOW_ACCOUNT_ITEMS, "Abrir os itens da conta")
+    local toggles = 0
+    c.namespace.AccountItemsUI.Toggle = function() toggles = toggles + 1; return true end
+    local runItems = assert(loadstring(items.body, "Bindings.xml")); setfenv(runItems, c.env)
+    runItems(); equal(toggles, 1)
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1063,6 +1075,8 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         minimapEnabled=true,minimapSize=100,minimapZoomOnEnter="keep",minimapZone=true,minimapTracking=true,minimapCalendar=true,
         minimapZoomButtons=true,minimapMail=true,minimapCompartment=true,minimapPing=true,minimapClock=true,minimapClockFormat="game",
         minimapCoords=true,minimapCoordsFormat="game",minimapNatives="hide",
+        -- 0.27.0: itens da conta (Configuration/InventoryOptions.lua).
+        invTooltip=true,invTipLines=6,invSort="name",invFilters="",
         extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
@@ -1321,7 +1335,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.26.2", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.27.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1425,6 +1439,10 @@ notificationsSuite({test=test,equal=equal,core=core,configuration=configurationF
     cornersScene=configurationFixtures.cornersScene,client=client})
 local minimapSuite=assert(loadstring(sources["Tests/MinimapFrame.lua"],"@Tests/MinimapFrame.lua"))
 minimapSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
+-- 0.27.0: itens da conta no cliente simulado (fotos, dica e janela), sobre a cena do minimapa.
+local accountSuite=assert(loadstring(sources["Tests/AccountItems.lua"],"@Tests/AccountItems.lua"))
+local accountFixtures={test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize}
+accountSuite(accountFixtures)
 local cinematicSuite=assert(loadstring(sources["Tests/Cinematic.lua"],"@Tests/Cinematic.lua"))
 cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,parchment=parchmentFixtures,configuration=configurationFixtures,A=A})
@@ -1434,6 +1452,10 @@ finishingSuite({test=test,equal=equal,core=core,client=client,loadModule=loadMod
 local merchantSuite=assert(loadstring(sources["Tests/Merchant.lua"],"@Tests/Merchant.lua"))
 local merchantFixtures=merchantSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,A=A,TIME=TIME})
+-- 0.27.0: inventário da conta e motor de filtros (Lua puro).
+local inventoryFixtures={test=test,equal=equal,core=core,serialize=serialize}
+local inventorySuite=assert(loadstring(sources["Tests/AccountInventory.lua"],"@Tests/AccountInventory.lua"))
+inventorySuite(inventoryFixtures)
 local bagSuite=assert(loadstring(sources["Tests/Bag.lua"],"@Tests/Bag.lua"))
 bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundtrip,A=A,TIME=TIME})
 local selfTestSuite=assert(loadstring(sources["Tests/SelfTest.lua"],"@Tests/SelfTest.lua"))
@@ -1446,6 +1468,16 @@ local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadMod
     parchment=parchmentFixtures,merchant=merchantFixtures,configuration=configurationFixtures})
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry.."\n"..sentinelCost)
+if accountFixtures.accountPerf then
+    local p=accountFixtures.accountPerf
+    report=report..string.format("\nJanela Itens da conta: %d itens abertos em %.1f ms; rolagem %.2f ms por passo com %d linhas fixas (lista virtualizada); busca composta %.1f ms (LuaJIT, cliente simulado).",
+        p.items,p.openMs,p.scrollMs,p.frames,p.queryMs)
+end
+if inventoryFixtures.inventorySize then
+    local z=inventoryFixtures.inventorySize
+    report=report..string.format("\nInventário da conta: %d espaços (10 personagens com bolsas, 6 abas de banco e equipado; 5 abas do Bando de Guerra; guilda com 8 abas) = %.1f KiB serializados; %d posses lidas em %.1f ms (LuaJIT, fora do cliente).",
+        z.slots,z.bytes/1024,z.holdings,z.decodeMs)
+end
 if previewFonts then
     local preview=assert(loadstring(sources["Tests/QuestPreview.lua"],"@Tests/QuestPreview.lua"))
     report=report.."\n<!--NERDWOW_PREVIEW-->\n"..preview(parchmentFixtures,previewFonts,configurationFixtures)

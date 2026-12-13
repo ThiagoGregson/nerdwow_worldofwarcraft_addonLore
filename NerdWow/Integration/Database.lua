@@ -35,4 +35,11 @@ addon.database = {
     BindSelfTest = function(root)
         NerdWow_SelfTest = root
     end,
+    -- 0.27.0: inventário da conta (Inventory/Account.lua é o dono do formato).
+    ReadInventory = function()
+        return NerdWow_Inventory
+    end,
+    BindInventory = function(root)
+        NerdWow_Inventory = root
+    end,
 }

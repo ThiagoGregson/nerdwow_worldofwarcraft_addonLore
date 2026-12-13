@@ -607,6 +607,9 @@ local function configure()
 end
 local CONTEXT={
     bags={head="Bolsas e profissões",{title="Abrir a bolsa",icon="icon_i_ck_bag",run=function() UI.Bags() end},
+        -- 0.27.0: itens da conta (Integration/AccountItems.lua): bolsas, bancos, Bando de Guerra e guilda de todos os personagens.
+        {title="Itens da conta",icon="icon_n_search",description="Onde está cada item, em todos os personagens.",
+            run=function() if addon.AccountItemsUI and addon.AccountItemsUI.Toggle then addon.AccountItemsUI.Toggle(true) end end},
         {title="Profissões",icon="icon_i_mm_prof",target="ProfessionMicroButton",description="Livro de profissões e receitas."},
         {title="Configurar os cantos",icon="icon_n_cog",run=configure}},
     quests={head="Missões",{title="Abrir o registro de missões",icon="icon_i_ck_scroll",target="QuestLogMicroButton"},

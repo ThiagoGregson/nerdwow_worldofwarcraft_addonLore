@@ -38,6 +38,11 @@ Sentinel.CASES = {
     -- momento (também com o sentinela desligado e durante o autoteste): só reprovações, com a função, a cena aproximada,
     -- as linhas do NerdWow na pilha do aviso e a versão. Na 0.26.0 o bloqueio do MINIMAP_PING passou sem registro.
     { id = "addon_blocked", title = "Ação bloqueada ou proibida atribuída ao NerdWow" },
+    -- 0.27.0: primeira foto real de cada lugar do inventário da conta por versão (contagens e custo, sem nomes).
+    { id = "inv_bags", title = "Inventário da conta: foto real das bolsas" },
+    { id = "inv_bank", title = "Inventário da conta: foto real do banco do personagem" },
+    { id = "inv_warband", title = "Inventário da conta: foto real do banco do Bando de Guerra" },
+    { id = "inv_guild", title = "Inventário da conta: foto real do banco da guilda" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

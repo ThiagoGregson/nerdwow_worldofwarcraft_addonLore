@@ -59,7 +59,8 @@ end)
 local function scene(width,height,options)
     options=options or {}
     width,height=width or 1920,height or 1080
-    local s=t.configuration.cornersScene(width,height,{chat=false})
+    -- options.chat (0.27.0): com o chat da Blizzard (cena da janela Itens da conta).
+    local s=t.configuration.cornersScene(width,height,{chat=options.chat==true})
     local env,parent=s.r.env,s.r.parent
     s.menus={}; s.lines={}; s.cvars={}; s.zoomLevel=1; s.pvp="sanctuary"; s.forbidden={}; s.ping={0,0}
     local create=env.CreateFrame

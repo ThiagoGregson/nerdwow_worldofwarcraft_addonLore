@@ -131,6 +131,9 @@ local function occupied(height)
     if bag and bag.root then windows[#windows+1]={"bolsa",bag.root} end
     local corners=addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
     if corners and corners.aboutWindow and corners.about and visible(corners.about) then windows[#windows+1]={"sobre",corners.aboutWindow.Parts().frame} end
+    -- 0.27.0: janela Itens da conta.
+    local items=addon.AccountItemsUI and addon.AccountItemsUI.Surface and addon.AccountItemsUI.Surface()
+    if items and items.shown and items.frame then windows[#windows+1]={"itens_conta",items.frame} end
     for _,pair in ipairs(windows) do
         if visible(pair[2]) then local r=frameRect(pair[2],height); if r then r.name=pair[1]; r.window=true; list[#list+1]=r end end
     end

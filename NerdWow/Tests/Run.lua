@@ -685,7 +685,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.24.3")
+    equal(metadata.Version, "0.25.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
     equal(#order, 79) -- 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -722,7 +722,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.24.3 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.25.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -879,6 +879,33 @@ test("cancelar sincronização não recarrega nem altera o diário", function()
     c.respond(false)
     equal(c.reloads, 0)
     equal(serialize(c.saved()), before)
+end)
+
+-- 0.25.0: ação de atalho "Abrir o menu do addon" (Bindings.xml): seção própria do NerdWow, sem tecla padrão, nome nas
+-- globais BINDING_* e o corpo abrindo e fechando o livro de Configurações.
+test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna o livro", function()
+    local xml = assert(sources["Bindings.xml"], "Bindings.xml ausente")
+    local bindings = {}
+    for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
+    equal(#bindings, 1)
+    local binding = bindings[1]
+    equal(binding.attributes:match('name="([^"]+)"'), "NERDWOW_ADDON_MENU")
+    equal(binding.attributes:match('category="([^"]+)"'), "BINDING_HEADER_NERDWOW")
+    equal(binding.attributes:find("default", 1, true), nil)
+    local c = client()
+    c.start()
+    equal(c.env.BINDING_HEADER_NERDWOW, "NerdWow")
+    equal(c.env.BINDING_NAME_NERDWOW_ADDON_MENU, "Abrir o menu do addon")
+    local run = assert(loadstring(binding.body, "Bindings.xml"))
+    setfenv(run, c.env)
+    -- O livro real (desenho e teclado) é exercitado na cena dos cantos; aqui, só o caminho do atalho até UI.Toggle.
+    local config = c.namespace.ConfigurationUI
+    local open, calls = false, {}
+    config.IsOpen = function() return open end
+    config.Open = function() calls[#calls + 1] = "open"; open = true; return true end
+    config.Close = function() calls[#calls + 1] = "close"; open = false end
+    run(); run(); run()
+    equal(table.concat(calls, ","), "open,close,open")
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1289,7 +1316,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.24.3", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.25.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

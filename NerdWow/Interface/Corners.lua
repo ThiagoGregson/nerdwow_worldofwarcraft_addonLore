@@ -114,9 +114,13 @@ Corners.MICRO = {
         description = "Loja do jogo." },
     { id = "menu", title = "Menu do Jogo", icon = "icon_i_mm_cog", binding = { "TOGGLEGAMEMENU" }, keyOnly = true,
         description = "Opções, atalhos, macros, suporte e sair. Abre pela tecla Esc." },
+    -- 0.25.0: o livro de Configurações do NerdWow (action = "book": linha comum, sem botão seguro, que abre ou fecha o
+    -- livro). A tecla vem da ação NERDWOW_ADDON_MENU de Bindings.xml, sem tecla padrão.
+    { id = "addon", title = "Menu do Addon Nerdistórias", icon = "icon_i_nd_star", binding = { "NERDWOW_ADDON_MENU" }, action = "book",
+        description = "Livro de Configurações do NerdWow: cantos, notificações, temas e mais." },
 }
 Corners.GROUPS = { { "Personagem", { "character", "professions", "spells", "achievements", "quests" } },
-    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "collections", "journal", "shop" } }, { "Sistema", { "menu" } } }
+    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
 -- Rodapé do menu (MM_HINT do mockup: "<b>↑ ↓</b> escolher · <b>Enter</b> abrir · <b>Esc</b> fechar"). A Noto Sans não tem
 -- U+2191/U+2193: as setas são ícones (arrowUp/arrowDown do gerador). Hint(arrows, key) monta o texto com as setas e o
 -- realce das teclas que a integração fornece; sem eles, devolve a forma só com texto ("Setas escolher · …").

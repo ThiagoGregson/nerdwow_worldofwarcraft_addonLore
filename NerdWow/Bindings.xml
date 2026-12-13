@@ -1,0 +1,7 @@
+<Bindings>
+	<!-- 0.25.0: "Abrir o menu do addon" na seção NerdWow de Opções › Atalhos, sem tecla padrão (nada de tomar tecla do
+	     jogador). Nomes: BINDING_HEADER_NERDWOW e BINDING_NAME_NERDWOW_ADDON_MENU em Integration/Configuration.lua. -->
+	<Binding name="NERDWOW_ADDON_MENU" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleAddonMenu()
+	</Binding>
+</Bindings>

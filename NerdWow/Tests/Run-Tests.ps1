@@ -186,6 +186,13 @@ try {
         [void]$script.AppendLine(('sources[ ' + (Get-LuaString $relative) + ' ] = ' + (Get-LuaString $source)))
     }
     Write-Output ('Sintaxe aprovada: {0} arquivos Lua.' -f $files.Count)
+    # 0.25.0: Bindings.xml (lido pelo cliente na raiz do addon): XML bem formado e texto entregue ao Run.lua.
+    $bindingsPath = Join-Path $addonRoot 'Bindings.xml'
+    if (Test-Path -LiteralPath $bindingsPath -PathType Leaf) {
+        $bindingsText = [IO.File]::ReadAllText($bindingsPath, [Text.Encoding]::UTF8)
+        try { $null = [xml]$bindingsText } catch { throw ('Bindings.xml malformado: ' + $_.Exception.Message) }
+        [void]$script.AppendLine(('sources[ "Bindings.xml" ] = ' + (Get-LuaString $bindingsText)))
+    }
     $toc = [IO.File]::ReadAllText((Join-Path $addonRoot 'NerdWow.toc'), [Text.Encoding]::UTF8)
     [void]$script.AppendLine(('local toc = ' + (Get-LuaString $toc)))
     $previewFonts = if ($PreviewPath) { Get-LuaString ((Join-Path $addonRoot 'Fonts').Replace('\','/')) } else { 'nil' }

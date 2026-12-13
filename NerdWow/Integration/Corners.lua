@@ -358,6 +358,7 @@ end
 -- Menu do jogo (.micro) -----------------------------------------------------------------------------------------------
 local function available(spec)
     if spec.keyOnly then return true end
+    if spec.action=="book" then return addon.ConfigurationUI~=nil and addon.ConfigurationUI.Toggle~=nil end
     local frame=spec.target and rawget(_G,spec.target)
     if not frame then return false end
     if frame.IsShown and not frame:IsShown() then return false end
@@ -389,8 +390,15 @@ local function buildMenu()
     ui.menu=m
     -- Uma linha por item do catálogo (segura quando abre uma janela da Blizzard), criada uma vez, fora de combate.
     for index,spec in ipairs(Corners.MICRO) do
-        local b=row(m,not spec.keyOnly,index)
+        local b=row(m,not spec.keyOnly and not spec.action,index)
         b.spec=spec
+        if spec.action=="book" then
+            -- 0.25.0: abre ou fecha o livro de Configurações (frame comum, a mesma regra de /nerdwow config, também em
+            -- combate). Fora de combate o menu fecha e o foco volta ao botão Menu; em combate o menu (protegido) não
+            -- pode ser escondido pelo addon e continua aberto.
+            b.run=function() addon.ConfigurationUI.Toggle() end
+            b:SetScript("OnClick",function(self) safe(self.run,"corners_row")(); if not combat() then UI.CloseList(true) end end)
+        end
         if b.secure then
             b.enabledClick=secure(b,spec.target)
             -- Fecha o menu depois do clique, também em combate (trecho seguro).
@@ -1359,7 +1367,7 @@ function UI.Surface()
         about=ui.about and ui.about.root,aboutWindow=ui.about and ui.about.win,url=ui.about and ui.about.url,eye=ui.eye,
         list=st.list and st.list.kind,cursor=st.cursor,focus=st.focus and (st.focus.spec or (st.focus.eye and "lfg")) or nil,
         theme=st.theme and st.theme.key,placed=st.placed,buttons={},
-        aboutArt=ui.about and {qr=ui.about.qr,avatar=ui.about.avatar},aboutColumns=ui.about and ui.about.columns}
+        aboutArt=ui.about and {qr=ui.about.qr,avatar=ui.about.avatar},aboutColumns=ui.about and ui.about.columns,menuRows=ui.menuRows}
     for key,b in pairs(ui.buttons) do if type(key)=="string" and key:find(":",1,true) and b:IsShown() then result.buttons[b.spec]=b end end
     return result
 end

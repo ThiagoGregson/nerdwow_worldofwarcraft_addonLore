@@ -48,7 +48,10 @@ try {
     foreach ($line in $toc -split '\r?\n') {
         if ($line -match '^##\s*X-NerdWow-Assets:\s*(.*)$') { $assets += @($Matches[1].Split(',') | ForEach-Object { $_.Trim() }) }
     }
-    $runtimeCount = 1 + @($toc -split '\r?\n' | Where-Object { $_ -match '^[^#].*\.lua$' }).Count + $assets.Count
+    # 0.25.0: + Bindings.xml da raiz (o cliente o lê sem o TOC listar).
+    $runtimeCount = 2 + @($toc -split '\r?\n' | Where-Object { $_ -match '^[^#].*\.lua$' }).Count + $assets.Count
+    Write-Fixture (Join-Path $source 'Bindings.xml') ([IO.File]::ReadAllText((Join-Path $realSource 'Bindings.xml')))
+    Write-Fixture (Join-Path $source 'Unlisted.xml') 'not runtime'
     Write-Fixture (Join-Path $source 'NerdWow.toc') $toc
     foreach ($line in $toc -split '\r?\n') {
         if ($line -match '^[^#].*\.lua$') {
@@ -82,6 +85,8 @@ try {
     Assert ($first.Created.Count -eq $runtimeCount) 'Primeira cópia diverge do manifesto'
     Assert (@(Get-ChildItem -LiteralPath $destination -File -Recurse -Force).Count -eq $runtimeCount) 'Arquivos extras implantados'
     Assert (-not (Test-Path -LiteralPath (Join-Path $destination 'Tests'))) 'Tests foi implantado'
+    Assert (Test-Path -LiteralPath (Join-Path $destination 'Bindings.xml') -PathType Leaf) 'Bindings.xml não foi implantado'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $destination 'Unlisted.xml'))) 'XML fora do manifesto foi implantado'
     Assert (-not (Test-Path -LiteralPath (Join-Path $destination '.git'))) 'Git foi implantado'
     foreach ($relative in $first.Created) {
         Assert ((Get-FileHash -LiteralPath (Join-Path $source $relative)).Hash -eq

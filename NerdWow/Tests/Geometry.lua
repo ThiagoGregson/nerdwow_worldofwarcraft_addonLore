@@ -254,7 +254,15 @@ local function cornersOpen(pick)
 end
 scenes[#scenes+1]={id="canto_esquerdo",open=cornersOpen(function(s) s.ui.SetLfgForTest("queue"); return s.ui.Surface().left end)}
 scenes[#scenes+1]={id="canto_direito",open=cornersOpen(function(s) return s.ui.Surface().right end)}
-scenes[#scenes+1]={id="menu_jogo",open=cornersOpen(function(s) s.ui.OpenMenu(); return s.ui.Surface().menu end)}
+scenes[#scenes+1]={id="menu_jogo",open=cornersOpen(function(s)
+    s.ui.OpenMenu()
+    -- 0.25.0: "Menu do Addon Nerdistórias" é a linha seguinte a "Menu do Jogo" (mesmo x, logo abaixo, sem folga nem
+    -- sobreposição), no grupo Sistema, em todas as telas, tamanhos e temas.
+    local rows=s.ui.Surface().menuRows
+    local game,book=rows.menu.points[1],rows.addon.points[1]
+    assert(rows.addon:IsShown() and game[2]==book[2] and math.abs(game[4]-book[4])<.01,"Menu do Addon fora da coluna do Menu do Jogo")
+    assert(math.abs((-game[5]+rows.menu:GetHeight())-(-book[5]))<.01,"Menu do Addon não está logo abaixo do Menu do Jogo")
+    return s.ui.Surface().menu end)}
 scenes[#scenes+1]={id="menu_contexto",open=cornersOpen(function(s)
     local bags=s.ui.Surface().buttons.bags; bags.scripts.OnClick(bags,"RightButton"); return s.ui.Surface().context end)}
 scenes[#scenes+1]={id="sobre",open=cornersOpen(function(s)

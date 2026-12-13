@@ -41,7 +41,16 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local list=C.MenuList("",nil)
     local groups,items={},0
     for _,entry in ipairs(list) do if entry.kind=="group" then groups[#groups+1]=entry.title else items=items+1 end end
-    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,12)
+    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,13)
+    -- 0.25.0: "Menu do Addon Nerdistórias" logo abaixo de "Menu do Jogo", no grupo Sistema; achado sem acento.
+    equal(list[#list-1].spec.id,"menu"); equal(list[#list].spec.id,"addon"); equal(list[#list].group,"Sistema")
+    for _,query in ipairs({"nerd","nerdistorias","NERDISTÓRIAS","addon","configuracoes","Configurações"}) do
+        local hit=false
+        for _,entry in ipairs(C.MenuList(query,nil)) do if entry.spec and entry.spec.id=="addon" then hit=true end end
+        assert(hit,"busca sem o item do addon: "..query)
+    end
+    local book=C.Micro("addon"); equal(book.action,"book"); equal(book.target,nil); equal(book.keyOnly,nil)
+    equal(book.binding[1],"NERDWOW_ADDON_MENU"); equal(book.icon,"icon_i_nd_star")
     -- 0.23.1: sem "↑"/"↓" (a Noto Sans não tem esses glifos): as setas vêm da integração como ícones.
     equal(C.Hint(),"Setas escolher · Enter abrir · Esc fechar")
     equal(C.Hint("[^][v]",function(k) return "<"..k..">" end),"[^][v] escolher · <Enter> abrir · <Esc> fechar")
@@ -254,19 +263,49 @@ test("menu do jogo busca sem acento navega pelo teclado e devolve o foco ao bot�
     -- Moradia (desabilitada) e Loja (escondida) não aparecem.
     local order=table.concat(surface.menu.order,",")
     assert(not order:find("housing",1,true) and not order:find("shop",1,true),order)
-    equal(order,"character,professions,spells,achievements,quests,guild,lfg,collections,journal,menu")
+    equal(order,"character,professions,spells,achievements,quests,guild,lfg,collections,journal,menu,addon")
     -- Busca "colecoes": só Coleções, já marcada; Enter vira atalho temporário para o botão seguro da linha.
     s.ui.Query("colecoes"); equal(table.concat(surface.menu.order,","),"collections")
     equal(s.bindings.ENTER,"NerdWowCornerRow9")
     -- Setas: desce e sobe pela lista; Esc fecha e o foco volta ao botão Menu.
     s.ui.Query(""); s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,1); equal(s.bindings.ENTER,"NerdWowCornerRow1")
-    s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,2); s.ui.Key("END"); equal(s.ui.Surface().cursor,10)
-    -- Menu do Jogo: só a tecla, sem atalho que não faça nada.
-    equal(s.bindings.ENTER,nil)
+    s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,2); s.ui.Key("END"); equal(s.ui.Surface().cursor,11)
+    -- Menu do Addon (linha comum) e Menu do Jogo (só a tecla): sem atalho temporário de botão seguro.
+    equal(s.bindings.ENTER,nil); s.ui.Key("UP"); equal(s.ui.Surface().cursor,10); equal(s.bindings.ENTER,nil)
     s.ui.Key("ESCAPE"); equal(surface.menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
     -- Cada linha segura fecha o menu depois do clique por um trecho seguro.
     local closes=0; for _,w in ipairs(s.wrapped) do if w.header==surface.menu then closes=closes+1; equal(w.post," owner:Hide() ") end end
     equal(closes,11)
+end)
+
+-- 0.25.0: item "Menu do Addon Nerdistórias": abre e fecha o livro pelo mouse e pelo teclado, mostra a tecla real da
+-- ação NERDWOW_ADDON_MENU (nada sem tecla) e, em combate, segue a regra do livro (abre) sem esconder o menu protegido.
+test("menu do addon abre e fecha o livro pelo mouse e pelo teclado e mostra a tecla real do atalho",function()
+    local s=scene()
+    local config=s.n.ConfigurationUI
+    local function row() for _,f in ipairs(s.r.frames) do if f.spec and f.spec.id=="addon" and f.label then return f end end end
+    s.ui.OpenMenu()
+    local b=assert(row(),"linha do addon ausente")
+    equal(b.secure,false); equal(b.template,nil); equal(b.label.text,"Menu do Addon Nerdistórias")
+    equal(b.key.text,""); equal(b.keyPlate.shown or false,false)
+    -- Mouse: abre o livro, fecha o menu e devolve o foco ao botão Menu.
+    b.scripts.OnClick(b,"LeftButton")
+    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
+    -- Teclado: a busca "nerd" deixa só o item, Enter alterna o livro (fecha, já que está aberto).
+    s.ui.OpenMenu(); s.ui.Query("nerd"); equal(table.concat(s.ui.Surface().menu.order,","),"addon")
+    s.ui.Key("DOWN"); s.ui.Key("ENTER")
+    equal(config.IsOpen(),false); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
+    -- Tecla real lida de GetBindingKey; sem tecla, nada.
+    local before=s.r.env.GetBindingKey
+    s.r.env.GetBindingKey=function(command) if command=="NERDWOW_ADDON_MENU" then return "CTRL-SHIFT-N" end return before(command) end
+    s.ui.OpenMenu(); s.ui.Query("")
+    equal(row().key.text,"Ctrl+Shift+N")
+    s.ui.Key("ESCAPE"); s.r.env.GetBindingKey=before
+    -- Combate: o livro abre como por /nerdwow config; o menu protegido não é escondido por código inseguro.
+    s.ui.OpenMenu(); s.fire("PLAYER_REGEN_DISABLED"); s.combat=true
+    row().scripts.OnClick(row(),"LeftButton")
+    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),true)
+    s.combat=false; s.fire("PLAYER_REGEN_ENABLED"); config.Close(); s.ui.Key("ESCAPE")
 end)
 
 test("menus de contexto em clique direito e nada protegido muda em combate",function()

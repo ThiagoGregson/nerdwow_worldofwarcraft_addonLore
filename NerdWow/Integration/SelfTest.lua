@@ -1132,6 +1132,27 @@ local function cornersScene(scene)
             C.Key("ESCAPE"); wait(API.SETTLE)
             record("menu_jogo", size, "menu_focus_return", call(s.menu, "IsVisible") ~= true and C.Surface().focus == "menu",
                 "foco em " .. tostring(C.Surface().focus))
+            -- 0.25.0: "Menu do Addon Nerdistórias" logo abaixo de "Menu do Jogo" (Sistema), achado pela busca sem acento;
+            -- Enter abre o livro de Configurações e, de novo, fecha; o foco volta ao botão Menu.
+            local config = addon.ConfigurationUI
+            local wasOpen = config.IsOpen()
+            if wasOpen then config.Close() end
+            C.OpenMenu(); wait(API.SETTLE)
+            local full = C.Surface().menu.order or {}
+            local rows = C.Surface().menuRows
+            local gameBottom, bookTop = call(rows.menu, "GetBottom"), call(rows.addon, "GetTop")
+            record("menu_jogo", size, "menu_addon_place", full[#full - 1] == "menu" and full[#full] == "addon"
+                and type(gameBottom) == "number" and type(bookTop) == "number" and math.abs(gameBottom - bookTop) <= 1,
+                "ordem " .. table.concat(full, ",") .. "; base do Menu do Jogo " .. tostring(gameBottom) .. ", topo do item " .. tostring(bookTop))
+            C.Query("nerdistorias")
+            local found = table.concat(C.Surface().menu.order or {}, ",")
+            record("menu_jogo", size, "menu_addon_search", found == "addon", "busca devolveu " .. found)
+            C.Key("DOWN"); C.Key("ENTER"); wait(API.SETTLE)
+            record("menu_jogo", size, "menu_addon_open", config.IsOpen() == true and call(s.menu, "IsVisible") ~= true
+                and C.Surface().focus == "menu", "livro " .. tostring(config.IsOpen()) .. ", foco em " .. tostring(C.Surface().focus))
+            C.OpenMenu(); wait(API.SETTLE); C.Query("addon"); C.Key("DOWN"); C.Key("ENTER"); wait(API.SETTLE)
+            record("menu_jogo", size, "menu_addon_close", config.IsOpen() ~= true, "o livro continuou aberto")
+            if wasOpen and not config.IsOpen() then config.Open() end
         end
         -- Menu de contexto da bolsa (clique direito).
         local context = C.Context("bags"); wait(API.SETTLE)

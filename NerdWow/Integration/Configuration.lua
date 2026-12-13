@@ -62,6 +62,11 @@ function UI.Select(id)
     if not UI.IsOpen() then return false end
     book.Select(id); UI.Refresh(); return true
 end
+-- Abre ou fecha o livro (0.25.0): item "Menu do Addon Nerdistórias" do menu do jogo e ação de atalho do Bindings.xml.
+function UI.Toggle()
+    if UI.IsOpen() then UI.Close(); return false end
+    return UI.Open()
+end
 function UI.RefreshInfo()
     UI.Refresh()
 end
@@ -245,3 +250,9 @@ function UI.Register()
     api.RegisterAddOnCategory(category)
     return true
 end
+-- Atalho do jogo (0.25.0): Bindings.xml, na raiz do addon (o cliente o lê sozinho, fora do TOC), declara a ação
+-- NERDWOW_ADDON_MENU na seção BINDING_HEADER_NERDWOW de Opções › Atalhos, sem tecla padrão. O painel lê os nomes nas
+-- globais BINDING_*; a ação chama a global NerdWow_ToggleAddonMenu, que abre ou fecha o livro.
+BINDING_HEADER_NERDWOW="NerdWow"
+BINDING_NAME_NERDWOW_ADDON_MENU="Abrir o menu do addon"
+function NerdWow_ToggleAddonMenu() return UI.Toggle() end

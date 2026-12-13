@@ -87,6 +87,9 @@ try {
     }
     Assert-NoLink $tocPath
     $manifest = @{ 'NerdWow.toc' = $tocPath }
+    # Bindings.xml (0.25.0): o cliente o lê da raiz do addon sem que o TOC o liste; vai junto quando existe.
+    $bindingsPath = Join-Path $source 'Bindings.xml'
+    if (Test-Path -LiteralPath $bindingsPath -PathType Leaf) { Assert-NoLink $bindingsPath; $manifest['Bindings.xml'] = $bindingsPath }
     $entries = @()
     $assetsDeclared = $false
     foreach ($line in [IO.File]::ReadAllLines($tocPath, [Text.Encoding]::UTF8)) {

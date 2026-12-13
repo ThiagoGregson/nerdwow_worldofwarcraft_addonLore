@@ -1278,7 +1278,7 @@ local function notificationsScene(scene)
 end
 
 -- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua). Correio e coordenadas por dados fictícios de teste
--- (nenhum remetente real); o sinal sem unidade (nenhum nome na tela); zoom e opções do jogador devolvidos no fim. Nenhum
+-- (nenhum remetente real); zoom e opções do jogador devolvidos no fim. O sinal é só o nativo do Minimap (0.26.2). Nenhum
 -- botão seguro é clicado (o mapa, o calendário e o relógio da Blizzard não abrem no autoteste).
 local function minimapScene(scene)
     local deps, Mm = run.deps, addon.MinimapFrameUI
@@ -1289,7 +1289,7 @@ local function minimapScene(scene)
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "minimapa indisponível neste cliente" }); return
     end
     local keys = { "minimapEnabled", "minimapZone", "minimapTracking", "minimapCalendar", "minimapZoomButtons", "minimapMail",
-        "minimapClock", "minimapCoords", "minimapPing" }
+        "minimapClock", "minimapCoords" }
     local saved = {}
     for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key); deps.Settings.Set(key, true) end
     local level = Mm.ZoomState()
@@ -1352,11 +1352,6 @@ local function minimapScene(scene)
     Mm.SetCoordsForTest(false); Mm.Refresh()
     record("minimapa", nil, "minimap_coords_instance", Mm.CoordsText() == "—", "instância sem o traço: " .. tostring(Mm.CoordsText()))
     Mm.SetCoordsForTest(nil)
-    -- Sinal: ondas no ponto, sem nome (unidade nula: nenhum nome de jogador na tela).
-    Mm.OnPing(nil, .1, .1); wait(API.SETTLE)
-    local s = Mm.Surface()
-    record("minimapa", nil, "minimap_ping", s.pings > 0 and s.waves[1] and call(s.waves[1].a, "IsShown") == true and call(s.pingName, "IsShown") ~= true,
-        "sinal sem ondas ou com nome")
     for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
     Mm.Apply()
 end

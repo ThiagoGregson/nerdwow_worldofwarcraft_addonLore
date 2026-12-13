@@ -120,21 +120,9 @@ function M.Label(zone,level,levels,nearby)
     return text.." Roda do mouse e os botões + e − mudam o zoom; clique no mapa faz um sinal."
 end
 
--- Sinal (MINIMAP_PING): x, y em fração do tamanho do minimapa (como Minimap_SetPing das versões antigas). Devolve o
--- deslocamento em unidades do disco, ou nil fora do círculo ou com valor ilegível (secreto).
-function M.Ping(x,y,diameter)
-    if not number(x) or not number(y) or not number(diameter) or diameter<=0 then return nil end
-    local dx,dy=x*diameter,y*diameter
-    if math.sqrt(dx*dx+dy*dy)>diameter/2 then return nil end
-    return dx,dy
-end
--- 0.26.1: o sinal chega por Minimap:GetPingPosition() (o MINIMAP_PING é restrito na 12.1.7). A posição vem em fração
--- do mapa, como o antigo Minimap_SetPing; um valor maior que 1 é lido como unidades do Minimap (size, 198 no Retail).
-function M.PingFraction(x,y,size)
-    if not number(x) or not number(y) then return nil end
-    if (math.abs(x)>1 or math.abs(y)>1) and number(size) and size>0 then return x/size,y/size end
-    return x,y
-end
+-- 0.26.2: o sinal é só o nativo, desenhado pelo próprio Minimap dentro do disco. As ondas do mockup (.mmap-ping) não
+-- são reproduzidas: na 12.1.7 o MINIMAP_PING é restrito, e não há forma confiável de um addon saber quando há sinal novo
+-- (Minimap:GetPingPosition() é relativa ao jogador e muda a cada passo). Dev/Minimapa.md.
 
 -- 0.26.1: terreno do Minimap visível no disco (Dev/Minimapa.md). m = { visible, alpha (efetivo), strata e level atuais,
 -- nativeStrata e nativeLevel (do MinimapCluster), ground (C_Minimap.GetDrawGroundTextures), hybrid e canvas (HybridMinimap
@@ -153,16 +141,6 @@ function M.Terrain(m)
         why[#why+1]="camada do terreno sem refazer depois da escala (de "..tostring(m.renderScale).." para "..tostring(m.scale)..")"
     end
     return #why==0,why
-end
-
--- Ondas do sinal (.mmap-ping): duas ondas de 1,5 s (a segunda .25 s depois) e o ponto. t em segundos desde o sinal.
-M.PING_LIFE=1.75
-function M.PingWave(t,delay)
-    local k=(t-(delay or 0))/1.5
-    if k<0 or k>1 then return nil end
-    -- cubic-bezier(.2,.7,.3,1) aproximado por saída rápida: 1-(1-k)^3.
-    local e=1-(1-k)^3
-    return .15+(1.35-.15)*e,1-e
 end
 
 -- Dia do mês para o ícone do calendário e o texto da dica.

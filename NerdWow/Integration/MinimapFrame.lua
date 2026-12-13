@@ -9,8 +9,10 @@ local _,addon=...
 --     quadro-suporte e o Minimap fica em escala 1; estrato e nível do Minimap são travados nos nativos antes do
 --     SetParent (o jogo não os refaz ao trocar de pai); e a cada escala nova o zoom dá uma volta a um nível vizinho, que
 --     é o que faz o jogo refazer a camada do terreno no tamanho novo (o mesmo que o BasicMinimap faz na 12.x).
---   * 0.26.1: MINIMAP_PING é CallbackEvent com HasRestrictions na 12.1.7: RegisterEventCallback por addon é proibido
---     (ADDON_ACTION_FORBIDDEN). O sinal é lido por Minimap:GetPingPosition(), sem restrição e sem a unidade.
+--   * Sinal: só o nativo, que o próprio Minimap desenha dentro do disco. MINIMAP_PING é CallbackEvent com HasRestrictions
+--     na 12.1.7 (o RegisterEventCallback por addon é proibido, 0.26.1), e Minimap:GetPingPosition() é relativa ao jogador:
+--     muda a cada passo e não diz quando há sinal novo (as ondas da 0.26.1 piscavam com o personagem andando). Por isso
+--     as ondas do mockup não são reproduzidas (0.26.2, Dev/Minimapa.md).
 --   * Os botões nativos que o NerdWow troca ficam transparentes (SetAlpha 0) e sem clique (EnableMouse false), nunca
 --     Hide/SetParent/SetPoint, e só quando a peça equivalente do NerdWow está ligada; "Visíveis" devolve tudo.
 --   * Nome da zona, calendário e relógio abrem pelas próprias funções da Blizzard por botões seguros
@@ -18,13 +20,13 @@ local _,addon=...
 --     sem contaminação. Rastreamento e compartimento de addons abrem o menu da Blizzard (o mesmo gerador) no cursor;
 --     zoom usa Minimap:SetZoom (não protegido).
 --   * Nada é criado, mostrado, movido ou reconfigurado em combate: as mudanças ficam pendentes até sair dele.
--- Privacidade: remetentes do correio e quem fez o sinal aparecem só na tela (dica e onda); nada é gravado.
+-- Privacidade: remetentes do correio aparecem só na dica; nada é gravado.
 local UI={}
 addon.MinimapFrameUI=UI
 local MF,Kit=addon.MinimapFrame,addon.Window.Kit
 local ART=addon.BookArt
-local st={ready=false,pending=false,adopted=false,native=nil,hidden={},pings={},elapsed=0,sweep=0,clockAt=0,rect=nil,
-    mailTest=nil,coordsTest=nil,combat=false,renderScale=nil,renders=0,lastPing=nil}
+local st={ready=false,pending=false,adopted=false,native=nil,hidden={},elapsed=0,sweep=0,clockAt=0,rect=nil,
+    mailTest=nil,coordsTest=nil,combat=false,renderScale=nil,renders=0}
 local ui={}
 local minimapButton
 UI.SECURE={zone="NerdWowMinimapZone",calendar="NerdWowMinimapCalendar",clock="NerdWowMinimapClock"}
@@ -454,8 +456,6 @@ local function build()
     over.sweep=Kit.texture(over,"BORDER",1,"mmSweep"); over.sweep:SetBlendMode("ADD")
     over.coordsBg=Kit.roundRect(over,"ARTWORK",0,1)
     over.coords=over:CreateFontString(nil,"OVERLAY","GameFontNormal"); over.coords:SetWordWrap(false); over.coords:SetJustifyH("CENTER")
-    over.pingName=over:CreateFontString(nil,"OVERLAY","GameFontNormal"); over.pingName:SetWordWrap(false)
-    ui.waves={}
     local orbit=CreateFrame("Frame",nil,disc); ui.orbit=orbit; orbit:EnableMouse(false)
     ui.zoomIn=roundButton(orbit); ui.zoomIn.sign=ui.zoomIn:CreateFontString(nil,"OVERLAY","GameFontNormal")
     ui.zoomOut=roundButton(orbit); ui.zoomOut.sign=ui.zoomOut:CreateFontString(nil,"OVERLAY","GameFontNormal")
@@ -516,49 +516,6 @@ local function paintSkin(L,t,scale)
             p.crest:ClearAllPoints(); p.crest:SetPoint("CENTER",b,"CENTER",0,0); p.crest:SetSize(w,h)
         end
     end})
-end
-local function layoutWaves(L)
-    local now=GetTime()
-    local d=L.d
-    local alive={}
-    for _,ping in ipairs(st.pings) do if now-ping.at<MF.PING_LIFE then alive[#alive+1]=ping end end
-    st.pings=alive
-    for index=1,math.max(#ui.waves,#alive) do
-        local w=ui.waves[index]
-        local ping=alive[index]
-        if not w and ping then
-            w={a=Kit.texture(ui.over,"OVERLAY",3,"ring9_1"),b=Kit.texture(ui.over,"OVERLAY",3,"ring9_1"),dot=Kit.texture(ui.over,"OVERLAY",4,"disk"),
-                glow=Kit.texture(ui.over,"OVERLAY",2,"soft")}
-            w.glow:SetBlendMode("ADD")
-            ui.waves[index]=w
-        end
-        if w then
-            if not ping then for _,t in pairs(w) do t:Hide() end
-            else
-                local t=now-ping.at
-                local cx,cy=L.d/2+ping.dx,L.d/2-ping.dy
-                local base=1.9*L.u
-                local function wave(tex,delay,hex)
-                    local scale,alpha=MF.PingWave(t,delay)
-                    if not scale then tex:Hide(); return end
-                    local s=base*scale
-                    Kit.anchor(tex,ui.over,cx-s/2,cy-s/2,s,s); Kit.tint(tex,hex,alpha); tex:Show()
-                end
-                wave(w.a,0,"ffe27a"); wave(w.b,.25,"b6ff8a")
-                local k=math.min(1,t/1.5)
-                local dot=base*.24*(1-.6*k)
-                Kit.anchor(w.dot,ui.over,cx-dot/2,cy-dot/2,dot,dot); Kit.tint(w.dot,"fff6c8",math.max(0,1-k)); w.dot:SetShown(k<1)
-                local g=base*1.2
-                Kit.anchor(w.glow,ui.over,cx-g/2,cy-g/2,g,g); Kit.tint(w.glow,"ffd24a",.4*math.max(0,1-k)); w.glow:SetShown(k<1)
-            end
-        end
-    end
-    local last=alive[#alive]
-    if last and last.name then
-        ui.over.pingName:SetText(last.name); font(ui.over.pingName,"winCardNote",L.fonts.coords,"fff4d4")
-        ui.over.pingName:ClearAllPoints(); ui.over.pingName:SetPoint("BOTTOM",ui.over,"TOPLEFT",L.d/2+last.dx,-(L.d/2-last.dy)+1.1*L.u)
-        ui.over.pingName:Show()
-    else ui.over.pingName:Hide() end
 end
 local function refreshLive()
     local L,t=st.L,st.theme
@@ -729,32 +686,6 @@ local function enterZoom()
     local map=G("Minimap")
     if level and map and map.SetZoom then map:SetZoom(level) end
 end
--- Sinal: ondas no ponto; o nome de quem fez só na tela (st.pings some sozinho em 1,75 s).
-function UI.OnPing(unit,y,x)
-    if not st.L or not on("minimapPing") then return end
-    local dx,dy=MF.Ping(readable(x),readable(y),st.L.d)
-    if not dx then return end
-    local name
-    if unit and G("UnitName") then local ok,value=pcall(UnitName,unit); value=ok and readable(value) or nil; if type(value)=="string" and value~="" then name=value end end
-    st.pings[#st.pings+1]={at=GetTime(),dx=dx,dy=dy,name=name}
-    if #st.pings>6 then table.remove(st.pings,1) end
-end
--- Sinal novo = posição do último sinal diferente da lida antes (a primeira leitura só marca o ponto de partida). Sem
--- unidade: nenhum nome na tela. Limite: dois sinais seguidos no mesmo ponto exato contam como um.
-function UI.PollPing()
-    local map=G("Minimap")
-    if not st.L or not map or type(map.GetPingPosition)~="function" then return end
-    local ok,x,y=pcall(map.GetPingPosition,map)
-    if not ok then return end
-    x,y=MF.PingFraction(readable(x),readable(y),st.nativeSize)
-    if not x then return end
-    local key=string.format("%.4f:%.4f",x,y)
-    if st.lastPing==nil then st.lastPing=key; return end
-    if key==st.lastPing then return end
-    st.lastPing=key
-    if x==0 and y==0 then return end
-    UI.OnPing(nil,y,x)
-end
 -- Medida do terreno (autoteste e testes): as condições em que o jogo desenha o terreno no disco (MinimapFrame.Terrain).
 function UI.Terrain()
     local map=G("Minimap")
@@ -784,9 +715,9 @@ function UI.Initialize(settings,options)
         "UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE","VIGNETTE_MINIMAP_UPDATED"}) do pcall(events.RegisterEvent,events,event) end
     -- MINIMAP_PING não é registrado: na 12.1.7 ele é CallbackEvent com HasRestrictions e SecretPayloads
     -- (MinimapDocumentation); o RegisterEventCallback dele por addon dá ADDON_ACTION_FORBIDDEN (taint.log da 0.26.0,
-    -- MinimapFrame.lua:712). O sinal vem de Minimap:GetPingPosition() (pollPing, no relógio de 0,2 s).
+    -- MinimapFrame.lua:712). O sinal fica só o nativo do Minimap.
     events:SetScript("OnEvent",function(_,event,...)
-        local a,b,c=...
+        local a=...
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then st.ready=true; enterZoom(); UI.Apply(); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
@@ -804,8 +735,7 @@ function UI.Initialize(settings,options)
         if st.theme and st.theme.glass and read("reduceMotion")~=true then
             st.sweep=(st.sweep+elapsed*2*math.pi/9)%(2*math.pi); ui.over.sweep:SetRotation(-st.sweep)
         end
-        if #st.pings>0 or ui.over.pingName:IsShown() then layoutWaves(st.L) end
-        if st.elapsed>=.2 then st.elapsed=0; safe(refreshLive,"minimap_tick")(); safe(UI.PollPing,"minimap_ping")() end
+        if st.elapsed>=.2 then st.elapsed=0; safe(refreshLive,"minimap_tick")() end
     end)
     ui.events=events
     settings.Subscribe(function(keys)
@@ -821,7 +751,7 @@ function UI.Surface()
     return {root=ui.root,head=ui.head,zone=ui.zone,tracking=ui.tracking,calendar=ui.calendar,disc=ui.disc,holder=ui.holder,renders=st.renders,
         shade=ui.over and ui.over.shade,over=ui.over,rim=ui.over and ui.over.rim,
         sweep=ui.over and ui.over.sweep,coords=ui.over and ui.over.coords,mail=ui.mail,zoomIn=ui.zoomIn,zoomOut=ui.zoomOut,
-        compartment=ui.compartment,clock=ui.clock,waves=ui.waves,pings=#st.pings,pingName=ui.over and ui.over.pingName,
+        compartment=ui.compartment,clock=ui.clock,
         layout=st.L,rect=UI.Rect(),theme=st.theme and st.theme.key,adopted=st.adopted,hidden=st.hidden,pending=st.pending}
 end
 -- Testes e autoteste: correio novo com remetentes fictícios (lista) ou sem correio (false); nil volta ao jogo.

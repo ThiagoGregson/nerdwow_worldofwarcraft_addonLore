@@ -155,14 +155,15 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     local notifications; for _,spec in ipairs(chapters) do if spec.id=="notifications" then notifications=spec end end
     equal(notifications.soon,nil); equal(notifications.title,"Notificações")
     for _,option in ipairs(r.Options("notifications")) do assert(option.kind=="info" or option.field,option.id) end
-    -- 0.26.0: Minimapa é capítulo real (Configuration/MinimapOptions.lua), com 15 campos de perfil e nenhuma opção em breve.
+    -- 0.26.0: Minimapa é capítulo real (Configuration/MinimapOptions.lua), sem opção em breve. 0.26.2: 14 campos de perfil
+    -- (saiu "Ondas no sinal", minimapPing; o sinal é o nativo).
     local map; for _,spec in ipairs(chapters) do if spec.id=="map" then map=spec end end
     equal(map.soon,nil); equal(map.title,"Minimapa")
     local mapFields=0
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
-    equal(mapFields,15)
-    local fields=r.Fields(); equal(#fields,69) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa
+    equal(mapFields,14)
+    local fields=r.Fields(); equal(#fields,68) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

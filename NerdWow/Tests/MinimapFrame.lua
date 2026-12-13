@@ -37,18 +37,15 @@ test("cor do território nome e coordenadas seguem as regras da Blizzard",functi
     equal(M.Coords(.5,.5,true,{tenths="%q %q %q"}),"—")
 end)
 
-test("zoom níveis do jogo rótulo sinal ondas relógio e ângulos",function()
+test("zoom níveis do jogo rótulo relógio e ângulos",function()
     local M=t.core().MinimapFrame
     equal(M.Zoom(0,6,1),1); equal(M.Zoom(5,6,1),5); equal(M.Zoom(0,6,-1),0); equal(M.Zoom(9,6,0),5)
     equal(M.EnterZoom("keep",6),nil); equal(M.EnterZoom("3",6),3); equal(M.EnterZoom("9",6),5); equal(M.EnterZoom("x",6),nil)
     local label=M.Label("Dornogal",1,6,{"Bruxa Velha","Bruxa Velha","Baú"})
     assert(label:find("Minimapa de Dornogal, zoom 2 de 6.",1,true),label); assert(label:find("Perto: Bruxa Velha, Baú.",1,true),label)
     assert(M.Label(nil,0,6,{}):find("Nada rastreado por perto",1,true))
-    local dx,dy=M.Ping(.25,-.1,100); assert(near(dx,25) and near(dy,-10))
-    equal(M.Ping(.5,.5,100),nil); equal(M.Ping(nil,.1,100),nil)
-    local scale,alpha=M.PingWave(0); assert(near(scale,.15) and near(alpha,1))
-    scale,alpha=M.PingWave(1.5); assert(near(scale,1.35) and near(alpha,0))
-    equal(M.PingWave(.1,.25),nil); equal(M.PingWave(2),nil)
+    -- 0.26.2: as ondas próprias saíram (o sinal é o nativo do Minimap).
+    equal(M.Ping,nil); equal(M.PingWave,nil); equal(M.PingFraction,nil)
     equal(M.ClockText(21,9,"24"),"21:09"); equal(M.ClockText(21,9,"12"),"9:09"); equal(M.ClockText(0,5,"12"),"12:05"); equal(M.ClockText(nil,1,"24"),nil)
     local x,y=M.Orbit(90,10); assert(near(x,10) and near(y,0)); x,y=M.Orbit(0,10); assert(near(x,0) and near(y,10))
     equal(M.FromMath(225),225); equal(M.FromMath(0),90)
@@ -111,7 +108,8 @@ local function scene(width,height,options)
     function map:GetZoomLevels() return 6 end
     -- Camada do terreno: o jogo só a refaz na troca de zoom, na escala efetiva daquele momento.
     function map:SetZoom(level) assert(level>=0 and level<=5); s.zoomLevel=level; s.renderedAt=self:GetEffectiveScale() end
-    function map:GetPingPosition() return s.ping[1],s.ping[2] end
+    s.pingReads=0
+    function map:GetPingPosition() s.pingReads=s.pingReads+1; return s.ping[1],s.ping[2] end
     s.renderedAt=map:GetEffectiveScale()
     -- Terreno desenhado no disco: estrato e nível nativos e a camada feita na escala efetiva atual.
     function s.terrainDrawn()
@@ -262,28 +260,42 @@ test("correio calendário coordenadas relógio e rótulo vêm do jogo e nada pes
     for _,secret in ipairs({"Thalyra","Casa de Leilões","Raro da Fissura"}) do assert(not saved:find(secret,1,true),"gravado: "..secret) end
 end)
 
-test("sinal lido por GetPingPosition desenha as ondas sem nome e some sozinho",function()
+-- 0.26.2: na 0.26.1 o minimapa piscava um ponto amarelo com o personagem andando. Minimap:GetPingPosition() é relativa
+-- ao jogador: um sinal antigo parado no mundo muda de posição relativa a cada passo, e cada leitura diferente virava um
+-- sinal novo com ondas. Agora o sinal é só o nativo, desenhado pelo próprio Minimap.
+test("personagem andando com um sinal antigo: nada do NerdWow pisca nem anima por cima do mapa",function()
     local s=scene()
-    s.now=100
-    local tick=function() s.events.scripts.OnUpdate(s.events,.3) end
-    -- Primeira leitura: só o ponto de partida (um sinal antigo não vira onda ao entrar).
-    s.ping={.3,.1}; tick(); equal(s.mm.Surface().pings,0)
-    s.ping={.2,-.1}; tick()
-    local surface=s.mm.Surface(); equal(surface.pings,1)
-    -- As ondas são desenhadas no quadro seguinte ao da leitura.
-    s.events.scripts.OnUpdate(s.events,.05)
-    local wave=surface.waves[1]; equal(wave.a.shown,true)
-    -- A posição não traz a unidade: nenhum nome na tela.
-    equal(surface.pingName.shown,false)
-    -- Mesma posição: o mesmo sinal. Fora do disco: nada.
-    tick(); equal(s.mm.Surface().pings,1)
-    s.ping={.6,.6}; tick(); equal(s.mm.Surface().pings,1)
-    -- Em unidades do Minimap (maior que 1): lido como fração do tamanho nativo.
-    s.ping={19.8,-9.9}; tick(); equal(s.mm.Surface().pings,2)
-    s.now=102; tick()
-    equal(s.mm.Surface().pings,0)
-    -- Opção desligada: sem ondas.
-    assert(s.settings.Set("minimapPing",false)); s.ping={.1,.1}; tick(); equal(s.mm.Surface().pings,0)
+    local surface=s.mm.Surface()
+    -- Regiões do NerdWow por cima do mapa (sombra, aro, coordenadas e peças da borda), menos o brilho do aro, que gira
+    -- por desenho no tema Nerdistórias.
+    local function snapshot()
+        local list={}
+        for _,region in ipairs(s.r.regions) do
+            local parent=region.parent
+            if (parent==surface.over or parent and parent.parent==surface.orbit or parent==surface.orbit) and region~=surface.sweep then
+                local p=region.points and region.points[1]
+                list[#list+1]=table.concat({tostring(region.shown),tostring(region.alpha),tostring(region.width),tostring(region.height),
+                    tostring(p and p[4]),tostring(p and p[5])},"|")
+            end
+        end
+        return table.concat(list,";"),#list
+    end
+    -- Uma passagem do relógio antes: coordenadas e relógio entram na primeira (dados vivos, não o sinal).
+    s.now=100; s.events.scripts.OnUpdate(s.events,.3)
+    local before,count=snapshot()
+    assert(count>0,"nenhuma região por cima do mapa")
+    for step=1,30 do
+        -- Cada passo muda a posição relativa do sinal antigo.
+        s.ping={.3-step*.01,.1+step*.005}; s.now=s.now+.3
+        s.events.scripts.OnUpdate(s.events,.3)
+    end
+    equal(s.pingReads,0)
+    equal((snapshot()),before)
+    equal(surface.over.pingName,nil); equal(surface.waves,nil); equal(s.mm.OnPing,nil); equal(s.mm.PollPing,nil)
+    -- O sinal nativo fica a cargo do Minimap, que continua visível, opaco e acima de nenhum quadro do NerdWow que o cubra
+    -- por inteiro (a sombra e o aro só escurecem a borda; medido nas texturas).
+    assert((s.mm.Terrain()))
+    assert(surface.over:GetFrameLevel()>s.r.env.Minimap:GetFrameLevel())
 end)
 
 -- 0.26.1: reproduz os dois defeitos da 0.26.0 no Retail. (1) ADDON_ACTION_FORBIDDEN: Initialize tentava

@@ -392,6 +392,29 @@ test("janela Sobre lê a versão do TOC e deixa o endereço selecionado para Ctr
     about.scripts.OnClick(about,"LeftButton"); equal(surface.about:IsShown(),false)
 end)
 
+-- 0.26.2: a Sobre comparava o fault (uma tabela) como texto; a fonte pendente nunca era reconhecida e ia ao diagnóstico
+-- como corners_failed. Agora tenta de novo e, se a fonte ainda não carregou, espera o aviso de carga, sem erro.
+test("janela Sobre espera a fonte pendente sem registrar erro e abre quando ela carrega",function()
+    local s=scene()
+    local F=s.n.FontAPI
+    local apply,watch=F.Apply,F.Watch
+    local watched
+    F.Watch=function(callback,key) if key=="about" then watched=callback end; return watch(callback,key) end
+    F.Apply=function() return nil,false end
+    local about=s.ui.Surface().buttons.about
+    local records=#s.records
+    about.scripts.OnClick(about,"LeftButton")
+    local surface=s.ui.Surface()
+    equal(#s.records,records,s.records[#s.records] and tostring(s.records[#s.records].code))
+    equal(surface.about:IsShown(),false)
+    assert(watched,"Sobre não espera o aviso de carga da fonte")
+    F.Apply=apply
+    watched()
+    assert(s.ui.Surface().about:IsShown(),"Sobre não abriu depois da fonte")
+    equal(#s.records,records)
+    F.Watch=watch
+end)
+
 test("desvio de áreas escolhe o primeiro lugar livre e, sem nenhum, o que cobre menos",function()
     local C=t.core().Corners
     local screen={width=1000,height=600}

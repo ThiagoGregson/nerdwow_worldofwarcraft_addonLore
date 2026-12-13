@@ -1144,10 +1144,20 @@ function UI.ToggleAbout(force,returnFocus)
         local ok,fault=addon.DiagnosticAPI.Try(UI.LayoutAbout)
         if not ok then
             a.root:Hide()
-            -- Fonte Noto Sans ainda carregando: tenta de novo em seguida (até cinco vezes).
-            if tostring(fault):find("font_pending",1,true) and (st.aboutRetry or 0)<5 then
-                st.aboutRetry=(st.aboutRetry or 0)+1
-                C_Timer.After(.2,function() UI.ToggleAbout(true,returnFocus) end)
+            -- Fonte Noto Sans ainda carregando: tenta de novo em seguida (até cinco vezes, a cada 0,2 s) e, se ainda não
+            -- carregou, espera o aviso de carga da fonte (uma vez), sem erro. 0.26.2: o fault de DiagnosticAPI.Try é uma
+            -- tabela; o código está em fault.message (tostring dela nunca achava "font_pending" e a espera não acontecia).
+            if type(fault)=="table" and fault.message=="font_pending" or fault=="font_pending" then
+                if (st.aboutRetry or 0)<5 then
+                    st.aboutRetry=(st.aboutRetry or 0)+1
+                    C_Timer.After(.2,function() UI.ToggleAbout(true,returnFocus) end)
+                else
+                    st.aboutRetry=0
+                    addon.FontAPI.Watch(function()
+                        addon.FontAPI.Watch(nil,"about")
+                        UI.ToggleAbout(true,returnFocus)
+                    end,"about")
+                end
             else addon.DiagnosticAPI.Record("interface","corners_failed",fault,{stage="about_layout"}) end
             return
         end

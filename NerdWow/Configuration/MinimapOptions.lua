@@ -30,7 +30,8 @@ addon.MinimapOptions={Register=function(r)
     switch("minimapZoomButtons",true,13,parts,"Aproximar e afastar","Na borda do mapa. A roda do mouse continua mudando o zoom.")
     switch("minimapMail",true,14,parts,"Aviso de correio","Na borda, com os remetentes na dica do jogo (nunca gravados).")
     switch("minimapCompartment",true,15,parts,"Addons","Botão na borda com o compartimento de addons do jogo.")
-    switch("minimapPing",true,16,parts,"Ondas no sinal","Quando alguém faz um sinal no mapa. O nome aparece só na tela.")
+    -- 0.26.2: a opção "Ondas no sinal" (minimapPing) saiu com as ondas; o sinal é o nativo do Minimap. O valor guardado
+    -- em perfis antigos é ignorado (campo desconhecido, Configuration/Profiles.lua).
     switch("minimapClock",true,20,clock,"Relógio","Hora local ou do reino, como escolhido no relógio do jogo; clique abre cronômetro e alarme.")
     select("minimapClockFormat","game",{{value="game",text="Como no jogo"},{value="24",text="24 horas"},{value="12",text="12 horas"}},
         21,clock,"Formato do relógio","“Como no jogo” segue a opção de 24 horas do relógio da Blizzard.")

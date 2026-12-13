@@ -47,12 +47,7 @@ local chapters={
             {"switch","Mostrar o grupo",nil,{value=true}},
             {"slider","Escala dos retratos",nil,{min=70,max=150,step=5,value=100,suffix="%"}},
             {"slider","Altura",nil,{min=0,max=25,step=.5,value=0}}}}}},
-    {id="notifications",order=6,title="Notificações",description="Os cartões de conversa que surgem no canto da tela.",groups={
-        {"Cartões de conversa",{
-            {"switch","Mostrar notificações",nil,{value=true}},
-            {"select","Lado da tela",nil,{value="a",values=side("Direita","Esquerda")}},
-            {"slider","Tempo na tela",nil,{min=3,max=15,step=.5,value=6.5,suffix=" s"}},
-            {"slider","Quantas ao mesmo tempo",nil,{min=1,max=6,step=1,value=4}}}}}},
+    -- 0.24.0: Notificações saiu daqui (Configuration/NotificationOptions.lua).
     {id="tooltip",order=7,title="Propriedades",description="A janela que aparece ao passar o mouse em personagens, NPCs, itens e magias.",groups={
         {"Posição",{
             {"select","Âncora","Em “Ponto fixo”, arraste a área tracejada na prévia.",{value="a",values=side("Seguir o mouse","Ponto fixo")}},

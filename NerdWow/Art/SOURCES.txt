@@ -80,3 +80,16 @@ menuTip.tga 64x64 - seta de menu no canto de cima do botão (branco: o jogo pint
 arrowUp.tga 64x64 - seta para cima do rodapé do menu do jogo (no lugar do glifo que a Noto Sans não tem). Origem: nerdwow.js MM_HINT (<b>↑ ↓</b> escolher)
 arrowDown.tga 64x64 - seta para baixo do rodapé do menu do jogo (no lugar do glifo que a Noto Sans não tem). Origem: nerdwow.js MM_HINT (<b>↑ ↓</b> escolher)
 avatarGregson.tga 256x256 - logo do Gregson na janela Sobre (arte própria do desenvolvedor). Origem: brasoes/gregson.png (.ab-av)
+ntf_talk.tga 64x64 - glifo do tipo talk nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.talk — .ntf-hd svg
+ntf_quest.tga 64x64 - glifo do tipo quest nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.quest — .ntf-hd svg
+ntf_done.tga 64x64 - glifo do tipo done nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.done — .ntf-hd svg
+ntf_whisper.tga 64x64 - glifo do tipo whisper nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.whisper — .ntf-hd svg
+ntf_explore.tga 64x64 - glifo do tipo explore nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.explore — .ntf-hd svg
+ntf_loot.tga 64x64 - glifo do tipo loot nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.loot — .ntf-hd svg
+ntf_ach.tga 64x64 - glifo do tipo ach nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.ach — .ntf-hd svg
+ntf_invite.tga 64x64 - glifo do tipo invite nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.invite — .ntf-hd svg
+ntf_order.tga 64x64 - glifo do tipo order nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.order — .ntf-hd svg
+ntf_level.tga 64x64 - glifo do tipo level nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.level — .ntf-hd svg
+ntf_rep.tga 64x64 - glifo do tipo rep nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.rep — .ntf-hd svg
+ntf_system.tga 64x64 - glifo do tipo system nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.system — .ntf-hd svg
+ntf_bell.tga 64x64 - glifo do tipo bell nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.bell — .ntf-hd svg

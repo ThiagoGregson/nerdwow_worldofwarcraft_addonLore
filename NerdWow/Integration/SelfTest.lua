@@ -4,7 +4,7 @@ local addonName, addon = ...
 -- A abertura nativa deliberada só ocorre nesta execução e exige recarga ao final.
 -- Nenhuma entrada é simulada, nenhum botão seguro é criado em combate,
 -- nenhuma escrita no diário. Combate, conversa real ou ação do jogador interrompem e registram.
-local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, MAX_RECORDS = 1500 }
+local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, ART_WAIT = 6, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
 local HUD = { "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
     "ChatFrame1", "BagsBar", "MicroMenuContainer" }
@@ -1115,11 +1115,108 @@ local function cornersScene(scene)
         if about then
             record("sobre", size, "about_url", s.url and s.url:GetText() == C.ABOUT.site, "endereço ausente")
             local frame = s.aboutWindow and s.aboutWindow.Parts().frame
+            -- 0.24.0: a arte (QR e avatar) carrega de forma assíncrona; o print espera IsObjectLoaded até API.ART_WAIT.
+            local missing = {}
+            local loaded = waitFor(function()
+                missing = {}
+                for key, tex in pairs(s.aboutArt or {}) do
+                    if type(tex.IsObjectLoaded) == "function" and not tex:IsObjectLoaded() then missing[#missing + 1] = key end
+                end
+                return #missing == 0
+            end, API.ART_WAIT)
+            table.sort(missing)
+            record("sobre", size, "art_loaded", loaded, "arte não carregou em " .. API.ART_WAIT .. " s: " .. table.concat(missing, ", "))
+            local cols = s.aboutColumns
+            record("sobre", size, "columns_aligned", cols and math.abs(cols[1] - cols[2]) < 1 or false,
+                "colunas terminam em alturas diferentes")
             measure("sobre", size, frame, nil, nil, s.aboutWindow.Parts()); chatClear("sobre", size, frame); shot("sobre", size, frame)
         end
         C.ToggleAbout(false); wait(API.SETTLE)
     end
     deps.Settings.Set("cornersEnabled", enabled ~= false)
+end
+
+-- Notificações (0.24.0, Integration/Notifications.lua): amostras de todos os tipos com nomes fictícios (nada é gravado;
+-- o sentinela fica parado durante o autoteste). Pilha cheia com "+N", "×N", cartão aberto e linhas recolhidas; histórico
+-- do sino; modo discreto. Mede a pilha contra o minimapa, o rastreador de objetivos, os cantos e as janelas abertas.
+local NOTIFY_SAMPLES = { "rep", "level", "order", "invite", "ach", "explore", "done", "quest", "talk", "loot", "loot", "whisper" }
+local function notificationsScene(scene)
+    local deps, Nn = run.deps, addon.NotificationsUI
+    local function record(id, size, check, passed, detail)
+        result({ scene = id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not Nn or not Nn.Surface or not Nn.Surface().root then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "notificações indisponíveis neste cliente" }); return
+    end
+    local keys = { "ntfEnabled", "ntfMax", "ntfDuration", "ntfCombat" }
+    local saved = {}
+    for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key) end
+    -- Tempo máximo: as amostras ficam na tela durante as medidas e os prints.
+    deps.Settings.Set("ntfEnabled", true); deps.Settings.Set("ntfMax", 4); deps.Settings.Set("ntfDuration", 15); deps.Settings.Set("ntfCombat", false)
+    local function cross(a, b)
+        return a and b and a.left < b.left + b.width - .5 and b.left < a.left + a.width - .5 and a.bottom < b.bottom + b.height - .5
+            and b.bottom < a.bottom + a.height - .5
+    end
+    local function placeChecks(id, size, s)
+        if s.moved then run.writer.Skip({ scene = id, textSize = size, check = "notify_place", detail = "pilha deslocada pelo jogador" }); return end
+        local stack = rectOf(s.root)
+        local minimap = call(rawget(_G, "Minimap"), "IsVisible") == true and rectOf(Minimap) or nil
+        if minimap then
+            record(id, size, "notify_below_minimap", stack and stack.bottom + stack.height <= minimap.bottom + 1, "pilha acima da base do minimapa")
+            record(id, size, "notify_right_edge", stack and stack.left + stack.width <= minimap.left + minimap.width + 1, "pilha passa da borda direita do minimapa")
+        end
+        local hits = {}
+        local tracker = rawget(_G, "ObjectiveTrackerFrame")
+        if call(tracker, "IsVisible") == true and cross(stack, rectOf(tracker)) then hits[#hits + 1] = "rastreador de objetivos" end
+        for _, name in ipairs({ "NerdWowCornerLeft", "NerdWowCornerRight" }) do
+            local frame = rawget(_G, name)
+            if call(frame, "IsVisible") == true and cross(stack, rectOf(frame)) then hits[#hits + 1] = name end
+        end
+        record(id, size, "notify_clear", #hits == 0, "cobre " .. table.concat(hits, ", "))
+    end
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        Nn.SetObstaclesForTest(nil); Nn.Reset()
+        for _, kind in ipairs(NOTIFY_SAMPLES) do Nn.Sample(kind) end
+        -- Entrada, posição e fala letra a letra assentadas antes de medir.
+        wait(API.SETTLE * 6)
+        local s = Nn.Surface()
+        checkTheme("notificacoes", size, s.theme)
+        local shown = call(s.root, "IsVisible") == true
+        record("notificacoes", size, "opened", shown, "pilha escondida")
+        if shown then
+            local cards = s.cards
+            record("notificacoes", size, "notify_full", #cards == 4, #cards .. " cartões em vez de 4")
+            record("notificacoes", size, "notify_overflow", s.model.over > 0 and call(s.more, "IsVisible") == true, "sem \"+N no histórico\"")
+            local merged
+            for _, item in ipairs(s.model.history) do if item.type == "loot" and item.count > 1 then merged = true end end
+            record("notificacoes", size, "notify_merge", merged == true, "saque repetido sem ×N")
+            record("notificacoes", size, "notify_open_collapsed", cards[1] and cards[1].open == true and cards[2] and cards[2].open == false,
+                "o mais novo não está aberto ou o anterior não recolheu")
+            placeChecks("notificacoes", size, s)
+            measure("notificacoes", size, s.root, nil); shot("notificacoes", size, s.root)
+            -- Histórico do sino.
+            Nn.ToggleHistory(true); wait(API.SETTLE)
+            s = Nn.Surface()
+            local rows = 0
+            for _, row in ipairs(s.rows) do if call(row, "IsVisible") == true then rows = rows + 1 end end
+            record("notificacoes_historico", size, "opened", s.historyOpen and call(s.history, "IsVisible") == true and rows > 0, "histórico vazio ou fechado")
+            measure("notificacoes_historico", size, s.root, nil); shot("notificacoes_historico", size, s.root)
+            Nn.ToggleHistory(false)
+            -- Modo discreto: uma área ocupada da largura da tela; a pilha some, o sino fica e conta.
+            local screen = rectOf(UIParent)
+            Nn.SetObstaclesForTest({ { left = 0, top = 0, width = screen and screen.width or 4000, height = screen and screen.height or 4000, name = "teste" } })
+            Nn.Layout(); local quiet = Nn.Sample("level"); wait(API.SETTLE)
+            s = Nn.Surface()
+            record("notificacoes_discreto", size, "notify_quiet", s.quiet == true and quiet == "quiet" and call(s.bell, "IsVisible") == true
+                and s.model.Badge() > 0, "modo discreto não guardou no sino")
+            shot("notificacoes_discreto", size, s.root)
+            Nn.SetObstaclesForTest(nil)
+        end
+        Nn.Reset(); Nn.Layout(); wait(API.SETTLE)
+    end
+    for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
 end
 
 local function body()
@@ -1138,6 +1235,7 @@ local function body()
         { id = "livro", book = true },
         { id = "edicao", edit = true },
         { id = "cantos", corners = true },
+        { id = "notificacoes", notify = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1150,6 +1248,7 @@ local function body()
         elseif scene.book then bookScene(scene)
         elseif scene.edit then editScene(scene)
         elseif scene.corners then cornersScene(scene)
+        elseif scene.notify then notificationsScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end

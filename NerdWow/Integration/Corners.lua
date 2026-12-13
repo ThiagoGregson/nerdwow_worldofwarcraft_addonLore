@@ -891,9 +891,6 @@ function UI.LayoutAbout()
         mx=mx+w+1.1*e; mHeight=math.max(mHeight,kh+.1*e+dh)
     end
     y=mTop+mHeight+.75*e
-    local addonCard=a.cards.addon
-    addonCard.fill.Place(cardX,cardY,cardW,y-cardY,.85*e,nil,B); addonCard.fill.Color(white,.055,"000000",.22)
-    addonCard.edge.Place(cardX,cardY,cardW,y-cardY,.85*e,px,B); addonCard.edge.Color(t.metal,.26)
     local col1=y
     -- Coluna 2: quem desenvolve (.ab-who): padding .75em .85em, 2,4em à direita (o "×"), logo de 4,1em. ---------------
     y=pad
@@ -969,6 +966,9 @@ function UI.LayoutAbout()
         b.h1=h1; tallest=math.max(tallest,h1+.1*e+h2)
     end
     local lh=tallest+1.1*e
+    -- 0.24.0: as duas colunas terminam alinhadas (como no mockup). Coluna 2 mais curta: os links descem até o fim do
+    -- cartão do addon; mais longa: o cartão do addon estica até a base dos links.
+    y=math.max(y,col1-lh)
     for index,b in ipairs(a.links) do
         local x=x2+(index-1)*(lw+.4*e)
         Kit.anchor(b,B,x,y,lw,lh); b.w=lw
@@ -980,7 +980,12 @@ function UI.LayoutAbout()
     end
     y=y+lh
     local col2=y
-    local bodyHeight=math.max(col1,col2)+.55*e
+    local bottom=math.max(col1,col2)
+    local addonCard=a.cards.addon
+    addonCard.fill.Place(cardX,cardY,cardW,bottom-cardY,.85*e,nil,B); addonCard.fill.Color(white,.055,"000000",.22)
+    addonCard.edge.Place(cardX,cardY,cardW,bottom-cardY,.85*e,px,B); addonCard.edge.Color(t.metal,.26)
+    a.columns={bottom,col2}
+    local bodyHeight=bottom+.55*e
     -- Rodapé (.ab-foot): aviso de fã centrado, .72em.
     local foot=tx.foot
     ts.font(foot,"winCardNote",t.inkSoft,.9)
@@ -1008,6 +1013,35 @@ function UI.LayoutAbout()
     foot:ClearAllPoints(); foot:SetPoint("TOPLEFT",a.win.foot,"TOPLEFT",pad,-.5*e)
     a.geometry=geometry
     a.win.SetMotion(st.settings.Read("animations")~=false,true)
+end
+-- 0.24.0: pré-carga da arte da Sobre (e de quem pedir) ao entrar no mundo. As texturas do cliente carregam de forma
+-- assíncrona; um quadro de 1 px quase transparente as pede cedo para a janela já abrir com o QR e o avatar prontos.
+-- Some sozinho quando tudo carregou (IsObjectLoaded) ou depois de 15 s.
+local PRELOAD={"qrPortfolio","avatarGregson"}
+UI.PRELOAD=PRELOAD
+function UI.Preload(extra)
+    if not rawget(_G,"CreateFrame") then return end
+    local f=ui.preload
+    if not f then
+        f=CreateFrame("Frame",nil,UIParent); f:SetSize(1,1); f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",0,0)
+        f:SetAlpha(.01); f:EnableMouse(false); f.textures={}; ui.preload=f
+    end
+    local names={}
+    for _,name in ipairs(PRELOAD) do names[#names+1]=name end
+    for _,name in ipairs(extra or {}) do names[#names+1]=name end
+    for _,name in ipairs(names) do
+        local art=ART[name]
+        if art and not f.textures[name] then
+            local tex=f:CreateTexture(nil,"ARTWORK"); tex:SetAllPoints(f); tex:SetTexture(art.path); f.textures[name]=tex
+        end
+    end
+    f.started=GetTime(); f:Show()
+    f:SetScript("OnUpdate",function(self)
+        local done=true
+        for _,tex in pairs(self.textures) do if tex.IsObjectLoaded and not tex:IsObjectLoaded() then done=false end end
+        if done or GetTime()-self.started>15 then self:SetScript("OnUpdate",nil); self:Hide() end
+    end)
+    return f
 end
 function UI.ToggleAbout(force,returnFocus)
     local a=buildAbout()
@@ -1189,7 +1223,7 @@ function UI.Initialize(settings,options)
         "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","LFG_UPDATE","LFG_QUEUE_STATUS_UPDATE","LFG_PROPOSAL_SUCCEEDED","GROUP_ROSTER_UPDATE",
         "ZONE_CHANGED_NEW_AREA","STORE_STATUS_CHANGED"}) do events:RegisterEvent(event) end
     events:SetScript("OnEvent",function(_,event)
-        if event=="PLAYER_ENTERING_WORLD" then st.ready=true end
+        if event=="PLAYER_ENTERING_WORLD" then st.ready=true; if not st.preloaded then st.preloaded=true; UI.Preload() end end
         if event=="PLAYER_REGEN_DISABLED" then
             st.combat=true
             -- Antes do bloqueio de combate: tira o teclado e os atalhos temporários; fecha o menu de contexto.
@@ -1226,7 +1260,8 @@ function UI.Surface()
     local result={left=ui.corners.left,right=ui.corners.right,lists=st.lists,lfg=st.lfg,pending=st.pending,menu=ui.menu,context=ui.ctx,
         about=ui.about and ui.about.root,aboutWindow=ui.about and ui.about.win,url=ui.about and ui.about.url,eye=ui.eye,
         list=st.list and st.list.kind,cursor=st.cursor,focus=st.focus and (st.focus.spec or (st.focus.eye and "lfg")) or nil,
-        theme=st.theme and st.theme.key,placed=st.placed,buttons={}}
+        theme=st.theme and st.theme.key,placed=st.placed,buttons={},
+        aboutArt=ui.about and {qr=ui.about.qr,avatar=ui.about.avatar},aboutColumns=ui.about and ui.about.columns}
     for key,b in pairs(ui.buttons) do if type(key)=="string" and key:find(":",1,true) and b:IsShown() then result.buttons[b.spec]=b end end
     return result
 end

@@ -130,6 +130,23 @@ test("sentinela: ação do olho do Localizador sem bloqueio e reprovada com aç�
     local other=scene(); other.api.LfgAction("RunScript"); other.flush(); equal(other.case("lfg_action"),nil)
 end)
 
+-- 0.24.0: notificações. Primeiro aviso real de cada tipo por versão (só tipo e resultado) e ações dos cartões.
+test("sentinela: notificação grava só tipo e resultado uma vez por versão e reprova ação proibida",function()
+    local s=scene({version="0.24.0"})
+    s.api.NotifyShown("whisper","show"); s.flush()
+    local case=s.case("ntf_whisper"); equal(case.status,"passed"); equal(case.scene,"notificacoes")
+    equal(table.concat(case.evidence," | "),"tipo whisper | cartão mostrado | nenhuma ação bloqueada | nenhum erro de Lua do NerdWow")
+    -- Segunda vez na mesma versão: nada novo.
+    s.api.NotifyShown("whisper","merge"); equal(#s.timers,0)
+    s.api.NotifyShown("loot","quiet"); s.flush(); assert(s.case("ntf_loot").evidence[2]:find("modo discreto",1,true))
+    s.api.NotifyAction("accept"); s.flush()
+    equal(s.case("ntf_action").status,"passed"); equal(s.case("ntf_action").evidence[1],"ação accept fora de combate")
+    s.api.NotifyAction("quest"); s.api.Handle("ADDON_ACTION_FORBIDDEN","NerdWow","Click()"); s.flush()
+    equal(s.case("ntf_action").status,"failed")
+    -- Tipo, resultado ou ação fora da lista não gravam (nunca um nome ou um texto).
+    s.api.NotifyShown("Thalyra","show"); s.api.NotifyShown("quest","Thalyra"); s.api.NotifyAction("Thalyra"); equal(#s.timers,0)
+end)
+
 test("sentinela: bolsa em combate, Organizar e Sincronizar recusado",function()
     local s=scene()
     s.bag=true; s.api.Handle("PLAYER_REGEN_DISABLED")
@@ -207,7 +224,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.23.1")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.24.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

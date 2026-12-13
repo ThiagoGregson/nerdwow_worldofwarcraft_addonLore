@@ -333,7 +333,7 @@ try {
 },
 '@
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $sentinel)
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('Sentinela passivo: 2 de 12 casos observados; 10 aguardando',
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('Sentinela passivo: 2 de 24 casos observados; 22 aguardando',
         'Combate com conversa, missão ou comércio abertos: aprovado em .* \(versão 0\.20\.0, cena missao; 1 aprovações, 0 reprovações\) · print WoWScrnShot_121126_101010',
         'HUD e câmera restaurados', 'Recompra pelo pergaminho \(MERCHANT_BUYBACK\): REPROVADO', 'código invalid_payload',
         'aguardando: Missão de cartaz', 'aguardando: Organizar \(SortBags\)', 'Custo medido na versão 0\.20\.0: 40 eventos, 1\.2 ms no total, média 0\.03 ms, máximo 0\.09 ms',
@@ -341,7 +341,7 @@ try {
     # Só aprovações: o sentinela não reprova; sem execução do autoteste, o sentinela ainda aparece.
     $onlyPassed = $sentinel -replace '\["buyback"\][^\n]*\n', ''
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $onlyPassed)
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Sentinela passivo: 1 de 12', 'RESULTADO: APROVADO')
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Sentinela passivo: 1 de 24', 'RESULTADO: APROVADO')
     # Observação de versão anterior à instalada (## Version do TOC): histórico, não reprova (0.23.0; no Retail, o
     # secret_capture reprovado na 0.21.0 reprovava a leitura da 0.22.0).
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n## Version: 0.22.0`n"
@@ -352,7 +352,7 @@ try {
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('RESULTADO: REPROVADO — .*sentinela reprovou: Recompra pelo pergaminho')
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n"
     Write-Fixture $account ("NerdWow_SelfTest = {`n[`"schemaVersion`"] = 1,`n" + $onlyPassed + "[`"runs`"] = {`n},`n}`n")
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 12', 'sem execução gravada')
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 24', 'sem execução gravada')
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

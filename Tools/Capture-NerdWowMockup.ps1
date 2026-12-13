@@ -63,7 +63,9 @@ $selector = [string]$pairs.window
 # Cópia da página com o tema já gravado e a medida da janela num atributo do <html>.
 # 0.23.0: cada par pode trazer o próprio seletor ("selector", padrão: window) e um elemento para clicar antes da
 # medida ("click": abre o menu do jogo ou a janela Sobre da Tela 1, como o jogador faria).
-function New-Page([string]$PageFile, [string]$ThemeKey, [string]$Selector, [string]$Click) {
+# 0.24.0: "script" (opcional) roda antes do clique, com a página carregada: dispara as notificações de exemplo do próprio
+# mockup (window.nwNtfSim), como o autoteste dispara as amostras no jogo. É texto do pairs.json do repositório.
+function New-Page([string]$PageFile, [string]$ThemeKey, [string]$Selector, [string]$Click, [string]$Script) {
     $source = [IO.File]::ReadAllText($PageFile, $utf8)
     $base = ([Uri]((Split-Path -Parent $PageFile).TrimEnd('\') + '\')).AbsoluteUri
     $state = '{"idv":"nerdistorias","theme":"' + $ThemeKey + '","fx":"off","fxFairy":"off","fxTrail":"off","fxSweep":"off"}'
@@ -72,6 +74,7 @@ function New-Page([string]$PageFile, [string]$ThemeKey, [string]$Selector, [stri
     $measure = @"
 <script>
 addEventListener('load',function(){
+  setTimeout(function(){ try{ $Script }catch(e){} },150);
   setTimeout(function(){ var c='$Click'&&document.querySelector('$Click'); if(c) c.click(); },300);
   setTimeout(function(){
     var el=document.querySelector('$Selector'), r=el&&el.getBoundingClientRect(), d=window.devicePixelRatio||1;
@@ -122,7 +125,8 @@ try {
             if ($themeKey -notmatch '^[a-z]{2,16}$') { Write-Output "$sceneName/$themeKey → tema inválido."; continue }
             $pairSelector = if ($pair.Value.PSObject.Properties['selector']) { [string]$pair.Value.selector } else { $selector }
             $pairClick = if ($pair.Value.PSObject.Properties['click']) { [string]$pair.Value.click } else { '' }
-            $page = New-Page $pageFile $themeKey $pairSelector $pairClick
+            $pairScript = if ($pair.Value.PSObject.Properties['script']) { [string]$pair.Value.script } else { '' }
+            $page = New-Page $pageFile $themeKey $pairSelector $pairClick $pairScript
             $url = ([Uri]$page).AbsoluteUri + '?page=' + [Uri]::EscapeDataString([string]$pair.Value.query)
             $name = "mockup-$sceneName-$themeKey-${Width}x$Height"
             $target = Join-Path $OutDir "$name.png"

@@ -311,6 +311,48 @@ function API.LfgAction(action)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
     end)
 end
+-- Notificações (0.24.0): o primeiro aviso real de cada tipo por versão grava o tipo e o resultado da pilha ("show",
+-- "merge", "quiet", "wait", "off", "filtered" ou "history"). Nunca o título, o nome ou o texto. Reprova só com erro de
+-- Lua de interface do NerdWow ou ação bloqueada na janela de API.SETTLE s.
+local NTF_TYPES = { talk = true, whisper = true, quest = true, done = true, explore = true, loot = true, ach = true, invite = true,
+    order = true, level = true, rep = true }
+local NTF_RESULTS = { show = "cartão mostrado", merge = "somado a um cartão (×N)", quiet = "modo discreto: sino",
+    wait = "esperando o fim do combate", off = "notificações desligadas: só o histórico", filtered = "tipo desligado: só o histórico",
+    history = "só o histórico (abaixo da qualidade mínima)" }
+function API.NotifyShown(kind, result)
+    if not enabled() or not NTF_TYPES[kind] or not NTF_RESULTS[result] then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local id = "ntf_" .. kind
+    local previous = store.Cases()[id]
+    if previous and previous.last and previous.last.version == deps.Version() then return end
+    local mark, faultMark = #blocked, faults
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        record(id, #errors == 0 and newFaults == 0, "notificacoes", { "tipo " .. kind, NTF_RESULTS[result],
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+    end)
+end
+-- Ação de um cartão: quest, map, achievement, orders (botão seguro do micro botão), accept, decline (botões do prompt
+-- de convite da Blizzard), reply (C_ChatInfo.SendChatMessage) ou chat (ChatFrameUtil.SendTell).
+local NTF_ACTIONS = { quest = true, map = true, achievement = true, orders = true, accept = true, decline = true, reply = true, chat = true }
+function API.NotifyAction(kind)
+    if not enabled() or not NTF_ACTIONS[kind] then return end
+    local mark, faultMark = #blocked, faults
+    local fought = inCombat()
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        record("ntf_action", #errors == 0 and newFaults == 0, "notificacoes", {
+            "ação " .. kind .. (fought and " em combate" or " fora de combate"),
+            #errors == 0 and "nenhuma ação bloqueada nem proibida" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) }, true)
+    end)
+end
 local function comparable(value)
     if type(value) ~= "string" then return nil end
     value = value:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):match("^%s*(.-)%s*$")

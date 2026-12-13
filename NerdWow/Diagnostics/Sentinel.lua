@@ -21,6 +21,19 @@ Sentinel.CASES = {
     { id = "corner_combat", title = "Janela da Blizzard aberta pelos cantos em combate" },
     -- 0.23.1: teleportar e sair pelo olho do Localizador do NerdWow.
     { id = "lfg_action", title = "Teleportar ou sair pelo olho do Localizador" },
+    -- 0.24.0: primeiro aviso real de cada tipo de notificação por versão (só o tipo e o resultado) e ações dos cartões.
+    { id = "ntf_talk", title = "Notificação real: Conversa" },
+    { id = "ntf_whisper", title = "Notificação real: Sussurro" },
+    { id = "ntf_quest", title = "Notificação real: Missão aceita" },
+    { id = "ntf_done", title = "Notificação real: Missão concluída" },
+    { id = "ntf_explore", title = "Notificação real: Local descoberto" },
+    { id = "ntf_loot", title = "Notificação real: Item" },
+    { id = "ntf_ach", title = "Notificação real: Conquista obtida" },
+    { id = "ntf_invite", title = "Notificação real: Convite" },
+    { id = "ntf_order", title = "Notificação real: Pedido de criação" },
+    { id = "ntf_level", title = "Notificação real: Nível" },
+    { id = "ntf_rep", title = "Notificação real: Reputação" },
+    { id = "ntf_action", title = "Ação de um cartão de notificação" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

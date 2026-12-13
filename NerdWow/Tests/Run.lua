@@ -24,6 +24,7 @@ local function core()
     loadModule("Interface/ItemQuality.lua", namespace, environment)
     loadModule("Interface/Pieces.lua", namespace, environment)
     loadModule("Interface/Corners.lua", namespace, environment)
+    loadModule("Interface/Notifications.lua", namespace, environment)
     loadModule("Dialogue/Quest.lua", namespace, environment)
     loadModule("Dialogue/QuestSession.lua", namespace, environment)
     loadModule("Dialogue/Gossip.lua", namespace, environment)
@@ -51,7 +52,7 @@ local function core()
     loadModule("Configuration/Profiles.lua", namespace, environment)
     loadModule("Minimap/Button.lua", namespace, environment)
     for _,path in ipairs({"Configuration/Registry.lua","Configuration/GeneralOptions.lua","Interface/ConversationOptions.lua","Interface/CinematicOptions.lua",
-        "Configuration/BagOptions.lua","Configuration/CornerOptions.lua","Configuration/PlannedOptions.lua","Configuration/ProfileOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
+        "Configuration/BagOptions.lua","Configuration/CornerOptions.lua","Configuration/NotificationOptions.lua","Configuration/PlannedOptions.lua","Configuration/ProfileOptions.lua","Journal/Options.lua","Diagnostics/Options.lua","Configuration/AboutOptions.lua",
         "Configuration/Catalog.lua","Configuration/Book.lua"}) do loadModule(path,namespace,environment) end
     return namespace
 end
@@ -684,9 +685,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.23.1")
+    equal(metadata.Version, "0.24.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest")
-    equal(#order, 75)
+    equal(#order, 78) -- 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -721,7 +722,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.23.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.24.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1026,7 +1027,11 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
         cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",cornerRight4="achievements",cornerRight5="none",
-        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, extension = { keep = true } }
+        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2,
+        -- 0.24.0: capítulo Notificações.
+        ntfEnabled=true,ntfDuration=6.5,ntfMax=4,ntfTypewriter=true,ntfCombat=false,ntfSound=false,ntfTalk=true,ntfQuest=true,ntfWhisper=true,
+        ntfLoot=true,ntfLootQuality="1",ntfGroup=true,ntfProf=true,ntfExplore=true,ntfLevel=true,ntfHideAchievementAlert=false,
+        extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
     equal(returned, root)
@@ -1284,7 +1289,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.23.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.24.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1383,6 +1388,9 @@ local windowSuite=assert(loadstring(sources["Tests/Window.lua"],"@Tests/Window.l
 windowSuite({test=test,equal=equal,core=core,configuration=configurationFixtures})
 local cornersSuite=assert(loadstring(sources["Tests/Corners.lua"],"@Tests/Corners.lua"))
 cornersSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
+local notificationsSuite=assert(loadstring(sources["Tests/Notifications.lua"],"@Tests/Notifications.lua"))
+notificationsSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize,
+    cornersScene=configurationFixtures.cornersScene})
 local cinematicSuite=assert(loadstring(sources["Tests/Cinematic.lua"],"@Tests/Cinematic.lua"))
 cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
     roundtrip=roundtrip,surfaces=surfaces,parchment=parchmentFixtures,configuration=configurationFixtures,A=A})

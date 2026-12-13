@@ -1,0 +1,310 @@
+-- Notificações abaixo do minimapa (Dev/Notificações.md): modelo puro (Interface/Notifications.lua) e a integração
+-- (Integration/Notifications.lua) no cliente simulado dos cantos, com botões seguros, combate, convite, sussurro,
+-- desvio do rastreador de objetivos e das janelas, modo discreto e a prova de que nada pessoal é gravado.
+local t=...
+local test,equal=t.test,t.equal
+
+test("modelo junta repetidos limita a pilha guarda o histórico e resume o combate",function()
+    local N=t.core().Notifications
+    local q=N.New()
+    local on={now=0,max=3}
+    equal(q.Push({type="quest",title="A"},on),"show")
+    equal(q.Push({type="loot",title="Fio",key="l:1",count=2},on),"show")
+    -- Mesmo item com o cartão na tela: soma ×N no cartão e no histórico.
+    local result,card=q.Push({type="loot",title="Fio",key="l:1",count=3},{now=5,max=3})
+    equal(result,"merge"); equal(card.count,5); equal(#q.history,2); equal(q.history[1].count,5)
+    q.Push({type="done",title="B"},on); q.Push({type="explore",title="C"},on)
+    -- Limite 3: o mais antigo sai da pilha e conta no "+N".
+    equal(#q.cards,3); equal(q.over,1); equal(q.cards[1].title,"C"); equal(q.Badge(),1)
+    q.Seen(); equal(q.Badge(),0)
+    -- Importante que expira sem leitura conta no sino.
+    local _,w=q.Push({type="whisper",title="W",who="X"},on); equal(w.important,true)
+    q.Drop(w,"time"); equal(q.unseen,1)
+    -- Desligado, tipo desligado e quieto: só o histórico (ou o sino).
+    equal(q.Push({type="level",title="80"},{now=1,master=false}),"off")
+    equal(q.Push({type="level",title="80"},{now=1,enabled=function(kind) return kind~="level" end}),"filtered")
+    equal(q.Push({type="rep",title="R"},{now=1,quiet=true}),"quiet"); equal(q.unseen,2)
+    equal(q.Push({type="loot",title="Cinza",quiet=true},{now=1}),"history")
+    -- Combate com "só importantes": o resto espera e vira o resumo.
+    equal(q.Push({type="quest",title="Q1"},{now=2,combat=true,combatMode=true}),"wait")
+    equal(q.Push({type="quest",title="Q2"},{now=2,combat=true,combatMode=true}),"wait")
+    equal(q.Push({type="invite",title="Conv"},{now=2,combat=true,combatMode=true,max=6}),"show")
+    local summary=q.CombatEnded()
+    equal(summary.title,"Durante o combate: 2 notificações"); equal(summary.desc,"Q1 · Q2"); equal(summary.actions[1].kind,"history")
+    equal(q.CombatEnded(),nil)
+    -- Histórico: até 50, mais novo primeiro, grupos de tempo e filtros.
+    for index=1,60 do q.Push({type="system",title="S"..index},{now=600+index}) end
+    equal(#q.history,50); equal(q.history[1].title,"S60")
+    local view=q.View("all",700)
+    equal(view[1].group,"Agora")
+    local quests=q.View("quest",100000)
+    for _,item in ipairs(quests) do if not item.group then assert(item.type=="quest" or item.type=="done") end end
+    equal(N.Group(30),"Agora"); equal(N.Group(200),"Há poucos minutos"); equal(N.Group(17*60),"Há 15 min"); equal(N.Group(7300),"Há 2 h")
+    equal(N.Ago(10),"agora"); equal(N.Ago(185),"há 3 min"); equal(N.Ago(3*3600),"há 3 h")
+    q.Clear(); equal(#q.history,0)
+end)
+
+test("tempo na tela segue a opção dobra nas importantes e soma a fala letra a letra",function()
+    local N=t.core().Notifications
+    equal(N.Duration({type="quest"},6.5,false),6.5)
+    equal(N.Duration({type="whisper",important=true},6.5,false),13)
+    equal(N.Duration({type="quest"},1,false),3)
+    local d=N.Duration({type="talk",say="abcdé"},6.5,true); assert(math.abs(d-(6.5+5*.026))<1e-9)
+end)
+
+test("textos vêm das GlobalStrings e os padrões leem as mensagens do jogo",function()
+    local N=t.core().Notifications
+    local strings={ERR_QUEST_ACCEPTED_S="Quest accepted: %s",LOOT_ITEM_SELF_MULTIPLE="You receive loot: %sx%d.",LOOT_ITEM_SELF="You receive loot: %s.",
+        ERR_ZONE_EXPLORED="Discovered: %s",FACTION_STANDING_CHANGED="You are now %s with %s.",ACHIEVEMENT_BROADCAST_SELF="You have earned the achievement %s!"}
+    local G=function(name) return strings[name] end
+    local q=N.Build.Quest(G,1,"Teste",true); equal(q.type,"quest"); equal(q.desc,"Quest accepted: Teste"); equal(q.actions[1].kind,"quest")
+    local link="|cff1eff00|Hitem:210796::::|h[Fio]|h|r"
+    local found,count=N.Build.LootParts(G,"You receive loot: "..link.."x3."); equal(found,link); equal(count,3)
+    found,count=N.Build.LootParts(G,"You receive loot: "..link.."."); equal(found,link); equal(count,1)
+    -- Saque de outro jogador (LOOT_ITEM) não casa com os formatos do próprio personagem.
+    equal(N.Build.LootParts(G,"Thalyra receives loot: "..link.."."),nil)
+    local loot=N.Build.Loot(G,"msg",link,3,nil,2,nil); equal(loot.title,"Fio"); equal(loot.key,"l:210796"); equal(loot.quality,2)
+    local e=N.Build.Explore(G,"Discovered: Campo Aberto"); equal(e.title,"Campo Aberto"); equal(e.actions[1].kind,"map")
+    local r=N.Build.Standing(G,"You are now Honored with Dornogal."); equal(r.title,"Honored"); equal(r.key,"r:Dornogal")
+    equal(N.Build.Achievement(G,1,"Herói",10).desc,"You have earned the achievement Herói! · 10 pontos")
+    -- Sem a global: o texto do ptBR do jogo (fallback) e o padrão com caracteres mágicos escapados.
+    equal(N.Build.Quest(nil,1,"X",false).desc,"X concluída.")
+    equal(N.Match("Ganho (%d%%): %s.","Ganho (5%): ouro."),"5")
+    equal(N.Plain("|cffffffffA|r |Hitem:1|h[B]|h|T1:0|t"),"A [B]")
+end)
+
+test("valores secretos viram texto genérico sem erro e sem dado inventado",function()
+    local N=t.core().Notifications
+    local SECRET={}
+    N.SetSecret(function(value) return value==SECRET end)
+    equal(N.Readable(SECRET),nil); equal(N.Readable("ok"),"ok"); equal(N.Readable(""),nil); equal(N.Readable(0/0),nil)
+    local w=N.Build.Whisper(nil,N.Readable(SECRET),N.Readable(SECRET))
+    equal(w.title,"Novo sussurro"); equal(w.who,nil); equal(w.reply,false); equal(w.actions,nil); equal(w.key,nil)
+    equal(w.desc,"Abra o chat para ler.")
+    local inv=N.Build.Invite(nil,nil,"prompt"); equal(inv.title,"Convite para grupo"); equal(inv.actions,nil)
+    assert(inv.desc:find("janela da Blizzard",1,true))
+    N.SetSecret(nil)
+end)
+
+-- Cena integrada: cliente dos cantos (botões seguros) + minimapa, rastreador e prompt de convite simulados.
+local function rectFrame(env,parent,left,bottom,right,top)
+    return {GetLeft=function() return left end,GetRight=function() return right end,GetBottom=function() return bottom end,
+        GetTop=function() return top end,GetEffectiveScale=function() return parent:GetEffectiveScale() end,
+        IsShown=function() return true end,IsVisible=function() return true end}
+end
+local function scene(width,height,options)
+    options=options or {}
+    width,height=width or 1920,height or 1080
+    local s=t.cornersScene(width,height,{chat=false})
+    local env,parent=s.r.env,s.r.parent
+    -- Minimapa no canto de cima à direita (as medidas do Retail em 1920×1080, em unidades do UIParent).
+    local ph=parent:GetHeight(); local pw=parent:GetWidth()
+    s.minimap={left=pw-210,right=pw-20,top=ph-30,bottom=ph-220}
+    env.Minimap=rectFrame(env,parent,s.minimap.left,s.minimap.bottom,s.minimap.right,s.minimap.top)
+    if options.tracker then
+        s.tracker={left=pw-260,right=pw-10,top=ph-240,bottom=ph-560}
+        env.ObjectiveTrackerFrame=rectFrame(env,parent,s.tracker.left,s.tracker.bottom,s.tracker.right,s.tracker.top)
+    end
+    s.sent={}; s.tells={}; s.alert={unregistered=0,registered=0}
+    env.C_ChatInfo={SendChatMessage=function(text,kind,lang,target) s.sent[#s.sent+1]={text,kind,target} end,
+        InChatMessagingLockdown=function() return s.lockdown==true end}
+    env.ChatFrameUtil={SendTell=function(name) s.tells[#s.tells+1]=name end}
+    env.AlertFrame={UnregisterEvent=function(_,event) equal(event,"ACHIEVEMENT_EARNED"); s.alert.unregistered=s.alert.unregistered+1 end,
+        RegisterEvent=function(_,event) equal(event,"ACHIEVEMENT_EARNED"); s.alert.registered=s.alert.registered+1 end}
+    -- Prompt PARTY_INVITE da Blizzard: dois botões comuns.
+    s.popup={button1=env.CreateFrame("Button",nil,parent),button2=env.CreateFrame("Button",nil,parent)}
+    function s.popup:GetButton1() return self.button1 end
+    function s.popup:GetButton2() return self.button2 end
+    env.StaticPopup_FindVisible=function(which) equal(which,"PARTY_INVITE"); return s.popupShown and s.popup or nil end
+    env.GetCursorPosition=function() return (s.cursor or {0,0})[1],(s.cursor or {0,0})[2] end
+    env.unpack=unpack
+    t.loadModule("Integration/Notifications.lua",s.n,env)
+    local ui=s.n.NotificationsUI
+    ui.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
+    s.nui=ui
+    ui.SetNowForTest(1000)
+    ui.Handle("PLAYER_ENTERING_WORLD")
+    function s.cards() return ui.Surface().cards end
+    function s.rect() return ui.Surface().rect end
+    return s
+end
+t.notificationsScene=scene
+t.configuration.notificationsScene=scene
+
+test("pilha fica abaixo do minimapa alinhada à direita com o mais novo aberto e os anteriores recolhidos",function()
+    local s=scene()
+    for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
+    local cards=s.cards(); equal(#cards,3)
+    equal(cards[1].notice.type,"whisper"); equal(cards[1].open,true); equal(cards[2].open,false); equal(cards[3].open,false)
+    local r=s.rect()
+    local u=math.min(1920,1080*3440/1440)/100
+    local mmBottom=1080-s.minimap.bottom
+    assert(math.abs(r.top-(mmBottom+.35*u))<.01,"topo "..r.top)
+    assert(math.abs(r.left+r.width-s.minimap.right)<.01,"borda direita "..(r.left+r.width))
+    -- Recolhido: sem ações; o aberto mostra "Responder" e "Abrir conversa".
+    equal(cards[1].actions[1]:IsShown(),true); equal(cards[1].actions[1].text.text,"Responder")
+    equal(cards[2].actions[1]:IsShown(),false)
+    -- Mouse num cartão recolhido: ele abre (e o tempo de todos pausa).
+    s.nui.SetHoverForTest(cards[3]); s.nui.Layout()
+    equal(cards[3].open,true); equal(s.nui.Surface().paused,true)
+    local before=cards[1].notice.remaining
+    s.nui.Tick(2); equal(cards[1].notice.remaining,before)
+    s.nui.SetHoverForTest(nil); s.nui.Layout(); s.nui.Tick(2); assert(cards[1].notice.remaining<before)
+end)
+
+test("limite visível vira +N repetidos somam ×N e o tempo dispensa sozinho",function()
+    local s=scene()
+    assert(s.settings.Set("ntfMax",2))
+    s.nui.Sample("quest"); s.nui.Sample("done"); s.nui.Sample("explore")
+    local surface=s.nui.Surface()
+    equal(#s.cards(),2); equal(surface.model.over,1); equal(surface.more:IsShown(),true)
+    equal(surface.more.text.text,"+1 no histórico")
+    s.nui.Sample("loot"); s.nui.Sample("loot")
+    local loot=s.cards()[1]; equal(loot.notice.type,"loot"); equal(loot.notice.count,6); equal(loot.count.text,"×6")
+    -- Saque na cor da qualidade (Incomum).
+    local r,g,b=loot.title.textColor[1],loot.title.textColor[2],loot.title.textColor[3]
+    assert(math.abs(r-0x1e/255)<1e-6 and math.abs(g-1)<1e-6 and math.abs(b)<1e-6,"cor da qualidade")
+    s.nui.Tick(30); s.nui.Tick(1)
+    equal(#s.cards(),0)
+end)
+
+test("ações seguras acionam o micro botão só fora de combate e soltam antes do bloqueio",function()
+    local s=scene()
+    s.nui.Sample("quest")
+    local surface=s.nui.Surface()
+    local over=surface.secure[1]
+    assert(over,"botão seguro ausente")
+    equal(over.template,"SecureActionButtonTemplate"); equal(over:GetAttribute("type1"),"click")
+    equal(over:GetAttribute("clickbutton"),s.r.env.QuestLogMicroButton); equal(over.all,s.cards()[1].actions[1])
+    equal(over.parent,s.r.parent)
+    -- O cartão não é seguro (nada protegido dentro dele).
+    for _,card in ipairs(s.cards()) do equal(card.template,nil) end
+    -- Combate: PLAYER_REGEN_DISABLED solta tudo antes do bloqueio; um cartão novo não cria nada seguro.
+    s.nui.Handle("PLAYER_REGEN_DISABLED"); s.combat=true
+    equal(over:IsShown(),false); equal(over.all,nil)
+    s.nui.Sample("ach")
+    equal(#surface.secure,1)
+    local ach=s.cards()[1]; equal(ach.actions[1].blocked,true); assert(ach.actions[1].tip:find("combate",1,true))
+    s.combat=false; s.nui.Handle("PLAYER_REGEN_ENABLED")
+    equal(over:IsShown(),true); equal(over:GetAttribute("clickbutton"),s.r.env.AchievementMicroButton)
+    -- Clique seguro: PostClick dispensa o cartão.
+    over.scripts.PostClick(over,"LeftButton")
+    s.nui.Tick(1)
+    equal(s.cards()[1].notice.type,"quest")
+end)
+
+test("convite aceita e rejeita pelos botões do prompt da Blizzard e some com o cancelamento",function()
+    local s=scene()
+    s.popupShown=true
+    s.nui.Fire("PARTY_INVITE_REQUEST","Thalyra",false,false,false,true,false,"Player-1",false)
+    local card=s.cards()[1]; equal(card.notice.type,"invite")
+    equal(card.actions[1].text.text,"Aceitar"); equal(card.actions[2].text.text,"Rejeitar")
+    local secure=s.nui.Surface().secure
+    equal(secure[1]:GetAttribute("clickbutton"),s.popup.button1); equal(secure[2]:GetAttribute("clickbutton"),s.popup.button2)
+    s.nui.Fire("PARTY_INVITE_CANCEL"); s.nui.Tick(1)
+    equal(#s.cards(),0)
+    -- Sessão de missão (ou LFG): sem prompt PARTY_INVITE, o cartão só aponta a janela da Blizzard.
+    s.popupShown=false
+    s.nui.Fire("PARTY_INVITE_REQUEST","Thalyra",false,false,false,true,false,"Player-1",true)
+    card=s.cards()[1]; equal(card.notice.actions,nil); assert(card.notice.desc:find("janela da Blizzard",1,true))
+end)
+
+test("sussurro responde no cartão fora de combate e do bloqueio de mensagens",function()
+    local s=scene()
+    s.nui.Fire("CHAT_MSG_WHISPER","tá on?","Grumak-Reino")
+    local card=s.cards()[1]
+    equal(card.notice.title,"Grumak-Reino sussurra:"); equal(card.notice.say,"tá on?")
+    card.actions[1].scripts.OnClick(card.actions[1])
+    equal(card.replying,true); equal(card.input:IsShown(),true)
+    card.input.text="  já vou  "; card.input.scripts.OnEnterPressed(card.input)
+    equal(#s.sent,1); equal(s.sent[1][1],"já vou"); equal(s.sent[1][2],"WHISPER"); equal(s.sent[1][3],"Grumak-Reino")
+    equal(card.sentText,"Enviado para Grumak-Reino: já vou")
+    -- Bloqueio de mensagens (encontro) e combate: nada é enviado; o botão diz por quê.
+    s.lockdown=true
+    s.nui.Fire("CHAT_MSG_WHISPER","outra","Grumak-Reino")
+    s.nui.Layout()
+    card=s.cards()[1]; equal(card.actions[1].blocked,true); assert(card.actions[1].tip:find("bloqueou",1,true))
+    card.actions[2].scripts.OnClick(card.actions[2]); equal(#s.tells,0)
+    s.lockdown=false; s.nui.Layout()
+    card.actions[2].scripts.OnClick(card.actions[2]); equal(s.tells[1],"Grumak-Reino")
+end)
+
+test("Esc dispensa o cartão sob o mouse arrastar para a direita dispensa e o histórico filtra",function()
+    local s=scene()
+    s.nui.Sample("quest"); s.nui.Sample("level")
+    local root=s.nui.Surface().root
+    local level=s.cards()[1]
+    s.nui.SetHoverForTest(level); s.nui.Layout()
+    root.scripts.OnKeyDown(root,"ESCAPE"); s.nui.Tick(1)
+    equal(#s.cards(),1); equal(s.cards()[1].notice.type,"quest")
+    -- Arrasto: mais de 35% da largura para a direita.
+    local quest=s.cards()[1]
+    s.cursor={0,0}; quest.scripts.OnMouseDown(quest,"LeftButton")
+    s.cursor={s.nui.Surface().rect.width*.5*s.r.parent:GetEffectiveScale(),0}; s.nui.Tick(.01)
+    quest.scripts.OnMouseUp(quest,"LeftButton"); s.nui.SetHoverForTest(nil); s.nui.Tick(1)
+    equal(#s.cards(),0)
+    -- Sino: histórico com grupos, filtro e Limpar tudo.
+    s.nui.ToggleHistory(true)
+    local surface=s.nui.Surface(); equal(surface.historyOpen,true); equal(surface.history:IsShown(),true)
+    assert(s.region("AGORA"),"grupo Agora ausente")
+    assert(s.region("Missão aceita"),"linha da missão ausente")
+    s.nui.Surface().history.clear.scripts.OnClick(s.nui.Surface().history.clear)
+    assert(s.region("Nada por aqui ainda."))
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(s.nui.Surface().historyOpen,false)
+end)
+
+test("rastreador de objetivos e janelas abertas empurram a pilha e sem espaço ela fica discreta",function()
+    local s=scene(1920,1080,{tracker=true})
+    s.nui.Sample("quest")
+    local r=s.rect()
+    local trackerLeft=s.tracker.left
+    assert(r.left+r.width<=trackerLeft+.01,"pilha sobre o rastreador")
+    equal(s.nui.Surface().quiet,false)
+    -- Janela larga (como as Configurações): sem lugar à esquerda, modo discreto; o sino guarda e toca.
+    s.nui.SetObstaclesForTest({{left=0,top=0,width=1600,height=1080,name="janela"}})
+    s.nui.Layout()
+    equal(s.nui.Surface().quiet,true); equal(s.cards()[1]:IsShown(),false); equal(s.nui.Surface().bell:IsShown(),true)
+    local result=s.nui.Sample("level"); equal(result,"quiet"); equal(s.nui.Surface().model.Badge(),1)
+    assert(s.region("1"),"contagem do sino ausente")
+end)
+
+test("combate só com importantes resume ao sair e a opção esconde o alerta de conquista sem contaminar",function()
+    local s=scene()
+    assert(s.settings.Set("ntfCombat",true))
+    s.nui.Handle("PLAYER_REGEN_DISABLED"); s.combat=true
+    equal(s.nui.Sample("quest"),"wait"); equal(s.nui.Sample("loot"),"wait"); equal(s.nui.Sample("whisper"),"show")
+    s.combat=false; s.nui.Handle("PLAYER_REGEN_ENABLED")
+    local top=s.cards()[1]; equal(top.notice.type,"system"); equal(top.notice.title,"Durante o combate: 2 notificações")
+    equal(top.actions[1].text.text,"Ver histórico")
+    top.actions[1].scripts.OnClick(top.actions[1]); equal(s.nui.Surface().historyOpen,true)
+    -- AlertFrame: UnregisterEvent ao ligar, RegisterEvent ao desligar (uma vez cada).
+    equal(s.alert.unregistered,0)
+    assert(s.settings.Set("ntfHideAchievementAlert",true)); equal(s.alert.unregistered,1); equal(s.nui.Surface().alertOff,true)
+    assert(s.settings.Set("ntfHideAchievementAlert",false)); equal(s.alert.registered,1)
+end)
+
+test("fontes reais montam os cartões e nome ou texto de chat nunca chegam ao que é salvo",function()
+    local s=scene()
+    local env=s.r.env
+    env.C_QuestLog={GetTitleForQuestID=function(id) return id==7 and "Missão Sete" or nil end}
+    env.GetGameMessageInfo=function(kind) return kind==99 and "ERR_ZONE_EXPLORED" or "ERR_OTHER" end
+    env.GetAchievementInfo=function(id) return id,"Feito",10,true,1,1,26,"desc",0,"icone" end
+    env.C_Item={GetItemInfoInstant=function() return 1,"t","s","e","icone" end,GetItemQualityByID=function() return 0 end}
+    s.nui.Fire("QUEST_ACCEPTED",7); equal(s.cards()[1].notice.title,"Missão Sete")
+    s.nui.Fire("QUEST_TURNED_IN",7,0,0); equal(s.cards()[1].notice.type,"done"); equal(s.cards()[1].notice.title,"Missão Sete")
+    s.nui.Fire("UI_INFO_MESSAGE",98,"outro aviso"); equal(s.cards()[1].notice.type,"done")
+    s.nui.Fire("UI_INFO_MESSAGE",99,"Descoberto: Campo Aberto"); equal(s.cards()[1].notice.title,"Campo Aberto")
+    s.nui.Fire("ACHIEVEMENT_EARNED",5); equal(s.cards()[1].notice.title,"Feito")
+    -- Item cinza (abaixo de Comum): só o histórico.
+    s.nui.Fire("CHAT_MSG_LOOT","Você recebe o saque: |cff9d9d9d|Hitem:5::::|h[Osso]|h|r.")
+    equal(s.cards()[1].notice.type,"ach"); equal(s.nui.Surface().model.history[1].title,"Osso")
+    s.nui.Fire("PLAYER_LEVEL_UP",80); equal(s.cards()[1].notice.title,"Nível 80")
+    s.nui.Fire("CHAT_MSG_WHISPER","segredo de Thalyra","Thalyra-Reino")
+    s.nui.Fire("PARTY_INVITE_REQUEST","Morgrim-Reino",false,false,false,true,false,"Player-2",false)
+    -- Nada disso vai para o que é salvo: configurações (perfis incluídos) e o sentinela (só tipo e resultado).
+    local saved=t.serialize(s.root)
+    for _,secret in ipairs({"Thalyra","Morgrim","segredo","Missão Sete","Campo Aberto"}) do
+        assert(not saved:find(secret,1,true),"gravado: "..secret)
+    end
+    equal(s.nui.Surface().model.history[1].type,"invite")
+end)

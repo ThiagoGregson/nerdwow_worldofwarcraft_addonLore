@@ -12,7 +12,9 @@
     "cantos_esquerdo": { "page": "tela-1-jogo.html", "query": "", "selector": ".corner--left", "label": "Tela 1 · Canto esquerdo (olho do Localizador na fila)" },
     "cantos_direito": { "page": "tela-1-jogo.html", "query": "", "selector": ".corner--right", "label": "Tela 1 · Canto direito" },
     "menu_jogo": { "page": "tela-1-jogo.html", "query": "", "selector": ".micro", "click": ".corner--left .slot.is-micro", "label": "Tela 1 · Menu do jogo" },
-    "sobre": { "page": "tela-1-jogo.html", "query": "", "selector": ".about", "click": ".corner--left .slot.is-about", "label": "Tela 1 · Sobre o NerdWow" }
+    "sobre": { "page": "tela-1-jogo.html", "query": "", "selector": ".about", "click": ".corner--left .slot.is-about", "label": "Tela 1 · Sobre o NerdWow" },
+    "notificacoes": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "label": "Tela 1 · Notificações abaixo do minimapa" },
+    "notificacoes_historico": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "click": ".ntf-bell", "label": "Tela 1 · Histórico do sino" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",
@@ -23,6 +25,7 @@
     "vendedor": "O comércio do mockup é outro desenho, ainda não implementado no addon.",
     "bolsa_vendedor": "O comércio com bolsa do mockup é outro desenho, ainda não implementado no addon.",
     "bolsa": "As bolsas do mockup (Tela 1) são outro desenho, ainda não implementado no addon.",
+    "notificacoes_discreto": "No mockup, o modo discreto só aparece com uma janela larga aberta sobre a pilha; a geometria offline e o autoteste cobrem o do jogo.",
     "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo."
   },
   "notReproduced": "O controle Tamanho do texto da Tela 2 não tem efeito no mockup: o par compara o mesmo mockup com os três tamanhos do jogo."

@@ -389,7 +389,7 @@ local function renderer(n,asynchronous)
             return self.height or (self.all and self.all:GetHeight()) or (self.parent and self.parent:GetHeight()) or 0
         end
         function f:SetAllPoints(target) self.all=target or self.parent end
-        function f:ClearAllPoints() self.points={} end
+        function f:ClearAllPoints() self.points={}; self.all=nil end
         function f:GetNumPoints() return #(self.points or {}) end
         function f:GetParent() return self.parent end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end

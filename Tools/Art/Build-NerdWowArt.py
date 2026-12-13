@@ -645,6 +645,24 @@ def arrows():
              "nerdwow.js MM_HINT (<b>↑ ↓</b> escolher)")
 
 
+def notify_glyphs():
+    """0.24.0: glifos dos tipos de notificação (NTF_G de nerdwow.js, 24×24) em branco, 64×64: o jogo pinta com a cor do
+    tipo (.ntf-hd svg). Só os tipos e o sino do histórico."""
+    script = open(SCRIPT, encoding="utf-8").read()
+    start = script.index("const NTF_G={")
+    block = script[start:script.index("};", start)]
+    for name in ("talk", "quest", "done", "whisper", "explore", "loot", "ach", "invite", "order", "level", "rep", "system", "bell"):
+        found = re.search(r'\b%s:"([^"]+)"' % name, block)
+        if not found:
+            sys.exit("Glifo %s ausente em NTF_G de nerdwow.js. Nada foi gravado." % name)
+        html = ('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24">'
+                '<path fill="#fff" d="%s"/></svg>' % found.group(1))
+        rows = shrink(render(html, 64, 64, 2, "ntf_" + name), 2)
+        save("ntf_" + name, pad_to(rows, 64, 64), 64, 64,
+             "glifo do tipo %s nos cartões de notificação (branco: o jogo pinta com a cor do tipo)" % name,
+             "nerdwow.js NTF_G.%s — .ntf-hd svg" % name)
+
+
 def avatar():
     """Logo do Gregson da janela Sobre (.ab-av, brasoes/gregson.png, 256 px, versão transparente)."""
     rows = read_png(GREGSON)
@@ -702,7 +720,7 @@ def main():
     for radius, width in ((3, 1), (4, 1), (5, 1), (9, 1), (13, 1), (5, 2), (6, 2), (7, 2), (16, 2)):
         ring(radius, width)
     dash(); thumb(); knob(); stamp(); cover_shadow()
-    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar()
+    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar(); notify_glyphs()
     catalog()
     print("%d texturas em %s" % (len(entries), OUT))
 

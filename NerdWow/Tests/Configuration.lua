@@ -143,7 +143,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
     equal(chapters[12].title,"Identidade de RP")
-    for _,id in ipairs({"cards","center","map","party","notifications","tooltip","character"}) do
+    for _,id in ipairs({"cards","center","map","party","tooltip","character"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
@@ -151,7 +151,11 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
-    local fields=r.Fields(); equal(#fields,38) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos
+    -- 0.24.0: Notificações é capítulo real (Configuration/NotificationOptions.lua), com 16 campos de perfil.
+    local notifications; for _,spec in ipairs(chapters) do if spec.id=="notifications" then notifications=spec end end
+    equal(notifications.soon,nil); equal(notifications.title,"Notificações")
+    for _,option in ipairs(r.Options("notifications")) do assert(option.kind=="info" or option.field,option.id) end
+    local fields=r.Fields(); equal(#fields,54) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

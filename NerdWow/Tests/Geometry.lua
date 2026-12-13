@@ -260,6 +260,42 @@ scenes[#scenes+1]={id="menu_contexto",open=cornersOpen(function(s)
 scenes[#scenes+1]={id="sobre",open=cornersOpen(function(s)
     local about=s.ui.Surface().buttons.about; about.scripts.OnClick(about,"LeftButton")
     return s.ui.Surface().about,s.ui.Surface().aboutWindow.Parts() end)}
+-- 0.24.0: pilha de notificações (Integration/Notifications.lua) com todos os tipos, o histórico do sino e o modo
+-- discreto. Além das regiões, mede a pilha contra o minimapa, o rastreador de objetivos e os cantos (notifyCheck).
+local function notifyOpen(pick)
+    return function(width,height,percent,theme)
+        local s=t.configuration.notificationsScene(width,height,{tracker=true})
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        s.ui.Apply()
+        for _,kind in ipairs({"rep","level","order","invite","ach","explore","done","quest","talk","loot","loot","whisper"}) do s.nui.Sample(kind) end
+        -- Animações assentadas (entrada, saída e posição), como o autoteste espera antes do print.
+        for _=1,10 do s.nui.Tick(.1) end
+        local root=pick(s)
+        s.nui.Layout(); for _=1,10 do s.nui.Tick(.1) end
+        return s,root,nil,s.nui.Surface().theme
+    end
+end
+local function notifyCheck(s,width,height,rect)
+    local problems={}
+    local u=math.min(width,height*3440/1440)/100
+    local r=s.nui.Surface().rect
+    local stack={left=r.left,bottom=height-r.top-r.height,width=r.width,height=r.height}
+    local mmBottom=height-s.minimap.bottom
+    if r.top<mmBottom+.35*u-.5 then problems[#problems+1]=string.format("pilha acima da base do minimapa (%.1f < %.1f)",r.top,mmBottom+.35*u) end
+    if r.left+r.width>s.minimap.right+.5 then problems[#problems+1]="pilha passa da borda direita do minimapa" end
+    local function cross(a,b) return a.left<b.left+b.width-.5 and b.left<a.left+a.width-.5 and a.bottom<b.bottom+b.height-.5 and b.bottom<a.bottom+a.height-.5 end
+    local tracker={left=s.tracker.left,bottom=s.tracker.bottom,width=s.tracker.right-s.tracker.left,height=s.tracker.top-s.tracker.bottom}
+    if not s.nui.Surface().quiet and cross(stack,tracker) then problems[#problems+1]="pilha sobre o rastreador de objetivos" end
+    for _,side in ipairs({"left","right"}) do
+        local corner=s.ui.Surface()[side]
+        if corner and corner.shown and cross(stack,rect(corner)) then problems[#problems+1]="pilha sobre o canto "..side end
+    end
+    if r.left<0 or r.top<0 or r.left+r.width>width+.5 or r.top+r.height>height+.5 then problems[#problems+1]="pilha fora da tela" end
+    return problems
+end
+scenes[#scenes+1]={id="notificacoes",open=notifyOpen(function(s) return s.nui.Surface().root end),check=notifyCheck}
+scenes[#scenes+1]={id="notificacoes_historico",open=notifyOpen(function(s) s.nui.ToggleHistory(true); return s.nui.Surface().root end),check=notifyCheck}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
@@ -312,6 +348,11 @@ for _,scene in ipairs(scenes) do
                 if scene.sliders then
                     for _,problem in ipairs(sliderCheck(s,scene.sliders,screen[1],screen[2],rect)) do
                         found[#found+1]={check="slider_proportion",region=problem:match("de (%S+)") or "controle",detail=problem}
+                    end
+                end
+                if scene.check then
+                    for _,problem in ipairs(scene.check(s,screen[1],screen[2],rect)) do
+                        found[#found+1]={check="notify_place",region="pilha",detail=problem}
                     end
                 end
                 combinations=combinations+1

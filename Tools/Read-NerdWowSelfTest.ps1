@@ -270,6 +270,18 @@ $sentinelCases = [ordered]@{
     corner_window = 'Janela da Blizzard aberta pelos cantos fora de combate'
     corner_combat = 'Janela da Blizzard aberta pelos cantos em combate'
     lfg_action = 'Teleportar ou sair pelo olho do Localizador'
+    ntf_talk = 'Notificação real: Conversa'
+    ntf_whisper = 'Notificação real: Sussurro'
+    ntf_quest = 'Notificação real: Missão aceita'
+    ntf_done = 'Notificação real: Missão concluída'
+    ntf_explore = 'Notificação real: Local descoberto'
+    ntf_loot = 'Notificação real: Item'
+    ntf_ach = 'Notificação real: Conquista obtida'
+    ntf_invite = 'Notificação real: Convite'
+    ntf_order = 'Notificação real: Pedido de criação'
+    ntf_level = 'Notificação real: Nível'
+    ntf_rep = 'Notificação real: Reputação'
+    ntf_action = 'Ação de um cartão de notificação'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 function Write-Sentinel($Root) {

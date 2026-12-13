@@ -451,6 +451,8 @@ Wow.Listen(function(event, loadedName, experience, money)
         addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         -- 0.23.0: cantos inferiores, menu do jogo e janela Sobre (Integration/Corners.lua).
         addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).
+        addon.NotificationsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end

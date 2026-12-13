@@ -394,6 +394,7 @@ local function renderer(n,asynchronous)
         function f:GetParent() return self.parent end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
         function f:SetAlpha(value) self.alpha=value end
+        function f:GetAlpha() return self.alpha or 1 end
         function f:SetScale(value) self.scale=value end
         function f:SetID(value) assert(type(value)=="number"); self.id=value end
         function f:GetID() return self.id or 0 end

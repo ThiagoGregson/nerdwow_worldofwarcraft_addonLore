@@ -191,6 +191,31 @@ local function handle(root)
         root.taintLogRestore = nil
         if root.runs[1] then root.runs[1].taintLogRestored = text(outcome, 16) end
     end
+    -- CVars desligadas no instante de um print (0.24.2, Integration/ShotPrivacy.lua): o valor original fica guardado
+    -- até voltar (campo aditivo root.shotCVarsRestore = { nome = valor }). Uma CVar já guardada mantém o primeiro
+    -- original: se a devolução falhou, o valor atual é o desligado e não pode substituí-lo.
+    local function cvarName(name) return type(name) == "string" and #name <= 64 and name:match("^[%w_]+$") ~= nil end
+    function h.HoldShotCVar(name, value)
+        if not cvarName(name) or type(value) ~= "string" or #value > 32 then return false end
+        if type(root.shotCVarsRestore) ~= "table" then root.shotCVarsRestore = {} end
+        if root.shotCVarsRestore[name] == nil then root.shotCVarsRestore[name] = value end
+        return true
+    end
+    function h.HeldShotCVars()
+        local held = {}
+        if type(root.shotCVarsRestore) == "table" then
+            for name, value in pairs(root.shotCVarsRestore) do
+                if cvarName(name) and type(value) == "string" then held[name] = value end
+            end
+        end
+        return held
+    end
+    function h.ReleaseShotCVar(name)
+        if type(root.shotCVarsRestore) ~= "table" then return end
+        root.shotCVarsRestore[name] = nil
+        for _ in pairs(root.shotCVarsRestore) do return end
+        root.shotCVarsRestore = nil
+    end
     -- Sentinela passivo (campo aditivo root.sentinel); nil se o campo gravado for inválido.
     local sentinel
     function h.Sentinel()

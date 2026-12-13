@@ -515,7 +515,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.24.1")
+    equal(run.version,"0.24.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -835,4 +835,150 @@ test("recusa da API ao taintLog fica registrada e nada é guardado para restaura
         equal(c.root().taintLogRestore,nil); equal(c.cvar.taintLog,"0")
         assert(run.reason~="internal_error",tostring(run.reason))
     end
+end)
+
+-- 0.24.2: privacidade dos prints (Integration/ShotPrivacy.lua). Em todo print o chat, os nomes e placas de outros
+-- jogadores, o grupo e o alvo jogador estão escondidos; depois tudo volta exatamente como estava, também quando o
+-- autoteste é interrompido (combate, Esc, erro) e no login seguinte a uma queda.
+local PRIVATE_CVARS={UnitNameFriendlyPlayerName="1",UnitNameEnemyPlayerName="1",UnitNameFriendlyMinionName="0",
+    UnitNameEnemyMinionName="1",UnitNamePlayerGuild="1",nameplateShowFriendlyPlayers="1",nameplateShowEnemies="1",
+    chatBubbles="1",chatBubblesParty="0"}
+local PRIVATE_FRAMES={"ChatFrame1","ChatFrame1Tab","ChatFrame1EditBox","ChatFrame2","ChatFrame2Tab","ChatFrame2EditBox",
+    "ChatFrame11","ChatFrame11Tab","ChatFrame11EditBox","GeneralDockManager","ChatFrameMenuButton","ChatFrameChannelButton",
+    "QuickJoinToastButton","ChatAlertFrame","RaidWarningFrame","RaidBossEmoteFrame","UIErrorsFrame","PartyFrame","TargetFrame","FriendsFrame"}
+local function privacyClient(options)
+    options=options or {}
+    local c=selfTestClient()
+    c.cvar={taintLog="1"}
+    for name,value in pairs(options.cvars or PRIVATE_CVARS) do c.cvar[name]=value end
+    c.env.C_CVar={GetCVar=function(name) return c.cvar[name] end,
+        SetCVar=function(name,value)
+            assert(not c.inCombat,"SetCVar em combate: "..name)
+            if options.refuse==name then return false end
+            c.cvar[name]=value; return true
+        end}
+    c.frames={}
+    local function frame(name,alpha,shown)
+        local f={name=name,alpha=alpha,shown=shown~=false}
+        function f:GetAlpha() return self.alpha end
+        function f:SetAlpha(value) self.alpha=value end
+        function f:IsShown() return self.shown end
+        function f:IsVisible() return self.shown end
+        function f:GetEffectiveAlpha() return self.alpha end
+        c.frames[name]=f; c.env[name]=f
+        return f
+    end
+    -- Abas do chat com o alfa do desvanecimento da Blizzard; uma janela temporária de sussurro (ChatFrame11).
+    for _,name in ipairs(PRIVATE_FRAMES) do frame(name,name:find("Tab$") and .4 or 1) end
+    frame("FocusFrame",1,false)
+    c.env.CHAT_FRAMES={"ChatFrame1","ChatFrame2","ChatFrame11"}
+    c.env.NUM_CHAT_WINDOWS=2
+    -- Alvo: outro jogador.
+    local exists=c.env.UnitExists
+    c.env.UnitExists=function(unit) if unit=="npc" then return exists(unit) end; return unit=="target" end
+    c.env.UnitIsPlayer=function(unit) return unit=="target" end
+    c.env.UnitIsUnit=function() return false end
+    -- Este cliente não desenha: a cena da bolsa é a que chega ao print (como no teste do atalho da bolsa).
+    local shown=false
+    c.namespace.BagWindow.ClickBinding=function() shown=not shown; return true end
+    c.namespace.BagWindow.Surface=function() return {shown=shown,root=c.env.UIParent} end
+    c.originals={}
+    for name,f in pairs(c.frames) do c.originals[name]=f.alpha end
+    -- Em cada print: o que estava visível e não devia.
+    c.shotsTaken=0; c.leaks={}
+    local screenshot=c.env.Screenshot
+    c.env.Screenshot=function()
+        c.shotsTaken=c.shotsTaken+1
+        for _,name in ipairs(PRIVATE_FRAMES) do
+            if c.frames[name].alpha~=0 then c.leaks[#c.leaks+1]=name.."@"..c.shotsTaken end
+        end
+        for name in pairs(PRIVATE_CVARS) do
+            if c.cvar[name]~="0" then c.leaks[#c.leaks+1]=name.."@"..c.shotsTaken end
+        end
+        if options.onShot then options.onShot(c) end
+        screenshot()
+    end
+    function c.assertRestored()
+        for name,f in pairs(c.frames) do equal(f.alpha,c.originals[name],"alfa de "..name) end
+        for name,value in pairs(options.cvars or PRIVATE_CVARS) do equal(c.cvar[name],value,"CVar "..name) end
+        equal(c.root().shotCVarsRestore,nil)
+    end
+    return c
+end
+local function failed(run,check)
+    local list={}
+    for _,failure in ipairs(run.failures) do if failure.check==check then list[#list+1]=failure end end
+    return list
+end
+
+test("autoteste: em todo print o chat, os nomes, o grupo e o alvo jogador estão escondidos e tudo volta depois",function()
+    local c=privacyClient()
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    assert(c.shotsTaken>0,"nenhum print")
+    equal(#c.leaks,0,table.concat(c.leaks,", "))
+    equal(#failed(run,"shot_private"),0); equal(#failed(run,"shot_restored"),0)
+    c.assertRestored()
+    -- O foco escondido (sem unidade) não foi tocado; a CVar já desligada não foi regravada.
+    equal(c.frames.FocusFrame.alpha,1)
+end)
+
+test("autoteste: interrupção no meio do print (combate, Esc, erro) devolve tudo e registra",function()
+    local cases={
+        {reason="combat",act=function(c) c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=true end},
+        {reason="player_input",act=function(c) local guard=c.namespace.SelfTestAPI.Guard(); guard.scripts.OnKeyDown(guard,"ESCAPE") end},
+        {reason="internal_error",act=function() error("falha simulada no print") end},
+    }
+    for _,case in ipairs(cases) do
+        local c
+        c=privacyClient({onShot=function(client) if client.shotsTaken==2 then case.act(client) end end})
+        c.start(); c.flush()
+        c.command("autoteste"); c.drainSelfTest()
+        local run=c.root().runs[1]
+        equal(run.reason,case.reason)
+        equal(#c.leaks,0,table.concat(c.leaks,", "))
+        equal(#failed(run,"shot_restored"),0)
+        c.inCombat=false
+        c.assertRestored()
+    end
+end)
+
+test("autoteste: CVars desligadas num print voltam no login seguinte se o jogo fechar no meio",function()
+    local crashed
+    local c=privacyClient({onShot=function(client)
+        if client.shotsTaken==1 then
+            local cvars={}; for name,value in pairs(client.cvar) do cvars[name]=value end
+            crashed={saved=roundtrip(client.root()),cvars=cvars}
+        end
+    end})
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    -- O que o jogo gravaria na queda: as CVars desligadas e a guarda com os originais.
+    equal(crashed.cvars.nameplateShowEnemies,"0")
+    equal(crashed.saved.shotCVarsRestore.nameplateShowEnemies,"1"); equal(crashed.saved.shotCVarsRestore.UnitNameFriendlyMinionName,nil)
+    -- Login em combate: nada muda até o fim do combate.
+    local after=privacyClient({cvars=crashed.cvars}); after.env.NerdWow_SelfTest=crashed.saved
+    after.inCombat=true; after.start(); after.flush()
+    equal(after.cvar.nameplateShowEnemies,"0")
+    after.inCombat=false; after.fire("PLAYER_REGEN_ENABLED")
+    for name,value in pairs(PRIVATE_CVARS) do equal(after.cvar[name],value,"CVar "..name) end
+    equal(crashed.saved.shotCVarsRestore,nil)
+    -- Uma segunda queda antes da devolução mantém o primeiro original.
+    local store=assert(core().SelfTest.Open({schemaVersion=1,runs={}}))
+    store.HoldShotCVar("chatBubbles","1"); store.HoldShotCVar("chatBubbles","0")
+    equal(store.HeldShotCVars().chatBubbles,"1")
+    equal(store.HoldShotCVar("nome inválido","1"),false)
+end)
+
+test("autoteste: CVar recusada pelo jogo reprova shot_private e o print não é tirado",function()
+    local c=privacyClient({refuse="nameplateShowEnemies"})
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(c.shotsTaken,0)
+    local list=failed(run,"shot_private")
+    assert(#list>0,"shot_private não reprovou")
+    assert(list[1].detail:find("nameplateShowEnemies",1,true),list[1].detail)
+    c.assertRestored()
 end)

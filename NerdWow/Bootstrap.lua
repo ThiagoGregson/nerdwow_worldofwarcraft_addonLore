@@ -377,6 +377,9 @@ local function taintLogSession()
     if not selfTest or not settings then return end
     local ok,fault=addon.DiagnosticAPI.Try(addon.SelfTestAPI.TaintLogSession,selfTest,settings)
     if not ok then addon.DiagnosticAPI.Record("interface","taint_log_failed",fault,{stage="taint_log"}) end
+    -- 0.24.2: CVars desligadas num print do autoteste que o jogo fechou antes de devolver.
+    ok,fault=addon.DiagnosticAPI.Try(addon.SelfTestAPI.PrivacySession,selfTest)
+    if not ok then addon.DiagnosticAPI.Record("interface","shot_privacy_failed",fault,{stage="shot_privacy"}) end
 end
 
 Wow.Listen(function(event, loadedName, experience, money)

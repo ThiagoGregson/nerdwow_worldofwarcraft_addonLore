@@ -387,3 +387,27 @@ test("nenhum nome ou texto dos eventos de chat ou de grupo chega a NerdWow_SelfT
         for _,secret in ipairs(texts) do assert(not text:find(secret,1,true),where..": gravou "..secret) end
     end
 end)
+
+-- 0.24.2: durante o autoteste, aviso real não entra na pilha nem no histórico (que aparecem nos prints com amostras
+-- fictícias); fica guardado e entra quando o autoteste termina.
+test("aviso real durante o autoteste fica guardado fora da pilha e do histórico e entra no fim",function()
+    local s=scene()
+    local running=true
+    s.n.SelfTestAPI={Running=function() return running end}
+    s.nui.Handle("CHAT_MSG_WHISPER","segredo","Thalyra-Reino")
+    equal(#s.cards(),0); equal(#s.nui.Surface().model.history,0); equal(s.nui.Held(),1)
+    running=false
+    equal(s.nui.ReleaseHeld(),1)
+    equal(s.cards()[1].notice.type,"whisper"); equal(s.nui.Held(),0)
+end)
+
+test("print do autoteste esconde a pilha e o leiaute não devolve o alfa até o fim do print",function()
+    local s=scene()
+    s.nui.Sample("level"); s.nui.Tick(.5)
+    local root=s.nui.Surface().root
+    s.nui.SetShotHidden(true)
+    s.nui.Layout(); s.nui.Tick(.5)
+    equal(root:GetAlpha(),0)
+    s.nui.SetShotHidden(false)
+    assert(root:GetAlpha()>0,"alfa não voltou")
+end)

@@ -1,0 +1,238 @@
+local _,addon=...
+-- Privacidade dos prints do autoteste (0.24.2, Dev/Ambiente-e-Validação.md). O print é da tela inteira: além da cena
+-- de exemplo, ele pegaria o chat real e os nomes de outros jogadores. No instante de cada print, este módulo esconde
+-- tudo o que pode mostrar nome ou fala de outro jogador e, logo depois, devolve cada coisa ao estado anterior.
+--
+-- Como esconde (código da Blizzard 12.1.7.71423 conferido):
+--   * Quadros: só SetAlpha(0), sem Hide, sem reparent e sem âncora. Nenhum dos quadros abaixo redefine SetAlpha em Lua
+--     (só ItemButtonMixin, PowerDependencyLineMixin e o HANDLE do ambiente restrito redefinem), então a chamada é o
+--     método C do quadro: não executa código da Blizzard nem grava valor Lua nele, e não contamina. O alfa não é
+--     restrito fora de combate, e o autoteste nunca roda em combate.
+--   * Nomes sobre a cabeça, placas e balões de fala: pelas CVars do próprio jogo (Blizzard_SettingsDefinitions_Frame,
+--     Nameplates.lua e Interface.lua), com C_CVar.SetCVar e releitura. As CVars ficam gravadas pelo jogo: o valor
+--     original vai antes para NerdWow_SelfTest (HoldShotCVars) e volta no próximo login se o jogo fechar no meio.
+--   * Nada aqui roda em combate: Hide recusa com "combat".
+local P={}
+addon.ShotPrivacy=P
+
+-- CVars da 12.1.7 que mostram nome ou fala de outro jogador. UnitNameGuildTitle e UnitNamePlayerPVPTitle não existem
+-- no código da 12.1.7. CVar que o cliente não conhece (GetCVar nil) é pulada e anotada.
+P.CVARS={
+    "UnitNameFriendlyPlayerName",   -- nome de jogador aliado sobre a cabeça
+    "UnitNameEnemyPlayerName",      -- nome de jogador inimigo sobre a cabeça
+    "UnitNameFriendlyMinionName",   -- servos de jogador aliado (o nome pode trazer o do dono)
+    "UnitNameEnemyMinionName",      -- servos de jogador inimigo
+    "UnitNamePlayerGuild",          -- guilda sob o nome do jogador
+    "UnitNameFriendlyPetName",      -- mascotes: o nome é escolhido pelo jogador (Blizzard_Commentator, Mainline)
+    "UnitNameEnemyPetName",
+    "UnitNameFriendlyGuardianName", -- guardiões e totens de jogador
+    "UnitNameEnemyGuardianName",
+    "UnitNameFriendlyTotemName",
+    "UnitNameEnemyTotemName",
+    "nameplateShowFriendlyPlayers", -- placas de jogadores aliados
+    "nameplateShowEnemies",         -- placas de inimigos (inclui jogadores)
+    "chatBubbles",                  -- balões de fala (dizer e gritar)
+    "chatBubblesParty",             -- balões do grupo
+}
+P.OFF="0"
+-- Chat da Blizzard além das janelas de CHAT_FRAMES (janela, aba e caixa de digitação de cada uma).
+P.CHAT={"GeneralDockManager","ChatFrameMenuButton","ChatFrameChannelButton","QuickJoinToastButton","ChatAlertFrame"}
+-- Mensagens na tela que podem trazer nome ou fala de outro jogador (aviso de raide, emotes de chefe, erros do sistema).
+P.MESSAGES={"RaidWarningFrame","RaidBossEmoteFrame","UIErrorsFrame"}
+-- Grupo, raide e arena: quando visíveis, mostram os outros jogadores do grupo.
+P.GROUP={"PartyFrame","CompactPartyFrame","CompactRaidFrameContainer","CompactArenaFrame"}
+-- Janelas da Blizzard deixadas abertas que listam outros jogadores (amigos, comunidades e guilda, Localizador, canais,
+-- inspeção, troca, correio, calendário e placar JxJ): escondidas só quando abertas.
+P.PANELS={"FriendsFrame","CommunitiesFrame","PVEFrame","ChannelFrame","InspectFrame","TradeFrame","MailFrame","CalendarFrame",
+    "PVPMatchScoreboard","PVPMatchResults"}
+-- Alvo e foco: escondidos quando a unidade (ou o alvo dela) é outro jogador, ou quando não dá para saber.
+P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},{frame="FocusFrame",units={"focus","focustarget"}}}
+-- Pilha de notificações do NerdWow: cartões reais podem ter sussurro e convite. Fica visível só nas cenas dela, em
+-- que o autoteste segura os avisos reais (NotificationsUI.HoldReal) e mostra só amostras fictícias.
+P.OWN="NerdWowNotifications"
+
+local function G(name) return rawget(_G,name) end
+local function plain(value)
+    local secret=G("issecretvalue")
+    if type(secret)=="function" and secret(value) then return nil end
+    return value
+end
+local function call(object,method,...)
+    if type(object)~="table" or type(object[method])~="function" then return nil end
+    local ok,value=pcall(object[method],object,...)
+    if ok then return plain(value) end
+end
+local function combat()
+    local f=G("InCombatLockdown")
+    return type(f)=="function" and f()==true
+end
+local function readCVar(name)
+    local cvars=G("C_CVar")
+    if type(cvars)~="table" or type(cvars.GetCVar)~="function" then return nil end
+    local ok,value=pcall(cvars.GetCVar,name)
+    value=ok and plain(value) or nil
+    return type(value)=="string" and value or (type(value)=="number" and tostring(value)) or nil
+end
+local function writeCVar(name,value)
+    local cvars=G("C_CVar")
+    if type(cvars)~="table" or type(cvars.SetCVar)~="function" then return false end
+    if not pcall(cvars.SetCVar,name,value) then return false end
+    return readCVar(name)==value
+end
+
+-- Janelas de chat: CHAT_FRAMES traz também as temporárias (sussurro em janela própria); sem ela, as dez fixas.
+local function chatNames()
+    local names,seen={},{}
+    local function add(name) if type(name)=="string" and not seen[name] then seen[name]=true; names[#names+1]=name end end
+    local list=G("CHAT_FRAMES")
+    if type(list)=="table" then for _,name in ipairs(list) do add(name) end end
+    local max=tonumber(G("NUM_CHAT_WINDOWS")) or 10
+    for index=1,max do add("ChatFrame"..index) end
+    local result={}
+    for _,name in ipairs(names) do
+        result[#result+1]=name; result[#result+1]=name.."Tab"; result[#result+1]=name.."EditBox"
+    end
+    for _,name in ipairs(P.CHAT) do result[#result+1]=name end
+    return result
+end
+P.ChatNames=chatNames
+
+local function otherPlayer(unit)
+    local exists=G("UnitExists")
+    if type(exists)~="function" then return false end
+    local ok,there=pcall(exists,unit)
+    there=ok and plain(there)
+    if there==false then return false end
+    if there~=true then return true end -- sem saber: esconde
+    local isPlayer,isUnit=G("UnitIsPlayer"),G("UnitIsUnit")
+    local okPlayer,player=pcall(isPlayer or function() return nil end,unit)
+    player=okPlayer and plain(player)
+    if player==false then return false end
+    if player~=true then return true end
+    local okSelf,self=pcall(isUnit or function() return nil end,unit,"player")
+    self=okSelf and plain(self)
+    return self~=true
+end
+
+-- O que será escondido agora: { name, frame }. options.keepOwn: não esconde a pilha de notificações.
+local function targets(options)
+    local list={}
+    local function add(name,frame)
+        frame=frame or G(name)
+        if type(frame)=="table" and type(frame.SetAlpha)=="function" and type(frame.GetAlpha)=="function" then
+            list[#list+1]={name=name,frame=frame}
+        end
+    end
+    for _,name in ipairs(chatNames()) do add(name) end
+    for _,name in ipairs(P.MESSAGES) do add(name) end
+    for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
+    for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
+    for _,entry in ipairs(P.UNITS) do
+        local frame=G(entry.frame)
+        if call(frame,"IsShown")==true then
+            local show=false
+            for _,unit in ipairs(entry.units) do if otherPlayer(unit) then show=true end end
+            if show then add(entry.frame,frame) end
+        end
+    end
+    -- Popups da Blizzard (convite "X convida você", "pronto?"): só leitura da lista dos visíveis.
+    local each=G("StaticPopup_ForEachShownDialog")
+    if type(each)=="function" then
+        local index=0
+        pcall(each,function(dialog) index=index+1; add("StaticPopup#"..index,dialog) end)
+    end
+    for _,name in ipairs({"ReadyCheckFrame","GroupLootHistoryFrame"}) do if call(G(name),"IsShown")==true then add(name) end end
+    if call(G("GameTooltip"),"IsShown")==true then add("GameTooltip") end
+    return list
+end
+
+-- Esconde. Devolve a sessão (para Check e Restore) ou nil e o motivo. store = handle de NerdWow_SelfTest (guarda as
+-- CVars originais antes de mudar). Uma CVar já guardada e não devolvida (queda anterior) mantém o original antigo.
+function P.Hide(store,options)
+    if combat() then return nil,"combat" end
+    local s={frames={},cvars={},unknown={},refused={}}
+    for _,name in ipairs(P.CVARS) do
+        local value=readCVar(name)
+        if value==nil then s.unknown[#s.unknown+1]=name
+        elseif value~=P.OFF then
+            if store and store.HoldShotCVar then store.HoldShotCVar(name,value) end
+            s.cvars[#s.cvars+1]={name=name,value=value}
+            if not writeCVar(name,P.OFF) then s.refused[#s.refused+1]=name end
+        end
+    end
+    for _,entry in ipairs(targets(options)) do
+        local alpha=call(entry.frame,"GetAlpha")
+        if type(alpha)=="number" then
+            s.frames[#s.frames+1]={name=entry.name,frame=entry.frame,alpha=alpha}
+            pcall(entry.frame.SetAlpha,entry.frame,0)
+        end
+    end
+    -- A pilha regrava o próprio alfa a cada leiaute: esconde pelo estado dela, que o leiaute respeita.
+    local own=addon.NotificationsUI
+    if not (options and options.keepOwn) and own and own.SetShotHidden and G(P.OWN) then
+        own.SetShotHidden(true); s.own=G(P.OWN)
+    end
+    s.options=options
+    return s
+end
+
+-- Confere no instante do print: tudo o que foi escondido está com alfa 0, nenhuma janela de chat ficou de fora e as
+-- CVars conhecidas estão desligadas. Devolve ok e a lista do que está visível.
+function P.Check(s)
+    if type(s)~="table" then return false,{"sem sessão"} end
+    local visible={}
+    local hidden={}
+    for _,entry in ipairs(s.frames) do
+        hidden[entry.frame]=true
+        local alpha=call(entry.frame,"GetAlpha")
+        if alpha~=0 then visible[#visible+1]=entry.name end
+    end
+    for _,entry in ipairs(targets(s.options)) do
+        if not hidden[entry.frame] and call(entry.frame,"IsVisible")==true and (call(entry.frame,"GetEffectiveAlpha") or 1)>0 then
+            visible[#visible+1]=entry.name
+        end
+    end
+    for _,name in ipairs(P.CVARS) do
+        local value=readCVar(name)
+        if value~=nil and value~=P.OFF then visible[#visible+1]=name.."="..value end
+    end
+    if s.own and call(s.own,"GetAlpha")~=0 then visible[#visible+1]=P.OWN end
+    return #visible==0,visible
+end
+
+-- Devolve tudo como estava e confere. A CVar devolvida sai da guarda; a recusada fica guardada para o login seguinte
+-- (ou o fim do combate). Devolve ok e a lista do que não voltou.
+function P.Restore(s,store)
+    if type(s)~="table" or s.restored then return true,{} end
+    s.restored=true
+    local wrong={}
+    if s.own then
+        addon.NotificationsUI.SetShotHidden(false)
+        if call(s.own,"GetAlpha")==0 then wrong[#wrong+1]=P.OWN end
+    end
+    for _,entry in ipairs(s.frames) do
+        pcall(entry.frame.SetAlpha,entry.frame,entry.alpha)
+        local alpha=call(entry.frame,"GetAlpha")
+        if type(alpha)~="number" or math.abs(alpha-entry.alpha)>.001 then wrong[#wrong+1]=entry.name end
+    end
+    for _,entry in ipairs(s.cvars) do
+        if not combat() and writeCVar(entry.name,entry.value) then
+            if store and store.ReleaseShotCVar then store.ReleaseShotCVar(entry.name) end
+        else
+            wrong[#wrong+1]=entry.name
+        end
+    end
+    return #wrong==0,wrong
+end
+
+-- Login seguinte a uma queda (ou fim do combate): devolve as CVars que ficaram guardadas. Fora de combate.
+function P.Recover(store)
+    if not store or not store.HeldShotCVars or combat() then return 0,0 end
+    local held=store.HeldShotCVars()
+    local restored,failed=0,0
+    for name,value in pairs(held or {}) do
+        if writeCVar(name,value) then store.ReleaseShotCVar(name); restored=restored+1
+        else failed=failed+1 end
+    end
+    return restored,failed
+end

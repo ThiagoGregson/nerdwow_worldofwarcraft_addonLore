@@ -4,7 +4,7 @@ local addonName, addon = ...
 -- A abertura nativa deliberada só ocorre nesta execução e exige recarga ao final.
 -- Nenhuma entrada é simulada, nenhum botão seguro é criado em combate,
 -- nenhuma escrita no diário. Combate, conversa real ou ação do jogador interrompem e registram.
-local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, ART_WAIT = 6, MAX_RECORDS = 1500 }
+local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, ART_WAIT = 6, PRIVACY_SETTLE = .15, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
 local HUD = { "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
     "ChatFrame1", "BagsBar", "MicroMenuContainer" }
@@ -345,16 +345,42 @@ local function pixelRect(frame)
         width = math.floor(rect.width * kx + .5), height = math.floor(rect.height * ky + .5) }
 end
 
+-- 0.24.2: o print é da tela inteira. No instante dele, ShotPrivacy esconde o chat, os nomes e placas de outros
+-- jogadores, os quadros de grupo e de alvo e a pilha de notificações (fora das cenas dela), e devolve tudo logo
+-- depois. shot_private reprova (e o print não é tirado) se algo continuar visível; shot_restored reprova se algo
+-- não voltar. Uma interrupção no meio devolve tudo em finish; uma queda, no login seguinte (API.PrivacySession).
+local function restorePrivacy(current, scene, size)
+    current = current or run
+    if not current or not current.privacy then return end
+    local session = current.privacy
+    current.privacy = nil
+    local ok, wrong = addon.ShotPrivacy.Restore(session, current.deps.Store)
+    current.writer.Result({ scene = scene or "geral", textSize = size, check = "shot_restored", passed = ok,
+        detail = not ok and ("não voltou: " .. table.concat(wrong, ", ")) or nil })
+end
 local function shot(scene, size, frame)
     if not run or type(Screenshot) ~= "function" then
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
+    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil })
+    if not session then
+        result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
+        return
+    end
+    run.privacy = session
+    wait(API.PRIVACY_SETTLE)
+    if not run or run.privacy ~= session then return end
+    local private, visible = addon.ShotPrivacy.Check(session)
+    result({ scene = scene, textSize = size, check = "shot_private", passed = private,
+        detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
+    if not private then restorePrivacy(run, scene, size); return end
     local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
     local at = now()
     run.shotPending = true
     Screenshot()
     waitFor(function() return run.shotPending ~= true end, 5)
+    restorePrivacy(run, scene, size)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
     if not dated then stamp = nil end
@@ -427,6 +453,12 @@ local function writeTaintLog(value)
     if not ok then return false, "error" end
     if readTaintLog() ~= value then return false, plain(accepted) == true and "unchanged" or "rejected" end
     return true
+end
+-- 0.24.2: CVars do print guardadas por uma queda no meio do autoteste voltam ao valor original. Chamado com o
+-- taintLog: na entrada no mundo, no fim do combate e no logout. Fora de combate e fora do autoteste.
+function API.PrivacySession(store)
+    if not store or run or addon.ConversationPlatform.InCombat() then return end
+    addon.ShotPrivacy.Recover(store)
 end
 -- Chamado na entrada no mundo, no fim do combate e ao mudar a opção do livro.
 function API.TaintLogSession(store, settings)
@@ -537,6 +569,7 @@ local function finish(reason)
     if not run or run.done then return end
     run.done = true
     local current = run
+    pcall(restorePrivacy, current, "geral")
     local cleaned = pcall(cleanup)
     guard(false)
     local mismatched = {}
@@ -551,6 +584,8 @@ local function finish(reason)
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
     run = nil
+    -- Avisos reais que chegaram durante o autoteste (seguros fora das cenas) voltam para a pilha.
+    if addon.NotificationsUI and addon.NotificationsUI.ReleaseHeld then pcall(addon.NotificationsUI.ReleaseHeld) end
     reloadPending = true
     showReload()
     current.deps.Report(status, summary)

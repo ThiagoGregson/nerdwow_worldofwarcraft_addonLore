@@ -792,7 +792,8 @@ function UI.Layout()
         local fh=layoutFoot(fy)
         local height=fy+fh
         if st.history then height=height+.45*e+layoutHistory(fy+fh+.45*e,st.avail-fy-fh) else ui.hist:Hide() end
-        ui.root:SetScale(k); ui.root:SetAlpha(placed.alpha or 1)
+        st.alpha=placed.alpha or 1
+        ui.root:SetScale(k); ui.root:SetAlpha(st.shotHidden and 0 or st.alpha)
         ui.root:SetSize(W,height)
         ui.root:ClearAllPoints(); ui.root:SetPoint("TOPLEFT",UIParent,"TOPLEFT",(right-W*k)/k,-placed.top/k)
         st.rect={left=right-W*k,top=placed.top,width=W*k,height=height*k,right=right,scale=k}
@@ -903,7 +904,31 @@ function UI.Notify(n)
 end
 
 -- Fontes reais ------------------------------------------------------------------------------------------------------
-local function real(n) if n then n.real=true; UI.Notify(n) end end
+-- 0.24.2: durante o autoteste, aviso real (sussurro, convite…) não entra na pilha nem no histórico, que aparecem nos
+-- prints com amostras fictícias. Fica guardado na memória (até N.HISTORY) e entra quando o autoteste termina.
+local held={}
+local function real(n)
+    if not n then return end
+    n.real=true
+    if addon.SelfTestAPI and addon.SelfTestAPI.Running and addon.SelfTestAPI.Running() then
+        if #held<N.HISTORY then held[#held+1]=n end
+        return
+    end
+    UI.Notify(n)
+end
+function UI.ReleaseHeld()
+    local list=held
+    held={}
+    for _,n in ipairs(list) do UI.Notify(n) end
+    return #list
+end
+function UI.Held() return #held end
+-- 0.24.2: o print do autoteste esconde a pilha (Integration/ShotPrivacy.lua). O leiaute respeita o estado, para que a
+-- animação não devolva o alfa no meio do print.
+function UI.SetShotHidden(hidden)
+    st.shotHidden=hidden==true
+    if ui.root then ui.root:SetAlpha(st.shotHidden and 0 or (st.alpha or 1)) end
+end
 local function cinemaOpen()
     local platform=addon.ConversationPlatform
     return platform and platform.HasPending and platform.HasPending()==true

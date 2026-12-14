@@ -38,7 +38,7 @@ local function scene(width,height,options)
     env.UnitGUID=function() return "Player-1-AAA" end; env.UnitName=function() return "Thalyss" end
     env.UnitClass=function() return "Sacerdote","PRIEST" end; env.UnitLevel=function() return 80 end
     env.GetNormalizedRealmName=function() return "Azralon" end
-    env.GetGuildInfo=function() return s.noGuild and nil or "Casa Nerd" end
+    env.GetGuildInfo=function() if s.noGuild then return nil end; return "Casa Nerd" end
     env.GetNumGuildBankTabs=function() return #s.guildTabs end
     env.GetGuildBankTabInfo=function(tab) local g=s.guildTabs[tab]; return "Aba "..tab,"icone",g.viewable end
     env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end

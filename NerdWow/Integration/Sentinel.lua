@@ -402,6 +402,43 @@ function API.InventoryPhoto(place, slots, ms)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
     end)
 end
+-- 0.28.0: banco da guilda aberto sem nenhuma aba gravada. Grava só o código do motivo (no_guild, combat, read_only,
+-- no_tabs, no_viewable, no_slots); reprova sempre, para aparecer no relatório. Uma vez por motivo e versão.
+local GUILD_EMPTY = { no_guild = "guilda do personagem ainda não informada", combat = "aberto em combate",
+    read_only = "base só para leitura", no_tabs = "nenhuma aba informada pelo jogo", no_viewable = "nenhuma aba visível para o posto",
+    no_slots = "abas visíveis sem nenhum item" }
+function API.InventoryGuildEmpty(reason)
+    if not enabled() or not GUILD_EMPTY[reason] then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local previous = store.Cases().inv_guild_empty
+    if previous and previous.last and previous.last.version == deps.Version() and type(previous.last.evidence) == "table"
+        and tostring(previous.last.evidence[1]):find(reason, 1, true) then return end
+    record("inv_guild_empty", false, "inventario", { "motivo " .. reason .. ": " .. GUILD_EMPTY[reason] })
+end
+-- 0.28.0: primeira execução real da organização por tipo de banco (bank, warband, guild) por versão. summary = { moves,
+-- failed, blocked, ms, stopped }. Reprova com falha, bloqueio, ação bloqueada ou erro de Lua do NerdWow na janela.
+local ORG_PLACES = { bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
+function API.OrganizeRun(place, summary)
+    if not enabled() or not ORG_PLACES[place] or type(summary) ~= "table" then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local id = "org_" .. place
+    local previous = store.Cases()[id]
+    if previous and previous.last and previous.last.version == deps.Version() then return end
+    local mark, faultMark = #blocked, faults
+    local function n(value) return type(value) == "number" and value or 0 end
+    after(API.SETTLE, function()
+        if not enabled() then return end
+        local errors = blockedSince(mark)
+        local newFaults = faults - faultMark
+        record(id, #errors == 0 and newFaults == 0 and n(summary.failed) == 0 and n(summary.blocked) == 0, "inventario", {
+            string.format("%s: %d movimentos feitos, %d falhas, %d bloqueios em %.0f ms%s", ORG_PLACES[place], n(summary.moves),
+                n(summary.failed), n(summary.blocked), n(summary.ms), type(summary.stopped) == "string" and (" (parou: " .. summary.stopped .. ")") or ""),
+            #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
+    end)
+end
 -- Ação de um cartão: quest, map, achievement, orders (botão seguro do micro botão), accept, decline (botões do prompt
 -- de convite da Blizzard), reply (C_ChatInfo.SendChatMessage) ou chat (ChatFrameUtil.SendTell).
 local NTF_ACTIONS = { quest = true, map = true, achievement = true, orders = true, accept = true, decline = true, reply = true, chat = true }

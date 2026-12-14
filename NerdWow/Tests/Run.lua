@@ -35,6 +35,7 @@ local function core()
     loadModule("Inventory/Bag.lua", namespace, environment)
     loadModule("Inventory/Account.lua", namespace, environment)
     loadModule("Inventory/ItemSearch.lua", namespace, environment)
+    loadModule("Inventory/BankOrganizer.lua", namespace, environment)
     loadModule("Interface/Themes.lua", namespace, environment)
     loadModule("Interface/Typography.lua", namespace, environment)
     loadModule("Interface/WindowLayout.lua", namespace, environment)
@@ -688,9 +689,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.27.0")
+    equal(metadata.Version, "0.28.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 87) -- 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
+    equal(#order, 90) -- 0.28.0: Inventory/BankOrganizer, Integration/BankOrganizer e Integration/BankOrganizerView; 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -725,7 +726,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.27.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.28.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1077,6 +1078,8 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         minimapCoords=true,minimapCoordsFormat="game",minimapNatives="hide",
         -- 0.27.0: itens da conta (Configuration/InventoryOptions.lua).
         invTooltip=true,invTipLines=6,invSort="name",invFilters="",
+        -- 0.28.0: organizar os bancos (grupos prontos quando orgGroups é vazio).
+        orgGroups="",orgTabs="",orgStepMode="auto",orgButton=true,
         extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
@@ -1335,7 +1338,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.27.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.28.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1456,6 +1459,10 @@ local merchantFixtures=merchantSuite({test=test,equal=equal,core=core,client=cli
 local inventoryFixtures={test=test,equal=equal,core=core,serialize=serialize}
 local inventorySuite=assert(loadstring(sources["Tests/AccountInventory.lua"],"@Tests/AccountInventory.lua"))
 inventorySuite(inventoryFixtures)
+-- 0.28.0: organização dos bancos (Lua puro e execução no cliente simulado).
+local organizerSuite=assert(loadstring(sources["Tests/BankOrganizer.lua"],"@Tests/BankOrganizer.lua"))
+local organizerFixtures={test=test,equal=equal,core=core,serialize=serialize,configuration=configurationFixtures,loadModule=loadModule}
+organizerSuite(organizerFixtures)
 local bagSuite=assert(loadstring(sources["Tests/Bag.lua"],"@Tests/Bag.lua"))
 bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundtrip,A=A,TIME=TIME})
 local selfTestSuite=assert(loadstring(sources["Tests/SelfTest.lua"],"@Tests/SelfTest.lua"))

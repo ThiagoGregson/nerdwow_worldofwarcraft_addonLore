@@ -212,18 +212,42 @@ local function readGuildTab(g,tab)
             list[#list+1]={item=link,count=itemCount or 1}
         end
     end
+    g.items=(g.items or 0)+#list
     photos().SetTab(g.key,"guild",tab,list,now())
 end
+-- 0.28.0: a abertura do banco da guilda que termina sem nenhuma aba gravada vira registro no diagnóstico, com o motivo
+-- (no_guild, combat, read_only, no_tabs, no_viewable, no_slots). Uma vez por motivo e sessão.
+local GUILD_REASONS={
+    no_guild="o jogo ainda não informou a guilda do personagem (GetGuildInfo vazio)",
+    combat="o banco abriu em combate; a leitura fica para a próxima abertura",
+    read_only="a base da conta está só para leitura (esquema mais novo)",
+    no_tabs="o jogo não informou nenhuma aba (GetNumGuildBankTabs = 0) nem depois de GUILDBANK_UPDATE_TABS",
+    no_viewable="nenhuma aba pode ser vista por este posto (isViewable falso em todas)",
+    no_slots="as abas visíveis responderam sem nenhum item",
+}
+API.GUILD_REASONS=GUILD_REASONS
+local function guildEmpty(reason,detail)
+    st.guildEmpty=st.guildEmpty or {}
+    st.lastGuildEmpty=reason
+    if st.guildEmpty[reason] then return end
+    st.guildEmpty[reason]=true
+    addon.DiagnosticAPI.Record("interface","inventory_guild_empty",{message=(GUILD_REASONS[reason] or reason)..(detail and (" ("..detail..")") or "")},
+        {stage=reason,gameEvent=st.guildEvent})
+    local sentinel=addon.SentinelAPI
+    if sentinel and sentinel.InventoryGuildEmpty then pcall(sentinel.InventoryGuildEmpty,reason) end
+end
+API.LastGuildEmpty=function() return st.lastGuildEmpty end
 local function guildNext()
     local g=st.guild
     if not g or not photos() then return end
     g.index=g.index+1
     local tab=g.tabs[g.index]
     if not tab then
-        photos().KeepTabs(g.key,"guild",g.keep)
+        -- Só apaga abas antigas quando alguma foi lida agora: resposta vazia do servidor não esvazia a base.
+        if #g.tabs>0 then photos().KeepTabs(g.key,"guild",g.keep) end
         g.done=true
         local ms=clock()-g.started
-        photographed("guild",#g.tabs*API.GUILD_SLOTS,ms)
+        if (g.items or 0)>0 then photographed("guild",#g.tabs*API.GUILD_SLOTS,ms) else guildEmpty("no_slots",#g.tabs.." abas") end
         API.Invalidate()
         return
     end
@@ -235,17 +259,49 @@ local function guildNext()
     -- Sem resposta a tempo: lê o que o cliente já tem e segue.
     after(API.GUILD_WAIT,function() if st.guild==g and g.token==token then safe(function() readGuildTab(g,tab); guildNext() end,"inventory_guild")() end end)
 end
-local function guildOpened()
-    if combat() or not photos() or photos().ReadOnly() then return end
+-- Abertura (0.28.0). No Retail 12.1.7 a janela do banco da guilda abre pelo gerenciador de interação
+-- (Blizzard_GuildBankUI_Bootstrap: RegisterPlayerInteraction(Enum.PlayerInteractionType.GuildBanker = 10), evento
+-- PLAYER_INTERACTION_MANAGER_FRAME_SHOW). GUILDBANKFRAME_OPENED só é roteado no código do Classic (Blizzard_Game/TBC/
+-- EventRouting.lua): escutar só ele deixava a guilda sem nenhuma aba, em silêncio. Os dois caminhos chegam aqui; a
+-- segunda chegada com a leitura em andamento é ignorada. As abas podem chegar depois da abertura (GUILDBANK_UPDATE_TABS,
+-- o mesmo evento em que GuildBankFrameMixin escolhe a aba): sem abas, espera esse evento ou API.GUILD_TABS_WAIT s e
+-- tenta uma vez mais.
+API.GUILD_TABS_WAIT=3
+local function guildOpened(retry)
+    if st.guild and not st.guild.closed and not retry then return end
+    st.guildOpen=true
+    if combat() then guildEmpty("combat"); return end
+    if not photos() or photos().ReadOnly() then guildEmpty("read_only"); return end
     local me=scanCharacter()
-    if not me or not me.guild then return end
+    if not me then return end
+    if not me.guild then guildEmpty("no_guild"); return end
     local tabs,keep={},{}
     local n=call(G("GetNumGuildBankTabs")) or 0
     for tab=1,math.min(n,Acc.MAX_TABS) do
         if guildTabInfo(tab) then tabs[#tabs+1]=tab; keep[tab]=true end
     end
+    if #tabs==0 then
+        if not retry then
+            local g={key=me.guild,tabs={},keep={},index=0,started=clock(),waitingTabs=true}
+            st.guild=g
+            after(API.GUILD_TABS_WAIT,safe(function() if st.guild==g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end end,"inventory_guild"))
+            return
+        end
+        st.guild={key=me.guild,tabs={},keep={},index=0,started=clock(),done=true}
+        guildEmpty(n==0 and "no_tabs" or "no_viewable",n.." abas")
+        return
+    end
     st.guild={key=me.guild,tabs=tabs,keep=keep,index=0,started=clock()}
     guildNext()
+end
+local function guildTabsArrived()
+    local g=st.guild
+    if g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end
+end
+local function guildClosed()
+    st.guildOpen=false
+    if st.guild then st.guild.closed=true; st.guild=nil end
+    API.Invalidate()
 end
 local function guildSlotsChanged()
     local g=st.guild
@@ -271,7 +327,8 @@ function API.Info(itemString)
     local itemID=Acc.ItemID(itemString)
     local C=G("C_Item")
     if not C or not C.GetItemInfo then return {pending=true,itemID=itemID,link=link} end
-    local name,_,quality,_,reqLevel,_,_,_,_,icon,_,classID,subclassID,bindType,expansionID,_,reagent=call(C.GetItemInfo,link)
+    -- 0.28.0: itemLevel (4º, nível básico) e itemStackCount (8º, pilha máxima) para a ordem e o juntar da organização.
+    local name,_,quality,baseLevel,reqLevel,_,_,stack,_,icon,_,classID,subclassID,bindType,expansionID,_,reagent=call(C.GetItemInfo,link)
     if type(name)~="string" then
         if itemID and not st.waiting[itemID] and C.RequestLoadItemDataByID then st.waiting[itemID]=true; pcall(C.RequestLoadItemDataByID,itemID) end
         local item=cached or {pending=true,itemID=itemID,link=link}
@@ -282,6 +339,7 @@ function API.Info(itemString)
     local item={itemID=itemID,link=link,name=name,quality=quality,reqLevel=reqLevel,icon=icon or (C.GetItemIconByID and call(C.GetItemIconByID,itemID)),
         classID=classID,subclassID=subclassID,bindType=bindType,expansion=expansionOf(expansionID),reagent=reagent==true,
         ilvl=(classID==2 or classID==4) and ilvl or nil,
+        baseLevel=type(baseLevel)=="number" and baseLevel or nil,stack=type(stack)=="number" and stack or nil,
         className=C.GetItemClassInfo and call(C.GetItemClassInfo,classID) or nil,
         subclassName=C.GetItemSubClassInfo and call(C.GetItemSubClassInfo,classID,subclassID) or nil}
     st.infos[itemString]=item
@@ -360,6 +418,8 @@ function API.Listen(key,fn) st.listeners[key]=fn end
 function API.Version() return st.version end
 function API.Perf() return st.perf end
 function API.BankOpen() return st.bankOpen end
+function API.GuildOpen() return st.guildOpen==true end
+function API.GuildKey() local me=API.Me(); return me and me.guild end
 function API.Store() return st.store end
 function API.Forget(guid)
     if not st.store or not st.store.Forget(guid) then return false end
@@ -408,7 +468,9 @@ function API.Initialize(options)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","PLAYER_REGEN_DISABLED",
         "PLAYER_REGEN_ENABLED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED",
         "BANK_TABS_CHANGED","GUILDBANKFRAME_OPENED","GUILDBANKFRAME_CLOSED","GUILDBANKBAGSLOTS_CHANGED","ITEM_DATA_LOAD_RESULT",
-        "PLAYER_LEVEL_UP","PLAYER_GUILD_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
+        "PLAYER_LEVEL_UP","PLAYER_GUILD_UPDATE","PLAYER_INTERACTION_MANAGER_FRAME_SHOW","PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+        "GUILDBANK_UPDATE_TABS"}) do pcall(events.RegisterEvent,events,event) end
+    local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
     events:SetScript("OnEvent",function(_,event,a,b)
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then local me=API.Me(); st.me=me and me.guid; mark("bags"); mark("equip"); return end
@@ -420,8 +482,11 @@ function API.Initialize(options)
             if event=="BANKFRAME_CLOSED" then st.bankOpen=false; API.Invalidate(); return end
             if event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" or event=="BANK_TABS_CHANGED" then
                 if st.bankOpen then mark("bank") end; return end
-            if event=="GUILDBANKFRAME_OPENED" then guildOpened(); return end
-            if event=="GUILDBANKFRAME_CLOSED" then if st.guild then st.guild.closed=true; st.guild=nil end; API.Invalidate(); return end
+            if event=="GUILDBANKFRAME_OPENED" then st.guildEvent=event; guildOpened(); return end
+            if event=="GUILDBANKFRAME_CLOSED" then guildClosed(); return end
+            if event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and readable(a)==guildBanker then st.guildEvent="interaction_show"; guildOpened(); return end
+            if event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and readable(a)==guildBanker then guildClosed(); return end
+            if event=="GUILDBANK_UPDATE_TABS" then guildTabsArrived(); return end
             if event=="GUILDBANKBAGSLOTS_CHANGED" then guildSlotsChanged(); return end
             if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a)); return end
             if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then mark("equip") end

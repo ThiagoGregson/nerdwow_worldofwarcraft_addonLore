@@ -5,7 +5,13 @@
       "scene": "itens_conta",
       "theme": "nerdistorias",
       "since": "0.27.0",
-      "motivo": "A janela Itens da conta do jogo é só a aba Itens da janela Bolsas e profissões do mockup: sem as abas Bolsas e Profissões (próximas entregas), sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+      "motivo": "A janela Itens da conta do jogo é a aba Itens da janela Bolsas e profissões do mockup, com as abas Itens, Bolsas e Organizar (0.28.0) no lugar de Bolsas, Itens e Profissões (Profissões é de outra entrega): sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+    },
+    {
+      "scene": "itens_conta_bolsas",
+      "theme": "nerdistorias",
+      "since": "0.28.0",
+      "motivo": "A aba Bolsas do jogo mostra a grade de um lugar por vez (bolsas, banco, Bando de Guerra ou guilda), aba por aba, com o grupo e a direção de cada aba de banco e a posição real da tela da Blizzard (14 colunas de 7 no banco, 7 colunas de 14 na guilda); o mockup mostra as bolsas do personagem com os modos de exibição, o filtro por expansão, os espaços de bolsa e Reunir e guardar, que são outras entregas. Os dados são o banco de exemplo do autoteste. Moldura, cabeçalho, abas, fichas de lugar e células com a cor da qualidade seguem o mockup."
     },
     {
       "scene": "minimapa",

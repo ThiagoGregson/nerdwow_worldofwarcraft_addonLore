@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.27.0")
+    equal(run.version,"0.28.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -540,7 +540,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
     -- 0.24.0: pelo mesmo motivo a cena "notificacoes" fica pulada com o motivo.
-    equal(run.counts.skipped,5) -- 0.26.0: + minimapa (o cliente simulado não tem o Minimap da Blizzard); 0.27.0: + itens_conta (sem C_Container nem a janela)
+    equal(run.counts.skipped,6) -- 0.26.0: + minimapa (o cliente simulado não tem o Minimap da Blizzard); 0.27.0: + itens_conta (sem C_Container nem a janela); 0.28.0: + organizar (idem)
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
@@ -788,7 +788,7 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,5) -- temas aguardando revisão (livro fechado), cantos e notificações (sem API segura); 0.26.0: minimapa (sem o Minimap da Blizzard); 0.27.0: itens_conta (sem C_Container)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,6) -- temas aguardando revisão (livro fechado), cantos e notificações (sem API segura); 0.26.0: minimapa (sem o Minimap da Blizzard); 0.27.0: itens_conta (sem C_Container); 0.28.0: organizar (idem)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)
@@ -878,7 +878,8 @@ local function privacyClient(options)
     local function frame(name,alpha,shown)
         local f={name=name,alpha=alpha,shown=shown~=false}
         function f:GetAlpha() return self.alpha end
-        function f:SetAlpha(value) self.alpha=value end
+        -- options.quantize: como o cliente, o alfa fica em passos de 1/255 (SetAlpha(.3) lê .298).
+        function f:SetAlpha(value) self.alpha=options.quantize and math.floor(value*255)/255 or value end
         function f:IsShown() return self.shown end
         function f:IsVisible() return self.shown end
         function f:GetEffectiveAlpha() return self.alpha end
@@ -964,6 +965,34 @@ test("autoteste: aba do chat acesa por mensagem no meio do print continua escond
     equal(c.frames.ChatFrame1Tab.alpha,1); equal(c.frames.ChatFrame2Tab.alpha,.7); equal(c.frames.ChatFrame1.alpha,1)
     -- Fora do print o gancho não faz nada.
     c.frames.ChatFrame1Tab:SetAlpha(.3); equal(c.frames.ChatFrame1Tab.alpha,.3)
+end)
+
+-- 0.28.0: o print conversa em 130% reprovou shot_restored com "não voltou: ChatFrame1Tab". A aba estava no meio de um
+-- desvanecimento (UIFrameFadeIn ao chegar mensagem) e o alfa pedido não caía num passo de 1/255 do cliente.
+test("autoteste: aba do chat no meio do desvanecimento volta e passa, com o alfa em passos de 1/255 como no cliente",function()
+    local c=privacyClient({quantize=true})
+    local P=c.namespace.ShotPrivacy
+    local hide=P.Hide
+    P.Hide=function(...)
+        local session,why=hide(...)
+        -- Valores intermediários do UIFrameFadeIn (startAlpha 0, endAlpha 1), fora dos passos do cliente.
+        if session then c.frames.ChatFrame1Tab:SetAlpha(.2734); c.frames.ChatFrame2Tab:SetAlpha(.61803) end
+        return session,why
+    end
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    assert(c.shotsTaken>0,"nenhum print")
+    equal(#c.leaks,0,table.concat(c.leaks,", "))
+    local wrong=failed(run,"shot_restored")
+    equal(#wrong,0,wrong[1] and wrong[1].detail)
+    assert(math.abs(c.frames.ChatFrame1Tab.alpha-.2734)<=1/255,"ChatFrame1Tab "..c.frames.ChatFrame1Tab.alpha)
+    -- Um alfa realmente errado continua reprovando.
+    local session=assert(P.Hide(nil,{}))
+    session.frames[1].frame.SetAlpha=function(self) self.alpha=.9 end
+    session.frames[1].alpha=.2
+    local ok,list=P.Restore(session)
+    equal(ok,false); equal(list[1],session.frames[1].name)
 end)
 
 test("autoteste: interrupção no meio do print (combate, Esc, erro) devolve tudo e registra",function()

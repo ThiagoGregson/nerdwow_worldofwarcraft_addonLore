@@ -462,6 +462,8 @@ Wow.Listen(function(event, loadedName, experience, money)
             if not inventory.ReadOnly() then addon.database.BindInventory(inventoryRoot) end
             if inventoryCode then addon.DiagnosticAPI.Record("interface","inventory_"..inventoryCode,{message=inventoryCode},{stage="inventory_open"}) end
             addon.AccountInventoryAPI.Initialize({Store=inventory,Settings=settings})
+            -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
+            addon.BankOrganizerAPI.Initialize({Settings=settings})
             addon.AccountItemsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end

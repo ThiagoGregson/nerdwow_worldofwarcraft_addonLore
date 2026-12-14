@@ -379,6 +379,32 @@ local function itemsCheck(s,width,height,rect)
 end
 scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
 scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
+-- 0.28.0: abas Bolsas (grade do Bando de Guerra de exemplo) e Organizar (grupos, regras e plano) com o banco de exemplo
+-- (SelfTestFixtures.OrganizeSample), no mesmo lugar da janela.
+local function organizeOpen(tab)
+    return function(width,height,percent,theme)
+        local s=t.configuration.accountFixtureScene(width,height)
+        local env=s.r.env
+        t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+        t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
+        local Org,View=s.n.BankOrganizerAPI,s.n.BankOrganizerUI
+        Org.Initialize({Settings=s.settings})
+        Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        s.ui.Apply(); s.mm.Apply()
+        for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
+        assert(s.items.Toggle(true))
+        View.SetKind("warband")
+        if tab=="bags" then s.items.SetTab("bags"); View.SetPlaceForTest("warband","warband",1)
+        else s.items.SetTab("organize"); assert(Org.MakePlan("warband","organize")) end
+        s.nui.Layout(); s.items.Layout()
+        local surface=s.items.Surface()
+        return s,surface.root,nil,surface.theme,surface.window.Parts()
+    end
+end
+scenes[#scenes+1]={id="itens_conta_bolsas",open=organizeOpen("bags"),check=itemsCheck,checkName="items_place",region="itens"}
+scenes[#scenes+1]={id="itens_conta_organizar",open=organizeOpen("organize"),check=itemsCheck,checkName="items_place",region="itens"}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo

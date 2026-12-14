@@ -11,7 +11,7 @@ local S=addon.ItemSearch
 local Q=addon.ItemQuality
 local ART=addon.BookArt
 local st={settings=nil,pieces=nil,query="",sort=nil,offset=0,selected=nil,panel=false,focus=nil,suggest={},sugIndex=0,
-    saving=false,rows={},pending=0,err=nil,version=-1,combat=false,shown=false}
+    saving=false,rows={},pending=0,err=nil,version=-1,combat=false,shown=false,tab="items"}
 local ui={}
 UI.ROOT="NerdWowAccountItems"
 
@@ -172,6 +172,13 @@ local function build()
     ui.save=pill(body); ui.save:SetScript("OnClick",function() safe(function() UI.StartSave() end,"account_items_save")() end)
     ui.status=Kit.label(body,"OVERLAY"); ui.status:SetWordWrap(false)
     ui.who,ui.saved,ui.chips={},{},{}
+    -- 0.28.0: abas do mockup (Itens, Bolsas, Organizar), como as da janela Bolsas e profissões.
+    ui.tabs={}
+    for i,spec in ipairs(UI.TABS) do
+        local b=pill(body)
+        b:SetScript("OnClick",function() safe(function() UI.SetTab(spec.key) end,"account_items_tab")() end)
+        ui.tabs[i]=b
+    end
     -- Nome do filtro salvo.
     local name=CreateFrame("EditBox",nil,body); name:SetAutoFocus(false); name:SetMaxLetters(S.SAVED_NAME); name:Hide()
     name.bg=Kit.roundRect(name,"BACKGROUND",0,1); name.edge=Kit.ringRect(name,"BORDER",0,"ring9_1"); name.hint=Kit.label(name,"OVERLAY")
@@ -244,6 +251,9 @@ local function flow(list,x0,y0,width,gap)
     return (#list>0 and (y-y0+lineH) or 0)
 end
 
+-- 0.28.0: os mesmos ajudantes de desenho para as abas Bolsas e Organizar (Integration/BankOrganizerView.lua).
+UI.Draw={pill=pill,layoutPill=layoutPill,paintPill=paintPill,fit=fit,seenText=seenText}
+
 -- Painel: grupos e valores (uma escolha por grupo; o texto da busca é a verdade).
 UI.PANEL={
     {kind="who",title="Personagem",values=function()
@@ -272,6 +282,33 @@ function UI.PanelPick(kind,token)
     local query=S.Drop(st.query or "",kind)
     if not active then query=(query.." "..token):match("^%s*(.-)%s*$") end
     UI.SetQuery(query)
+end
+
+-- 0.28.0: abas. Itens é a janela de antes; Bolsas e Organizar são de Integration/BankOrganizerView.lua.
+UI.TABS={{key="items",name="Itens",tip="Quem tem cada item, com busca e filtros."},
+    {key="bags",name="Bolsas",tip="A grade de cada lugar, com a aba de banco e o grupo de cada uma."},
+    {key="organize",name="Organizar",tip="Grupos, regras por aba, plano e execução."}}
+local function hideItems()
+    for _,f in ipairs({ui.search,ui.sort,ui.filters,ui.save,ui.status,ui.name,ui.list,ui.detail,ui.track,ui.thumb,ui.panel,ui.sug}) do if f then f:Hide() end end
+    for _,list in ipairs({ui.who,ui.saved}) do for _,b in pairs(list or {}) do b:Hide() end end
+    if ui.search then ui.search:ClearFocus() end
+end
+function UI.SetTab(key)
+    local valid=false
+    for _,spec in ipairs(UI.TABS) do if spec.key==key then valid=true end end
+    if not valid then return false end
+    st.tab=key
+    if key~="items" then st.focus=nil; if ui.search then ui.search:ClearFocus() end end
+    if key=="organize" and addon.BankOrganizerUI then addon.BankOrganizerUI.RefreshTasks() end
+    UI.Layout()
+    return true
+end
+function UI.Tab() return st.tab end
+-- Abre a janela numa aba (botão "Organizar com o NerdWow" do banco, Configurações). options.kind: banco da aba Organizar.
+function UI.OpenTab(key,options)
+    if not UI.Toggle(true) then return false end
+    if options and options.kind and addon.BankOrganizerUI then addon.BankOrganizerUI.SetKind(options.kind) end
+    return UI.SetTab(key)
 end
 
 function UI.Layout()
@@ -314,6 +351,32 @@ function UI.Layout()
     local inner=W-2*pad
     local y=.3*e
     local gap=.5*e
+    -- Abas (Itens · Bolsas · Organizar), à esquerda, numa linha.
+    local tx=pad
+    local tabH=0
+    for i,spec in ipairs(UI.TABS) do
+        local b=ui.tabs[i]
+        local count
+        if spec.key=="items" then count=#(st.groups or {}) end
+        local tw,th=layoutPill(b,ts,t,spec.name,count,"winSegment",e)
+        b.selected=st.tab==spec.key
+        b.paint=function() paintPill(b,t,b.selected,b.selected) end; b.paint()
+        b.tip={spec.name,spec.tip.."\nCtrl+Tab troca de aba."}
+        Kit.anchor(b,B,tx,y); b:Show()
+        tx=tx+tw+.35*e; tabH=math.max(tabH,th)
+    end
+    y=y+tabH+gap
+    if st.tab~="items" then
+        hideItems()
+        local view=addon.BankOrganizerUI
+        if view then
+            view.Layout({tab=st.tab,body=B,x=pad,y=y,w=inner,h=g.bodyHeight-y-.4*e,theme=t,ts=ts,sizes=sizes,e=e,L=L,
+                relayout=function() if ui.root and ui.root:IsShown() then safe(UI.Layout,"account_items_tab")() end end})
+        end
+        if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
+        return
+    end
+    if addon.BankOrganizerUI then addon.BankOrganizerUI.Hide() end
     -- Linha da busca: [busca......] [Ordem] [Filtros] [Salvar].
     local sorts={}; for _,s in ipairs(S.SORTS) do sorts[s.key]=s.name end
     local sortW,bh=layoutPill(ui.sort,ts,t,"Ordem: "..(sorts[read("invSort") or "name"] or "Nome"),nil,"winSegment",e)
@@ -780,6 +843,22 @@ end
 function UI.Key(self,key)
     if combat() then return end
     local handled=true
+    local ctrl=G("IsControlKeyDown") and IsControlKeyDown()
+    local shift=G("IsShiftKeyDown") and IsShiftKeyDown()
+    if key=="TAB" and ctrl then
+        -- Ctrl+Tab / Ctrl+Shift+Tab: próxima ou anterior aba da janela.
+        local index=1
+        for i,spec in ipairs(UI.TABS) do if spec.key==st.tab then index=i end end
+        UI.SetTab(UI.TABS[((index-1+(shift and -1 or 1))%#UI.TABS)+1].key)
+        self:SetPropagateKeyboardInput(false); return
+    end
+    if st.tab~="items" then
+        local view=addon.BankOrganizerUI
+        if view and view.Key(key,shift) then self:SetPropagateKeyboardInput(false); return end
+        if key=="ESCAPE" then UI.Toggle(false) else handled=false end
+        self:SetPropagateKeyboardInput(not handled)
+        return
+    end
     if key=="ESCAPE" then
         if st.saving then st.saving=false; UI.Layout()
         elseif st.panel then UI.TogglePanel(false)
@@ -806,6 +885,7 @@ function UI.Toggle(force)
     local open=force
     if open==nil then open=not ui.root:IsShown() end
     if open then
+        UI.ListenOrganizer()
         ui.root:Show(); ui.win.Show()
         st.shown=true
         if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
@@ -832,15 +912,23 @@ function UI.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
     local a=api()
     if a then a.Listen("accountItems",function() if ui.root and ui.root:IsShown() then st.dirtyData=true; safe(UI.Layout,"account_items_data")() end end) end
+    UI.ListenOrganizer()
     settings.Subscribe(function(keys)
         if not ui.root or not ui.root:IsShown() then return end
         for _,key in ipairs(keys) do
             if key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha" or key=="pieces"
-                or key=="profile" or key=="invFilters" or key=="invSort" or key=="reduceMotion" then
+                or key=="profile" or key=="invFilters" or key=="invSort" or key=="reduceMotion" or key=="orgGroups" or key=="orgTabs" then
                 if key=="invSort" or key=="profile" then st.dirtyData=true end
                 safe(UI.Layout,"account_items_settings")(); return end
         end
     end)
+end
+-- 0.28.0: plano e execução da organização redesenham a aba aberta (inscrição também na abertura: independe da ordem de carga).
+function UI.ListenOrganizer()
+    local o=addon.BankOrganizerAPI
+    if not o or st.orgListening then return end
+    st.orgListening=true
+    o.Listen("accountItems",function() if ui.root and ui.root:IsShown() and st.tab~="items" then safe(UI.Layout,"account_items_organize")() end end)
 end
 -- Eventos da janela: criados na primeira abertura (combate e tamanho da tela só importam com ela aberta).
 function UI.Listen()
@@ -863,6 +951,6 @@ function UI.Surface()
     return {root=ui.root,frame=ui.win and ui.win.Parts().frame,window=ui.win,shown=st.shown,query=st.query,rows=st.rows,pending=st.pending,
         err=st.err,offset=st.offset,visible=st.visible,selected=st.selected,selIndex=st.selIndex,panel=st.panel,suggest=st.suggest,
         rowFrames=ui.rowFrames,panelChips=ui.panelChips,who=ui.who,saved=ui.saved,detail=ui.detail,search=ui.search,status=ui.status,
-        sort=read("invSort"),theme=st.theme and st.theme.key,focus=st.focus,nameBox=ui.name}
+        sort=read("invSort"),theme=st.theme and st.theme.key,focus=st.focus,nameBox=ui.name,tab=st.tab,tabs=ui.tabs}
 end
 function UI.SetQueryForTest(value) UI.SetQuery(value) end

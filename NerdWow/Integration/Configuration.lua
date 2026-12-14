@@ -140,6 +140,11 @@ local function inventoryAction(operation)
         if addon.AccountItemsUI and addon.AccountItemsUI.Toggle then UI.Close(); addon.AccountItemsUI.Toggle(true); return true end
         return nil,"inventory_unavailable"
     end
+    -- 0.28.0: aba Organizar da janela Itens da conta.
+    if operation=="organize" then
+        if addon.AccountItemsUI and addon.AccountItemsUI.OpenTab then UI.Close(); addon.AccountItemsUI.OpenTab("organize"); return true end
+        return nil,"inventory_unavailable"
+    end
     if operation=="forget" and inv then
         local guid=inventoryInfo("inventory.pick")
         if type(guid)~="string" or guid=="" then return nil,"inventory_none" end

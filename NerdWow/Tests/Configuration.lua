@@ -163,7 +163,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,71) -- 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
+    local fields=r.Fields(); equal(#fields,73) -- 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

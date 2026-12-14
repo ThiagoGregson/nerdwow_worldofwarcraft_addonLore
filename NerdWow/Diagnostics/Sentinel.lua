@@ -43,6 +43,12 @@ Sentinel.CASES = {
     { id = "inv_bank", title = "Inventário da conta: foto real do banco do personagem" },
     { id = "inv_warband", title = "Inventário da conta: foto real do banco do Bando de Guerra" },
     { id = "inv_guild", title = "Inventário da conta: foto real do banco da guilda" },
+    -- 0.28.0: abertura do banco da guilda sem nenhuma aba gravada (com o motivo) e primeira execução real da organização
+    -- dos bancos por tipo de banco (movimentos feitos, falhas, bloqueios e tempo; sem nomes).
+    { id = "inv_guild_empty", title = "Inventário da conta: banco da guilda aberto sem nenhuma aba gravada" },
+    { id = "org_bank", title = "Organizar os bancos: primeira execução real no banco do personagem" },
+    { id = "org_warband", title = "Organizar os bancos: primeira execução real no banco do Bando de Guerra" },
+    { id = "org_guild", title = "Organizar os bancos: primeira execução real no banco da guilda" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

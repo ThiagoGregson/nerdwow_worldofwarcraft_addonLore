@@ -1443,6 +1443,61 @@ local function itemsScene(scene)
     for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
 end
 
+-- 0.28.0: abas Bolsas e Organizar da janela Itens da conta (Integration/BankOrganizerView.lua) com o banco de exemplo
+-- (SelfTestFixtures.OrganizeSample: três abas do Bando de Guerra, itens e personagens fictícios; o banco real não é lido
+-- nem movido e Executar recusa). Confere a grade por coluna (98 espaços em 14 colunas de 7), o plano (movimentos, pilhas
+-- que se juntam, "sem grupo"), as tarefas de outros personagens e o teclado; prints nos três tamanhos de texto.
+local function organizeScene(scene)
+    local deps, Items, Inv, Org, View = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI, addon.BankOrganizerAPI, addon.BankOrganizerUI
+    local function record(name, size, check, passed, detail)
+        result({ scene = name, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not Items or not Inv or not Org or not View or not Inv.Store() or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "organização dos bancos indisponível neste cliente" }); return
+    end
+    local store, data = addon.SelfTestFixtures.InventoryStore((type(GetServerTime) == "function" and GetServerTime()) or 0)
+    Inv.UseStoreForTest(store, data.info)
+    local sample = addon.SelfTestFixtures.OrganizeSample()
+    Org.UseSampleForTest(sample)
+    View.SetKind("warband")
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        -- Bolsas: a aba 1 do Bando de Guerra de exemplo, como se o banco estivesse aberto.
+        Items.OpenTab("bags"); View.SetPlaceForTest("warband", "warband", 1); Items.Layout(); wait(API.SETTLE)
+        local s, v = Items.Surface(), View.Surface()
+        checkTheme("itens_conta_bolsas", size, s.theme)
+        local grid = v.grid or {}
+        record("itens_conta_bolsas", size, "bags_grid", s.tab == "bags" and grid.total == 98 and grid.columns == 14 and grid.rows == 7 and grid.live == true,
+            string.format("grade %s×%s de %s", tostring(grid.columns), tostring(grid.rows), tostring(grid.total)))
+        measure("itens_conta_bolsas", size, s.root, nil, nil, s.window)
+        shot("itens_conta_bolsas", size, s.frame)
+        -- Organizar: plano do Bando de Guerra de exemplo.
+        Items.SetTab("organize"); Org.MakePlan("warband", "organize"); Items.Layout(); wait(API.SETTLE)
+        s, v = Items.Surface(), View.Surface()
+        checkTheme("itens_conta_organizar", size, s.theme)
+        local plan = Org.Plan()
+        local text = {}
+        for _, line in ipairs(v.lines or {}) do text[#text + 1] = line.text end
+        text = table.concat(text, "\n")
+        record("itens_conta_organizar", size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil
+            and text:find("SEM GRUPO", 1, true) ~= nil, "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
+        record("itens_conta_organizar", size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
+        measure("itens_conta_organizar", size, s.root, nil, nil, s.window)
+        shot("itens_conta_organizar", size, s.frame)
+    end
+    -- O plano simulado termina conferido (nada é executado no banco real: Executar recusa a amostra).
+    local plan = Org.Plan()
+    local state = plan and addon.BankOrganizer.CopyState(plan.scope)
+    if state then for _, step in ipairs(plan.steps) do addon.BankOrganizer.Apply(state, step, plan.scope) end end
+    record("itens_conta_organizar", nil, "organize_verify", state ~= nil and #addon.BankOrganizer.Verify(plan, state) == 0, "o plano não chega ao alvo")
+    local refused, why = Org.Run()
+    record("itens_conta_organizar", nil, "organize_sample_refused", refused == nil and why == "sample", "a amostra não pode ser executada")
+    Items.SetTab("items"); Items.Toggle(false)
+    Org.UseSampleForTest(nil)
+    Inv.UseStoreForTest(nil)
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -1462,6 +1517,7 @@ local function body()
         { id = "notificacoes", notify = true },
         { id = "minimapa", minimap = true },
         { id = "itens_conta", items = true },
+        { id = "organizar", organize = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1477,6 +1533,7 @@ local function body()
         elseif scene.notify then notificationsScene(scene)
         elseif scene.minimap then minimapScene(scene)
         elseif scene.items then itemsScene(scene)
+        elseif scene.organize then organizeScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil
     end

@@ -148,6 +148,25 @@ test("sentinela: notificação grava só tipo e resultado uma vez por versão e 
     s.api.NotifyShown("Thalyra","show"); s.api.NotifyShown("quest","Thalyra"); s.api.NotifyAction("Thalyra"); equal(#s.timers,0)
 end)
 
+-- 0.28.0: organizar os bancos (primeira execução real por banco, por versão) e banco da guilda aberto sem aba gravada.
+test("sentinela: organização dos bancos grava contagens e tempo, reprova falha ou bloqueio e o motivo da guilda vazia",function()
+    local s=scene({version="0.28.0"})
+    s.api.OrganizeRun("warband",{moves=34,failed=0,blocked=0,ms=4200}); s.flush()
+    local case=s.case("org_warband"); equal(case.status,"passed"); equal(case.scene,"inventario")
+    equal(case.evidence[1],"banco do Bando de Guerra: 34 movimentos feitos, 0 falhas, 0 bloqueios em 4200 ms")
+    -- Uma vez por versão.
+    s.api.OrganizeRun("warband",{moves=1}); equal(#s.timers,0)
+    -- Bloqueio ou parada viram reprovação, com o motivo.
+    s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=1,ms=900,stopped="blocked"}); s.flush()
+    equal(s.case("org_bank").status,"failed"); assert(s.case("org_bank").evidence[1]:find("parou: blocked",1,true))
+    s.api.OrganizeRun("guild",{moves=2,failed=1,blocked=0,ms=300}); s.flush(); equal(s.case("org_guild").status,"failed")
+    -- Guilda vazia: só o código do motivo; lugar ou motivo fora da lista não gravam.
+    s.api.InventoryGuildEmpty("no_tabs")
+    local g=s.case("inv_guild_empty"); equal(g.status,"failed"); equal(g.evidence[1],"motivo no_tabs: nenhuma aba informada pelo jogo")
+    s.api.InventoryGuildEmpty("Guardiões Celestiais"); s.api.OrganizeRun("Thalyss",{moves=1}); equal(#s.timers,0)
+    equal(s.case("inv_guild_empty").evidence[1],"motivo no_tabs: nenhuma aba informada pelo jogo")
+end)
+
 test("sentinela: bolsa em combate, Organizar e Sincronizar recusado",function()
     local s=scene()
     s.bag=true; s.api.Handle("PLAYER_REGEN_DISABLED")
@@ -260,7 +279,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.27.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.28.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

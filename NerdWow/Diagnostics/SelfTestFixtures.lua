@@ -80,7 +80,9 @@ local INV_ICON = "Interface\\Icons\\"
 function Fixtures.Inventory()
     local function item(id, name, quality, classID, subclassID, className, subclassName, expansion, icon, extra)
         local t = { itemID = id, name = name, quality = quality, classID = classID, subclassID = subclassID, className = className,
-            subclassName = subclassName, expansion = expansion, icon = INV_ICON .. icon, bindType = 0, reqLevel = 0, reagent = classID == 7 }
+            subclassName = subclassName, expansion = expansion, icon = INV_ICON .. icon, bindType = 0, reqLevel = 0, reagent = classID == 7,
+            -- 0.28.0: pilha máxima e nível básico, para a organização dos bancos.
+            stack = (classID == 2 or classID == 4) and 1 or (classID == 0 and 20 or (classID == 9 and 1 or 200)), baseLevel = expansion == 10 and 70 or 5 }
         for key, value in pairs(extra or {}) do t[key] = value end
         return t
     end
@@ -126,6 +128,29 @@ function Fixtures.Inventory()
     }
     return { chars = chars, guild = guild, tabs = tabs, info = info }
 end
+-- 0.28.0: banco do Bando de Guerra de exemplo para a organização (abas Bolsas e Organizar): três abas de 98 espaços
+-- bagunçadas, com regras (Alquimia, Alfaiataria e Couraria) e uma pedra sem grupo. Itens e nomes fictícios do inventário
+-- de exemplo; nada do banco real é lido nem movido.
+function Fixtures.OrganizeSample()
+    local data = Fixtures.Inventory()
+    local function tab(n, rule, items)
+        local key = "warband:" .. (14 + n)
+        local list = {}
+        for slot, e in pairs(items) do list[slot] = { item = e[1], count = e[2] } end
+        return { id = 14 + n, tab = n, key = key, label = "Aba " .. n, slots = 98, items = list, rule = rule }
+    end
+    local containers = {
+        tab(1, { group = "alq", dir = "asc" }, { [1] = { "210796", 50 }, [3] = { "118", 12 }, [5] = { "210799", 18 }, [8] = { "210796", 150 },
+            [9] = { "2589", 20 }, [12] = { "67538", 1 }, [20] = { "210796", 30 } }),
+        tab(2, { group = "alf", dir = "desc" }, { [1] = { "2592", 40 }, [2] = { "222730", 30 }, [4] = { "2589", 15 }, [7] = { "6948", 1 },
+            [10] = { "4306", 60 }, [11] = { "210799", 2 } }),
+        tab(3, { group = "cou", dir = "asc" }, { [2] = { "2318", 25 }, [6] = { "2770", 85 } }),
+    }
+    local rules = {}
+    for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, group = c.rule.group, dir = c.rule.dir } end
+    return { kind = "warband", containers = containers, rules = rules, info = data.info }
+end
+
 -- Monta uma base em memória (AccountInventory) com o exemplo. now: hora do servidor para o "visto em".
 function Fixtures.InventoryStore(now)
     local data = Fixtures.Inventory()

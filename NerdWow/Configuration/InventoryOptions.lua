@@ -28,4 +28,20 @@ addon.InventoryOptions={Register=function(r)
     r.RegisterOption("bag",{id="invForget",kind="action",action="inventory.forget",order=25,group=group,title="Esquecer este personagem",
         button="Esquecer",confirm="inventoryForget",availableKey="inventory.forgettable",
         description="Tira da conta os itens dele (personagem apagado ou que você não quer ver). Volta quando ele entrar de novo."})
+    -- 0.28.0: organizar os bancos (Inventory/BankOrganizer.lua). Grupos e regras por aba moram nos perfis, em texto seguro
+    -- para o código de layout; são editados na aba Organizar da janela.
+    local O=addon.BankOrganizer
+    local org="Organizar os bancos"
+    -- orgGroups vazio = os grupos prontos (sem pôr o texto deles em cada perfil); "none" = o jogador apagou todos.
+    s.Register("orgGroups",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidGroups(value) end})
+    s.Register("orgTabs",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidTabs(value) end})
+    s.Register("orgStepMode",{type="string",default="auto",profile=true,values={{value="auto",text="Seguido, com Pausar"},{value="click",text="Um clique por passo"}}})
+    r.RegisterOption("bag",{id="orgStepMode",field="orgStepMode",kind="select",order=30,group=org,title="Execução",
+        description="Seguido: os movimentos saem um depois do outro, com Pausar e Cancelar. Um clique por passo: você clica em cada movimento."})
+    s.Register("orgButton",{type="boolean",default=true,profile=true})
+    r.RegisterOption("bag",{id="orgButton",field="orgButton",kind="switch",order=31,group=org,title="Botão no banco aberto",
+        description="\"Organizar com o NerdWow\" sobre o banco e o banco da guilda da Blizzard."})
+    r.RegisterAction("inventory.organize",function(services) return services.Inventory("organize") end)
+    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=32,group=org,title="Grupos e abas",button="Abrir",
+        description="Cada aba de banco recebe um grupo (uma profissão ou um tipo de item) e a direção da ordem."})
 end}

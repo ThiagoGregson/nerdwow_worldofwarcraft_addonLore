@@ -16,7 +16,8 @@
     "notificacoes": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "label": "Tela 1 · Notificações abaixo do minimapa" },
     "notificacoes_historico": { "page": "tela-1-jogo.html", "query": "", "selector": ".ntf", "script": "['rep','level','order','invite','ach','explore','done','quest','talk','loot','loot'].forEach(function(k){window.nwNtfSim(k)})", "click": ".ntf-bell", "label": "Tela 1 · Histórico do sino" },
     "minimapa": { "page": "tela-1-jogo.html", "query": "", "selector": ".mmap", "label": "Tela 1 · Minimapa" },
-    "itens_conta": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-item]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Itens" }
+    "itens_conta": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-item]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Itens" },
+    "itens_conta_bolsas": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-bag]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Bolsas" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",
@@ -28,7 +29,8 @@
     "bolsa_vendedor": "O comércio com bolsa do mockup é outro desenho, ainda não implementado no addon.",
     "bolsa": "As bolsas do mockup (Tela 1) são outro desenho, ainda não implementado no addon.",
     "notificacoes_discreto": "No mockup, o modo discreto só aparece com uma janela larga aberta sobre a pilha; a geometria offline e o autoteste cobrem o do jogo.",
-    "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo."
+    "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo.",
+    "itens_conta_organizar": "O mockup não tem a aba Organizar (grupos por aba, regras, plano e execução): ela nasceu da regra do usuário de 14/12/2026 para os bancos. A moldura, o cabeçalho, as abas e as pílulas são as mesmas da aba Itens, que tem par; a geometria offline e o autoteste cobrem o resto."
   },
   "notReproduced": "O controle Tamanho do texto da Tela 2 não tem efeito no mockup: o par compara o mesmo mockup com os três tamanhos do jogo."
 }

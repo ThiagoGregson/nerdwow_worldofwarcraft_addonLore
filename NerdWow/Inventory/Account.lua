@@ -114,6 +114,23 @@ local function validPlace(place)
     return clean
 end
 
+-- Tarefas (0.28.0): { owner = GUID de um personagem da conta, item = itemString, count, key = aba de destino (chave da
+-- organização: "warband:<BagIndex>" ou "guild:<Guilda-Reino>:<aba>"), label = nome da aba, created = hora, done = hora ou
+-- nil }. Só personagens do próprio jogador; nenhum nome de outro jogador. Até A.MAX_TASKS.
+A.MAX_TASKS=200
+function A.CleanTasks(list)
+    local out={}
+    if type(list)~="table" then return out end
+    for _,task in ipairs(list) do
+        if #out>=A.MAX_TASKS then break end
+        if type(task)=="table" and text(task.owner,96) and text(task.item,160) and count(task.count) and task.count>0
+            and text(task.key,96) and count(task.created) and (task.done==nil or count(task.done)) then
+            out[#out+1]={owner=task.owner,item=task.item,count=task.count,key=task.key,label=text(task.label,64),created=task.created,done=task.done}
+        end
+    end
+    return out
+end
+
 -- saved: o valor gravado (ou nil). Devolve handle, raiz, código. Raiz de esquema mais novo: só leitura (code
 -- "schema_newer"); raiz com outro formato é trocada por uma nova (code "repaired").
 function A.Open(saved)
@@ -137,6 +154,8 @@ function A.Open(saved)
             end
         end
         root.warband=root.warband~=nil and validPlace(root.warband) or nil
+        -- 0.28.0 (aditivo): tarefas da organização dos bancos para outros personagens. Inválidas saem uma a uma.
+        if root.tasks~=nil then root.tasks=A.CleanTasks(root.tasks) end
         if type(root.guilds)~="table" then root.guilds={} end
         for key,guild in pairs(root.guilds) do
             if type(key)~="string" or type(guild)~="table" then root.guilds[key]=nil
@@ -216,6 +235,13 @@ function A.Open(saved)
     function h.ForgetGuild(key)
         if not writable() or not root.guilds[key] then return false end
         root.guilds[key]=nil
+        return true
+    end
+    -- Tarefas da organização (0.28.0): lista copiada; SetTasks troca a lista inteira (limpa e limitada).
+    function h.Tasks() return copy(root.tasks or {}) end
+    function h.SetTasks(list)
+        if not writable() then return false end
+        root.tasks=A.CleanTasks(list)
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end

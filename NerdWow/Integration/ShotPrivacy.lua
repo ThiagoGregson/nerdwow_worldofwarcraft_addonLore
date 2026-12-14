@@ -17,8 +17,13 @@ local _,addon=...
 --     hooksecurefunc(quadro, "SetAlpha"): pós-gancho seguro, que não muda a chamada da Blizzard nem contamina. Ele só
 --     age com um print em andamento: guarda o alfa que o chat pediu e reaplica o zero. Fora do print não faz nada; no
 --     fim, o quadro volta ao último alfa que o chat pediu (ou ao de antes, se nada mudou).
+--   * 0.28.0: o cliente guarda o alfa em passos de 1/255 (SetAlpha(.3) lê .298). O alfa que o chat pede no meio de um
+--     desvanecimento (UIFrameFadeIn ao chegar mensagem: .2734…) não cai num passo; a conferência da devolução aceita a
+--     diferença de um passo. Era o "não voltou: ChatFrame1Tab" do print conversa em 130%: o valor voltava certo, só o
+--     arredondamento do cliente reprovava. Os alfas fixos do chat (.2, .4, .6, 1) caem exatos e por isso passavam.
 local P={}
 addon.ShotPrivacy=P
+P.ALPHA_STEP=1/255+1e-6
 
 -- CVars da 12.1.7 que mostram nome ou fala de outro jogador. UnitNameGuildTitle e UnitNamePlayerPVPTitle não existem
 -- no código da 12.1.7. CVar que o cliente não conhece (GetCVar nil) é pulada e anotada.
@@ -247,7 +252,7 @@ function P.Restore(s,store)
         local target=entry.wanted or entry.alpha
         pcall(entry.frame.SetAlpha,entry.frame,target)
         local alpha=call(entry.frame,"GetAlpha")
-        if type(alpha)~="number" or math.abs(alpha-target)>.001 then wrong[#wrong+1]=entry.name end
+        if type(alpha)~="number" or math.abs(alpha-target)>P.ALPHA_STEP then wrong[#wrong+1]=entry.name end
     end
     for _,entry in ipairs(s.cvars) do
         if not combat() and writeCVar(entry.name,entry.value) then

@@ -112,7 +112,7 @@ test("organizar: grupos e regras das abas vão ao perfil em texto seguro e volta
     equal(Org.ParseTabKey("lixo"),nil)
 end)
 
-test("organizar: plano junta pilhas, ordena por coluna, deixa o sem grupo no lugar e termina conferido",function()
+test("organizar: plano junta pilhas, ordena por coluna, tira o que não é do grupo e termina conferido",function()
     local Org=O()
     -- Aba 1 (Alquimia, antiga → nova) bagunçada; aba 2 (Alfaiataria) com uma erva e um tecido; um item sem grupo na aba 1.
     local scope={kind="bank",mode="organize",info=info,groups=groups({G_ALQ,G_ALF}),containers={
@@ -123,8 +123,13 @@ test("organizar: plano junta pilhas, ordena por coluna, deixa o sem grupo no lug
     equal(plan.failure,nil)
     -- Micoflor 50 + 170 = 200 + 20: uma pilha juntada; o tecido 20 + 7 também.
     equal(plan.merges,2)
-    -- Sem grupo: a pedra fica no espaço 2 (fixo) e aparece na lista.
-    equal(#plan.ungrouped,1); equal(plan.ungrouped[1].item.name,"Pedra Estranha"); equal(plan.fixed[1][2],true)
+    -- 0.29.0: a pedra (sem grupo) não é do grupo da aba e precisa sair; sem Diversos nem bolsas no escopo, fica "fora do
+    -- lugar, sem destino", com os motivos, e ocupa o espaço 2. O tecido (Alfaiataria) sai para a aba dele.
+    equal(#plan.stranded,1); equal(plan.stranded[1].stack.item.name,"Pedra Estranha"); equal(plan.fixed[1][2],true)
+    equal(table.concat(plan.stranded[1].reasons,", "),"sem grupo, sem aba de Diversos, sem espaço nas bolsas")
+    equal(#plan.ungrouped,0)
+    local out={}; for _,ev in ipairs(plan.evicted) do out[#out+1]=ev.stack.item.name..">"..ev.to end
+    equal(table.concat(out,","),"Tecido de Linho>group,Raiz de Terramar>group")
     local state=run(scope,plan)
     -- Aba 1 por coluna: Folha de Paz (clássico), Raiz (MoP), Micoflor 200 e 20 (TWW); o espaço 2 é da pedra.
     equal(names(state,1,8),"Folha de Paz×30, Pedra Estranha×1, Raiz de Terramar×10, Micoflor×200, Micoflor×20, -, -, -")
@@ -142,7 +147,7 @@ test("organizar: plano junta pilhas, ordena por coluna, deixa o sem grupo no lug
     equal(Org.Plan(scope).moves,0)
 end)
 
-test("organizar: item em vários grupos vai para o primeiro; grupo sem aba e aba cheia ficam onde estão",function()
+test("organizar: item em vários grupos vai para o primeiro; aba cheia solta o fim da ordem; quem não é do grupo sai",function()
     local Org=O()
     -- Herborismo antes de Alquimia: a erva vai para Herborismo. Alquimia sem aba neste banco: a poção... é de Poções, sem aba.
     local scope={kind="warband",info=info,groups=groups({G_HER,G_ALQ,G_POC}),containers={
@@ -151,8 +156,12 @@ test("organizar: item em vários grupos vai para o primeiro; grupo sem aba e aba
         tab(3,4,nil,"asc",{[1]={item="102",count=9},[2]={item="104",count=1},[3]={item="101",count=2}}),
     }}
     local plan=Org.Plan(scope)
-    -- Ervas: 4 pilhas para Herborismo (2 espaços livres, a poção ocupa 1 e fica: Poções não tem aba).
-    equal(#plan.unassigned,1); equal(plan.unassigned[1].item.name,"Poção de Cura")
+    -- A poção (Poções, sem aba) e a Micoflor que não coube em Herborismo estão em aba de outro grupo: precisam sair, mas sem
+    -- Diversos nem bolsas ficam sem destino (e ocupam o espaço, o que deixa 1 lugar para as ervas).
+    local stranded={}
+    for _,sd in ipairs(plan.stranded) do stranded[#stranded+1]=sd.stack.item.name end
+    table.sort(stranded)
+    equal(table.concat(stranded,", "),"Micoflor, Poção de Cura")
     -- Aba cheia: só cabe 1 erva (2 espaços, 1 fixo). Soltam-se as últimas da ordem; as que não cabem ficam onde estão.
     local overflow={}
     for _,o in ipairs(plan.overflow) do overflow[#overflow+1]=o.item.name end
@@ -340,22 +349,48 @@ local function orgScene(options)
     env.ClearCursor=function() if m.cursor then local e=m.bags[m.cursor.bag][m.cursor.slot]; if e then e.locked=false end; m.cursor=nil end end
     env.C_Bank={FetchPurchasedBankTabIDs=function(kind) local l={}; for _,id in ipairs(kind==0 and {6,7,8} or {15,16}) do if m.bags[id] then l[#l+1]=id end end; return l end,
         FetchPurchasedBankTabData=function() return {} end,CanViewBank=function() return true end,ShouldUsePlayerBagsInBank=function() return false end}
-    -- Guilda simulada: abas de 98 com permissões; retirada entre abas gasta uma.
-    m.gtabs={}
+    -- Guilda simulada como a 12.1.7 (0.29.0): o cliente guarda uma cópia de cada aba (m.gcache), atualizada só por
+    -- QueryGuildBankTab e, para a aba ATIVA, quando o servidor confirma um movimento; as outras abas ficam com dado antigo.
+    -- Pegar e pôr só valem na aba ativa (a Blizzard sempre usa GetCurrentGuildBankTab()). Retirada entre abas gasta uma.
+    m.gtabs={}; m.gcache={}; m.gcur=1; m.gquery={}; m.guildCalls={}
+    local function snapshot(tab)
+        local real=m.bags["g"..tab] or {n=98}
+        local copy={}
+        for slot=1,98 do local e=real[slot]; if e then copy[slot]={id=e.id,count=e.count,locked=e.locked} end end
+        m.gcache[tab]=copy
+    end
     env.GetNumGuildBankTabs=function() return #m.gtabs end
     env.GetGuildBankTabInfo=function(tab) local g=m.gtabs[tab]; return "Aba "..tab,"i",true,g.deposit,g.withdraw,g.withdraw end
-    env.GetGuildBankItemLink=function(tab,slot) local e=m.bags["g"..tab] and m.bags["g"..tab][slot]; return e and liveLink(e.id) end
-    env.GetGuildBankItemInfo=function(tab,slot) local e=m.bags["g"..tab] and m.bags["g"..tab][slot]; if e then return "tex",e.count,e.locked==true end end
+    env.GetCurrentGuildBankTab=function() return m.gcur end
+    env.SetCurrentGuildBankTab=function(tab) m.guildCalls[#m.guildCalls+1]="set "..tab; m.gcur=tab end
+    env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab; snapshot(tab); m.gquery[tab]=true; m.inFlight=m.inFlight+1 end
+    env.GetGuildBankItemLink=function(tab,slot) local e=m.gcache[tab] and m.gcache[tab][slot]; return e and liveLink(e.id) end
+    env.GetGuildBankItemInfo=function(tab,slot) local e=m.gcache[tab] and m.gcache[tab][slot]; if e then return "tex",e.count,e.locked==true end end
     env.PickupGuildBankItem=function(tab,slot)
+        assert(tab==m.gcur,"PickupGuildBankItem fora da aba ativa ("..tab.." com a aba "..m.gcur.." ativa)")
         local id="g"..tab
-        if not m.cursor and m.gtabs[tab] then m.pickedTab=tab end
+        m.calls[#m.calls+1]="pick "..id..":"..slot
         if m.cursor and type(m.cursor.bag)=="string" and m.cursor.bag~=id then
-            local from=tonumber(m.cursor.bag:sub(2)); local g=m.gtabs[from]; if g.withdraw>0 then g.withdraw=g.withdraw-1 end
+            local from=tonumber(m.cursor.bag:sub(2)); local g=m.gtabs[from]
+            if g.withdraw==0 then m.cursor=nil; return end
+            if g.withdraw>0 then g.withdraw=g.withdraw-1 end
         end
+        local had=m.cursor~=nil
         pick(bag(id),id,slot)
+        -- A aba ativa mostra a trava na hora; o resto chega com a resposta do servidor.
+        if m.gcache[tab] and m.gcache[tab][slot] and not had then m.gcache[tab][slot].locked=true end
     end
-    env.SplitGuildBankItem=function(tab,slot,n) local id="g"..tab; if not m.cursor then pick(bag(id),id,slot,n) end end
-    function s.guildTab(tab,items,perm) s.setBag("g"..tab,98,items); bag("g"..tab).n=98; m.gtabs[tab]={deposit=perm.deposit,withdraw=perm.withdraw} end
+    env.SplitGuildBankItem=function(tab,slot,n)
+        assert(tab==m.gcur,"SplitGuildBankItem fora da aba ativa")
+        local id="g"..tab
+        m.calls[#m.calls+1]="split "..id..":"..slot.."x"..n
+        if not m.cursor then pick(bag(id),id,slot,n) end
+    end
+    function s.guildTab(tab,items,perm)
+        s.setBag("g"..tab,98,items); bag("g"..tab).n=98
+        m.gtabs[tab]={deposit=perm.deposit,withdraw=perm.withdraw}
+        snapshot(tab)
+    end
     env.C_Item.GetItemInfo=function(value)
         local id=tonumber(tostring(value):match("item:(%d+)"))
         local d=LIVE[id]
@@ -367,6 +402,13 @@ local function orgScene(options)
         for _,b in pairs(m.bags) do for slot=1,b.n do if b[slot] then b[slot].locked=false end end end
         m.inFlight=0
         s.orgEvent("ITEM_LOCK_CHANGED")
+        -- Guilda: o servidor atualiza só a aba ativa (e as consultadas) e avisa.
+        if #m.gtabs>0 then
+            snapshot(m.gcur)
+            for tab in pairs(m.gquery) do snapshot(tab) end
+            m.gquery={}
+            s.orgEvent("GUILDBANKBAGSLOTS_CHANGED")
+        end
     end
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
@@ -406,7 +448,7 @@ test("organizar no jogo: executa um passo por vez, espera as travas e confere o 
     -- As regras ficam no perfil em texto seguro.
     assert(s.settings.Read("orgTabs"):match("^[%w_]+$"))
     local plan=assert(s.org.MakePlan("bank","organize"))
-    equal(plan.merges,2); equal(#plan.ungrouped,1)
+    equal(plan.merges,2); equal(#plan.stranded,1)
     -- Nada se mexe antes do clique em Executar.
     equal(#s.m.calls,0)
     local run=assert(s.org.Run({mode="auto"}))
@@ -487,26 +529,71 @@ test("organizar no jogo: bloqueio do jogo vira um clique por passo, e o modo é 
     equal(run.mode,"click"); equal(run.done,0); assert(run.nextText and run.nextText:find("espaço",1,true),run.nextText)
 end)
 
-test("organizar no jogo: guilda move entre abas, respeita depósito e para quando acabam as retiradas",function()
+-- 0.29.0: causa do "stuck" da primeira execução real (2 movimentos em 366 ms): a 0.28.0 movia em abas que não eram a ativa e
+-- lia o dado antigo delas, recalculando o mesmo passo. Agora: aba de origem ativa antes de pegar, destino ativo com o item
+-- no cursor, confirmação do servidor e nova tentativa com o plano refeito do estado real.
+local function guildScene(perms)
     local s=orgScene()
     s.guildTab(1,{[1]={102,4}},{deposit=true,withdraw=-1})
-    s.guildTab(2,{[1]={100,8},[2]={104,2}},{deposit=true,withdraw=1})
+    s.guildTab(2,{[1]={100,8},[2]={104,2}},perms or {deposit=true,withdraw=-1})
     s.guildTab(3,{[1]={101,1}},{deposit=false,withdraw=-1})
-    -- Abre o banco da guilda pelo gerenciador de interação (Retail 12.1.7) e espera a leitura de todas as abas.
     s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
-    for _=1,6 do s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s.r.advance(.5) end
+    for _=1,6 do s.m.respond(); s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s.r.advance(.5) end
     equal(s.n.AccountInventoryAPI.GuildOpen(),true)
-    local key="guild:Casa Nerd-Azralon:"
-    s.org.SetRule(key.."1","alq","asc")
+    s.org.SetRule("guild:Casa Nerd-Azralon:1","alq","asc")
+    return s
+end
+local function guildNames(s,tab,n)
+    local out={}
+    for slot=1,n do local e=s.m.bags["g"..tab][slot]; out[#out+1]=e and (LIVE[e.id][1].."×"..e.count) or "-" end
+    return table.concat(out,", ")
+end
+test("organizar no jogo: guilda move só na aba ativa, espera a confirmação e confere o resultado",function()
+    local s=guildScene()
+    assert(s.org.MakePlan("guild","organize"))
+    local run=assert(s.org.Run({mode="auto"}))
+    run=s.serve(600)
+    equal(run.stopped,nil); equal(#run.failed,0); equal(s.m.cursor,nil)
+    -- Ordem antiga » nova: Folha (clássico), Raiz (MoP), Micoflor e Lótus (TWW); a aba 3 (sem depósito) só cede.
+    equal(guildNames(s,1,4),"Folha de Paz×4, Raiz de Terramar×2, Micoflor×8, Lótus Dourado×1")
+    equal(#run.wrong,0)
+    -- Cada movimento esperou o servidor: nunca dois em andamento; a aba ativa foi trocada como a Blizzard faz.
+    equal(s.m.maxInFlight<=2,true)
+    assert(table.concat(s.m.guildCalls,","):find("set 2",1,true),"a aba de origem não ficou ativa")
+    -- Um novo plano com o estado real: nada a fazer.
+    equal(s.org.MakePlan("guild","organize").moves,0)
+end)
+
+test("organizar no jogo: guilda sem resposta tenta de novo uma vez com o plano refeito e para com os códigos",function()
+    -- Retiradas: uma só na aba 2; a segunda saída para com withdraw, sem item no cursor.
+    local s=guildScene({deposit=true,withdraw=1})
     local plan=assert(s.org.MakePlan("guild","organize"))
-    -- Duas pilhas saem da aba 2 (uma retirada restante): o plano avisa; a execução para ao acabar.
     local limit; for _,b in ipairs(plan.blocked) do if b.reason=="withdraw" then limit=b end end
     assert(limit and limit.need==2 and limit.left==1,"limite não avisado")
     local run=assert(s.org.Run({mode="auto"}))
-    run=s.serve()
-    equal(run.stopped,"withdraw"); equal(run.done>=1,true); equal(s.m.cursor,nil)
-    -- Nenhum passo pôs item na aba 3 (sem depósito).
-    for _,call in ipairs(s.m.calls) do assert(not call:find("g3",1,true) or call:find("^pick g3:1"),call) end
+    run=s.serve(600)
+    equal(run.stopped,"withdraw"); equal(run.g.codes.withdraw,1); equal(s.m.cursor,nil)
+    -- Servidor que não confirma: prazo da guilda, nova tentativa (relê as abas e refaz o plano), depois para.
+    s=guildScene()
+    assert(s.org.MakePlan("guild","organize"))
+    run=assert(s.org.Run({mode="auto"}))
+    -- A releitura inicial responde; depois, mais nenhuma resposta.
+    for _=1,40 do s.r.advance(.1); if s.m.inFlight>0 and #s.m.calls==0 then s.m.respond() end end
+    run=s.serve(600,false)
+    -- Primeiro o prazo vence (timeout); na nova tentativa, a releitura ainda mostra o item travado (locked): para.
+    equal(run.stopped,"guild_failed"); equal(run.g.codes.timeout,1); equal(run.g.codes.locked,1); equal(s.m.cursor,nil)
+    -- Cancelar com o item no cursor (levando para outra aba): o item volta ao lugar.
+    s=guildScene()
+    assert(s.org.MakePlan("guild","organize"))
+    run=assert(s.org.Run({mode="auto"}))
+    for _=1,200 do
+        s.r.advance(.1)
+        if s.m.cursor then break end
+        if s.m.inFlight>0 then s.m.respond() end
+    end
+    assert(s.m.cursor,"nenhum item levado entre abas")
+    assert(s.org.Cancel())
+    equal(s.m.cursor,nil); equal(s.org.Current().stopped,"cancel")
 end)
 
 -- Tela: abas da janela Itens da conta e botão no banco aberto ---------------------------------------------------------------
@@ -542,8 +629,9 @@ test("organizar na tela: abas Itens, Bolsas e Organizar, grade por coluna e regr
     local first=view.groupRows[1]; assert(first.shown and first.name.text:find("Comida e bebida",1,true),first.name.text)
     local row=view.tabRows[1]
     equal(row.group.label.text,"Sem grupo")
+    -- 0.29.0: logo depois de "Sem grupo" vem Diversos (a aba do banco para itens sem grupo ou sem espaço).
     row.group.scripts.OnClick(row.group,"LeftButton")
-    equal(s.org.Rules()[1].group,"comida")
+    equal(s.org.Rules()[1].group,"diversos")
     row.group.scripts.OnClick(row.group,"RightButton")
     equal(#s.org.Rules(),0)
     -- Teclado: Tab anda entre os controles, setas trocam o grupo do seletor focado, Enter aciona.
@@ -552,7 +640,7 @@ test("organizar na tela: abas Itens, Bolsas e Organizar, grade por coluna e regr
     for i,f in ipairs(V.Surface().focusables) do if f.frame==V.Surface().tabRows[1].group then target=i end end
     for _=1,target do root.scripts.OnKeyDown(root,"TAB") end
     equal(V.Surface().focus,target)
-    root.scripts.OnKeyDown(root,"RIGHT"); root.scripts.OnKeyDown(root,"RIGHT"); root.scripts.OnKeyDown(root,"RIGHT")
+    for _=1,4 do root.scripts.OnKeyDown(root,"RIGHT") end
     equal(s.org.Rules()[1].group,"alq")
     assert(V.Surface().tabRows[1].group.label.text:find("Alquimia",1,true))
     -- Direção: clique alterna e vai ao perfil.
@@ -565,7 +653,8 @@ test("organizar na tela: abas Itens, Bolsas e Organizar, grade por coluna e regr
     local lines={}; for _,l in ipairs(V.Surface().lines) do lines[#lines+1]=l.text end
     local all=table.concat(lines,"\n")
     assert(all:find("movimentos",1,true) and all:find("1 pilhas se juntam",1,true),all)
-    assert(all:find("SEM GRUPO",1,true) and all:find("Pedra Estranha",1,true),all)
+    -- A pedra não é do grupo da aba: sai; sem Diversos e com as bolsas vazias de espaço, fica fora do lugar, com o motivo.
+    assert(all:find("FORA DO LUGAR",1,true) and all:find("Pedra Estranha",1,true),all)
     equal(#s.m.calls,0)
     -- Executar e conferir.
     local runButton=V.Surface().actions.run
@@ -666,4 +755,171 @@ test("banco da guilda: abre pelo gerenciador de interação, espera as abas e re
     s2.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
     equal(codes(s2,"inventory_guild_empty"),"no_guild")
     equal(s2.n.AccountInventoryAPI.LastGuildEmpty(),"no_guild")
+end)
+
+-- 0.29.0: regra do usuário: aba com grupo só guarda o grupo dela. Destinos, em ordem: aba do grupo no mesmo banco, aba do
+-- grupo no outro banco aberto, Diversos do banco, bolsas; sem destino, fica com o motivo.
+test("organizar: itens fora do lugar seguem a cadeia de destinos, com vínculo e motivos",function()
+    local Org=O()
+    local function wtab(ci,slots,group,items) return tab(ci,slots,group,"asc",items,{key="warband:"..(14+ci),id=14+ci,bank="warband"}) end
+    local function scopeWith(bagItems)
+        return {kind="bank",info=info,groups=groups({G_ALQ,G_ALF,{id="eq",name="Equipamentos",query="tipo:equipamento"}}),containers={
+            tab(1,6,"alq","asc",{[1]={item="100",count=50},[2]={item="200",count=20},[3]={item="400",count=1},[4]={item="500",count=1,bound=true},
+                [5]={item="201",count=5},[6]={item="101",count=1}},{bank="bank"}),
+            tab(2,2,Org.MISC,"asc",{[1]={item="300",count=3}},{bank="bank"}),
+            wtab(3,4,"alf",{}),
+            wtab(4,2,"eq",{}),
+            {id=0,key="bags:0",label="Bolsa 1",slots=2,bag=true,items=bagItems},
+        },allowed=function(item,holder,from,to) return not (to and to.bank=="warband" and holder.bound) end}
+    end
+    local scope=scopeWith({[1]={item="102",count=9}})
+    local plan=Org.Plan(scope)
+    equal(plan.failure,nil)
+    -- O que sai: os tecidos vão à aba de Alfaiataria do Bando de Guerra; o elmo vinculado não entra no Bando de Guerra e vai à
+    -- Diversos do banco; a pedra (sem grupo) não cabe na Diversos e vai às bolsas.
+    local out={}
+    for _,ev in ipairs(plan.evicted) do out[#out+1]=ev.stack.item.name..">"..ev.to.."|"..table.concat(ev.reasons,"+") end
+    table.sort(out)
+    equal(table.concat(out," ; "),"Elmo Rúnico>misc|o Bando de Guerra não aceita (vinculado ao personagem) ; Fio Ondulante>group| ; "..
+        "Pedra Estranha>bags|sem grupo+Diversos cheia ; Tecido de Linho>group|")
+    equal(#plan.refused,1); equal(plan.refused[1].item.name,"Elmo Rúnico")
+    local state=run(scope,plan)
+    equal(names(state,1,6),"Micoflor×50, Lótus Dourado×1, -, -, -, -")
+    equal(names(state,2,2),"Poção de Cura×3, Elmo Rúnico×1")
+    equal(names(state,3,4),"Tecido de Linho×20, Fio Ondulante×5, -, -")
+    equal(names(state,4,2),"-, -")
+    equal(names(state,5,2),"Folha de Paz×9, Pedra Estranha×1")
+    equal(#Org.Verify(plan,state),0)
+    -- Nenhuma troca nem caminho aberto entre bancos diferentes (o outro banco pode recusar o que seria empurrado).
+    for _,step in ipairs(plan.steps) do
+        if step.type=="swap" or step.type=="park" then
+            assert((scope.containers[step.from.ci].bank)==(scope.containers[step.to.ci].bank),"troca entre bancos")
+        end
+    end
+    -- Bolsas cheias: a pedra fica fora do lugar, sem destino, com a cadeia de motivos, e ocupa o espaço dela.
+    scope=scopeWith({[1]={item="102",count=9},[2]={item="102",count=1}})
+    plan=Org.Plan(scope)
+    equal(#plan.stranded,1)
+    equal(table.concat(plan.stranded[1].reasons,", "),"sem grupo, Diversos cheia, sem espaço nas bolsas")
+    state=run(scope,plan)
+    equal(names(state,1,6),"Micoflor×50, Lótus Dourado×1, Pedra Estranha×1, -, -, -")
+    equal(#Org.Verify(plan,state),0)
+end)
+
+-- 0.29.0: aparência pela coleção real (decisão do usuário, 14/12/2026) ---------------------------------------------------------
+test("motor de filtros: aparencia:faltando e aparencia:tenho, desconhecido enquanto o jogo não informa",function()
+    local S=t.core().ItemSearch
+    local helm={itemID=500,name="Elmo",classID=4,subclassID=4,appearance="faltando"}
+    local known={itemID=501,name="Elmo Antigo",classID=4,subclassID=4,appearance="tenho"}
+    local unknown={itemID=502,name="Elmo Novo",classID=4,subclassID=4}
+    local herb={itemID=100,name="Micoflor",classID=7,subclassID=9}
+    local tree=assert(S.Parse("aparencia:faltando",{}))
+    equal(S.Match(tree,helm),true); equal(S.Match(tree,known),false); equal(S.Match(tree,unknown),nil)
+    -- O que não vira aparência fica fora (nem faltando nem tenho).
+    equal(S.Match(tree,herb),false); equal(S.Match(assert(S.Parse("aparencia:tenho",{})),herb),false)
+    -- Apelidos e sugestões; valor desconhecido dá erro claro.
+    equal(S.Match(assert(S.Parse("transmog:falta",{})),helm),true); equal(S.Match(assert(S.Parse("ap:coletada",{})),known),true)
+    local _,err=S.Parse("aparencia:roxa",{}); equal(err.code,"unknown_value")
+    local sug=S.Suggest("aparencia:",{}); equal(sug[1].token,"aparencia:faltando")
+    -- Grupo Transmog pronto: aparência que a conta ainda não tem; desconhecido não cai em Equipamentos.
+    local Org=t.core().BankOrganizer
+    local compiled=Org.Compile(Org.DEFAULT_GROUPS,{chars={}})
+    equal(Org.Classify(compiled,helm).id,"transmog"); equal(Org.Classify(compiled,known).id,"equip")
+    local g,why=Org.Classify(compiled,unknown); equal(g,nil); equal(why,"pending")
+end)
+
+test("itens da conta: aparência lida da coleção da conta, com cache, espera dos dados e atualização ao coletar",function()
+    local s=orgScene()
+    local env=s.r.env
+    local collected={[9001]=false,[9002]=true}
+    local calls=0
+    env.C_Item.IsDressableItemByID=function(link) return tostring(link):find("item:400",1,true)==nil end
+    env.C_TransmogCollection={
+        GetItemInfo=function(link) calls=calls+1
+            local id=tonumber(tostring(link):match("item:(%d+)"))
+            if id==500 then return 7001,9001 elseif id==501 then return 7002,9003 elseif id==502 then return nil end end,
+        AccountCanCollectSource=function(source) return true,true end,
+        PlayerHasTransmogItemModifiedAppearance=function(source) return collected[source]==true end,
+        GetAllAppearanceSources=function(appearance) if appearance==7002 then return {9003,9002} end; return {9001} end,
+    }
+    LIVE[500]={"Elmo Rúnico",4,4,4,10,636,1}; LIVE[501]={"Elmo Antigo",3,4,4,10,610,1}; LIVE[502]={"Elmo Novo",3,4,4,10,620,1}
+    local I=s.n.AccountInventoryAPI
+    equal(I.Info("500").appearance,"faltando")
+    -- Outra fonte da mesma aparência já coletada: "tenho".
+    equal(I.Info("501").appearance,"tenho")
+    -- O jogo não informa (sem dados): desconhecido, e o item é pedido.
+    equal(I.Info("502").appearance,nil)
+    -- Não vira aparência: "nenhuma" sem perguntar à coleção.
+    local before=calls; equal(I.Info("400").appearance,"nenhuma"); equal(calls,before)
+    -- Cache: a segunda leitura não pergunta de novo; coletar a aparência limpa o cache.
+    before=calls; equal(I.Info("500").appearance,"faltando"); equal(calls,before)
+    collected[9001]=true; s.inventoryEvent("TRANSMOG_COLLECTION_SOURCE_ADDED",9001)
+    equal(I.Info("500").appearance,"tenho")
+    LIVE[500],LIVE[501],LIVE[502]=nil,nil,nil
+end)
+
+-- 0.29.0: items_panel do autoteste real ("painel e busca fora de sincronia: tecido"). Causa: a janela tinha ficado na aba
+-- Organizar (o botão do banco abre nela; a organização da guilda rodou 1 min antes do autoteste, na mesma sessão). Na aba
+-- Organizar o painel de filtros não é desenhado: o chip "Raro" não existia e a busca ficava só "tecido".
+test("janela itens da conta: painel de filtros acompanha a busca mesmo com a janela deixada na aba Organizar",function()
+    local s=orgScene()
+    local I=s.items
+    assert(I.OpenTab("organize"))
+    I.SetQueryForTest("tecido"); I.TogglePanel(true)
+    local surface=I.Surface()
+    equal(surface.tab,"items")
+    local raro
+    for _,b in ipairs(surface.panelChips) do if b.shown and b.label.text=="Raro" then raro=b end end
+    assert(raro,"chip Raro não desenhado")
+    raro.scripts.OnClick(raro); equal(I.Surface().query,"tecido q:raro")
+    surface=I.Surface()
+    for _,b in ipairs(surface.panelChips) do if b.shown and b.label.text=="Raro" then raro=b end end
+    raro.scripts.OnClick(raro); equal(I.Surface().query,"tecido")
+end)
+
+-- 0.29.0: nome e ícone do grupo nas abas da Blizzard (decisão do usuário: só com prova no jogo de que não há taint) ----------
+test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que a aba aceita e somem se o jogo bloquear",function()
+    local s=orgScene()
+    s.setBag(6,4,{}); s.setBag(15,4,{})
+    local env=s.r.env
+    local updates={}
+    env.C_Bank.FetchPurchasedBankTabData=function(kind)
+        if kind==0 then return {{ID=6,bankType=0,name="Aba 1",icon=1,depositFlags=37}} end
+        return {{ID=15,bankType=2,name="Aba 1",icon=1,depositFlags=8}}
+    end
+    env.C_Bank.UpdateBankTabSettings=function(...) updates[#updates+1]={...} end
+    env.GetFileIDFromPath=function(path) return path:find("Trade_Alchemy",1,true) and 136240 or nil end
+    s.openBank()
+    s.org.SetRule("bank:Player-1-AAA:6","alq","asc"); s.org.SetRule("warband:15",s.org.Groups()[1] and "diversos" or "diversos","asc")
+    -- Desligada por padrão: nada acontece.
+    local n,why=s.org.ApplyTabLook("bank"); equal(n,nil); equal(why,"off"); equal(#updates,0)
+    assert(s.settings.Set("orgTabLook",true))
+    n=s.org.ApplyTabLook("bank")
+    equal(n,2); equal(#updates,2)
+    -- Banco do personagem: nome do grupo, ícone pelo fileID e os depositFlags da aba como estavam.
+    equal(updates[1][1],0); equal(updates[1][2],6); equal(updates[1][3],"Alquimia"); equal(updates[1][4],136240); equal(updates[1][5],37)
+    equal(updates[2][2],15); equal(updates[2][3],"Diversos"); equal(updates[2][5],8)
+    -- Em combate, não.
+    s.combat=true; n,why=s.org.ApplyTabLook("bank"); equal(why,"combat"); s.combat=false
+    -- O jogo bloqueia logo depois de aplicar: a opção some (de vez, para a conta) e o motivo vai ao diagnóstico.
+    s.org.ApplyTabLook("bank")
+    s.orgEvent("ADDON_ACTION_BLOCKED","NerdWow","UpdateBankTabSettings()")
+    equal(s.org.TabLookAvailable(),false); equal(s.settings.Read("orgTabLook"),false)
+    assert(s.org.TabLookReason():find("UpdateBankTabSettings",1,true))
+    n,why=s.org.ApplyTabLook("bank"); equal(why,"off")
+    local found=false; for _,r in ipairs(s.records or {}) do if r.code=="organize_tablook_blocked" then found=true end end
+    assert(found,"bloqueio sem registro no diagnóstico")
+    -- Guilda: só com a função e com o posto que pode editar as abas.
+    local s2=orgScene()
+    s2.guildTab(1,{},{deposit=true,withdraw=-1})
+    s2.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
+    for _=1,3 do s2.m.respond(); s2.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s2.r.advance(.5) end
+    assert(s2.settings.Set("orgTabLook",true))
+    s2.org.SetRule("guild:Casa Nerd-Azralon:1","alq","asc")
+    local guildCalls={}
+    s2.r.env.SetGuildBankTabInfo=function(...) guildCalls[#guildCalls+1]={...} end
+    s2.r.env.CanEditGuildBankTabInfo=function() return false end
+    n,why=s2.org.ApplyTabLook("guild"); equal(why,"guild_rank"); equal(#guildCalls,0)
+    s2.r.env.CanEditGuildBankTabInfo=function() return true end
+    n=s2.org.ApplyTabLook("guild"); equal(n,1); equal(guildCalls[1][1],1); equal(guildCalls[1][2],"Alquimia")
 end)

@@ -51,6 +51,7 @@ local function safe(fn,stage)
 end
 
 -- Grupos e regras (perfil) ------------------------------------------------------------------------------------------------
+function API.Setting(key) return read(key) end
 function API.Groups() return O.GroupsFromText(read("orgGroups")) end
 function API.SetGroups(list) if st.settings then return st.settings.Set("orgGroups",O.GroupsText(list)) end end
 function API.Rules() if st.sample then return st.sample.rules end; return O.DecodeTabs(read("orgTabs") or "") end
@@ -162,21 +163,29 @@ function API.Scope(kind,mode)
     local rules=API.Rules()
     local containers={}
     if kind=="bank" or kind=="warband" then
+        -- 0.29.0: com o banco aberto, as abas do banco do personagem e do Bando de Guerra entram juntas (o jogo move entre
+        -- elas com o mesmo C_Container); o banco escolhido vem primeiro. Destino 2 da regra dos itens fora do lugar.
         local bank=G("C_Bank")
-        local bankType=enum("BankType",kind=="bank" and "Character" or "Account",kind=="bank" and 0 or 2)
-        if bank and bank.CanViewBank and call(bank.CanViewBank,bankType)==false then return nil,"no_view" end
-        local ids=bank and call(bank.FetchPurchasedBankTabIDs,bankType) or {}
-        for _,d in ipairs(bank and call(bank.FetchPurchasedBankTabData,bankType) or {}) do
-            if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name end
-        end
         local rowMajor=bank and bank.ShouldUsePlayerBagsInBank and call(bank.ShouldUsePlayerBagsInBank)==true and O.ROW_MAJOR_COLUMNS or nil
-        for _,id in ipairs(type(ids)=="table" and ids or {}) do
-            local first=kind=="bank" and Acc.BANK_FIRST or Acc.WARBAND_FIRST
-            local tab=id-first+1
-            local key=O.TabKey(kind,me.guid,id)
-            local c=bagContainer(id,key,tabNames[id] or ("Aba "..tab),{tab=tab,rowMajor=rowMajor,rule=O.TabRule(rules,key)})
-            containers[#containers+1]=c
+        local function addBank(which)
+            local bankType=enum("BankType",which=="bank" and "Character" or "Account",which=="bank" and 0 or 2)
+            if bank and bank.CanViewBank and call(bank.CanViewBank,bankType)==false then return false end
+            local ids=bank and call(bank.FetchPurchasedBankTabIDs,bankType) or {}
+            for _,d in ipairs(bank and call(bank.FetchPurchasedBankTabData,bankType) or {}) do
+                if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name end
+            end
+            for _,id in ipairs(type(ids)=="table" and ids or {}) do
+                local first=which=="bank" and Acc.BANK_FIRST or Acc.WARBAND_FIRST
+                local tab=id-first+1
+                local key=O.TabKey(which,me.guid,id)
+                local name=tabNames[id] or ("Aba "..tab)
+                local label=which==kind and name or ((which=="bank" and "Banco" or "Bando de Guerra").." · "..name)
+                containers[#containers+1]=bagContainer(id,key,label,{tab=tab,rowMajor=rowMajor,rule=O.TabRule(rules,key),bank=which})
+            end
+            return true
         end
+        if not addBank(kind) then return nil,"no_view" end
+        addBank(kind=="bank" and "warband" or "bank")
     elseif kind=="guild" then
         local g=a.GuildState and a.GuildState()
         if g and not g.done then return nil,"guild_reading" end
@@ -199,22 +208,24 @@ function API.Scope(kind,mode)
                     end
                 end
                 local key=O.TabKey("guild",me.guild,tab)
-                containers[#containers+1]={id=tab,tab=tab,guild=true,key=key,label=tabNames["g"..tab] or ("Aba "..tab),slots=API.GUILD_SLOTS,
+                containers[#containers+1]={id=tab,tab=tab,guild=true,bank="guild",key=key,label=tabNames["g"..tab] or ("Aba "..tab),slots=API.GUILD_SLOTS,
                     items=items,locked=locked,rule=O.TabRule(rules,key),perm={view=true,deposit=canDeposit==true,withdraw=withdraw}}
             end
         end
     else return nil,"unknown_kind" end
-    if mode=="stow" then
-        for bag=0,5 do
-            containers[#containers+1]=bagContainer(bag,"bags:"..bag,bag==5 and "Bolsa de reagentes" or ("Bolsa "..(bag+1)),{bag=true,tab=bag==5 and 2 or 1})
-        end
+    -- Bolsas: sempre no escopo, como último destino (regra dos itens fora do lugar); no "stow" também como origem.
+    for bag=0,5 do
+        containers[#containers+1]=bagContainer(bag,"bags:"..bag,bag==5 and "Bolsa de reagentes" or ("Bolsa "..(bag+1)),{bag=true,tab=bag==5 and 2 or 1,reagent=bag==5})
     end
-    local function allowed(item,holder,container)
-        if kind=="guild" then return not holder.bound end
-        if kind=="warband" and container.bag then
+    -- O destino aceita o item? Bando de Guerra: o jogo diz (C_Bank.IsItemAllowedInBankType pela posição de origem); guilda: nada
+    -- vinculado; bolsas e banco do personagem: tudo.
+    local function allowed(item,holder,from,to)
+        if not to or to.bag then return true end
+        if to.bank=="guild" then return not holder.bound end
+        if to.bank=="warband" and from and from.bank~="warband" then
             local bank,Loc=G("C_Bank"),G("ItemLocation")
             if bank and bank.IsItemAllowedInBankType and Loc and Loc.CreateFromBagAndSlot and holder.slot then
-                local ok=call(bank.IsItemAllowedInBankType,enum("BankType","Account",2),Loc:CreateFromBagAndSlot(container.id,holder.slot))
+                local ok=call(bank.IsItemAllowedInBankType,enum("BankType","Account",2),Loc:CreateFromBagAndSlot(from.id,holder.slot))
                 if ok~=nil then return ok end
             end
             return not (holder.bound and item.bindType~=7 and item.bindType~=8 and item.bindType~=9)
@@ -237,8 +248,6 @@ function API.MakePlan(kind,mode)
     local scope,why=API.Scope(kind,mode)
     if not scope then return nil,why end
     -- O holder de cada espaço leva o número do espaço (para IsItemAllowedInBankType).
-    local allowed=scope.allowed
-    if allowed then scope.allowed=function(item,holder,container) return allowed(item,holder,container) end end
     for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
     local t0=clock()
     local plan=O.Plan(scope)
@@ -299,6 +308,7 @@ local STOP_TEXT={combat="Você entrou em combate: a organização parou com segu
     stuck="Um movimento não aconteceu duas vezes seguidas: a organização parou.",cancel="Cancelado por você.",
     blocked="O jogo bloqueou um movimento automático: siga com um clique por passo.",no_source="Um item mudou de lugar durante a organização.",
     no_space="Faltou um espaço livre para abrir caminho.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
+    guild_failed="O banco da guilda não confirmou um movimento duas vezes seguidas: a organização parou (veja os códigos).",
     cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou."}
 API.STOP_TEXT=STOP_TEXT
 local function containerOf(run,ci) return run.scope.containers[ci] end
@@ -325,6 +335,7 @@ local function finish(run,reason)
     run.finished=true
     run.stopped=reason~="done" and reason or nil
     if cursorBusy() and run.mine then clearCursor() end
+    run.mine=false
     run.ms=clock()-run.started
     -- Conferência: lê o banco de novo e compara com o plano.
     local scope=API.IsOpen(run.kind) and API.Scope(run.kind,run.plan.mode)
@@ -341,7 +352,7 @@ local function finish(run,reason)
     st.lastResult=run
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.OrganizeRun and run.done>0 then
-        pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped})
+        pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes})
     end
     notify()
 end
@@ -384,15 +395,189 @@ local function execute(run,step)
     run.mine=false
     return true
 end
+-- Guilda (0.29.0) ------------------------------------------------------------------------------------------------------
+-- Causa do "stuck" da 0.28.0 (código da 12.1.7, Blizzard_GuildBankUI.lua): a Blizzard só move itens na aba ATIVA
+-- (PickupGuildBankItem(GetCurrentGuildBankTab(), botão); para levar a outra aba, GuildBankTabMixin:OnClick chama
+-- SetCurrentGuildBankTab com o item no cursor) e o cliente só mantém atualizados os espaços da aba consultada por último
+-- (QueryGuildBankTab; GUILDBANKBAGSLOTS_CHANGED e GUILDBANK_ITEM_LOCK_CHANGED chegam para ela). A 0.28.0 lia todas as abas a
+-- cada passo (dados antigos nas abas não ativas, sem trava visível), não esperava o servidor e movia em abas não ativas:
+-- o mesmo passo era recalculado do dado antigo e repetido (2 movimentos em 366 ms) até parar como "stuck".
+-- Agora: a aba de origem fica ativa antes de pegar; o destino em outra aba fica ativo com o item no cursor (como a
+-- Blizzard); o passo só conta depois de o servidor confirmar na aba ativa (prazo API.GUILD_TIMEOUT); o estado vem do
+-- modelo (o plano aplicado passo a passo), conferido nos espaços do passo. Falha: devolve o item, relê todas as abas,
+-- refaz o plano do estado real e tenta uma vez mais; a segunda falha seguida para (guild_failed), com o código de cada
+-- falha no sentinela.
+API.GUILD_TIMEOUT=12
+API.GUILD_QUERY_WAIT=4
+API.GUILD_CODES={stale=true,pickup=true,place=true,timeout=true,deposit=true,withdraw=true,locked=true,no_source=true,no_space=true,switch=true}
+local function guildCurrent() return call(G("GetCurrentGuildBankTab")) end
+local function guildShow(tab)
+    local set=G("SetCurrentGuildBankTab"); if set then pcall(set,tab) end
+    local query=G("QueryGuildBankTab"); if query then pcall(query,tab) end
+end
+local function guildSlot(tab,slot)
+    local link=call(G("GetGuildBankItemLink"),tab,slot)
+    if type(link)~="string" then return nil end
+    local _,count,locked=call(G("GetGuildBankItemInfo"),tab,slot)
+    return {item=itemOf(link),count=count or 1,locked=locked==true}
+end
+local function bagSlot(bag,slot)
+    local C=G("C_Container")
+    local i=C and call(C.GetContainerItemInfo,bag,slot)
+    if type(i)~="table" or type(i.hyperlink)~="string" then return nil end
+    return {item=itemOf(i.hyperlink),count=i.stackCount or 1,locked=i.isLocked==true}
+end
+local function guildPerm(tab)
+    local _,_,_,canDeposit,numWithdrawals,remaining=call(G("GetGuildBankTabInfo"),tab)
+    local withdraw=type(remaining)=="number" and remaining or (type(numWithdrawals)=="number" and numWithdrawals or 0)
+    if numWithdrawals==-1 then withdraw=-1 end
+    return canDeposit==true,withdraw
+end
+local function realSlot(c,slot) if c.guild then return guildSlot(c.id,slot) end; return bagSlot(c.id,slot) end
+local function matches(real,want)
+    if not want then return real==nil end
+    return real~=nil and real.item==want.item and real.count==want.count
+end
 local tick
 local function schedule(run,delay)
     local token=run.token
     after(delay or API.TICK,function() if st.run==run and run.token==token then safe(tick,"organize_tick")(run) end end)
 end
+local function guildFail(run,code)
+    local g=run.g
+    g.codes[code]=(g.codes[code] or 0)+1
+    run.failed[#run.failed+1]=(run.nextText or "passo")..(" ["..code.."]")
+    if cursorBusy() and run.mine then clearCursor() end
+    run.mine=false
+    if code=="withdraw" then return stop(run,"withdraw") end
+    if g.retried then return stop(run,"guild_failed") end
+    -- Uma nova tentativa: relê todas as abas e refaz o plano a partir do estado real.
+    g.retried=true; g.phase="refresh"; g.queue=nil
+    schedule(run,API.TICK)
+end
+local function guildPlace(run)
+    local g=run.g
+    local to=containerOf(run,g.step.to.ci)
+    pickup(to,g.step.to.slot)
+    if cursorBusy() then return guildFail(run,"place") end
+    run.mine=false
+    g.phase="confirm"; g.since=clock(); g.signal=false
+    schedule(run,API.TICK)
+end
+local function guildTick(run)
+    local g=run.g
+    local waited=function(limit) return g.signal or clock()-(g.since or 0)>limit*1000 end
+    if g.phase=="refresh" then
+        if not g.queue then
+            g.queue={}; g.qi=0; g.waiting=false
+            for _,c in ipairs(run.scope.containers) do if c.guild then g.queue[#g.queue+1]=c.id end end
+        end
+        if g.waiting and not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+        g.qi=g.qi+1
+        local tab=g.queue[g.qi]
+        if tab then guildShow(tab); g.waiting=true; g.signal=false; g.since=clock(); return schedule(run) end
+        g.queue=nil
+        local scope=API.Scope("guild",run.plan.mode)
+        if not scope then return stop(run,"closed") end
+        for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+        if g.final then return finish(run,"done") end
+        -- Item ainda travado depois de reler todas as abas: um movimento anterior não foi confirmado pelo servidor; não se
+        -- começa outro por cima.
+        for _,c in ipairs(scope.containers) do
+            if c.guild and c.locked then g.phase="ready"; return guildFail(run,"locked") end
+        end
+        local plan=O.Plan(scope)
+        plan.scope=scope; plan.tasks=st.plan and st.plan.tasks
+        run.plan,run.scope=plan,scope
+        run.model=O.CopyState(scope)
+        run.total=run.done+plan.moves
+        st.plan,st.scope=plan,scope
+        g.phase="ready"
+        notify()
+        return schedule(run,.05)
+    end
+    if g.phase=="switch" then
+        if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+        g.phase="ready"
+    end
+    if g.phase=="carry" then
+        if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+        if guildCurrent()~=containerOf(run,g.step.to.ci).id then return guildFail(run,"switch") end
+        return guildPlace(run)
+    end
+    if g.phase=="confirm" then
+        local step=g.step
+        local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+        local wantTo=g.expect[step.to.ci][step.to.slot]
+        local realTo=realSlot(to,step.to.slot)
+        local ok=matches(realTo,wantTo) and not (realTo and realTo.locked)
+        -- Origem: na aba ativa ou nas bolsas dá para conferir agora; noutra aba da guilda, confere na próxima vez que ela ficar ativa.
+        if ok and (not from.guild or from.id==guildCurrent()) then
+            local realFrom=realSlot(from,step.from.slot)
+            ok=matches(realFrom,g.expect[step.from.ci][step.from.slot]) and not (realFrom and realFrom.locked)
+        end
+        if ok then
+            run.model=g.expect; g.expect=nil
+            run.done=run.done+1; g.retried=false; g.phase="ready"
+            notify()
+            return schedule(run,.05)
+        end
+        if clock()-g.since>API.GUILD_TIMEOUT*1000 then return guildFail(run,"timeout") end
+        return schedule(run)
+    end
+    -- Pronto para o próximo passo.
+    if cursorBusy() then return stop(run,"cursor") end
+    local step,why=O.NextStep(run.scope,run.plan,run.model)
+    if not step then
+        if why=="done" then g.final=true; g.phase="refresh"; g.queue=nil; return schedule(run,.05) end
+        return guildFail(run,why=="no_space" and "no_space" or "no_source")
+    end
+    run.next=step
+    run.nextText=describe(run,step)
+    if run.mode=="click" and not run.stepping then notify(); return end
+    local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+    if from.guild and step.to.ci~=step.from.ci then
+        local _,withdraw=guildPerm(from.id)
+        if withdraw==0 then return guildFail(run,"withdraw") end
+    end
+    if to.guild and step.to.ci~=step.from.ci then
+        local deposit=guildPerm(to.id)
+        if not deposit then return guildFail(run,"deposit") end
+    end
+    -- A aba de origem fica ativa antes de pegar (como a Blizzard).
+    if from.guild and guildCurrent()~=from.id then
+        guildShow(from.id); g.phase="switch"; g.since=clock(); g.signal=false
+        return schedule(run)
+    end
+    -- A origem confere com o modelo (dado da aba ativa, atual).
+    local real=realSlot(from,step.from.slot)
+    if real and real.locked then
+        g.lockSince=g.lockSince or clock()
+        if clock()-g.lockSince>API.GUILD_TIMEOUT*1000 then return guildFail(run,"locked") end
+        return schedule(run)
+    end
+    g.lockSince=nil
+    if not matches(real,run.model[step.from.ci][step.from.slot]) then return guildFail(run,"stale") end
+    g.expect=O.CopyState({containers=(function() local l={}; for ci in ipairs(run.scope.containers) do l[ci]={items=run.model[ci]} end; return l end)()})
+    O.Apply(g.expect,step,run.scope)
+    g.step=step
+    run.mine=true
+    if step.split then split(from,step.from.slot,step.count) else pickup(from,step.from.slot) end
+    if not cursorBusy() then return guildFail(run,"pickup") end
+    run.stepping=false
+    -- Destino em outra aba: fica ativa com o item no cursor (GuildBankTabMixin:OnClick faz o mesmo).
+    if to.guild and guildCurrent()~=to.id then
+        guildShow(to.id); g.phase="carry"; g.since=clock(); g.signal=false
+        return schedule(run)
+    end
+    return guildPlace(run)
+end
+
 tick=function(run)
     if run.finished or run.paused then return end
     if combat() then return stop(run,"combat") end
     if not API.IsOpen(run.kind) then return stop(run,"closed") end
+    if run.g then return guildTick(run) end
     if cursorBusy() then return stop(run,"cursor") end
     local state,locked=liveState(run)
     if not state then return stop(run,"closed") end
@@ -448,6 +633,8 @@ function API.Run(options)
     local mode=(options and options.mode) or read("orgStepMode") or "auto"
     local run={kind=plan.kind,plan=plan,scope=plan.scope,mode=mode=="click" and "click" or "auto",done=0,total=plan.moves,failed={},blocked=0,
         started=clock(),token={},finished=false}
+    -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
+    if plan.kind=="guild" then run.g={phase="refresh",codes={}} end
     st.run=run
     st.lastResult=nil
     notify()
@@ -488,6 +675,91 @@ end
 function API.Current() return st.run end
 function API.LastResult() return st.lastResult end
 function API.Listen(key,fn) st.listeners[key]=fn end
+
+-- Nome e ícone do grupo nas abas da Blizzard (0.29.0) ----------------------------------------------------------------------
+-- Decisão do usuário (14/12/2026): permitido desde que provado no jogo que não há taint; só então é opção. Desligada por padrão
+-- (orgTabLook). Caminho da Blizzard 12.1.7 (BankFrameTemplates.lua, BankPanelTabSettingsMenuMixin:UpdateBankTabSettings):
+-- C_Bank.UpdateBankTabSettings(bankType, tabID, nome, ícone (fileID), depositFlags) com os depositFlags atuais da aba
+-- (C_Bank.FetchPurchasedBankTabData), para não mudar o que a aba aceita. Guilda: SetGuildBankTabInfo(aba, nome, ícone), só
+-- com CanEditGuildBankTabInfo() (GuildBankPopupFrameMixin:OkayButton_OnClick, aspas tiradas do nome).
+-- Prova: só por um clique do jogador, fora de combate; por API.TABLOOK_WATCH s depois da aplicação, um ADDON_ACTION_BLOCKED
+-- ou ADDON_ACTION_FORBIDDEN do NerdWow bloqueia a opção de vez (orgTabLookBlocked, da conta; o botão some e o livro mostra a
+-- opção indisponível), com o motivo no diagnóstico e no sentinela (org_tablook). Sem bloqueio: o sentinela aprova.
+API.TABLOOK_WATCH=3
+API.TABLOOK_NAME=16
+local function iconFileID(name)
+    if type(name)~="string" or name=="" then name="INV_Misc_QuestionMark" end
+    local path=name:find("\\",1,true) and name or ("Interface\\Icons\\"..name)
+    local f=G("GetFileIDFromPath")
+    local id=f and call(f,path)
+    return type(id)=="number" and id or path
+end
+function API.TabLookAvailable() return (read("orgTabLookBlocked") or "")=="" end
+function API.TabLookReason() return read("orgTabLookBlocked") end
+function API.CanApplyTabLook(kind)
+    if not API.TabLookAvailable() or read("orgTabLook")~=true then return false,"off" end
+    if st.sample then return false,"sample" end
+    if combat() then return false,"combat" end
+    if not API.IsOpen(kind) then return false,"closed" end
+    if kind=="guild" then
+        local f=G("CanEditGuildBankTabInfo")
+        if not G("SetGuildBankTabInfo") or not f or call(f)~=true then return false,"guild_rank" end
+    elseif not (G("C_Bank") and G("C_Bank").UpdateBankTabSettings) then return false,"no_api" end
+    return true
+end
+-- Aplica nas abas do banco (só as com grupo). Devolve quantas abas e a lista do que mudou.
+function API.ApplyTabLook(kind)
+    local ok,why=API.CanApplyTabLook(kind)
+    if not ok then return nil,why end
+    local a=inv(); local me=a and a.Me()
+    if not me then return nil,"no_character" end
+    local rules=API.Rules()
+    local changed={}
+    local function look(key)
+        local rule=O.TabRule(rules,key)
+        if not rule.group then return nil end
+        if rule.group==O.MISC then return O.MISC_NAME,"INV_Misc_Bag_10" end
+        local g=API.GroupByID(rule.group)
+        if not g then return nil end
+        return g.name,g.icon
+    end
+    st.tabLookWatch={until_=clock()+API.TABLOOK_WATCH*1000,kind=kind}
+    if kind=="guild" then
+        for tab=1,math.min(call(G("GetNumGuildBankTabs")) or 0,Acc.MAX_TABS) do
+            local name,icon=look(O.TabKey("guild",me.guild,tab))
+            if name then
+                name=name:gsub("\"",""):sub(1,API.TABLOOK_NAME)
+                pcall(G("SetGuildBankTabInfo"),tab,name,iconFileID(icon))
+                changed[#changed+1]=tab
+            end
+        end
+    else
+        for _,which in ipairs({"bank","warband"}) do
+            local bankType=enum("BankType",which=="bank" and "Character" or "Account",which=="bank" and 0 or 2)
+            for _,d in ipairs(call(G("C_Bank").FetchPurchasedBankTabData,bankType) or {}) do
+                if type(d)=="table" and type(d.ID)=="number" then
+                    local name,icon=look(O.TabKey(which,me.guid,d.ID))
+                    if name then
+                        pcall(G("C_Bank").UpdateBankTabSettings,bankType,d.ID,name:sub(1,API.TABLOOK_NAME),iconFileID(icon),d.depositFlags or 0)
+                        changed[#changed+1]=d.ID
+                    end
+                end
+            end
+        end
+    end
+    local sentinel=addon.SentinelAPI
+    if sentinel and sentinel.TabLookApplied then pcall(sentinel.TabLookApplied,kind,#changed) end
+    notify()
+    return #changed,changed
+end
+-- Bloqueio observado na janela da aplicação: a opção some sozinha (de vez, para a conta) e o motivo vai ao diagnóstico.
+function API.BlockTabLook(reason)
+    if not st.settings then return end
+    st.settings.Set("orgTabLookBlocked",tostring(reason or "blocked"):sub(1,96))
+    st.settings.Set("orgTabLook",false)
+    addon.DiagnosticAPI.Record("interface","organize_tablook_blocked",{message=tostring(reason)},{stage="tablook"})
+    notify()
+end
 
 -- Botão no banco aberto da Blizzard ---------------------------------------------------------------------------------------
 -- Quadro próprio (Button comum, filho do UIParent), ancorado ao BankFrame ou ao GuildBankFrame: não é filho deles, não muda
@@ -558,7 +830,7 @@ function API.Initialize(options)
         pcall(events.RegisterEvent,events,event)
     end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
-    events:SetScript("OnEvent",function(_,event,a1)
+    events:SetScript("OnEvent",function(_,event,a1,a2)
         safe(function()
             local run=st.run
             if event=="PLAYER_REGEN_DISABLED" then
@@ -575,6 +847,11 @@ function API.Initialize(options)
             if event=="GUILDBANKFRAME_CLOSED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and plain(a1)==guildBanker) then
                 API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
             if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
+                local w=st.tabLookWatch
+                if plain(a1)=="NerdWow" and w and clock()<=w.until_ then
+                    st.tabLookWatch=nil
+                    API.BlockTabLook(event..": "..tostring(plain(a2) or "?"))
+                end
                 if plain(a1)=="NerdWow" and run and not run.finished then
                     run.blocked=run.blocked+1
                     if cursorBusy() then clearCursor() end
@@ -583,8 +860,12 @@ function API.Initialize(options)
                 end
                 return
             end
-            -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar.
-            if run and not run.finished and not run.paused and run.mode=="auto" then schedule(run,.05) end
+            -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar. Na guilda, o sinal vale em qualquer
+            -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
+            if run and not run.finished and not run.paused then
+                if run.g and (event=="GUILDBANKBAGSLOTS_CHANGED" or event=="GUILDBANK_ITEM_LOCK_CHANGED") then run.g.signal=true; schedule(run,.05)
+                elseif run.mode=="auto" then schedule(run,.05) end
+            end
         end,"organize_event")()
     end)
     st.events=events

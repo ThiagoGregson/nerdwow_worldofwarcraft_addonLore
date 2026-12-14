@@ -15,7 +15,7 @@ local API={}
 addon.AccountInventoryAPI=API
 local Acc,S=addon.AccountInventory,addon.ItemSearch
 local st={store=nil,settings=nil,dirty={},combat=false,queued=false,bankOpen=false,guild=nil,version=0,listeners={},
-    infos={},waiting={},perf={scans=0,totalMs=0,maxMs=0,last=nil},photographed={},testInfo=nil,realStore=nil}
+    infos={},waiting={},perf={scans=0,totalMs=0,maxMs=0,last=nil},photographed={},testInfo=nil,realStore=nil,appear={}}
 API.SETTLE=.4
 API.GUILD_WAIT=1.5
 API.GUILD_SLOTS=98
@@ -319,10 +319,52 @@ local function expansionOf(id)
     if not S.Expansion(id) then return nil end
     return id
 end
+-- Aparência pela coleção da conta (0.29.0, filtro aparencia: do motor). Código e documentação da 12.1.7.71423:
+--   C_Item.IsDressableItemByID(link): o item vira aparência? (falso: "nenhuma");
+--   C_TransmogCollection.GetItemInfo(link) -> appearanceID, sourceID (itemModifiedAppearanceID);
+--   C_TransmogCollection.AccountCanCollectSource(sourceID) -> hasItemData, canCollect (sem dados: pede e espera; não coletável:
+--   "nenhuma");
+--   a conta tem a aparência se tem esta fonte ou qualquer outra da mesma aparência: PlayerHasTransmogItemModifiedAppearance
+--   em GetAllAppearanceSources(appearanceID).
+-- O jogo não informa (devolve nil): item sem dados ainda (pedido com RequestLoadItemDataByID; ITEM_DATA_LOAD_RESULT e
+-- TRANSMOG_COLLECTION_ITEM_UPDATE refazem), itens antigos sem aparência registrada e armas/armaduras de missão que não
+-- entram na coleção. Nesses casos a resposta fica desconhecida (nil) e o item não é movido por regra de aparência.
+-- Cache por itemString, limpo por TRANSMOG_COLLECTION_SOURCE_ADDED, _REMOVED e _UPDATED.
+local function appearanceOf(itemString,item)
+    if item.classID~=2 and item.classID~=4 then return "nenhuma" end
+    local cached=st.appear[itemString]
+    if cached then return cached end
+    local T,C=G("C_TransmogCollection"),G("C_Item")
+    if not T or not T.GetItemInfo then return nil end
+    local link=Acc.Link(itemString)
+    if C and C.IsDressableItemByID and call(C.IsDressableItemByID,link)==false then st.appear[itemString]="nenhuma"; return "nenhuma" end
+    local appearanceID,sourceID=call(T.GetItemInfo,link)
+    if type(appearanceID)~="number" or type(sourceID)~="number" then
+        if item.itemID and not st.waiting[item.itemID] and C and C.RequestLoadItemDataByID then st.waiting[item.itemID]=true; pcall(C.RequestLoadItemDataByID,item.itemID) end
+        return nil
+    end
+    if T.AccountCanCollectSource then
+        local hasData,canCollect=call(T.AccountCanCollectSource,sourceID)
+        if hasData==false then return nil end
+        if canCollect==false then st.appear[itemString]="nenhuma"; return "nenhuma" end
+    end
+    local known=T.PlayerHasTransmogItemModifiedAppearance and call(T.PlayerHasTransmogItemModifiedAppearance,sourceID)==true
+    if not known and T.GetAllAppearanceSources then
+        for _,other in ipairs(call(T.GetAllAppearanceSources,appearanceID) or {}) do
+            if not known and call(T.PlayerHasTransmogItemModifiedAppearance,other)==true then known=true end
+        end
+    end
+    st.appear[itemString]=known and "tenho" or "faltando"
+    return st.appear[itemString]
+end
+API.Appearance=function(itemString) local item=API.Info(itemString); return item and item.appearance end
 function API.Info(itemString)
     if st.testInfo and st.testInfo[itemString] then return st.testInfo[itemString] end
     local cached=st.infos[itemString]
-    if cached and not cached.pending then return cached end
+    if cached and not cached.pending then
+        if cached.appearance==nil then cached.appearance=appearanceOf(itemString,cached) end
+        return cached
+    end
     local link=Acc.Link(itemString)
     local itemID=Acc.ItemID(itemString)
     local C=G("C_Item")
@@ -342,9 +384,19 @@ function API.Info(itemString)
         baseLevel=type(baseLevel)=="number" and baseLevel or nil,stack=type(stack)=="number" and stack or nil,
         className=C.GetItemClassInfo and call(C.GetItemClassInfo,classID) or nil,
         subclassName=C.GetItemSubClassInfo and call(C.GetItemSubClassInfo,classID,subclassID) or nil}
+    item.appearance=appearanceOf(itemString,item)
     st.infos[itemString]=item
     return item
 end
+local function appearanceChanged()
+    st.appear={}
+    for _,item in pairs(st.infos) do item.appearance=nil end
+    if not st.appearQueued then
+        st.appearQueued=true
+        after(.25,function() st.appearQueued=false; notify() end)
+    end
+end
+API.AppearanceChanged=appearanceChanged
 local function dataLoaded(itemID)
     if not itemID then return end
     st.waiting[itemID]=nil
@@ -469,7 +521,8 @@ function API.Initialize(options)
         "PLAYER_REGEN_ENABLED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED",
         "BANK_TABS_CHANGED","GUILDBANKFRAME_OPENED","GUILDBANKFRAME_CLOSED","GUILDBANKBAGSLOTS_CHANGED","ITEM_DATA_LOAD_RESULT",
         "PLAYER_LEVEL_UP","PLAYER_GUILD_UPDATE","PLAYER_INTERACTION_MANAGER_FRAME_SHOW","PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
-        "GUILDBANK_UPDATE_TABS"}) do pcall(events.RegisterEvent,events,event) end
+        "GUILDBANK_UPDATE_TABS","TRANSMOG_COLLECTION_SOURCE_ADDED","TRANSMOG_COLLECTION_SOURCE_REMOVED","TRANSMOG_COLLECTION_UPDATED",
+        "TRANSMOG_COLLECTION_ITEM_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
     events:SetScript("OnEvent",function(_,event,a,b)
         safe(function()
@@ -489,6 +542,7 @@ function API.Initialize(options)
             if event=="GUILDBANK_UPDATE_TABS" then guildTabsArrived(); return end
             if event=="GUILDBANKBAGSLOTS_CHANGED" then guildSlotsChanged(); return end
             if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a)); return end
+            if event:find("^TRANSMOG_COLLECTION_") then appearanceChanged(); return end
             if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then mark("equip") end
         end,"inventory_event")()
     end)

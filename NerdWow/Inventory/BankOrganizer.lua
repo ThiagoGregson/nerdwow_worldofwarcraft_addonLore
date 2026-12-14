@@ -74,7 +74,8 @@ O.DEFAULT_GROUPS={
     {id="cul",name="Culinária",icon="INV_Misc_Food_15",query="prof:culinaria"},
     {id="pes",name="Pesca",icon="Trade_Fishing",query="prof:pesca"},
     {id="arq",name="Arqueologia",icon="Trade_Archaeology",query="prof:arqueologia"},
-    {id="transmog",name="Transmog",icon="INV_Chest_Cloth_31",query="tipo:equipamento -vinc:alma"},
+    -- 0.29.0 (decisão do usuário, 14/12/2026): aparência que a conta ainda não tem, pela coleção real do jogo.
+    {id="transmog",name="Transmog",icon="INV_Chest_Cloth_31",query="aparencia:faltando"},
     {id="equip",name="Equipamentos",icon="INV_Chest_Plate06",query="tipo:equipamento"},
     {id="consum",name="Consumíveis",icon="INV_Scroll_03",query="tipo:consumivel"},
 }
@@ -228,16 +229,17 @@ function O.Compile(groups,vocab)
 end
 -- Primeiro grupo (pela prioridade) em que o item combina. Devolve o grupo, ou nil e "pending" quando o item ainda não tem
 -- dados e algum grupo pode combinar.
+-- 0.29.0: desconhecido num grupo de prioridade maior (aparência que o jogo ainda não informou) decide "pending": o item
+-- não cai num grupo de prioridade menor por falta de dado.
 function O.Classify(compiled,item,holder)
-    local unknown=false
     for _,g in ipairs(compiled or {}) do
         if g.tree then
             local v=S().Match(g.tree,item,holder)
             if v==true then return g end
-            if v==nil then unknown=true end
+            if v==nil then return nil,"pending" end
         end
     end
-    return nil,unknown and "pending" or nil
+    return nil
 end
 
 -- Ordem dentro da aba -------------------------------------------------------------------------------------------------
@@ -270,163 +272,344 @@ end
 
 -- Plano ------------------------------------------------------------------------------------------------------------------
 -- scope = {
---   kind = "bank" | "warband" | "guild", mode = "organize" | "stow",
+--   kind = "bank" | "warband" | "guild" (o banco principal), mode = "organize" | "stow",
 --   containers = { { id (BagIndex ou aba da guilda), key (TabKey), label, slots = N, rowMajor = colunas ou nil,
---                    rule = { group, dir }, items = { [espaço] = { item = itemString, count, bound, untilEquip, locked } },
---                    perm = { view, deposit, withdraw = restantes (-1 = sem limite) } (só guilda), bag = true nas bolsas } },
+--                    bank = "bank" | "warband" | "guild" (o banco da aba; nil = kind), bag = true nas bolsas,
+--                    rule = { group (id do grupo ou O.MISC), dir }, items = { [espaço] = { item, count, bound, untilEquip, locked } },
+--                    perm = { view, deposit, withdraw = restantes (-1 = sem limite) } (só guilda) } },
 --   groups = O.Compile(...), info = função(itemString) -> dados do item (stack = pilha máxima),
---   allowed = função(item, holder, container) -> o item pode ir para esse banco (vínculo); nil = pode.
+--   allowed = função(item, holder, origem, destino) -> o item pode ir para o contêiner de destino; nil = pode.
 -- }
--- Bolsas (só no modo "stow"): contêineres com bag = true, depois das abas; são só origem.
--- Devolve o plano: alvos por aba, espaços fixos (itens que ficam), listas para a tela e os passos simulados.
-local function sameStack(a,b) return a and b and a.item==b.item and a.count==b.count end
+-- Com o banco do personagem e o Bando de Guerra abertos na mesma visita, as abas dos dois entram no mesmo escopo. As bolsas
+-- entram sempre como último destino; no modo "stow" também como origem.
+--
+-- Regra do usuário (14/12/2026): uma aba com grupo só guarda itens do grupo dela. Todo item que não é do grupo sai, nesta
+-- ordem de destino: 1) a aba do grupo do item no mesmo banco, na posição da ordem; 2) a aba do grupo em outro banco aberto
+-- (quando o jogo deixa); 3) a aba de Diversos do banco (O.MISC, escolhida pelo jogador), para itens sem grupo ou sem
+-- espaço; 4) as bolsas, se houver espaço; 5) sem destino: fica e aparece como "fora do lugar, sem destino", com o motivo.
+-- Item que um banco não aceita (vinculado ao personagem no Bando de Guerra) segue para o próximo destino, com o motivo.
+O.MISC="diversos"
+O.MISC_NAME="Diversos"
+O.REASON={full="aba do grupo cheia",refused="o Bando de Guerra não aceita (vinculado ao personagem)",nogroup="sem grupo",
+    notab="grupo sem aba nestes bancos",nomisc="sem aba de Diversos",miscfull="Diversos cheia",bagsfull="sem espaço nas bolsas",
+    pending="sem dados do item ainda",withdraw="sem retiradas na aba da guilda",deposit="aba sem permissão de depósito"}
+local function sameStack(a,b)
+    if not (a and b and a.item==b.item and a.count==b.count) then return false end
+    return b.bound==nil or (a.bound==true)==(b.bound==true)
+end
 O.SameStack=sameStack
 local function copyState(scope)
     local state={}
     for ci,c in ipairs(scope.containers) do
         state[ci]={}
-        for slot,e in pairs(c.items or {}) do state[ci][slot]={item=e.item,count=e.count,bound=e.bound,untilEquip=e.untilEquip} end
+        for slot,e in pairs(c.items or {}) do state[ci][slot]={item=e.item,count=e.count,bound=e.bound==true,untilEquip=e.untilEquip} end
     end
     return state
 end
 O.CopyState=copyState
+local function stackKey(item,bound) return tostring(item).."#"..(bound and "1" or "0") end
+O.StackKey=stackKey
 
 function O.Plan(scope)
     local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},ungrouped={},unassigned={},overflow={},
-        refused={},pending=0,stacks=0,blocked={},notes={}}
+        refused={},evicted={},stranded={},pending=0,stacks=0,blocked={},notes={}}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
-    -- Abas de cada grupo, na ordem das abas; abas sem permissão de depósito (guilda) não recebem.
-    local groupTabs,byID={},{}
+    local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
+    local byID={}
     for _,g in ipairs(scope.groups or {}) do byID[g.id]=g end
+    -- Abas: de grupo (por grupo, o banco principal primeiro), de Diversos (por banco) e as bolsas.
+    local groupTabs,tabGroup,miscTabs,isMisc,bags={},{},{},{},{}
     for ci,c in ipairs(containers) do
         plan.targets[ci]={}; plan.fixed[ci]={}
         local rule=c.rule or {}
-        local g=not c.bag and rule.group and byID[rule.group]
-        if g and c.perm and c.perm.deposit==false then
-            plan.blocked[#plan.blocked+1]={ci=ci,reason="deposit",text=(c.label or "aba").." · "..g.name..": sem permissão de depósito"}
-            g=nil
+        if c.bag then bags[#bags+1]=ci
+        elseif rule.group==O.MISC or (rule.group and byID[rule.group]) then
+            local name=rule.group==O.MISC and O.MISC_NAME or byID[rule.group].name
+            if c.perm and c.perm.deposit==false then
+                plan.blocked[#plan.blocked+1]={ci=ci,reason="deposit",text=(c.label or "aba").." · "..name..": sem permissão de depósito"}
+            elseif rule.group==O.MISC then
+                isMisc[ci]=true; miscTabs[#miscTabs+1]=ci
+            else
+                tabGroup[ci]=rule.group
+                groupTabs[rule.group]=groupTabs[rule.group] or {}
+                table.insert(groupTabs[rule.group],ci)
+            end
         end
-        if g then groupTabs[g.id]=groupTabs[g.id] or {}; table.insert(groupTabs[g.id],ci) end
     end
-    -- Cada pilha: grupo e se pode sair do lugar. Fica onde está: sem grupo, grupo sem aba neste banco, item sem dados,
-    -- item que este banco não aceita e pilha em aba da guilda sem retiradas.
+    local function primaryFirst(list)
+        table.sort(list,function(a,b)
+            local pa,pb=bankOf(a)==scope.kind and 0 or 1,bankOf(b)==scope.kind and 0 or 1
+            if pa~=pb then return pa<pb end
+            return a<b end)
+    end
+    for _,tabs in pairs(groupTabs) do primaryFirst(tabs) end
+    primaryFirst(miscTabs)
+    -- Cada pilha: grupo, se é da aba onde está e para onde pode ir.
     local stacks={}
     for ci,c in ipairs(containers) do
         for slot,e in pairs(c.items or {}) do
             local item=info(e.item) or {pending=true}
-            local holder={kind=scope.kind=="warband" and "warband" or scope.kind=="guild" and "guild" or "char",
-                place=c.bag and "bags" or scope.kind,tab=c.tab or 1,bound=e.bound,untilEquip=e.untilEquip}
+            local bank=bankOf(ci)
+            local holder={kind=bank=="warband" and "warband" or bank=="guild" and "guild" or "char",
+                place=c.bag and "bags" or bank,tab=c.tab or 1,bound=e.bound,untilEquip=e.untilEquip,slot=slot}
             local g,why=O.Classify(scope.groups,item,holder)
-            local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,group=g,bag=c.bag}
+            if why=="pending" then item={pending=true,itemID=item.itemID,name=item.name} end
+            local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,group=g,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
+            s.skey=stackKey(s.key,s.bound)
+            s.foreign=tabGroup[ci]~=nil and (not g or g.id~=tabGroup[ci])
             plan.stacks=plan.stacks+1
             if item.pending then
                 plan.pending=plan.pending+1; s.fixed=true
-            elseif not g then
-                if not c.bag then plan.ungrouped[#plan.ungrouped+1]=s end
-                s.fixed=true
-            elseif not groupTabs[g.id] then
-                if not c.bag then plan.unassigned[#plan.unassigned+1]=s end
-                s.fixed=true
+                if s.foreign then s.reasons[#s.reasons+1]=O.REASON.pending; s.stranded=true end
+            elseif c.bag and plan.mode~="stow" then s.fixed=true
             elseif c.perm and c.perm.withdraw==0 then
                 s.fixed=true; s.noWithdraw=true
-            elseif scope.allowed and scope.allowed(item,holder,c)==false then
-                s.fixed=true; plan.refused[#plan.refused+1]=s
+                if s.foreign then s.reasons[#s.reasons+1]=O.REASON.withdraw; s.stranded=true end
+            elseif g and groupTabs[g.id] then s.cand=g.id
+            elseif s.foreign then
+                s.evict=true; s.reasons[#s.reasons+1]=g and O.REASON.notab or O.REASON.nogroup
+            elseif isMisc[ci] then s.misc=true
+            elseif c.bag then s.fixed=true
+            else
+                s.fixed=true
+                if g then plan.unassigned[#plan.unassigned+1]=s else plan.ungrouped[#plan.ungrouped+1]=s end
             end
-            if why=="pending" and not g then s.loading=true end
             stacks[#stacks+1]=s
         end
     end
-    -- Ordem estável das pilhas (para o plano não depender da ordem do pairs).
     table.sort(stacks,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
-    -- Capacidade: espaços livres das abas do grupo (sem os fixos). Grupo que não cabe solta o último item da ordem (todas as
-    -- pilhas dele ficam onde estão) e a conta recomeça, até tudo caber.
-    local excluded={}
-    local function desiredOf(gid)
-        local tabs=groupTabs[gid]
-        local dir=(containers[tabs[1]].rule or {}).dir or "asc"
-        local totals,order={},{}
-        for _,s in ipairs(stacks) do
-            if not s.fixed and s.group.id==gid and not excluded[s.key] then
-                local t=totals[s.key]
-                if not t then t={key=s.key,item=s.item,count=0,stacks=0}; totals[s.key]=t; order[#order+1]=t end
-                t.count=t.count+s.count; t.stacks=t.stacks+1
-            end
-        end
-        local list={}
-        for _,t in ipairs(order) do
-            local max=(type(t.item.stack)=="number" and t.item.stack>0) and t.item.stack or nil
-            if not max then
-                -- Sem a pilha máxima: as pilhas ficam como estão (nada se junta).
-                for _,s in ipairs(stacks) do
-                    if not s.fixed and s.key==t.key and s.group.id==gid then list[#list+1]={key=t.key,item=t.item,count=s.count} end
-                end
-            else
-                local full=math.floor(t.count/max)
-                for _=1,full do list[#list+1]={key=t.key,item=t.item,count=max} end
-                if t.count%max>0 then list[#list+1]={key=t.key,item=t.item,count=t.count%max} end
-                t.merged=t.stacks-(full+(t.count%max>0 and 1 or 0))
-            end
-        end
-        table.sort(list,function(a,b) return O.Before(a,b,dir) end)
-        return list,order,dir
+    local function allow(s,ci)
+        if not scope.allowed then return true end
+        return scope.allowed(s.item,s.holder,containers[s.ci],containers[ci])~=false
     end
-    local function free(ci)
+    -- Espaços que um contêiner oferece: os dele menos as pilhas que ficam nele.
+    local function capacity(ci)
         local n=containers[ci].slots or 0
         for _,s in ipairs(stacks) do if s.ci==ci and s.fixed and s.slot<=(containers[ci].slots or 0) then n=n-1 end end
         return n
     end
-    local guard=0
-    while true do
-        guard=guard+1
-        if guard>500 then break end
-        local changed=false
-        for gid,tabs in pairs(groupTabs) do
-            local capacity=0
-            for _,ci in ipairs(tabs) do capacity=capacity+free(ci) end
-            local list=desiredOf(gid)
-            if #list>capacity and #list>0 then
-                -- Solta o último item da ordem: todas as pilhas dele ficam fixas.
-                local last=list[#list].key
-                excluded[last]=true
-                for _,s in ipairs(stacks) do
-                    if not s.fixed and s.key==last and s.group.id==gid then
-                        s.fixed=true; s.overflow=true
-                    end
-                end
-                changed=true
+    -- Pilhas desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da direção.
+    local function desired(list,dir)
+        local totals,order={},{}
+        for _,s in ipairs(list) do
+            local t=totals[s.skey]
+            if not t then t={key=s.key,skey=s.skey,bound=s.bound,item=s.item,count=0,stacks={},sample=s}; totals[s.skey]=t; order[#order+1]=t end
+            t.count=t.count+s.count; t.stacks[#t.stacks+1]=s
+        end
+        local out={}
+        for _,t in ipairs(order) do
+            local max=(type(t.item.stack)=="number" and t.item.stack>0) and t.item.stack or nil
+            if not max then
+                for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s} end
+            else
+                for _=1,math.floor(t.count/max) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=max,sample=t.sample} end
+                if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample} end
             end
         end
-        if not changed then break end
+        table.sort(out,function(a,b) return O.Before(a,b,dir) end)
+        return out
     end
-    -- Itens que não couberam: uma linha por item.
+    -- Distribui as pilhas desejadas pelas abas, na ordem: cada pilha na primeira aba com espaço que a aceita.
+    local function distribute(list,tabs)
+        local cap,placed,unplaced={},{},{}
+        for _,ci in ipairs(tabs) do cap[ci]=capacity(ci); placed[ci]={} end
+        for _,d in ipairs(list) do
+            local done=false
+            local refusedHere=false
+            for _,ci in ipairs(tabs) do
+                if not done and cap[ci]>0 then
+                    if allow(d.sample,ci) then table.insert(placed[ci],d); cap[ci]=cap[ci]-1; done=true else refusedHere=true end
+                end
+            end
+            if not done then d.why=refusedHere and "refused" or "full"; unplaced[#unplaced+1]=d end
+        end
+        return placed,unplaced
+    end
+    -- A classificação inicial de cada pilha; cada passada recomeça dela. Quem ficou "sem destino" fica de vez (ocupa o espaço),
+    -- e a conta recomeça até nenhuma pilha nova ficar sem destino.
+    for _,s in ipairs(stacks) do
+        s.base={cand=s.cand,evict=s.evict,misc=s.misc,fixed=s.fixed,reasons={}}
+        for i,r in ipairs(s.reasons) do s.base.reasons[i]=r end
+    end
+    local placement,miscPlaced,bagTargets
+    for _=1,60 do
+        local strandedBefore=0
+        for _,s in ipairs(stacks) do
+            if s.stranded then strandedBefore=strandedBefore+1 end
+            if not s.stranded or s.base.fixed then
+                s.cand,s.evict,s.misc,s.fixed=s.base.cand,s.base.evict,s.base.misc,s.base.fixed
+                s.overflow,s.toBags,s.miscDone,s.skip,s.tryOther=nil,nil,nil,nil,nil
+                s.reasons={}; for i,r in ipairs(s.base.reasons) do s.reasons[i]=r end
+            end
+        end
+        plan.refused={}
+        placement,miscPlaced,bagTargets={},{},{}
+        -- 1 e 2) Grupos. Item que não coube (ou que nenhuma aba do grupo aceita) sai do grupo inteiro: as pilhas dele que estão
+        -- numa aba do próprio grupo ficam (são do grupo); as que estão em aba de outro grupo seguem para Diversos; as outras
+        -- ficam onde estão. A conta recomeça até tudo caber.
+        for _=1,500 do
+            local changed=false
+            placement={}
+            for gid,tabs in pairs(groupTabs) do
+                local members={}
+                for _,s in ipairs(stacks) do if s.cand==gid then members[#members+1]=s end end
+                local dir=(containers[tabs[1]].rule or {}).dir or "asc"
+                local placed,unplaced=distribute(desired(members,dir),tabs)
+                placement[gid]={placed=placed,dir=dir}
+                local drop={}
+                for _,d in ipairs(unplaced) do drop[d.skey]=d.why end
+                for _,s in ipairs(stacks) do
+                    local why=s.cand==gid and drop[s.skey]
+                    if why then
+                        s.cand=nil; changed=true
+                        s.reasons[#s.reasons+1]=why=="refused" and O.REASON.refused or O.REASON.full
+                        if why=="refused" then plan.refused[#plan.refused+1]=s end
+                        if tabGroup[s.ci]==gid then s.fixed=true; s.overflow=true
+                        elseif s.foreign then s.evict=true; s.overflow=true
+                        elseif isMisc[s.ci] then s.misc=true; s.overflow=true
+                        else s.fixed=true; s.overflow=true end
+                    end
+                end
+            end
+            if not changed then break end
+        end
+        -- 3) Diversos, por banco: o que já está na Diversos do banco (sem grupo, ou de grupo sem espaço) mais o que sai das abas
+        -- de grupo daquele banco. Se não cabe, sai inteiro o último item da ordem: as pilhas dele que já estavam em Diversos ficam;
+        -- as que vinham de fora tentam a Diversos do outro banco aberto e, por fim, as bolsas.
+        local banks={}
+        do
+            local seen={}
+            local function add(b) if b and not seen[b] then seen[b]=true; banks[#banks+1]=b end end
+            add(scope.kind)
+            for _,ci in ipairs(miscTabs) do add(bankOf(ci)) end
+        end
+        -- Duas passadas: quem não coube na Diversos do próprio banco ainda pode ir à de um banco já visto.
+        for _,b in ipairs((function() local l={}; for _=1,2 do for _,x in ipairs(banks) do l[#l+1]=x end end; return l end)()) do
+            local tabs={}
+            for _,ci in ipairs(miscTabs) do if bankOf(ci)==b then tabs[#tabs+1]=ci end end
+            local function inRun(s)
+                if s.fixed or s.toBags or (s.skip and s.skip[b]) then return false end
+                if s.miscDone then return s.miscDone==b end
+                if s.misc then return bankOf(s.ci)==b end
+                return s.evict and (bankOf(s.ci)==b or s.tryOther)
+            end
+            if #tabs>0 then
+                for _=1,500 do
+                    local list={}
+                    for _,s in ipairs(stacks) do if inRun(s) then list[#list+1]=s end end
+                    local dir=(containers[tabs[1]].rule or {}).dir or "asc"
+                    local placed,unplaced=distribute(desired(list,dir),tabs)
+                    for ci,l in pairs(placed) do miscPlaced[ci]=l end
+                    if #unplaced==0 then break end
+                    local drop={}
+                    for _,d in ipairs(unplaced) do drop[d.skey]=d.why end
+                    for _,s in ipairs(stacks) do
+                        local why=inRun(s) and drop[s.skey]
+                        if why then
+                            if s.misc then s.fixed=true; s.misc=nil
+                            else s.reasons[#s.reasons+1]=why=="refused" and O.REASON.refused or O.REASON.miscfull; s.tryOther=true; s.skip=s.skip or {}; s.skip[b]=true end
+                        end
+                    end
+                end
+                for _,s in ipairs(stacks) do if inRun(s) and s.evict then s.miscDone=b end end
+            end
+        end
+        local hadMisc=#miscTabs>0
+        for _,s in ipairs(stacks) do
+            if s.evict and not s.miscDone and not s.fixed then
+                if not hadMisc then s.reasons[#s.reasons+1]=O.REASON.nomisc end
+                s.toBags=true
+            end
+        end
+        -- 4) Bolsas: espaços vazios das bolsas (a de reagentes só para reagentes); 5) sem destino: fica, com o motivo.
+        local bagLeft={}
+        for _,ci in ipairs(bags) do
+            local c=containers[ci]
+            for slot=1,c.slots or 0 do
+                if not (c.items and c.items[slot]) then bagLeft[#bagLeft+1]={ci=ci,slot=slot,reagent=c.reagent==true or c.id==5} end
+            end
+        end
+        local toBags={}
+        for _,s in ipairs(stacks) do if s.toBags then toBags[#toBags+1]=s end end
+        local evictDir="asc"
+        for _,d in ipairs(desired(toBags,evictDir)) do
+            local reagent=d.item.reagent==true or d.item.classID==7
+            local pick
+            for i,b in ipairs(bagLeft) do if not pick and (not b.reagent or reagent) then pick=i end end
+            if pick then
+                local b=table.remove(bagLeft,pick)
+                bagTargets[#bagTargets+1]={ci=b.ci,slot=b.slot,item=d.key,count=d.count,bound=d.bound}
+                d.toBag=true
+            else
+                for _,s in ipairs(toBags) do if s.skey==d.skey and not s.stranded then s.reasons[#s.reasons+1]=O.REASON.bagsfull; s.stranded=true end end
+            end
+        end
+        for _,s in ipairs(stacks) do
+            if s.stranded then s.fixed=true; s.toBags=nil; s.evict=nil end
+        end
+        local strandedNow=0
+        for _,s in ipairs(stacks) do if s.stranded then strandedNow=strandedNow+1 end end
+        if strandedNow==strandedBefore then break end
+    end
+    -- Itens que não couberam no grupo (uma linha por item).
     local seenOverflow={}
     for _,s in ipairs(stacks) do
-        if s.overflow then
-            local k=s.group.id.."|"..s.key
+        if s.overflow and s.group then
+            local k=s.group.id.."|"..s.skey
             local o=seenOverflow[k]
             if not o then o={key=s.key,item=s.item,count=0,group=s.group,stacks=0}; seenOverflow[k]=o; plan.overflow[#plan.overflow+1]=o end
             o.count=o.count+s.count; o.stacks=o.stacks+1
         end
         if s.fixed then plan.fixed[s.ci][s.slot]=true end
     end
-    -- Alvos: as pilhas do grupo na ordem, nos espaços livres das abas do grupo, por coluna.
-    for gid,tabs in pairs(groupTabs) do
-        local list,_,dir=desiredOf(gid)
+    -- Alvos: em cada aba, por coluna, nos espaços que não são de pilha que fica.
+    local function fill(ci,list)
+        local c=containers[ci]
         local index=1
-        for _,ci in ipairs(tabs) do
-            local c=containers[ci]
-            local placed=0
-            for _,slot in ipairs(O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)) do
-                if not plan.fixed[ci][slot] then
-                    local want=list[index]
-                    if want then plan.targets[ci][slot]={item=want.key,count=want.count}; index=index+1; placed=placed+1 end
-                end
+        for _,slot in ipairs(O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)) do
+            if not plan.fixed[ci][slot] then
+                local want=list[index]
+                if want then plan.targets[ci][slot]={item=want.key,count=want.count,bound=want.bound}; index=index+1 end
             end
-            plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,group=byID[gid],dir=dir,stacks=placed,slots=c.slots or 0}
+        end
+        return index-1
+    end
+    for gid,p in pairs(placement) do
+        for _,ci in ipairs(groupTabs[gid]) do
+            local n=fill(ci,p.placed[ci] or {})
+            plan.tabs[#plan.tabs+1]={ci=ci,key=containers[ci].key,label=containers[ci].label,group=byID[gid],dir=p.dir,stacks=n,slots=containers[ci].slots or 0,bank=bankOf(ci)}
         end
     end
+    for _,ci in ipairs(miscTabs) do
+        local n=fill(ci,miscPlaced[ci] or {})
+        plan.tabs[#plan.tabs+1]={ci=ci,key=containers[ci].key,label=containers[ci].label,misc=true,group={id=O.MISC,name=O.MISC_NAME},
+            dir=(containers[ci].rule or {}).dir or "asc",stacks=n,slots=containers[ci].slots or 0,bank=bankOf(ci)}
+    end
+    for _,t in ipairs(bagTargets) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound} end
     table.sort(plan.tabs,function(a,b) return a.ci<b.ci end)
+    -- O que sai do lugar (para a tela: primeiro o que sai, depois o que entra e se reordena).
+    local destOf={}
+    for ci,targets in pairs(plan.targets) do
+        for _,t in pairs(targets) do
+            local k=stackKey(t.item,t.bound)
+            destOf[k]=destOf[k] or {}
+            destOf[k][#destOf[k]+1]=ci
+        end
+    end
+    for _,s in ipairs(stacks) do
+        if s.foreign then
+            if s.stranded then
+                plan.stranded[#plan.stranded+1]={stack=s,reasons=s.reasons}
+            else
+                local dests=destOf[s.skey] or {}
+                local ci=dests[1]
+                local c=ci and containers[ci]
+                local kind=c and (c.bag and "bags" or isMisc[ci] and "misc" or "group") or nil
+                plan.evicted[#plan.evicted+1]={stack=s,to=kind,label=c and c.label or nil,bank=ci and bankOf(ci),reasons=s.reasons}
+            end
+        end
+    end
     plan.stackList=stacks
     -- Simulação: os mesmos passos da execução, num estado copiado.
     local state=copyState(scope)
@@ -442,17 +625,17 @@ function O.Plan(scope)
     plan.failure=failure~="done" and failure or nil
     plan.moves=#steps
     local count={merge=0,move=0,swap=0,split=0,park=0}
-    for _,s in ipairs(steps) do count[s.type]=(count[s.type] or 0)+1; if s.split then count.split=count.split+1 end end
+    for _,st in ipairs(steps) do count[st.type]=(count[st.type] or 0)+1; if st.split then count.split=count.split+1 end end
     plan.count=count
     -- "Pilhas que se juntam": os passos de juntar (Micoflor 50 + 170 vira 200 + 20: um passo).
     plan.merges=count.merge
-    -- Retiradas da guilda: cada passo que tira de uma aba e põe em outra gasta uma retirada daquela aba.
+    -- Retiradas da guilda: cada passo que tira de uma aba e põe em outro lugar gasta uma retirada daquela aba.
     if scope.kind=="guild" then
         local need={}
-        for _,s in ipairs(steps) do
-            local a,b=containers[s.from.ci],containers[s.to.ci]
-            if not a.bag and s.from.ci~=s.to.ci then need[s.from.ci]=(need[s.from.ci] or 0)+1 end
-            if s.type=="swap" and not b.bag and s.from.ci~=s.to.ci then need[s.to.ci]=(need[s.to.ci] or 0)+1 end
+        for _,st in ipairs(steps) do
+            local a,b=containers[st.from.ci],containers[st.to.ci]
+            if not a.bag and st.from.ci~=st.to.ci then need[st.from.ci]=(need[st.from.ci] or 0)+1 end
+            if st.type=="swap" and not b.bag and st.from.ci~=st.to.ci then need[st.to.ci]=(need[st.to.ci] or 0)+1 end
         end
         for ci,n in pairs(need) do
             local left=containers[ci].perm and containers[ci].perm.withdraw
@@ -490,19 +673,21 @@ local function moving(plan,state,ci,slot)
 end
 function O.NextStep(scope,plan,state)
     local containers=scope.containers
-    -- Itens que algum alvo pede (só esses se juntam e se movem).
+    local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
+    -- Itens que algum alvo pede (só esses se juntam e se movem), por item e vínculo.
     local wanted={}
-    for ci,targets in pairs(plan.targets) do for _,t in pairs(targets) do wanted[t.item]=true end end
+    for ci,targets in pairs(plan.targets) do for _,t in pairs(targets) do wanted[stackKey(t.item,t.bound)]=true end end
     -- 1) Juntar pilhas incompletas do mesmo item (a menor vai para a maior; empate: a de lugar posterior vai para a anterior).
     local partial={}
     for ci,c in ipairs(containers) do
         for slot=1,c.slots or 0 do
             local e=state[ci][slot]
-            if e and wanted[e.item] and moving(plan,state,ci,slot) then
+            local k=e and stackKey(e.item,e.bound)
+            if e and wanted[k] and moving(plan,state,ci,slot) then
                 local max=maxOf(scope,e.item)
                 if max and e.count<max then
-                    partial[e.item]=partial[e.item] or {}
-                    table.insert(partial[e.item],{ci=ci,slot=slot,count=e.count,max=max})
+                    partial[k]=partial[k] or {}
+                    table.insert(partial[k],{ci=ci,slot=slot,count=e.count,max=max,item=e.item})
                 end
             end
         end
@@ -523,9 +708,9 @@ function O.NextStep(scope,plan,state)
                 local from=list[i]
                 for j=1,#list do
                     local to=list[j]
-                    if j~=i and accepts(containers,from.ci,to.ci) then
+                    if j~=i and accepts(containers,from.ci,to.ci) and (bankOf(from.ci)==bankOf(to.ci) or containers[from.ci].bag) then
                         local amount=math.min(from.count,to.max-to.count)
-                        return {type="merge",from={ci=from.ci,slot=from.slot},to={ci=to.ci,slot=to.slot},item=key,count=amount,split=amount<from.count}
+                        return {type="merge",from={ci=from.ci,slot=from.slot},to={ci=to.ci,slot=to.slot},item=from.item,count=amount,split=amount<from.count}
                     end
                 end
             end
@@ -544,7 +729,7 @@ function O.NextStep(scope,plan,state)
                     for sci,sc in ipairs(containers) do
                         for sslot=1,sc.slots or 0 do
                             local e=state[sci][sslot]
-                            if e and e.item==t.item and not (sci==ci and sslot==slot) and moving(plan,state,sci,sslot) then
+                            if e and e.item==t.item and (t.bound==nil or (e.bound==true)==(t.bound==true)) and not (sci==ci and sslot==slot) and moving(plan,state,sci,sslot) then
                                 local own=plan.targets[sci] and plan.targets[sci][sslot]
                                 local settled=own and sameStack(e,own)
                                 if not settled and e.count>=t.count then
@@ -565,7 +750,7 @@ function O.NextStep(scope,plan,state)
                         if not own and accepts(containers,ci,pci) then
                             for _,pslot in ipairs(O.FillOrder(scope.kind,pc.slots or 0,pc.rowMajor)) do
                                 local pt=plan.targets[pci][pslot]
-                                if pt and not state[pci][pslot] and pt.item==cur.item and pt.count==cur.count then own={ci=pci,slot=pslot}; break end
+                                if pt and not state[pci][pslot] and sameStack(cur,pt) then own={ci=pci,slot=pslot}; break end
                             end
                         end
                     end
@@ -573,7 +758,7 @@ function O.NextStep(scope,plan,state)
                     -- b) Troca direta: pilha inteira, entre abas do banco (nunca com a bolsa); na guilda só dentro da mesma aba,
                     -- para não gastar retirada à toa.
                     local guild=scope.kind=="guild"
-                    if not split and not containers[best.ci].bag and (not guild or best.ci==ci) then
+                    if not split and not containers[best.ci].bag and bankOf(best.ci)==bankOf(ci) and (not guild or best.ci==ci) then
                         return {type="swap",from={ci=best.ci,slot=best.slot},to={ci=ci,slot=slot},item=t.item,count=t.count,
                             back=cur.item,backCount=cur.count}
                     end
@@ -583,7 +768,7 @@ function O.NextStep(scope,plan,state)
                     for pci in ipairs(containers) do if pci~=ci then order[#order+1]=pci end end
                     for _,pci in ipairs(order) do
                         local pc=containers[pci]
-                        if not pc.bag and not park and accepts(containers,ci,pci) then
+                        if not pc.bag and not park and accepts(containers,ci,pci) and bankOf(pci)==bankOf(ci) then
                             for pslot=1,pc.slots or 0 do
                                 if not state[pci][pslot] and not isTarget(plan,pci,pslot) then park={ci=pci,slot=pslot}; break end
                             end
@@ -607,7 +792,7 @@ function O.Apply(state,step,scope)
         a.count=a.count-step.count
         if a.count<=0 then state[from.ci][from.slot]=nil end
     elseif step.type=="move" or step.type=="park" then
-        state[to.ci][to.slot]={item=a.item,count=step.count,bound=a.bound,untilEquip=a.untilEquip}
+        state[to.ci][to.slot]={item=a.item,count=step.count,bound=a.bound==true,untilEquip=a.untilEquip}
         a.count=a.count-step.count
         if a.count<=0 then state[from.ci][from.slot]=nil end
     elseif step.type=="swap" then

@@ -126,9 +126,15 @@ end
 
 -- Chaves ------------------------------------------------------------------------------------------------------------
 local KEYS={q="q",qualidade="q",tipo="tipo",t="tipo",lugar="lugar",l="lugar",exp="exp",expansao="exp",e="exp",
-    prof="prof",p="prof",profissao="prof",nvl="nvl",ilvl="nvl",req="req",cat="cat",categoria="cat",vinc="vinc",vinculo="vinc"}
-S.KEYS={"q","tipo","lugar","exp","prof","nvl","req","cat","vinc"}
-S.KEY_HELP={q="qualidade",tipo="tipo do item",lugar="bolsas, banco, bando, guilda ou equipado",exp="expansão",prof="profissão",
+    prof="prof",p="prof",profissao="prof",nvl="nvl",ilvl="nvl",req="req",cat="cat",categoria="cat",vinc="vinc",vinculo="vinc",
+    aparencia="aparencia",ap="aparencia",transmog="aparencia"}
+S.KEYS={"q","tipo","lugar","exp","prof","nvl","req","cat","vinc","aparencia"}
+-- 0.29.0: aparência pela coleção real do jogo (Integration/AccountInventory.lua lê C_TransmogCollection). item.appearance:
+-- "faltando" (a conta ainda não tem esta aparência), "tenho" (já tem, por este item ou outro), "nenhuma" (não vira aparência)
+-- ou nil (o jogo ainda não informou: desconhecido, como item sem dados).
+S.APPEARANCE={{key="faltando",name="Aparência a coletar",alias={"falta","nao","naocoletada","nova"}},
+    {key="tenho",name="Aparência já coletada",alias={"coletada","conhecida","sim"}}}
+S.KEY_HELP={aparencia="aparência: faltando ou tenho (coleção da conta)",q="qualidade",tipo="tipo do item",lugar="bolsas, banco, bando, guilda ou equipado",exp="expansão",prof="profissão",
     nvl="nível do item (nvl>600, nvl:600-639)",req="nível exigido (req<70)",cat="categoria ou subcategoria do jogo",vinc="vínculo"}
 
 local function failure(code,message,at) return {code=code,message=message,at=at} end
@@ -215,10 +221,10 @@ local function term(token,vocab)
     if value=="" then return nil,failure("value","Falta o valor depois de "..raw.." ("..S.KEY_HELP[canonical]..").",token.at) end
     if canonical=="cat" then return {kind="cat",value=value,raw=raw} end
     if canonical=="exp" and (value=="nenhuma" or value=="sem" or value=="semexpansao") then return {kind="exp",none=true,raw=raw} end
-    local lists={q=S.QUALITIES,tipo=S.TYPES,lugar=S.PLACES,exp=S.EXPANSIONS,prof=S.PROFESSIONS,vinc=S.BINDS}
+    local lists={q=S.QUALITIES,tipo=S.TYPES,lugar=S.PLACES,exp=S.EXPANSIONS,prof=S.PROFESSIONS,vinc=S.BINDS,aparencia=S.APPEARANCE}
     local entry=pick(lists[canonical],value)
     if not entry then
-        local names={q="Qualidade",tipo="Tipo",lugar="Lugar",exp="Expansão",prof="Profissão",vinc="Vínculo"}
+        local names={q="Qualidade",tipo="Tipo",lugar="Lugar",exp="Expansão",prof="Profissão",vinc="Vínculo",aparencia="Aparência"}
         return nil,failure("unknown_value",names[canonical].." desconhecido(a): \""..value.."\". Use: "..keys(lists[canonical],8)..".",token.at)
     end
     return {kind=canonical,entry=entry,raw=raw}
@@ -358,6 +364,13 @@ local function eval(node,item,holder,cache)
     end
     if k=="prof" then return S.Professions(item.classID,item.subclassID)[node.entry.key]==true end
     if k=="vinc" then local b=S.Bind(item,holder); if b==nil then return nil end; return b==node.entry.key end
+    if k=="aparencia" then
+        -- Só arma e armadura viram aparência; o resto é "nenhuma" sem perguntar ao jogo.
+        if item.classID~=2 and item.classID~=4 then return false end
+        local a=item.appearance
+        if a==nil then return nil end
+        return a==node.entry.key
+    end
     if k=="cat" then
         local v=node.value
         local c,s=fold(item.className or ""),fold(item.subclassName or "")
@@ -462,7 +475,7 @@ function S.Suggest(textValue,vocab)
     local key,value=f:match("^(%a+):(.*)$")
     local canonical=key and KEYS[key]
     if canonical then
-        local lists={q=S.QUALITIES,tipo=S.TYPES,lugar=S.PLACES,exp=S.EXPANSIONS,prof=S.PROFESSIONS,vinc=S.BINDS}
+        local lists={q=S.QUALITIES,tipo=S.TYPES,lugar=S.PLACES,exp=S.EXPANSIONS,prof=S.PROFESSIONS,vinc=S.BINDS,aparencia=S.APPEARANCE}
         if lists[canonical] then from(key..":",lists[canonical],value)
             if canonical=="exp" and ("nenhuma"):sub(1,#value)==value then add(key..":nenhuma",S.NO_EXPANSION) end
         elseif canonical=="cat" then for _,c in ipairs(vocab.categories or {}) do if fold(c):sub(1,#value)==value then add("cat:"..fold(c):gsub("%s+",""),c) end end
@@ -514,7 +527,7 @@ function S.ValidSaved(textValue)
 end
 
 -- Painel de filtros: termos simples do nível de cima (E). Devolve { [chave] = { valor = true } } e a lista dos termos.
-local FACET={q=function(n) return n.entry.key end,tipo=function(n) return n.entry.key end,lugar=function(n) return n.entry.key end,
+local FACET={aparencia=function(n) return n.entry.key end,q=function(n) return n.entry.key end,tipo=function(n) return n.entry.key end,lugar=function(n) return n.entry.key end,
     exp=function(n) return n.none and "nenhuma" or n.entry.key end,prof=function(n) return n.entry.key end,vinc=function(n) return n.entry.key end,
     who=function(n) local k=next(n.set); return k end}
 function S.Facets(tree)

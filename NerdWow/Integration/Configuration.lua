@@ -133,6 +133,8 @@ local function inventoryInfo(key)
         return first and first.guid or ""
     end
     if key=="inventory.forgettable" then return #inv.Characters()>0 end
+    -- 0.29.0: a opção de nome e ícone nas abas fica indisponível depois de um bloqueio do jogo.
+    if key=="inventory.tabLookAvailable" then local o=addon.BankOrganizerAPI; return not o or o.TabLookAvailable() end
 end
 local function inventoryAction(operation)
     local inv=addon.AccountInventoryAPI

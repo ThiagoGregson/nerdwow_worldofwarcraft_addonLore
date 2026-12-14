@@ -145,6 +145,8 @@ function Fixtures.OrganizeSample()
         tab(2, { group = "alf", dir = "desc" }, { [1] = { "2592", 40 }, [2] = { "222730", 30 }, [4] = { "2589", 15 }, [7] = { "6948", 1 },
             [10] = { "4306", 60 }, [11] = { "210799", 2 } }),
         tab(3, { group = "cou", dir = "asc" }, { [2] = { "2318", 25 }, [6] = { "2770", 85 } }),
+        -- 0.29.0: aba de Diversos do banco (itens sem grupo ou sem espaço): recebe a pedra que sai da aba de Alfaiataria.
+        tab(4, { group = "diversos", dir = "asc" }, { [1] = { "2592", 5 } }),
     }
     local rules = {}
     for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, group = c.rule.group, dir = c.rule.dir } end

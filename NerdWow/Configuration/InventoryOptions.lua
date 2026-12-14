@@ -41,7 +41,13 @@ addon.InventoryOptions={Register=function(r)
     s.Register("orgButton",{type="boolean",default=true,profile=true})
     r.RegisterOption("bag",{id="orgButton",field="orgButton",kind="switch",order=31,group=org,title="Botão no banco aberto",
         description="\"Organizar com o NerdWow\" sobre o banco e o banco da guilda da Blizzard."})
+    -- 0.29.0: nome e ícone do grupo nas abas da Blizzard (desligado; some sozinho se o jogo bloquear na primeira aplicação).
+    s.Register("orgTabLook",{type="boolean",default=false,profile=true})
+    s.Register("orgTabLookBlocked",{type="string",default="",maxLength=120})
+    r.RegisterOption("bag",{id="orgTabLook",field="orgTabLook",kind="switch",order=32,group=org,title="Nome e ícone do grupo nas abas",
+        availableKey="inventory.tabLookAvailable",
+        description="Desligado. Ligado, o botão Aplicar nas abas da aba Organizar dá às abas do banco o nome e o ícone do grupo. Se o jogo bloquear na primeira vez, a opção fica indisponível."})
     r.RegisterAction("inventory.organize",function(services) return services.Inventory("organize") end)
-    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=32,group=org,title="Grupos e abas",button="Abrir",
+    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=33,group=org,title="Grupos e abas",button="Abrir",
         description="Cada aba de banco recebe um grupo (uma profissão ou um tipo de item) e a direção da ordem."})
 end}

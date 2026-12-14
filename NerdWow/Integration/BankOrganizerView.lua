@@ -32,6 +32,12 @@ local function safe(fn,stage)
     end
 end
 local function relayout() if V.ctx and V.ctx.relayout then V.ctx.relayout() end end
+-- Grupo da aba: sem grupo, Diversos (a aba de itens sem grupo ou sem espaço do banco) e os grupos, nessa ordem.
+local function groupLabel(id)
+    if id==O.MISC then return {id=O.MISC,name=O.MISC_NAME,icon="INV_Misc_Bag_10"} end
+    return id and org().GroupByID(id) or nil
+end
+V.GroupLabel=groupLabel
 local ICON_DIR="Interface\\Icons\\"
 local function iconPath(name) if type(name)~="string" or name=="" then return ICON_DIR.."INV_Misc_QuestionMark" end; if name:find("\\",1,true) then return name end; return ICON_DIR..name end
 
@@ -162,9 +168,12 @@ function V.LayoutBags(c)
     if liveScope then
         tabs={}
         for _,cont in ipairs(liveScope.containers) do
+            -- Só as abas deste banco (o escopo traz também o outro banco aberto e as bolsas).
+            if not cont.bag and (cont.bank==nil or cont.bank==liveKind) then
             local items={}
             for slot=1,cont.slots do if cont.items[slot] then items[#items+1]=cont.items[slot] end end
             tabs[#tabs+1]={tab=cont.tab,items=items,cont=cont,label=cont.label}
+            end
         end
     else tabs=storedTabs(st.place,owner) end
     local rules=org().Rules()
@@ -175,7 +184,7 @@ function V.LayoutBags(c)
     for i,tb in ipairs(tabs) do
         local key=ruleKey(st.place,owner,tb.tab)
         local rule=key and O.TabRule(rules,key)
-        local g=rule and rule.group and org().GroupByID(rule.group)
+        local g=rule and groupLabel(rule.group)
         local name=st.place=="bags" and (tb.tab==2 and "Reagentes" or "Bolsas") or tb.label or ("Aba "..tb.tab)
         local text=g and (name.." · "..g.name) or name
         local b=pool(ui.tabPills,i,function() return pill(c.body,"organize_bags_tab",function(self) st.bagTab=self.tab; relayout() end) end)
@@ -244,7 +253,7 @@ function V.LayoutBags(c)
     else
         local key=ruleKey(st.place,owner,current.tab)
         local rule=key and O.TabRule(rules,key)
-        local g=rule and rule.group and org().GroupByID(rule.group)
+        local g=rule and groupLabel(rule.group)
         note=string.format("%d de %d espaços",used,total)..(g and (" · grupo "..g.name.." · "..(rule.dir=="desc" and "nova » antiga" or "antiga » nova")) or " · sem grupo")
             ..(live and " · ao vivo" or (" · ordem guardada · "..D().seenText(current.seen)))
     end
@@ -265,7 +274,7 @@ end
 -- Organizar ---------------------------------------------------------------------------------------------------------------------
 local function nextGroup(current,step)
     local groups=org().Groups()
-    local ids={false}
+    local ids={false,O.MISC}
     for _,g in ipairs(groups) do ids[#ids+1]=g.id end
     local index=1
     for i,id in ipairs(ids) do if id==(current or false) then index=i end end
@@ -493,11 +502,13 @@ function V.LayoutOrganize(c)
             "winRowNote",t.inkSoft,rightX,y,rightW)
         y=y+c.sizes.winRowNote*LINE+.4*e
     end
-    local maxTabs=math.max(1,math.floor((h*.42)/tabRowH))
+    -- Abas: o que couber deixando lugar para as ações e ao menos três linhas do plano (o resto vira "+ N abas").
+    local reserve=math.ceil(1.75*e)*2+.9*e+3*(c.sizes.winRowNote*LINE+.12*e)+c.sizes.winRow*LINE
+    local maxTabs=math.max(1,math.floor((y0+h-y-reserve)/tabRowH))
     for i=1,math.min(#tabs,maxTabs) do
         local tb=tabs[i]
         local rule=O.TabRule(rules,tb.key)
-        local g=rule.group and api.GroupByID(rule.group)
+        local g=groupLabel(rule.group)
         local r=pool(ui.tabRows,i,function()
             local f={}
             f.group=pill(c.body,"organize_tab_group",function(self,button) setRule(self.tabInfo,nextGroup(self.rule.group,button=="RightButton" and -1 or 1),self.rule.dir) end)
@@ -508,7 +519,7 @@ function V.LayoutOrganize(c)
         label(nameKey,tb.label,"winRow",t.ink,rightX,y+(math.ceil(1.75*e)-c.sizes.winRow*Kit.NORMAL)/2,6.5*e)
         r.group.tabInfo,r.group.rule=tb,rule
         r.dir.tabInfo,r.dir.rule=tb,rule
-        local gw=sized(r.group,g and g.name or "Sem grupo",nil,rightW-7*e-9*e,g~=nil,g~=nil,{"Grupo da aba","Clique: próximo grupo. Botão direito: o anterior. Setas também trocam."})
+        local gw=sized(r.group,g and g.name or "Sem grupo",nil,rightW-7*e-9*e,g~=nil,g~=nil,{"Grupo da aba","Clique: próximo grupo. Botão direito: o anterior. Setas também trocam. Diversos: a aba deste banco para itens sem grupo ou sem espaço."})
         local dirName=rule.dir=="desc" and "Nova » antiga" or "Antiga » nova"
         sized(r.dir,dirName,nil,9*e,false,false,{"Direção da ordem",rule.dir=="desc" and O.DIRS[2].tip or O.DIRS[1].tip},g==nil)
         place(r.group,rightX+7*e,y); place(r.dir,rightX+7*e+gw+.4*e,y)
@@ -553,8 +564,16 @@ function V.LayoutOrganize(c)
                 local r,err=api.Run(); st.message=not r and V.Reason(err) or nil; relayout() end,fight or not open or sample,true)
             action("discard","Descartar",{"Descartar o plano","Volta às regras sem mexer em nada."},function() api.ClearPlan(); relayout() end)
         end
+        -- 0.29.0: nome e ícone do grupo nas abas da Blizzard (só com a opção ligada e sem bloqueio anterior).
+        if api.TabLookAvailable() and api.Setting("orgTabLook")==true then
+            local can,cwhy=api.CanApplyTabLook(st.kind)
+            local tips={closed="Abra o banco para aplicar.",combat=V.REASONS.combat,guild_rank="Seu posto não pode editar as abas da guilda.",
+                sample=V.REASONS.sample,no_api="O jogo não oferece a função nesta versão."}
+            action("tablook","Aplicar nas abas",{"Nome e ícone do grupo nas abas",can and "Dá às abas deste banco o nome e o ícone do grupo de cada uma." or tips[cwhy] or ""},function()
+                local n,err=api.ApplyTabLook(st.kind); st.message=not n and (tips[err] or tostring(err)) or string.format("Nome e ícone aplicados em %d abas.",n); relayout() end,not can,false)
+        end
     end
-    for _,key in ipairs({"step","resume","pause","cancel","plan","stow","run","discard"}) do
+    for _,key in ipairs({"step","resume","pause","cancel","plan","stow","run","discard","tablook"}) do
         local b=ui.actions[key]
         if b then local keep=false; for _,x in ipairs(acts) do if x==b then keep=true end end; if not keep then b:Hide() end end
     end
@@ -581,7 +600,6 @@ function V.LayoutOrganize(c)
     st.offset=math.max(0,math.min(st.offset,math.max(0,#lines-math.max(1,tail))))
     local visibleLines,sum=0,0
     for i=st.offset+1,#lines do sum=sum+lineH(lines[i]); if sum>area then break end; visibleLines=visibleLines+1 end
-    visibleLines=math.max(1,visibleLines)
     ui.planArea=ui.planArea or (function()
         local f=CreateFrame("Frame",nil,c.body); f:EnableMouseWheel(true)
         f:SetScript("OnMouseWheel",function(_,delta) st.offset=st.offset-delta*2; relayout() end)
@@ -655,8 +673,28 @@ function V.PlanLines(plan,run,t)
             add(string.format("%d itens não cabem · %d sem grupo · %d de grupo sem aba",#plan.overflow,#plan.ungrouped,#plan.unassigned),t.inkSoft)
         end
         if plan.pending>0 then add(string.format("%d pilhas ainda carregando dados: ficam onde estão desta vez.",plan.pending),t.inkSoft) end
+        -- 0.29.0: primeiro o que sai do lugar (aba de grupo só guarda o grupo dela), depois o que entra e se reordena.
+        if #plan.evicted>0 then
+            add("SAEM DO LUGAR",fx(t,"fx1"),"winNavGroup")
+            local where={group="aba do grupo",misc=O.MISC_NAME,bags="bolsas"}
+            for _,ev in ipairs(plan.evicted) do
+                local sk=ev.stack
+                local from=plan.scope.containers[sk.ci]
+                add(string.format("%s ×%d · %s » %s%s%s",name(sk),sk.count,from and from.label or "?",where[ev.to] or "?",
+                    ev.label and (" ("..ev.label..")") or "",#ev.reasons>0 and (" · "..table.concat(ev.reasons,", ")) or ""),t.inkSoft,nil,true)
+            end
+        end
+        if #plan.stranded>0 then
+            add("FORA DO LUGAR, SEM DESTINO · FICAM ONDE ESTÃO","ffcf6a","winNavGroup")
+            for _,sd in ipairs(plan.stranded) do
+                local sk=sd.stack
+                local from=plan.scope.containers[sk.ci]
+                add(string.format("%s ×%d · %s, espaço %d · %s",name(sk),sk.count,from and from.label or "?",sk.slot,table.concat(sd.reasons,", ")),"ffcf6a",nil,true)
+            end
+        end
         if plan.failure then add("O plano para antes do fim: "..(api.STOP_TEXT[plan.failure] or plan.failure),"ffcf6a") end
         for _,b in ipairs(plan.blocked) do add("Bloqueado: "..b.text,"ffcf6a") end
+        if #plan.tabs>0 then add("ENTRAM E SE REORDENAM",t.inkSoft,"winNavGroup") end
         for _,tb in ipairs(plan.tabs) do
             add(string.format("%s · %s · %s: %d pilhas",tb.label or "Aba",tb.group and tb.group.name or "?",tb.dir=="desc" and "nova » antiga" or "antiga » nova",tb.stacks),t.ink)
         end

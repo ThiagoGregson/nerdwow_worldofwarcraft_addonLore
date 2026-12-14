@@ -49,6 +49,8 @@ Sentinel.CASES = {
     { id = "org_bank", title = "Organizar os bancos: primeira execução real no banco do personagem" },
     { id = "org_warband", title = "Organizar os bancos: primeira execução real no banco do Bando de Guerra" },
     { id = "org_guild", title = "Organizar os bancos: primeira execução real no banco da guilda" },
+    -- 0.29.0: prova da ausência de taint na primeira aplicação real do nome e do ícone do grupo às abas da Blizzard.
+    { id = "org_tablook", title = "Organizar os bancos: nome e ícone do grupo aplicados às abas da Blizzard" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

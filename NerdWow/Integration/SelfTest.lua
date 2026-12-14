@@ -1386,7 +1386,8 @@ local function itemsScene(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        Items.Toggle(true); Items.TogglePanel(false)
+        -- 0.29.0: a janela pode ter ficado em outra aba (Organizar, aberta pelo botão do banco): a cena é a da aba Itens.
+        Items.OpenTab("items"); Items.TogglePanel(false)
         Items.SetQueryForTest("prof:alfaiataria -lugar:bando"); wait(API.SETTLE)
         local s = Items.Surface()
         checkTheme("itens_conta", size, s.theme)
@@ -1419,8 +1420,8 @@ local function itemsScene(scene)
     Items.SetQueryForTest("(tecido")
     local s = Items.Surface()
     record(nil, "items_error", s.err ~= nil and s.err.code == "paren" and #s.rows == 0, "parêntese aberto sem erro claro")
-    -- Painel: o clique escreve o termo na busca e outro tira.
-    Items.SetQueryForTest("tecido"); Items.TogglePanel(true)
+    -- Painel: o clique escreve o termo na busca e outro tira (na aba Itens, mesmo se a janela ficou em outra aba).
+    Items.SetTab("organize"); Items.SetQueryForTest("tecido"); Items.TogglePanel(true)
     s = Items.Surface()
     local raro
     for _, b in ipairs(s.panelChips or {}) do if call(b, "IsShown") == true and call(b.label, "GetText") == "Raro" then raro = b end end
@@ -1480,8 +1481,9 @@ local function organizeScene(scene)
         local text = {}
         for _, line in ipairs(v.lines or {}) do text[#text + 1] = line.text end
         text = table.concat(text, "\n")
+        -- 0.29.0: o que não é do grupo da aba sai primeiro (a pedra vai à aba de Diversos).
         record("itens_conta_organizar", size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil
-            and text:find("SEM GRUPO", 1, true) ~= nil, "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
+            and text:find("SAEM DO LUGAR", 1, true) ~= nil and text:find("Diversos", 1, true) ~= nil, "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
         record("itens_conta_organizar", size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
         measure("itens_conta_organizar", size, s.root, nil, nil, s.window)
         shot("itens_conta_organizar", size, s.frame)
@@ -1493,6 +1495,16 @@ local function organizeScene(scene)
     record("itens_conta_organizar", nil, "organize_verify", state ~= nil and #addon.BankOrganizer.Verify(plan, state) == 0, "o plano não chega ao alvo")
     local refused, why = Org.Run()
     record("itens_conta_organizar", nil, "organize_sample_refused", refused == nil and why == "sample", "a amostra não pode ser executada")
+    -- 0.29.0: prova da ausência de taint do nome e do ícone nas abas, pela primeira aplicação real (sentinela org_tablook).
+    -- O autoteste não aplica nas abas reais do jogador: lê a prova. Sem aplicação ainda: anotado, sem reprovar.
+    local proof = addon.SentinelAPI and addon.SentinelAPI.Case and addon.SentinelAPI.Case("org_tablook")
+    if not proof then
+        run.writer.Skip({ scene = "itens_conta_organizar", check = "tablook_proof",
+            detail = Org.TabLookAvailable() and "aguarda a primeira aplicação real (Aplicar nas abas)" or ("opção bloqueada: " .. tostring(Org.TabLookReason())) })
+    else
+        record("itens_conta_organizar", nil, "tablook_proof", proof.status == "passed" and Org.TabLookAvailable(),
+            "aplicação real bloqueada: " .. tostring(Org.TabLookReason()))
+    end
     Items.SetTab("items"); Items.Toggle(false)
     Org.UseSampleForTest(nil)
     Inv.UseStoreForTest(nil)

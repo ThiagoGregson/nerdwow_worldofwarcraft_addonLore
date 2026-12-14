@@ -757,9 +757,12 @@ function UI.NextSort(step)
     if st.settings then st.settings.Set("invSort",list[((index-1+(step or 1))%#list)+1].key) end
     refreshData(); UI.Layout()
 end
+-- 0.29.0: o painel de filtros é da aba Itens. Com a janela deixada em outra aba (o botão do banco abre em Organizar), abrir o
+-- painel volta à aba Itens; antes, o painel ficava sem desenho e a busca não acompanhava (items_panel do autoteste real).
 function UI.TogglePanel(value)
     if value==nil then value=not st.panel end
     st.panel=value==true
+    if st.panel and st.tab~="items" then st.tab="items" end
     UI.Layout()
 end
 function UI.StartSave()

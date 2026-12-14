@@ -2,7 +2,7 @@ local _,addon=...
 -- Abas Bolsas e Organizar da janela Itens da conta (Roadmap 3.8, etapa 2; Dev/Organização-dos-bancos.md). Referência: janela
 -- Bolsas e profissões da Identidade/tela-1-jogo.html (aba Bolsas: lugares, personagens, grade por coluna), na moldura e no
 -- tema da janela (Integration/AccountItems.lua desenha o cabeçalho e as abas; aqui é o corpo).
--- Dados: Integration/BankOrganizer.lua (grupos, regras, plano, execução) e Integration/AccountInventory.lua (base da conta).
+-- Dados: Integration/BankOrganizer.lua (categorias, regras, plano, execução) e Integration/AccountInventory.lua (base da conta).
 -- Regras: só frames comuns do NerdWow; nada seguro; teclado completo fora de combate (Tab, Shift+Tab, setas, Enter, Espaço,
 -- Esc), com o foco visível.
 local V={}
@@ -32,17 +32,11 @@ local function safe(fn,stage)
     end
 end
 local function relayout() if V.ctx and V.ctx.relayout then V.ctx.relayout() end end
--- Grupo da aba: sem grupo, Diversos (a aba de itens sem grupo ou sem espaço do banco) e os grupos, nessa ordem.
-local function groupLabel(id)
-    if id==O.MISC then return {id=O.MISC,name=O.MISC_NAME,icon="INV_Misc_Bag_10"} end
-    return id and org().GroupByID(id) or nil
-end
-V.GroupLabel=groupLabel
 local ICON_DIR="Interface\\Icons\\"
 local function iconPath(name) if type(name)~="string" or name=="" then return ICON_DIR.."INV_Misc_QuestionMark" end; if name:find("\\",1,true) then return name end; return ICON_DIR..name end
 
 -- Foco do teclado: os controles entram na ordem do desenho; Tab e Shift+Tab andam, Enter e Espaço acionam, setas trocam o
--- valor de um seletor (grupo, direção) ou andam em listas.
+-- valor de um seletor (categoria a acrescentar, direção) ou andam em listas.
 local function focusable(b,activate,cycle,list)
     st.focusables[#st.focusables+1]={frame=b,activate=activate,cycle=cycle,list=list}
     b.focusIndex=#st.focusables
@@ -137,7 +131,7 @@ function V.LayoutBags(c)
     local list={}
     for i,p in ipairs(V.PLACES) do
         local b=pool(ui.places,i,function() return pill(c.body,"organize_bags_place",function() st.place=V.PLACES[i].key; st.who=nil; st.bagTab=nil; relayout() end) end)
-        sized(b,p.name,nil,w*.3,st.place==p.key,false,{p.name,"Mostra as abas desse lugar com o grupo de cada uma."})
+        sized(b,p.name,nil,w*.3,st.place==p.key,false,{p.name,"Mostra as abas desse lugar com as categorias de cada uma."})
         focusable(b,function() st.place=p.key; st.who=nil; st.bagTab=nil; relayout() end)
         list[#list+1]=b
     end
@@ -184,12 +178,12 @@ function V.LayoutBags(c)
     for i,tb in ipairs(tabs) do
         local key=ruleKey(st.place,owner,tb.tab)
         local rule=key and O.TabRule(rules,key)
-        local g=rule and groupLabel(rule.group)
+        local g=rule and V.RuleText(rule)
         local name=st.place=="bags" and (tb.tab==2 and "Reagentes" or "Bolsas") or tb.label or ("Aba "..tb.tab)
-        local text=g and (name.." · "..g.name) or name
+        local text=g and (name.." · "..g) or name
         local b=pool(ui.tabPills,i,function() return pill(c.body,"organize_bags_tab",function(self) st.bagTab=self.tab; relayout() end) end)
         b.tab=tb.tab
-        sized(b,text,#tb.items,w*.45,st.bagTab==tb.tab,g~=nil,{text,g and ("Grupo "..g.name.." · "..(rule.dir=="desc" and "nova » antiga" or "antiga » nova")) or "Sem grupo: os itens ficam onde estão."})
+        sized(b,text,#tb.items,w*.45,st.bagTab==tb.tab,g~=nil,{text,g and (g.." · "..(rule.dir=="desc" and "nova » antiga" or "antiga » nova")) or "Sem regra: os itens ficam onde estão."})
         focusable(b,function() st.bagTab=tb.tab; relayout() end)
         list[#list+1]=b
     end
@@ -253,8 +247,8 @@ function V.LayoutBags(c)
     else
         local key=ruleKey(st.place,owner,current.tab)
         local rule=key and O.TabRule(rules,key)
-        local g=rule and groupLabel(rule.group)
-        note=string.format("%d de %d espaços",used,total)..(g and (" · grupo "..g.name.." · "..(rule.dir=="desc" and "nova » antiga" or "antiga » nova")) or " · sem grupo")
+        local g=rule and V.RuleText(rule)
+        note=string.format("%d de %d espaços",used,total)..(g and (" · "..g.." · "..(rule.dir=="desc" and "nova » antiga" or "antiga » nova")) or " · sem regra")
             ..(live and " · ao vivo" or (" · ordem guardada · "..D().seenText(current.seen)))
     end
     label("bagsNote",note,"winRowNote",t.inkSoft,x0,y+rows*cell+.3*e,w)
@@ -272,21 +266,61 @@ function V.CellTip(cell)
 end
 
 -- Organizar ---------------------------------------------------------------------------------------------------------------------
-local function nextGroup(current,step)
-    local groups=org().Groups()
-    local ids={false,O.MISC}
-    for _,g in ipairs(groups) do ids[#ids+1]=g.id end
-    local index=1
-    for i,id in ipairs(ids) do if id==(current or false) then index=i end end
-    local nextID=ids[((index-1+step)%#ids)+1]
-    return nextID or nil
+-- 0.31.0 (Roadmap 3.25, interface mínima até a janela da Tela 9): a coluna da esquerda mostra as categorias (catálogo com o
+-- que a conta tem de cada uma; as personalizadas por busca se criam, editam e apagam aqui) ou, com uma aba em edição, a lista
+-- ordenada de categorias dela: subir, descer, tirar, acrescentar e Diversos (só sobras). A coluna da direita escolhe a aba.
+local function catalog() return org().Catalog() end
+local function copy(list) local out={}; for i,v in ipairs(list or {}) do out[i]=v end; return out end
+local function setRule(tab,rule) org().SetRule(tab.key,rule); relayout() end
+local function currentRule() return st.editTab and O.TabRule(org().Rules(),st.editTab.key) or nil end
+local function editTab(tb)
+    if tb and st.editTab and st.editTab.key==tb.key then tb=nil end
+    st.editTab=tb and {key=tb.key,label=tb.label} or nil
+    st.groupOffset=0; st.pick=1; st.editing,st.draft,st.draftError=nil,nil,nil
+    relayout()
 end
-local function setRule(tab,group,dir) org().SetRule(tab.key,group,dir); relayout() end
-local function startEdit(index)
-    local groups=org().Groups()
-    local g=groups[index]
-    st.editing=index or 0
-    st.draft=g and {id=g.id,name=g.name,icon=g.icon or "",query=g.query} or {id=O.NewGroupID(groups),name="",icon="INV_Misc_Bag_10",query=""}
+V.EditTabForTest=function(tb) editTab(tb) end
+local function moveCat(index,step)
+    local r=currentRule(); if not r then return end
+    local list=copy(r.accept)
+    local j=index+step
+    if j<1 or j>#list then return end
+    list[index],list[j]=list[j],list[index]
+    setRule(st.editTab,{accept=list})
+end
+local function removeCat(index)
+    local r=currentRule(); if not r then return end
+    local list=copy(r.accept)
+    table.remove(list,index)
+    setRule(st.editTab,{accept=list})
+end
+-- Categorias que a aba ainda não aceita, na ordem do catálogo (a escolha do "Acrescentar").
+local function available()
+    local r=currentRule()
+    local inList={}
+    for _,id in ipairs(r and r.accept or {}) do inList[id]=true end
+    local out={}
+    for _,c in ipairs(catalog().list) do if not inList[c.id] then out[#out+1]=c end end
+    return out
+end
+local function picked() local av=available(); return av[math.max(1,math.min(st.pick or 1,#av))],#av end
+local function addCat()
+    local r=currentRule(); local c=picked()
+    if not r or not c or #r.accept>=O.MAX_ACCEPT then return end
+    local list=copy(r.accept)
+    list[#list+1]=c.id
+    setRule(st.editTab,{accept=list,misc=false})
+end
+local function cyclePick(step) local _,n=picked(); if n==0 then return end; st.pick=(((st.pick or 1)-1+step)%n)+1; relayout() end
+local function toggleMisc() local r=currentRule(); if r then setRule(st.editTab,{misc=not r.misc}) end end
+local function toggleDir(tb,rule) setRule(tb,{dir=rule.dir=="desc" and "asc" or "desc"}) end
+-- Categoria personalizada por busca (nome, ícone e busca do motor de filtros).
+local function customOf(model,id) for i,c in ipairs(model.custom) do if c.id==id then return c,i end end end
+local function startEdit(id)
+    local model=org().Model()
+    local c=id and customOf(model,id)
+    st.editing=id or "new"
+    st.draft=c and {id=c.id,name=c.name,icon=c.icon or "",query=c.query or ""} or {id=O.NewCategoryID(model),name="",icon="INV_Misc_Bag_10",query=""}
     st.draftError=nil
     relayout()
 end
@@ -295,31 +329,29 @@ local function saveEdit()
     if not d then return false end
     local function value(box,fallback) local v=box and box.session==d and box:GetText() or fallback; return (v or ""):match("^%s*(.-)%s*$") end
     local name,query,icon=value(ui.editName,d.name),value(ui.editQuery,d.query),value(ui.editIcon,d.icon)
-    if name=="" then st.draftError="Dê um nome ao grupo."; relayout(); return false end
+    if name=="" then st.draftError="Dê um nome à categoria."; relayout(); return false end
     local tree,err=addon.ItemSearch.Parse(query,inv() and inv().Vocab() or {chars={}})
-    if query=="" or not tree then st.draftError=err and ("Busca: "..err.message) or "Escreva a busca do grupo (ex.: prof:alquimia)."; relayout(); return false end
-    local groups=org().Groups()
-    local replaced=false
-    for _,g in ipairs(groups) do if g.id==d.id then g.name,g.query,g.icon=name,query,icon~="" and icon or nil; replaced=true end end
-    if not replaced then groups[#groups+1]={id=d.id,name=name,query=query,icon=icon~="" and icon or nil} end
-    org().SetGroups(groups)
+    if query=="" or not tree then st.draftError=err and ("Busca: "..err.message) or "Escreva a busca da categoria (ex.: prof:alquimia)."; relayout(); return false end
+    local model=org().Model()
+    local c=customOf(model,d.id)
+    if c then c.name,c.query,c.icon=name,query,icon~="" and icon or nil
+    elseif #model.custom>=O.MAX_CUSTOM then st.draftError="Limite de categorias personalizadas."; relayout(); return false
+    else model.custom[#model.custom+1]={id=d.id,name=name,query=query,icon=icon~="" and icon or nil,include={},plus={},minus={}} end
+    org().SetModel(model)
     st.editing,st.draft,st.draftError=nil,nil,nil
+    st.groupCounts=nil
     relayout()
     return true
 end
 V.SaveEdit=saveEdit
 local function cancelEdit() st.editing,st.draft,st.draftError=nil,nil,nil; relayout() end
-local function moveGroup(index,step)
-    local groups=org().Groups()
-    local j=index+step
-    if j<1 or j>#groups then return end
-    groups[index],groups[j]=groups[j],groups[index]
-    org().SetGroups(groups); relayout()
-end
-local function deleteGroup(index)
-    local groups=org().Groups()
-    table.remove(groups,index)
-    org().SetGroups(groups); relayout()
+local function deleteCustom(id)
+    local model=org().Model()
+    local _,i=customOf(model,id)
+    if not i then return end
+    table.remove(model.custom,i)
+    model.order[id]=nil
+    org().SetModel(model); st.groupCounts=nil; relayout()
 end
 local function editBox(key,parent)
     local b=ui[key]
@@ -352,16 +384,24 @@ local function layoutBox(b,x,y,w,hgt,text)
     -- Texto só ao abrir a edição (sessão nova); depois a caixa é a verdade.
     if b.session~=st.draft then b.session=nil; b:SetText(text or ""); b.session=st.draft end
 end
--- Quantos itens da conta cada grupo pega (pela prioridade).
-local function groupCounts(compiled)
+-- Quantos itens da conta cada categoria tem (base e personalizadas).
+local function categoryCounts(cat)
     local a=inv()
     local counts={}
     if not a then return counts end
     for _,g in ipairs(a.Groups()) do
-        local hit=O.Classify(compiled,g.item,g.holders[1])
-        if hit then counts[hit.id]=(counts[hit.id] or 0)+1 end
+        local base=O.CategoryOf(cat,g.item,g.holders[1])
+        for id in pairs(O.Members(cat,base,g.item,g.holders[1])) do counts[id]=(counts[id] or 0)+1 end
     end
     return counts
+end
+-- Resumo da regra de uma aba: as categorias na ordem, Diversos ou nada.
+function V.RuleText(rule)
+    if rule.misc then return O.MISC_NAME.." · só sobras" end
+    local names={}
+    for i,id in ipairs(rule.accept or {}) do local c=catalog().byID[id]; if c then names[#names+1]=i..". "..(c.short or c.name) end end
+    if #names==0 then return nil end
+    return table.concat(names,"  ")
 end
 function V.LayoutOrganize(c)
     local t,e,x0,y0,w,h=c.theme,c.e,c.x,c.y,c.w,c.h
@@ -369,89 +409,142 @@ function V.LayoutOrganize(c)
     local leftW=math.floor(w*.44)
     local rightX=x0+leftW+.9*e
     local rightW=w-leftW-.9*e
-    -- Coluna da esquerda: grupos (a ordem é a prioridade).
+    local cat=catalog()
+    -- Aba em edição que sumiu (outro banco, regras de outro perfil): volta às categorias.
+    if st.editTab then
+        local found=false
+        for _,tb in ipairs(api.Tabs(st.kind)) do if tb.key==st.editTab.key then found=true end end
+        if not found then st.editTab=nil end
+    end
+    local rule=currentRule()
+    -- Coluna da esquerda: categorias ou a lista da aba.
     local y=y0
-    label("groupsHead","GRUPOS · A ORDEM É A PRIORIDADE","winNavGroup",t.inkSoft,x0,y,leftW)
+    local head=rule and string.format("ABA %s · ACEITA, NA ORDEM (A PRIORIDADE)",(st.editTab.label or "?"):upper())
+        or "CATEGORIAS · CADA ITEM EM UMA SÓ"
+    label("groupsHead",head,"winNavGroup",t.inkSoft,x0,y,leftW)
     y=y+c.sizes.winNavGroup*LINE+.3*e
-    local groups=api.Groups()
-    local compiled=api.Compiled()
-    local counts=st.groupCounts or groupCounts(compiled)
-    st.groupCounts=counts
-    -- Linha do grupo: nome em cima; embaixo a busca e os botões (a altura acompanha o tamanho do texto).
+    if st.groupCountsFor~=cat then st.groupCounts=nil end
+    local counts=st.groupCounts or categoryCounts(cat)
+    st.groupCounts,st.groupCountsFor=counts,cat
+    local entries={}
+    if rule then for i,id in ipairs(rule.accept) do local cc=cat.byID[id]; if cc then entries[#entries+1]={c=cc,index=i} end end
+    else for _,cc in ipairs(cat.list) do entries[#entries+1]={c=cc} end end
+    -- Linha: nome em cima; embaixo a descrição e os botões (a altura acompanha o tamanho do texto).
     local pillH=math.ceil(1.75*e)
     local rowH=math.ceil(.3*e+c.sizes.winRow*LINE+pillH+.3*e)
     local footH=math.ceil(1.75*e)+.5*e
     local editH=st.editing and (3*(math.ceil(c.sizes.winSearch*Kit.NORMAL+.8*e)+.35*e)+c.sizes.winRowNote*LINE+footH) or 0
+    local tabFoot=rule and (2*(pillH+.35*e)) or 0
     local moreH=c.sizes.winRowNote*LINE+.25*e
-    local listH=h-(y-y0)-footH-editH-moreH
+    local listH=h-(y-y0)-footH-editH-moreH-tabFoot
     local visible=math.max(1,math.floor(listH/rowH))
-    st.groupOffset=math.max(0,math.min(st.groupOffset,math.max(0,#groups-visible)))
+    st.groupOffset=math.max(0,math.min(st.groupOffset,math.max(0,#entries-visible)))
+    if rule and #entries==0 then
+        label("groupsEmpty",rule.misc and "Diversos: esta aba recebe só as sobras (o que nenhuma aba aceita) e nunca tira de outra aba."
+            or "Nenhuma categoria: a aba não é organizada. Acrescente abaixo.","winRowNote",t.inkSoft,x0,y,leftW)
+    end
     for i=1,visible do
-        local index=st.groupOffset+i
-        local g=groups[index]
+        local en=entries[st.groupOffset+i]
         local r=pool(ui.groupRows,i,function()
             local f=CreateFrame("Frame",nil,c.body); f:EnableMouseWheel(true)
             f.sel=Kit.roundRect(f,"BACKGROUND",0,1); f.icon=Kit.texture(f,"ARTWORK",0)
             f.name=Kit.label(f,"OVERLAY"); f.note=Kit.label(f,"OVERLAY"); f.name:SetWordWrap(false); f.note:SetWordWrap(false)
             f:SetScript("OnMouseWheel",function(_,delta) st.groupOffset=st.groupOffset-delta; relayout() end)
-            f.up=pill(f,"organize_group_up",function(self) moveGroup(self.index,-1) end)
-            f.down=pill(f,"organize_group_down",function(self) moveGroup(self.index,1) end)
-            f.edit=pill(f,"organize_group_edit",function(self) startEdit(self.index) end)
-            f.del=pill(f,"organize_group_del",function(self) deleteGroup(self.index) end)
+            f.up=pill(f,"organize_cat_up",function(self) moveCat(self.index,-1) end)
+            f.down=pill(f,"organize_cat_down",function(self) moveCat(self.index,1) end)
+            f.edit=pill(f,"organize_cat_edit",function(self) startEdit(self.catID) end)
+            f.del=pill(f,"organize_cat_del",function(self) if self.index then removeCat(self.index) else deleteCustom(self.catID) end end)
             return f
         end)
-        if g then
+        if en then
+            local g=en.c
             Kit.anchor(r,c.body,x0,y+(i-1)*rowH,leftW,rowH-2); r:Show()
-            local comp=compiled[index]
-            r.sel.Place(0,0,leftW,rowH-2,.45*e); r.sel.Color(st.editing==index and fx(t,"fx1") or "ffffff",st.editing==index and .2 or .04)
+            local sel=st.editing and st.editing==g.id
+            r.sel.Place(0,0,leftW,rowH-2,.45*e); r.sel.Color(sel and fx(t,"fx1") or (g.color or "ffffff"),sel and .2 or .06)
             local is=math.min(rowH-.7*e,2.6*e)
             Kit.anchor(r.icon,r,.35*e,(rowH-2-is)/2,is,is); r.icon:SetTexture(iconPath(g.icon)); r.icon:SetTexCoord(.08,.92,.08,.92)
-            -- Botões à direita, na linha da busca: ↑ ↓ Editar ✕ (o nome fica com a largura inteira em cima).
             local bx=leftW-.3*e
             local nameH=c.sizes.winRow*LINE
             local top=.3*e
-            -- Setas pela arte do addon (Art\\arrowUp e arrowDown): a Noto Sans embutida não tem ↑ ↓.
-            for _,spec in ipairs({{r.del,"×","Apagar o grupo","As abas com ele ficam sem grupo."},{r.edit,"Editar","Editar o grupo","Nome, ícone e busca."},
-                {r.down,"   ","Descer na prioridade",nil,"arrowDown"},{r.up,"   ","Subir na prioridade","Item em mais de um grupo vai para o primeiro.","arrowUp"}}) do
-                local b=spec[1]; b.index=index
-                local bw,bh=sized(b,spec[2],nil,nil,false,spec[2]=="Editar",{spec[3],spec[4]},(spec[5]=="arrowUp" and index==1) or (spec[5]=="arrowDown" and index==#groups))
+            local specs
+            if rule then
+                -- Setas pela arte do addon (Art\\arrowUp e arrowDown): a Noto Sans embutida não tem as setas.
+                specs={{r.del,"×","Tirar da aba","A categoria sai da lista desta aba."},{r.down,"   ","Descer na prioridade",nil,"arrowDown"},
+                    {r.up,"   ","Subir na prioridade","A primeira da lista recebe antes e vem primeiro na aba.","arrowUp"}}
+                r.edit:Hide()
+            elseif g.custom then
+                specs={{r.del,"×","Apagar a categoria","As abas que a aceitam deixam de aceitá-la."},{r.edit,"Editar","Editar a categoria","Nome, ícone e busca."}}
+                r.up:Hide(); r.down:Hide()
+            else specs={}; r.up:Hide(); r.down:Hide(); r.edit:Hide(); r.del:Hide() end
+            for _,spec in ipairs(specs) do
+                local b=spec[1]; b.index=en.index; b.catID=g.id
+                local bw,bh=sized(b,spec[2],nil,nil,false,spec[2]=="Editar",{spec[3],spec[4]},(spec[5]=="arrowUp" and en.index==1) or (spec[5]=="arrowDown" and en.index==#entries))
                 if spec[5] then
                     b.art=b.art or Kit.texture(b,"OVERLAY",1,spec[5])
                     local a=math.min(bh*.6,bw*.8)
                     Kit.anchor(b.art,b,(bw-a)/2,(bh-a)/2,a,a); Kit.tint(b.art,t.ink,b.disabled and .4 or .95); b.art:Show()
-                end
+                elseif b.art then b.art:Hide() end
                 bx=bx-bw
                 Kit.anchor(b,r,bx,top+nameH); b:Show()
                 bx=bx-.25*e
             end
-            focusable(r.up,function() moveGroup(index,-1) end,nil,"groups")
-            focusable(r.down,function() moveGroup(index,1) end,nil,"groups")
-            focusable(r.edit,function() startEdit(index) end,nil,"groups")
-            focusable(r.del,function() deleteGroup(index) end,nil,"groups")
+            local index=en.index
+            if rule then
+                focusable(r.up,function() moveCat(index,-1) end,nil,"groups")
+                focusable(r.down,function() moveCat(index,1) end,nil,"groups")
+                focusable(r.del,function() removeCat(index) end,nil,"groups")
+            elseif g.custom then
+                focusable(r.edit,function() startEdit(g.id) end,nil,"groups")
+                focusable(r.del,function() deleteCustom(g.id) end,nil,"groups")
+            end
             local tx=.35*e+is+.5*e
             local n=counts[g.id] or 0
-            D().fit(c.ts,r.name,g.name,"winRow",t.ink,leftW-tx-.4*e)
-            -- A busca ao lado dos botões, só com largura útil (tela pequena e texto grande: fica no editor e na dica).
+            D().fit(c.ts,r.name,(index and (index..". ") or "")..g.name..(g.custom and " · personalizada" or ""),"winRow",t.ink,leftW-tx-.4*e)
             local noteW=bx-tx-.3*e
             if noteW>=4*e then
                 r.note:Show()
-                D().fit(c.ts,r.note,comp and comp.err and ("Busca com erro: "..comp.err.message) or (g.query..(n>0 and ("  ·  "..n.." na conta") or "")),
-                    "winRowNote",comp and comp.err and "ff9a8a" or t.inkSoft,noteW)
+                local note=g.custom and (g.err and ("Busca com erro: "..g.err.message) or (g.query or "categorias e itens escolhidos")) or (g.desc or "")
+                D().fit(c.ts,r.note,note..(n>0 and ("  ·  "..n.." na conta") or ""),"winRowNote",g.err and "ff9a8a" or t.inkSoft,noteW)
                 Kit.anchor(r.note,r,tx,top+nameH+(pillH-c.sizes.winRowNote*LINE)/2)
             else r.note:Hide() end
-            r.edit.tip={"Editar o grupo",g.query}
+            r.edit.tip={"Editar a categoria",g.query}
             Kit.anchor(r.name,r,tx,top)
         else r:Hide() end
     end
     for i=visible+1,#ui.groupRows do ui.groupRows[i]:Hide() end
     y=y+visible*rowH
-    if #groups>visible then
-        label("groupsMore",string.format("%d–%d de %d grupos · role para ver mais",st.groupOffset+1,math.min(#groups,st.groupOffset+visible),#groups),
+    if #entries>visible then
+        label("groupsMore",string.format("%d–%d de %d · role para ver mais",st.groupOffset+1,math.min(#entries,st.groupOffset+visible),#entries),
             "winRowNote",t.inkSoft,x0,y,leftW)
     end
     y=y+moreH
-    -- Editor do grupo.
-    if st.editing then
+    local hideActs={}
+    -- Aba em edição: acrescentar (escolha com as setas), Diversos e Pronto.
+    if rule then
+        local c1,n=picked()
+        local add=pool(ui.actions,"catAdd",function() return pill(c.body,"organize_cat_add",function(_,button) if button=="RightButton" then cyclePick(1) else addCat() end end) end)
+        add:RegisterForClicks("LeftButtonUp","RightButtonUp")
+        local full=#rule.accept>=O.MAX_ACCEPT
+        local aw=sized(add,c1 and ("+ "..c1.name) or "Todas aceitas",nil,leftW*.62,false,true,
+            {"Acrescentar à aba","Setas ou botão direito: outra categoria. Enter ou clique: acrescenta no fim da lista."},not c1 or full)
+        local prev=pool(ui.actions,"catPrev",function() return pill(c.body,"organize_cat_prev",function() cyclePick(-1) end) end)
+        local nextB=pool(ui.actions,"catNext",function() return pill(c.body,"organize_cat_next",function() cyclePick(1) end) end)
+        local pw=sized(prev,"<",nil,nil,false,false,{"Categoria anterior"},n<2)
+        sized(nextB,">",nil,nil,false,false,{"Próxima categoria"},n<2)
+        place(prev,x0,y); place(add,x0+pw+.3*e,y); place(nextB,x0+pw+.3*e+aw+.3*e,y)
+        focusable(add,function() addCat() end,function(step) cyclePick(step) end)
+        y=y+pillH+.35*e
+        local misc=pool(ui.actions,"catMisc",function() return pill(c.body,"organize_cat_misc",function() toggleMisc() end) end)
+        local done=pool(ui.actions,"catDone",function() return pill(c.body,"organize_cat_done",function() editTab(nil) end) end)
+        local mw=sized(misc,rule.misc and "Diversos: sim" or "Diversos: não",nil,leftW*.5,rule.misc,false,
+            {"Diversos (só sobras)","Recebe o que nenhuma aba aceita e o que não coube; nunca tira de outra aba. Liga sem categorias."})
+        sized(done,"Pronto",nil,nil,false,false,{"Voltar às categorias","Esc também volta."})
+        place(misc,x0,y); place(done,x0+mw+.4*e,y)
+        focusable(misc,toggleMisc); focusable(done,function() editTab(nil) end)
+        for _,k in ipairs({"add","reset","editSave","editCancel"}) do hideActs[#hideActs+1]=k end
+        for _,key in ipairs({"editName","editQuery","editIcon"}) do if ui[key] then ui[key]:ClearFocus(); ui[key]:Hide() end end
+    elseif st.editing then
+        -- Editor da categoria personalizada.
         local bh=math.ceil(c.sizes.winSearch*Kit.NORMAL+.8*e)
         local lw=7*e
         local d=st.draft
@@ -465,32 +558,33 @@ function V.LayoutOrganize(c)
         ui.editHint=label("editHint",st.draftError or "Ex.: prof:alquimia · cat:comida · tipo:equipamento -vinc:alma","winRowNote",
             st.draftError and "ff9a8a" or t.inkSoft,x0,y,leftW)
         y=y+c.sizes.winRowNote*LINE+.3*e
-        local save=pool(ui.actions,"save",function() return pill(c.body,"organize_edit_save",function() saveEdit() end) end)
-        local cancel=pool(ui.actions,"cancel",function() return pill(c.body,"organize_edit_cancel",function() cancelEdit() end) end)
-        local sw=sized(save,"Salvar grupo",nil,nil,false,true,{"Salvar","Enter também salva."})
+        -- Chaves próprias: "cancel" é o Cancelar da execução (o laço das ações esconderia este botão).
+        local save=pool(ui.actions,"editSave",function() return pill(c.body,"organize_edit_save",function() saveEdit() end) end)
+        local cancel=pool(ui.actions,"editCancel",function() return pill(c.body,"organize_edit_cancel",function() cancelEdit() end) end)
+        local sw=sized(save,"Salvar categoria",nil,nil,false,true,{"Salvar","Enter também salva."})
         sized(cancel,"Cancelar",nil,nil,false,false,{"Cancelar","Esc também cancela."})
         place(save,x0,y); place(cancel,x0+sw+.4*e,y)
         focusable(save,saveEdit); focusable(cancel,cancelEdit)
+        for _,k in ipairs({"add","catAdd","catPrev","catNext","catMisc","catDone"}) do hideActs[#hideActs+1]=k end
     else
         for _,key in ipairs({"editName","editQuery","editIcon"}) do if ui[key] then ui[key]:ClearFocus(); ui[key]:Hide() end end
-        if ui.actions.save then ui.actions.save:Hide(); ui.actions.cancel:Hide() end
-        local add=pool(ui.actions,"add",function() return pill(c.body,"organize_group_add",function() startEdit(nil) end) end)
-        local reset=pool(ui.actions,"reset",function() return pill(c.body,"organize_group_reset",function() api.SetGroups(O.DEFAULT_GROUPS); relayout() end) end)
-        local aw=sized(add,"+ Novo grupo",nil,nil,false,true,{"Novo grupo","Um nome, um ícone e uma busca do motor de filtros."},#groups>=O.MAX_GROUPS)
-        sized(reset,"Restaurar prontos",nil,nil,false,false,{"Restaurar os grupos prontos","Profissões, comida, poções, equipamentos, transmog e consumíveis."})
-        place(add,x0,y0+h-add.box.h); place(reset,x0+aw+.4*e,y0+h-add.box.h)
-        focusable(add,function() startEdit(nil) end); focusable(reset,function() api.SetGroups(O.DEFAULT_GROUPS); relayout() end)
+        local add=pool(ui.actions,"add",function() return pill(c.body,"organize_cat_new",function() startEdit(nil) end) end)
+        sized(add,"+ Nova categoria",nil,nil,false,true,{"Nova categoria","Um nome, um ícone e uma busca do motor de filtros."},#cat.custom>=O.MAX_CUSTOM)
+        place(add,x0,y0+h-add.box.h)
+        focusable(add,function() startEdit(nil) end)
+        for _,k in ipairs({"editSave","editCancel","catAdd","catPrev","catNext","catMisc","catDone"}) do hideActs[#hideActs+1]=k end
     end
-    if st.editing then if ui.actions.add then ui.actions.add:Hide(); ui.actions.reset:Hide() end end
+    for _,k in ipairs(hideActs) do if ui.actions[k] then ui.actions[k]:Hide() end end
+    if ui.actions.reset then ui.actions.reset:Hide() end
 
-    -- Coluna da direita: banco, regras por aba, plano e execução.
+    -- Coluna da direita: banco, regra de cada aba (clique para editar a lista), plano e execução.
     y=y0
     local list={}
     for i,k in ipairs(O.KINDS) do
-        local b=pool(ui.kinds,i,function() return pill(c.body,"organize_kind",function() st.kind=O.KINDS[i].key; st.offset=0; relayout() end) end)
+        local b=pool(ui.kinds,i,function() return pill(c.body,"organize_kind",function() st.kind=O.KINDS[i].key; st.offset=0; st.editTab=nil; relayout() end) end)
         local open=api.IsOpen(k.key)
-        sized(b,k.short..(open and " · aberto" or ""),nil,rightW*.4,st.kind==k.key,false,{k.name,open and "Aberto agora: dá para ver o plano e organizar." or "Fechado: dá para escolher os grupos; para organizar, abra o banco."})
-        focusable(b,function() st.kind=k.key; st.offset=0; relayout() end)
+        sized(b,k.short..(open and " · aberto" or ""),nil,rightW*.4,st.kind==k.key,false,{k.name,open and "Aberto agora: dá para ver o plano e organizar." or "Fechado: dá para escolher as categorias; para organizar, abra o banco."})
+        focusable(b,function() st.kind=k.key; st.offset=0; st.editTab=nil; relayout() end)
         list[#list+1]=b
     end
     y=y+row(list,rightX,y,rightW,.35*e)+.45*e
@@ -507,25 +601,26 @@ function V.LayoutOrganize(c)
     local maxTabs=math.max(1,math.floor((y0+h-y-reserve)/tabRowH))
     for i=1,math.min(#tabs,maxTabs) do
         local tb=tabs[i]
-        local rule=O.TabRule(rules,tb.key)
-        local g=groupLabel(rule.group)
+        local tr=O.TabRule(rules,tb.key)
+        local text=V.RuleText(tr)
         local r=pool(ui.tabRows,i,function()
             local f={}
-            f.group=pill(c.body,"organize_tab_group",function(self,button) setRule(self.tabInfo,nextGroup(self.rule.group,button=="RightButton" and -1 or 1),self.rule.dir) end)
-            f.dir=pill(c.body,"organize_tab_dir",function(self) setRule(self.tabInfo,self.rule.group,self.rule.dir=="desc" and "asc" or "desc") end)
+            f.group=pill(c.body,"organize_tab_rule",function(self) editTab(self.tabInfo) end)
+            f.dir=pill(c.body,"organize_tab_dir",function(self) toggleDir(self.tabInfo,self.rule) end)
             return f
         end)
         local nameKey="tabName"..i
         label(nameKey,tb.label,"winRow",t.ink,rightX,y+(math.ceil(1.75*e)-c.sizes.winRow*Kit.NORMAL)/2,6.5*e)
-        r.group.tabInfo,r.group.rule=tb,rule
-        r.dir.tabInfo,r.dir.rule=tb,rule
-        local gw=sized(r.group,g and g.name or "Sem grupo",nil,rightW-7*e-9*e,g~=nil,g~=nil,{"Grupo da aba","Clique: próximo grupo. Botão direito: o anterior. Setas também trocam. Diversos: a aba deste banco para itens sem grupo ou sem espaço."})
-        local dirName=rule.dir=="desc" and "Nova » antiga" or "Antiga » nova"
-        sized(r.dir,dirName,nil,9*e,false,false,{"Direção da ordem",rule.dir=="desc" and O.DIRS[2].tip or O.DIRS[1].tip},g==nil)
+        r.group.tabInfo,r.group.rule=tb,tr
+        r.dir.tabInfo,r.dir.rule=tb,tr
+        local editing=st.editTab and st.editTab.key==tb.key
+        local gw=sized(r.group,text or "Sem regra",nil,rightW-7*e-9*e,editing,text~=nil,
+            {"Categorias da aba",editing and "Em edição à esquerda. Clique de novo para voltar às categorias." or "Clique: editar a lista à esquerda (a ordem é a prioridade). Diversos: só sobras."})
+        local dirName=tr.dir=="desc" and "Nova » antiga" or "Antiga » nova"
+        sized(r.dir,dirName,nil,9*e,false,false,{"Direção da ordem",tr.dir=="desc" and O.DIRS[2].tip or O.DIRS[1].tip},text==nil)
         place(r.group,rightX+7*e,y); place(r.dir,rightX+7*e+gw+.4*e,y)
-        focusable(r.group,function() setRule(tb,nextGroup(rule.group,1),rule.dir) end,function(step) setRule(tb,nextGroup(rule.group,step),rule.dir) end)
-        focusable(r.dir,function() if g then setRule(tb,rule.group,rule.dir=="desc" and "asc" or "desc") end end,
-            function() if g then setRule(tb,rule.group,rule.dir=="desc" and "asc" or "desc") end end)
+        focusable(r.group,function() editTab(tb) end)
+        focusable(r.dir,function() if text then toggleDir(tb,tr) end end,function() if text then toggleDir(tb,tr) end end)
         y=y+tabRowH
     end
     for i=math.min(#tabs,maxTabs)+1,#ui.tabRows do ui.tabRows[i].group:Hide(); ui.tabRows[i].dir:Hide() end
@@ -670,16 +765,16 @@ function V.PlanLines(plan,run,t)
         end
     end
     if plan then
+        local n=plan.counts or {}
         if plan.done then add("Nada a fazer: tudo já está no lugar.",fx(t,"fx1"),"winRow")
-        else
-            add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow")
-            add(string.format("%d itens não cabem · %d sem grupo · %d de grupo sem aba",#plan.overflow,#plan.ungrouped,#plan.unassigned),t.inkSoft)
-        end
+        else add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow") end
+        -- 0.31.0: as contas do modelo novo (as mesmas do autoteste e do sentinela).
+        add(string.format("%d ficam (já numa aba que aceita) · %d para as sobras · %d esperam a guilda",n.kept or 0,n.leftovers or 0,n.guild or 0),t.inkSoft)
         if plan.pending>0 then add(string.format("%d pilhas ainda carregando dados: ficam onde estão desta vez.",plan.pending),t.inkSoft) end
-        -- 0.29.0: primeiro o que sai do lugar (aba de grupo só guarda o grupo dela), depois o que entra e se reordena.
+        -- 0.29.0: primeiro o que sai do lugar (a aba só guarda o que aceita), depois o que entra e se reordena.
         if #plan.evicted>0 then
             add("SAEM DO LUGAR",fx(t,"fx1"),"winNavGroup")
-            local where={group="aba do grupo",misc=O.MISC_NAME,bags="bolsas"}
+            local where={tab="aba que aceita",misc=O.MISC_NAME,bags="bolsas"}
             for _,ev in ipairs(plan.evicted) do
                 local sk=ev.stack
                 local from=plan.scope.containers[sk.ci]
@@ -699,23 +794,20 @@ function V.PlanLines(plan,run,t)
         for _,b in ipairs(plan.blocked) do add("Bloqueado: "..b.text,"ffcf6a") end
         if #plan.tabs>0 then add("ENTRAM E SE REORDENAM",t.inkSoft,"winNavGroup") end
         for _,tb in ipairs(plan.tabs) do
-            add(string.format("%s · %s · %s: %d pilhas",tb.label or "Aba",tb.group and tb.group.name or "?",tb.dir=="desc" and "nova » antiga" or "antiga » nova",tb.stacks),t.ink)
+            local names={}
+            for i,c in ipairs(tb.accept or {}) do names[i]=c.short or c.name end
+            add(string.format("%s · %s · %s: %d pilhas",tb.label or "Aba",tb.misc and (O.MISC_NAME.." (só sobras)") or table.concat(names,", "),
+                tb.dir=="desc" and "nova » antiga" or "antiga » nova",tb.stacks),t.ink)
         end
-        if #plan.overflow>0 then
-            add("NÃO CABE (ABA CHEIA) · FICAM ONDE ESTÃO","ffcf6a","winNavGroup")
-            for _,o in ipairs(plan.overflow) do add(string.format("%s ×%d · %s",name(o),o.count,o.group.name),t.inkSoft,nil,true) end
-        end
-        if #plan.unassigned>0 then
-            add("GRUPO SEM ABA NESTE BANCO · FICAM ONDE ESTÃO",t.inkSoft,"winNavGroup")
-            for _,s in ipairs(plan.unassigned) do add(string.format("%s ×%d · %s",name(s),s.count,s.group.name),t.inkSoft,nil,true) end
-        end
-        if #plan.ungrouped>0 then
-            add("SEM GRUPO · FICAM ONDE ESTÃO",t.inkSoft,"winNavGroup")
-            for _,s in ipairs(plan.ungrouped) do add(string.format("%s ×%d · %s, espaço %d",name(s),s.count,plan.scope.containers[s.ci].label or "?",s.slot),t.inkSoft,nil,true) end
-        end
-        if #plan.refused>0 then
-            add("ESTE BANCO NÃO ACEITA · FICAM NAS BOLSAS",t.inkSoft,"winNavGroup")
-            for _,s in ipairs(plan.refused) do add(string.format("%s ×%d",name(s),s.count),t.inkSoft,nil,true) end
+        -- O motivo de cada item que fica fora do caminho normal (vai para a guilda, fica comigo, vinculado, não coube, sem regra).
+        if #(plan.stays or {})>0 then
+            add("FICAM ONDE ESTÃO · MOTIVO",t.inkSoft,"winNavGroup")
+            for _,sy in ipairs(plan.stays) do
+                local sk=sy.stack
+                local from=plan.scope.containers[sk.ci]
+                add(string.format("%s ×%d · %s · %s",name(sk),sk.count,from and from.label or "?",sy.reason),
+                    sy.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,nil,true)
+            end
         end
     end
     -- Tarefas de outros personagens (base da conta): sempre que houver, com o banco aberto ou não.
@@ -728,8 +820,8 @@ function V.PlanLines(plan,run,t)
         end
     end
     if #lines==0 then
-        add("Escolha o grupo de cada aba à esquerda das regras e clique em Organizar com o banco aberto.",t.inkSoft)
-        add("Itens sem grupo ficam onde estão; a direção é por aba.",t.inkSoft)
+        add("Clique nas categorias de uma aba para editar a lista dela à esquerda; depois, Organizar com o banco aberto.",t.inkSoft)
+        add("Cada item tem uma só categoria; o que já está numa aba que o aceita não sai dela.",t.inkSoft)
     end
     return lines
 end
@@ -769,6 +861,7 @@ function V.RefreshTasks() st.tasks=org().Tasks(); st.groupCounts=nil end
 -- Teclado: devolve true quando a tecla é desta aba. shift = Shift apertado.
 function V.Key(key,shift)
     if st.editing and key=="ESCAPE" then cancelEdit(); return true end
+    if st.editTab and key=="ESCAPE" then editTab(nil); return true end
     local n=#st.focusables
     if key=="TAB" then
         if n==0 then return false end
@@ -825,8 +918,8 @@ function V.Progress()
 end
 function V.Surface()
     return {tab=st.tab,place=st.place,kind=st.kind,who=st.who,bagTab=st.bagTab,grid=st.bagsGrid,cells=ui.cells,groupRows=ui.groupRows,
-        tabRows=ui.tabRows,actions=ui.actions,lines=st.planLines,focusables=st.focusables,focus=st.focus,editing=st.editing,draftError=st.draftError,
+        tabRows=ui.tabRows,actions=ui.actions,lines=st.planLines,focusables=st.focusables,focus=st.focus,editing=st.editing,draftError=st.draftError,editTab=st.editTab,
         places=ui.places,tabPills=ui.tabPills,kinds=ui.kinds,editName=ui.editName,editQuery=ui.editQuery,editIcon=ui.editIcon}
 end
 function V.SetPlaceForTest(placeKey,who,tab) st.place=placeKey; st.who=who; st.bagTab=tab end
-function V.StartEditForTest(index) startEdit(index) end
+function V.StartEditForTest(id) startEdit(id) end

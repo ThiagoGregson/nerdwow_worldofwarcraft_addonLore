@@ -85,21 +85,49 @@ local function safe(fn,stage)
     end
 end
 
--- Grupos e regras (perfil) ------------------------------------------------------------------------------------------------
+-- Categorias e regras (perfil) ---------------------------------------------------------------------------------------------
+-- 0.31.0: o modelo das categorias (orgCats, só as diferenças; sem ele, a migração dos grupos próprios de orgGroups), a
+-- tabela de coleta aprendida (orgGather, da conta) e as regras por aba (orgTabs; as da 0.28.0 a 0.30.0 migram ao ler).
 function API.Setting(key) return read(key) end
-function API.Groups() return O.GroupsFromText(read("orgGroups")) end
-function API.SetGroups(list) if st.settings then return st.settings.Set("orgGroups",O.GroupsText(list)) end end
-function API.Rules() if st.sample then return st.sample.rules end; return O.DecodeTabs(read("orgTabs") or "") end
-function API.SetRule(key,group,dir)
-    if st.sample then st.sample.rules=O.SetTabRule(st.sample.rules,key,group,dir); notify(); return true end
+function API.Model()
+    if st.sample then return st.sample.model or O.EmptyModel() end
+    return (O.ModelFromSettings(read("orgCats"),read("orgGroups")))
+end
+function API.SetModel(model)
+    st.catalog=nil
+    if st.sample then st.sample.model=O.CleanModel(model); notify(); return true end
     if not st.settings then return false end
-    return st.settings.Set("orgTabs",O.EncodeTabs(O.SetTabRule(API.Rules(),key,group,dir)))
+    return st.settings.Set("orgCats",O.EncodeModel(model))
 end
-function API.Compiled()
+function API.Learned() return O.DecodeGather(read("orgGather") or "") end
+-- Catálogo pronto para o plano e a tela; refeito quando o modelo, a tabela de coleta ou a amostra mudam.
+function API.Catalog()
+    local model=API.Model()
+    local key=O.EncodeModel(model).."|"..tostring(read("orgGather") or "").."|"..tostring(st.sample~=nil)
+    if st.catalog and st.catalogKey==key then return st.catalog end
     local vocab=inv() and inv().Vocab() or {chars={}}
-    return O.Compile(API.Groups(),vocab)
+    st.catalog=O.Catalog(model,vocab,API.Learned())
+    st.catalogKey=key
+    return st.catalog
 end
-function API.GroupByID(id) for _,g in ipairs(API.Groups()) do if g.id==id then return g end end end
+function API.CategoryByID(id) return API.Catalog().byID[id] end
+function API.Rules() if st.sample then return st.sample.rules end; return O.DecodeTabs(read("orgTabs") or "") end
+-- rule = { accept, misc, dir } (campos ausentes mantêm o atual).
+function API.SetRule(key,rule)
+    if st.sample then st.sample.rules=O.SetTabRule(st.sample.rules,key,rule); notify(); return true end
+    if not st.settings then return false end
+    return st.settings.Set("orgTabs",O.EncodeTabs(O.SetTabRule(API.Rules(),key,rule)))
+end
+-- Categorias com aba na guilda do personagem (nas visitas ao banco, o que é delas espera a guilda).
+function API.GuildCats(rules,guildKey)
+    if not guildKey then return nil end
+    local set,any={},false
+    for _,r in ipairs(rules or {}) do
+        local kind,owner=O.ParseTabKey(r.key)
+        if kind=="guild" and owner==guildKey and not r.misc then for _,id in ipairs(r.accept) do set[id]=true; any=true end end
+    end
+    return any and set or nil
+end
 -- Nome da aba de banco: o do jogo (C_Bank.FetchPurchasedBankTabData) quando há, senão "Aba N".
 local tabNames={}
 
@@ -190,7 +218,8 @@ function API.Scope(kind,mode,yield)
             containers[#containers+1]={id=c.id,tab=c.tab,key=c.key,label=c.label,slots=c.slots,items=items,rule=O.TabRule(rules,c.key)}
         end
         local info=st.sample.info
-        return {kind=kind,mode=mode or "organize",containers=containers,groups=API.Compiled(),info=function(key) return info[key] or {pending=true} end}
+        return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=function(key) return info[key] or {pending=true} end,
+            guildCats=kind~="guild" and API.GuildCats(rules,st.sample.guild) or nil}
     end
     local a=inv()
     local me=a and a.Me()
@@ -269,7 +298,8 @@ function API.Scope(kind,mode,yield)
         end
         return true
     end
-    return {kind=kind,mode=mode or "organize",containers=containers,groups=API.Compiled(),info=a.Info,allowed=allowed}
+    return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=a.Info,allowed=allowed,
+        guildCats=kind~="guild" and API.GuildCats(rules,me.guild) or nil}
 end
 local function stateOf(scope)
     local state={}
@@ -362,7 +392,7 @@ function API.Tasks(yield)
     local me=a.Me()
     local holdings={}
     store.Each(function(h) holdings[#holdings+1]=h end)
-    local fresh=O.Tasks(holdings,API.Compiled(),API.Rules(),a.Info,me and me.guid,me and me.guild,yield)
+    local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,me and me.guild,yield)
     local labels={}
     for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind)) do labels[t.key]=t.label end end
     local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels)
@@ -446,7 +476,8 @@ local function finish(run,reason)
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.OrganizeRun and run.done>0 then
         pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
-            replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice})
+            replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice,
+            kept=run.counts and run.counts.kept,leftovers=run.counts and run.counts.leftovers,guild=run.counts and run.counts.guild})
     end
     notifyNow()
 end
@@ -698,7 +729,8 @@ local function bankReplan(run,reason)
         copy.items=items
         containers[ci]=copy
     end
-    local scope={kind=run.scope.kind,mode=run.scope.mode,containers=containers,groups=run.scope.groups,info=run.scope.info,allowed=run.scope.allowed}
+    local scope={kind=run.scope.kind,mode=run.scope.mode,containers=containers,catalog=run.scope.catalog,info=run.scope.info,allowed=run.scope.allowed,
+        guildCats=run.scope.guildCats}
     notify()
     planJob(scope,function(plan)
         if run.finished or st.run~=run then return end
@@ -828,7 +860,8 @@ function API.Run(options)
     local base=tonumber(read(guild and "orgPaceGuild" or "orgPace")) or (guild and API.PACE_GUILD_DEFAULT or API.PACE_DEFAULT)
     base=math.max(API.PACE_MIN,math.min(API.PACE_MAX,base))
     local run={kind=plan.kind,plan=plan,scope=plan.scope,mode=mode=="click" and "click" or "auto",done=0,total=plan.moves,failed={},blocked=0,
-        started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=0}
+        started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=0,
+        counts=plan.counts}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
     if guild then run.g={phase="refresh",codes={}}
     else
@@ -919,13 +952,14 @@ function API.ApplyTabLook(kind)
     if not me then return nil,"no_character" end
     local rules=API.Rules()
     local changed={}
+    -- 0.31.0: a primeira categoria da lista da aba (o recomendado e o personalizado são da entrega seguinte, Roadmap 3.25).
+    local catalog=API.Catalog()
     local function look(key)
         local rule=O.TabRule(rules,key)
-        if not rule.group then return nil end
-        if rule.group==O.MISC then return O.MISC_NAME,"INV_Misc_Bag_10" end
-        local g=API.GroupByID(rule.group)
-        if not g then return nil end
-        return g.name,g.icon
+        if rule.misc then return O.MISC_NAME,"INV_Misc_Bag_10" end
+        local c=rule.accept[1] and catalog.byID[rule.accept[1]]
+        if not c then return nil end
+        return c.name,c.icon
     end
     st.tabLookWatch={until_=clock()+API.TABLOOK_WATCH*1000,kind=kind}
     if kind=="guild" then
@@ -964,6 +998,48 @@ function API.BlockTabLook(reason)
     addon.DiagnosticAPI.Record("interface","organize_tablook_blocked",{message=tostring(reason)},{stage="tablook"})
     notify()
 end
+
+-- Tabela de coleta aprendida (0.31.0) ---------------------------------------------------------------------------------------
+-- Sinais conferidos no código da 12.1.7.71423: LOOT_OPENED (autoLoot, isFromItem; LootDocumentation), IsFishingLoot,
+-- GetNumLootItems, GetLootSlotType (Enum.LootSlotType.Item = 1) e GetLootSlotLink (LootFrame.lua e EventImplementation.lua),
+-- UNIT_SPELLCAST_SUCCEEDED (UnitDocumentation; carga secreta só em contexto restrito) e C_Item.GetItemInfoInstant
+-- (ItemDocumentation). GetLootSourceInfo (GUID de quem deu o saque) é global antiga, fora da documentação gerada e do código
+-- da Blizzard: sem ela, nada é aprendido (o autoteste registra).
+-- Saque de coleta = a janela de saque abre até API.GATHER_CAST_MS depois de uma magia concluída pelo próprio jogador (coletar e
+-- esfolar são magias; saquear um corpo não), sem vir de um item nem da pesca, e a origem é um objeto do mundo (GameObject:
+-- veio, planta) ou, no esfolamento, uma criatura. Do objeto entram Metal e Pedra, Erva e Couro; da criatura, só Couro. Só o
+-- itemID é gravado (orgGather, da conta).
+API.GATHER_CAST_MS=3000
+function API.LearnFromLoot(isFromItem)
+    if isFromItem or not st.settings then return 0,"skip" end
+    if not st.lastCast or clock()-st.lastCast>API.GATHER_CAST_MS then return 0,"no_cast" end
+    local fishing=G("IsFishingLoot")
+    if fishing and call(fishing)==true then return 0,"fishing" end
+    local source=G("GetLootSourceInfo")
+    if type(source)~="function" then st.gatherApi=false; return 0,"no_api" end
+    st.gatherApi=true
+    local Item=G("C_Item")
+    if not (Item and Item.GetItemInfoInstant) then return 0,"no_api" end
+    local learned=API.Learned()
+    local added=0
+    for slot=1,call(G("GetNumLootItems")) or 0 do
+        local slotType=G("GetLootSlotType") and call(G("GetLootSlotType"),slot)
+        local link=call(G("GetLootSlotLink"),slot)
+        local guid=call(source,slot)
+        if (slotType==nil or slotType==1) and type(link)=="string" and type(guid)=="string" then
+            local object,creature=guid:find("^GameObject%-")~=nil,guid:find("^Creature%-")~=nil
+            local itemID,_,_,_,_,classID,subclassID=call(Item.GetItemInfoInstant,link)
+            if object or (creature and classID==7 and subclassID==6) then
+                local _,new=O.LearnGather(learned,itemID,classID,subclassID)
+                if new then added=added+1 end
+            end
+        end
+    end
+    st.lastCast=nil
+    if added>0 then st.settings.Set("orgGather",O.EncodeGather(learned)); st.catalog=nil end
+    return added
+end
+function API.GatherApi() return st.gatherApi,type(G("GetLootSourceInfo"))=="function" end
 
 -- Botão no banco aberto da Blizzard ---------------------------------------------------------------------------------------
 -- Quadro próprio (Button comum, filho do UIParent), ancorado ao BankFrame ou ao GuildBankFrame: não é filho deles, não muda
@@ -1012,7 +1088,7 @@ local function buildButton()
     end
     b:SetScript("OnEnter",function(self) self.hover=true; pcall(self.Paint)
         if GameTooltip and GameTooltip.SetOwner then GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:AddLine(API.BUTTON_TEXT,1,1,1)
-            GameTooltip:AddLine("Abre a aba Organizar dos Itens da conta: grupos por aba, plano e execução.",.85,.85,.85,true); GameTooltip:Show() end end)
+            GameTooltip:AddLine("Abre a aba Organizar dos Itens da conta: categorias por aba, plano e execução.",.85,.85,.85,true); GameTooltip:Show() end end)
     b:SetScript("OnLeave",function(self) self.hover=false; pcall(self.Paint); if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
     b:SetScript("OnClick",function(self) safe(function()
         local ui=addon.AccountItemsUI
@@ -1033,9 +1109,14 @@ function API.Initialize(options)
         "BAG_UPDATE","BAG_UPDATE_DELAYED","GUILDBANKBAGSLOTS_CHANGED","GUILDBANK_ITEM_LOCK_CHANGED","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"}) do
         pcall(events.RegisterEvent,events,event)
     end
+    -- 0.31.0: tabela de coleta pelo saque (só a magia do próprio jogador).
+    pcall(events.RegisterEvent,events,"LOOT_OPENED")
+    if not pcall(events.RegisterUnitEvent,events,"UNIT_SPELLCAST_SUCCEEDED","player") then pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED") end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
     events:SetScript("OnEvent",function(_,event,a1,a2)
         safe(function()
+            if event=="UNIT_SPELLCAST_SUCCEEDED" then if plain(a1)=="player" then st.lastCast=clock() end; return end
+            if event=="LOOT_OPENED" then API.LearnFromLoot(plain(a2)==true); return end
             local run=st.run
             if event=="PLAYER_REGEN_DISABLED" then
                 st.combat=true
@@ -1088,4 +1169,4 @@ function API.Sample() return st.sample end
 
 -- Testes ------------------------------------------------------------------------------------------------------------------
 function API.SetPlanForTest(plan,scope) st.plan=plan; if plan then plan.scope=scope end; st.scope=scope end
-function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false end
+function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false; st.catalog=nil end

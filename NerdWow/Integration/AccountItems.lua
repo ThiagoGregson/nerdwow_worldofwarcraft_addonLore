@@ -920,7 +920,7 @@ function UI.Initialize(settings,options)
         if not ui.root or not ui.root:IsShown() then return end
         for _,key in ipairs(keys) do
             if key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha" or key=="pieces"
-                or key=="profile" or key=="invFilters" or key=="invSort" or key=="reduceMotion" or key=="orgGroups" or key=="orgTabs" then
+                or key=="profile" or key=="invFilters" or key=="invSort" or key=="reduceMotion" or key=="orgGroups" or key=="orgTabs" or key=="orgCats" or key=="orgGather" then
                 if key=="invSort" or key=="profile" then st.dirtyData=true end
                 safe(UI.Layout,"account_items_settings")(); return end
         end

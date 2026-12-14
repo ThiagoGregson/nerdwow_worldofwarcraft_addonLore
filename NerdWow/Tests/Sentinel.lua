@@ -49,11 +49,11 @@ test("sentinela: registro aditivo, limites, reprovação persistente e raiz inv�
     local h=assert(S.Open(root))
     equal(root.sentinel,nil) -- nada é criado antes da primeira observação
     equal(h.Record("desconhecido",{passed=true}),false); equal(h.Record("buyback",{passed="sim"}),false)
-    assert(h.Record("buyback",{passed=false,version="0.20.0",at=10,scene="vendedor",evidence={"a","b","c","d","e"},shot="121126_101010"}))
+    assert(h.Record("buyback",{passed=false,version="0.20.0",at=10,scene="vendedor",evidence={"a","b","c","d","e","f","g"},shot="121126_101010"}))
     assert(h.Record("buyback",{passed=true,version="0.20.0",at=11,scene="vendedor",evidence={string.rep("é",200)}}))
     local case=root.sentinel.cases.buyback
     equal(case.passed,1); equal(case.failed,1); equal(case.last.status,"passed")
-    equal(case.lastFailure.status,"failed"); equal(#case.lastFailure.evidence,4)
+    equal(case.lastFailure.status,"failed"); equal(#case.lastFailure.evidence,S.MAX_EVIDENCE); equal(S.MAX_EVIDENCE,6)
     assert(#case.last.evidence[1]<=S.MAX_TEXT); assert(case.last.evidence[1]:sub(-2)=="é")
     assert(h.Perf("0.20.0",12,.5,.1)); equal(root.sentinel.perf.events,12); equal(h.Perf("x",-1,0,0),false)
     roundtrip(root)
@@ -167,6 +167,12 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     s.api.OrganizeRun("warband",{moves=10,failed=0,blocked=0,ms=7325,stopped="no_source",replans=2,interval=.42,maxFrame=1.5,planSlice=6.8}); s.flush()
     equal(s.case("org_warband").status,"failed")
     equal(s.case("org_warband").evidence[2],"plano refeito 2 vezes; respiro médio 0.42 s; quadro mais caro 1.5 ms; fatia mais cara do preparo 6.8 ms")
+    -- 0.31.0: as contas das categorias exclusivas (só números): ficam, sobras e esperam a guilda.
+    local fresh=scene()
+    fresh.api.OrganizeRun("warband",{moves=4,failed=0,blocked=0,ms=2000,kept=11,leftovers=1,guild=1}); fresh.flush()
+    equal(fresh.case("org_warband").status,"passed")
+    equal(fresh.case("org_warband").evidence[6],"pilhas que ficam por já estar numa aba que aceita: 11; para as sobras: 1; esperam a guilda: 1")
+    equal(fresh.case("org_warband").evidence[5],"nenhum erro de Lua do NerdWow")
     s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=0,ms=900,stopped="cancel"}); s.flush()
     equal(s.case("org_bank").status,"passed")
     -- Prova da aplicação do nome e do ícone nas abas: aprova sem bloqueio, reprova com bloqueio.
@@ -294,7 +300,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.30.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.31.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

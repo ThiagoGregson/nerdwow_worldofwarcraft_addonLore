@@ -3,7 +3,9 @@ local _, addon = ...
 -- NPC reais, instância, comércio) e grava o resultado na raiz NerdWow_SelfTest, campo aditivo sentinel, sem
 -- mudar o esquema 1. Lua puro: hora, versão, cena e evidência chegam por parâmetro. Nunca recebe nome de
 -- jogador, texto de chat nem nome de NPC: a evidência é feita só de códigos, contagens e nomes de função.
-local Sentinel = { MAX_TEXT = 160, MAX_EVIDENCE = 4, MAX_SCENE = 32 }
+-- 0.31.0: MAX_EVIDENCE 4 -> 6. A organização dos bancos grava 6 linhas (resultado, ritmo, códigos, bloqueios, erros de Lua e
+-- as contas das categorias); com 4, a linha dos erros de Lua se perdia desde a 0.30.0.
+local Sentinel = { MAX_TEXT = 160, MAX_EVIDENCE = 6, MAX_SCENE = 32 }
 addon.Sentinel = Sentinel
 -- Casos na ordem do relatório. retest: linha correspondente de Problemas/Retestes-no-Retail.md.
 Sentinel.CASES = {

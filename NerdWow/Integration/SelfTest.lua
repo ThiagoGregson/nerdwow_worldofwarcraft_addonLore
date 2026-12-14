@@ -1447,7 +1447,8 @@ end
 -- 0.28.0: abas Bolsas e Organizar da janela Itens da conta (Integration/BankOrganizerView.lua) com o banco de exemplo
 -- (SelfTestFixtures.OrganizeSample: três abas do Bando de Guerra, itens e personagens fictícios; o banco real não é lido
 -- nem movido e Executar recusa). Confere a grade por coluna (98 espaços em 14 colunas de 7), o plano (movimentos, pilhas
--- que se juntam, "sem grupo"), as tarefas de outros personagens e o teclado; prints nos três tamanhos de texto.
+-- que se juntam, o que sai do lugar e as contas da 0.31.0: fica, sobras, espera a guilda), as tarefas de outros personagens
+-- e o teclado; prints nos três tamanhos de texto.
 local function organizeScene(scene)
     local deps, Items, Inv, Org, View = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI, addon.BankOrganizerAPI, addon.BankOrganizerUI
     local function record(name, size, check, passed, detail)
@@ -1481,7 +1482,7 @@ local function organizeScene(scene)
         local text = {}
         for _, line in ipairs(v.lines or {}) do text[#text + 1] = line.text end
         text = table.concat(text, "\n")
-        -- 0.29.0: o que não é do grupo da aba sai primeiro (a pedra vai à aba de Diversos).
+        -- 0.29.0: o que a aba não aceita sai primeiro (a pedra sem categoria vai à aba de Diversos).
         record("itens_conta_organizar", size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil
             and text:find("SAEM DO LUGAR", 1, true) ~= nil and text:find("Diversos", 1, true) ~= nil, "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
         record("itens_conta_organizar", size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
@@ -1495,6 +1496,16 @@ local function organizeScene(scene)
     record("itens_conta_organizar", nil, "organize_verify", state ~= nil and #addon.BankOrganizer.Verify(plan, state) == 0, "o plano não chega ao alvo")
     local refused, why = Org.Run()
     record("itens_conta_organizar", nil, "organize_sample_refused", refused == nil and why == "sample", "a amostra não pode ser executada")
+    -- 0.31.0: categorias exclusivas. Na amostra: 11 pilhas já numa aba que aceita ficam, a pedra sem categoria vai para as
+    -- sobras (Diversos) e o minério espera a guilda. As contas vão sempre no detalhe (sem nomes de jogadores).
+    local counts = plan and plan.counts or {}
+    result({ scene = "itens_conta_organizar", check = "organize_counts", passed = counts.kept == 11 and counts.leftovers == 1 and counts.guild == 1,
+        detail = string.format("ficam por já estar numa aba que aceita: %s; sobras: %s; esperam a guilda: %s", tostring(counts.kept),
+            tostring(counts.leftovers), tostring(counts.guild)) })
+    -- Tabela de coleta: GetLootSourceInfo fica fora da documentação gerada da 12.1.7; sem ela, nada é aprendido no saque.
+    local _, hasApi = Org.GatherApi()
+    if hasApi then result({ scene = "itens_conta_organizar", check = "organize_gather_api", passed = true })
+    else run.writer.Skip({ scene = "itens_conta_organizar", check = "organize_gather_api", detail = "GetLootSourceInfo indisponível: a tabela de coleta só tem a semente" }) end
     -- 0.29.0: prova da ausência de taint do nome e do ícone nas abas, pela primeira aplicação real (sentinela org_tablook).
     -- O autoteste não aplica nas abas reais do jogador: lê a prova. Sem aplicação ainda: anotado, sem reprovar.
     local proof = addon.SentinelAPI and addon.SentinelAPI.Case and addon.SentinelAPI.Case("org_tablook")

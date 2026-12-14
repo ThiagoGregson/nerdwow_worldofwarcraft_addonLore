@@ -455,7 +455,10 @@ function API.OrganizeRun(place, summary)
                 return #list > 0 and ("falhas: " .. table.concat(list, ", ")) or "nenhuma falha com código"
             end)(),
             #errors == 0 and "nenhuma ação bloqueada" or ("bloqueado: " .. table.concat(errors, "; ")),
-            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)) })
+            newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)),
+            -- 0.31.0: categorias exclusivas (só contas, sem nomes de itens nem de jogadores).
+            string.format("pilhas que ficam por já estar numa aba que aceita: %d; para as sobras: %d; esperam a guilda: %d", n(summary.kept),
+                n(summary.leftovers), n(summary.guild)) })
     end)
 end
 -- 0.29.0: primeira aplicação real do nome e ícone do grupo às abas da Blizzard (prova de ausência de taint). Aprova sem ação

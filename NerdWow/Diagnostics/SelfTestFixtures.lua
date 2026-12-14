@@ -129,8 +129,9 @@ function Fixtures.Inventory()
     return { chars = chars, guild = guild, tabs = tabs, info = info }
 end
 -- 0.28.0: banco do Bando de Guerra de exemplo para a organização (abas Bolsas e Organizar): três abas de 98 espaços
--- bagunçadas, com regras (Alquimia, Alfaiataria e Couraria) e uma pedra sem grupo. Itens e nomes fictícios do inventário
--- de exemplo; nada do banco real é lido nem movido.
+-- bagunçadas e uma de Diversos. 0.31.0: cada aba com a lista ordenada de categorias (Herborismo e Alquimia; Tecidos;
+-- Esfolamento e Mineração) e uma pedra sem categoria. Itens e nomes fictícios do inventário de exemplo; nada do banco real
+-- é lido nem movido.
 function Fixtures.OrganizeSample()
     local data = Fixtures.Inventory()
     local function tab(n, rule, items)
@@ -140,17 +141,21 @@ function Fixtures.OrganizeSample()
         return { id = 14 + n, tab = n, key = key, label = "Aba " .. n, slots = 98, items = list, rule = rule }
     end
     local containers = {
-        tab(1, { group = "alq", dir = "asc" }, { [1] = { "210796", 50 }, [3] = { "118", 12 }, [5] = { "210799", 18 }, [8] = { "210796", 150 },
+        tab(1, { accept = { "her", "alq" }, dir = "asc" }, { [1] = { "210796", 50 }, [3] = { "118", 12 }, [5] = { "210799", 18 }, [8] = { "210796", 150 },
             [9] = { "2589", 20 }, [12] = { "67538", 1 }, [20] = { "210796", 30 } }),
-        tab(2, { group = "alf", dir = "desc" }, { [1] = { "2592", 40 }, [2] = { "222730", 30 }, [4] = { "2589", 15 }, [7] = { "6948", 1 },
+        tab(2, { accept = { "alf" }, dir = "desc" }, { [1] = { "2592", 40 }, [2] = { "222730", 30 }, [4] = { "2589", 15 }, [7] = { "6948", 1 },
             [10] = { "4306", 60 }, [11] = { "210799", 2 } }),
-        tab(3, { group = "cou", dir = "asc" }, { [2] = { "2318", 25 }, [6] = { "2770", 85 } }),
-        -- 0.29.0: aba de Diversos do banco (itens sem grupo ou sem espaço): recebe a pedra que sai da aba de Alfaiataria.
-        tab(4, { group = "diversos", dir = "asc" }, { [1] = { "2592", 5 } }),
+        tab(3, { accept = { "esf" }, dir = "asc" }, { [2] = { "2318", 25 }, [6] = { "2770", 85 } }),
+        -- 0.29.0: aba de Diversos do banco (só sobras): recebe a pedra sem categoria que sai da aba de Tecidos; a lã que está
+        -- nela sai para a aba de Tecidos.
+        tab(4, { misc = true, dir = "asc" }, { [1] = { "2592", 5 } }),
     }
     local rules = {}
-    for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, group = c.rule.group, dir = c.rule.dir } end
-    return { kind = "warband", containers = containers, rules = rules, info = data.info }
+    for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, accept = c.rule.accept, misc = c.rule.misc, dir = c.rule.dir } end
+    -- 0.31.0: a guilda de exemplo tem uma aba de Mineração (bancos compartilhados primeiro: o minério que está na aba de
+    -- Esfolamento espera a guilda, com o motivo "vai para a guilda").
+    rules[#rules + 1] = { key = "guild:" .. data.guild.key .. ":1", accept = { "min" }, dir = "asc" }
+    return { kind = "warband", containers = containers, rules = addon.BankOrganizer.CleanTabs(rules), info = data.info, guild = data.guild.key }
 end
 
 -- Monta uma base em memória (AccountInventory) com o exemplo. now: hora do servidor para o "visto em".

@@ -1,12 +1,14 @@
 local _,addon=...
--- Organizar os bancos (Roadmap 3.8, etapa 2; Dev/Organização-dos-bancos.md). Lua puro, sem API do jogo: grupos, regras por
--- aba, ordem, conversão do espaço para a posição na tela, plano e passos. Quem lê o banco ao vivo e executa os passos é
--- Integration/BankOrganizer.lua; a busca de cada grupo é a do motor de filtros (Inventory/ItemSearch.lua).
+-- Organizar os bancos (Roadmap 3.8 e 3.25; Dev/Organização-dos-bancos.md). Lua puro, sem API do jogo: categorias, tabela de
+-- coleta, regras por aba, ordem, conversão do espaço para a posição na tela, plano e passos. Quem lê o banco ao vivo,
+-- aprende a tabela de coleta e executa os passos é Integration/BankOrganizer.lua; a busca do Transmog e das categorias
+-- personalizadas é a do motor de filtros (Inventory/ItemSearch.lua).
 --
--- Regra do usuário (14/12/2026): cada aba de banco (personagem, Bando de Guerra, guilda) recebe um grupo (uma profissão ou
--- um tipo de item). Os itens do grupo seguem a hierarquia de expansão e nível e preenchem da primeira coluna (de cima para
--- baixo) até a última. A direção é por aba: "asc" (padrão) da expansão mais antiga para a mais nova e, dentro dela, do
--- nível menor para o maior; "desc" inverte as duas coisas. "Sem expansão" fica no fim nas duas direções.
+-- Modelo da 0.31.0 (decisão do usuário de 14/12/2026): cada item tem uma só categoria base; cada aba de banco (personagem,
+-- Bando de Guerra, guilda) tem uma lista ordenada de categorias, que é a prioridade e a ordem dentro da aba. Dentro da aba:
+-- a categoria e depois a hierarquia de expansão e nível, preenchendo da primeira coluna (de cima para baixo) até a última.
+-- A direção é por aba: "asc" (padrão) da expansão mais antiga para a mais nova e, dentro dela, do nível menor para o maior;
+-- "desc" inverte as duas coisas. "Sem expansão" fica no fim nas duas direções.
 --
 -- Posição na tela (código da Blizzard 12.1.7.71423 conferido):
 --   * Banco do personagem e Bando de Guerra: BankPanelMixin:GenerateColumnMajorItemSlotsForSelectedTab (Blizzard_UIPanels_
@@ -28,8 +30,6 @@ O.ROWS={bank=7,warband=7,guild=14}
 O.ROW_MAJOR_COLUMNS=8
 O.DIRS={{key="asc",name="Antiga » nova",tip="Da expansão mais antiga para a mais nova; dentro dela, do nível menor para o maior."},
     {key="desc",name="Nova » antiga",tip="Da expansão mais nova para a mais antiga; dentro dela, do nível maior para o menor."}}
-O.MAX_GROUPS,O.MAX_TABS,O.MAX_NAME,O.MAX_QUERY,O.MAX_ICON=40,60,32,200,64
-O.MAX_STEPS=4000
 
 -- Posição na tela ------------------------------------------------------------------------------------------------------
 -- Devolve coluna e linha do espaço. rowMajor: número de colunas quando a grade é por linhas (ShouldUsePlayerBagsInBank).
@@ -63,31 +63,72 @@ function O.FillOrderUncached(kind,numSlots,rowMajor)
     return list
 end
 
--- Grupos ---------------------------------------------------------------------------------------------------------------
--- Prontos: profissões e os tipos mais comuns. A ordem é a prioridade (item em mais de um grupo vai para o primeiro).
--- Ícones pelo nome do arquivo do jogo (Interface\Icons), os mesmos de Identidade/icones-wow.
-O.DEFAULT_GROUPS={
-    {id="comida",name="Comida e bebida",icon="INV_Drink_07",query="cat:comida"},
-    {id="pocoes",name="Poções e frascos",icon="INV_Potion_63",query="cat:pocao ou cat:elixir ou cat:frasco"},
-    {id="alq",name="Alquimia",icon="Trade_Alchemy",query="prof:alquimia"},
-    {id="esc",name="Escrivania",icon="INV_Inscription_Tradeskill01",query="prof:escrivania"},
-    {id="her",name="Herborismo",icon="Trade_Herbalism",query="prof:herborismo"},
-    {id="fer",name="Ferraria",icon="Trade_BlackSmithing",query="prof:ferraria"},
-    {id="min",name="Mineração",icon="Trade_Mining",query="prof:mineracao"},
-    {id="eng",name="Engenharia",icon="Trade_Engineering",query="prof:engenharia"},
-    {id="joa",name="Joalheria",icon="INV_Misc_Gem_01",query="prof:joalheria"},
-    {id="enc",name="Encantamento",icon="Trade_Engraving",query="prof:encantamento"},
-    {id="alf",name="Alfaiataria",icon="Trade_Tailoring",query="prof:alfaiataria"},
-    {id="cou",name="Couraria",icon="Trade_LeatherWorking",query="prof:couraria"},
-    {id="esf",name="Esfolamento",icon="INV_Misc_Pelt_Wolf_01",query="prof:esfolamento"},
-    {id="cul",name="Culinária",icon="INV_Misc_Food_15",query="prof:culinaria"},
-    {id="pes",name="Pesca",icon="Trade_Fishing",query="prof:pesca"},
-    {id="arq",name="Arqueologia",icon="Trade_Archaeology",query="prof:arqueologia"},
-    -- 0.29.0 (decisão do usuário, 14/12/2026): aparência que a conta ainda não tem, pela coleção real do jogo.
-    {id="transmog",name="Transmog",icon="INV_Chest_Cloth_31",query="aparencia:faltando"},
-    {id="equip",name="Equipamentos",icon="INV_Chest_Plate06",query="tipo:equipamento"},
-    {id="consum",name="Consumíveis",icon="INV_Scroll_03",query="tipo:consumivel"},
+-- Categorias (0.31.0; Roadmap 3.25, decisão do usuário de 14/12/2026) --------------------------------------------------
+-- Substitui "um grupo por aba" da 0.28.0 a 0.30.0, em que uma barra combinava com as buscas de Mineração e de Ferraria e
+-- cada aba tirava da outra. Agora cada item tem UMA categoria base, por uma regra fixa que não depende da ordem das abas
+-- (a primeira que servir, nesta ordem):
+--   1) edições do jogador: item posto ("mais") numa categoria, pronta ou personalizada, sai da categoria base dele;
+--   2) a tabela de coleta do NerdWow (itemID -> Mineração, Herborismo ou Esfolamento): o jogo junta minério e barra em
+--      Comércio > Metal e Pedra (subclasse 7 da classe 7), e só a tabela separa o que vem do veio;
+--   3) as categorias prontas na ordem de O.CATEGORIES, pela classe e subclasse do item (as mesmas do motor de filtros), pela
+--      profissão das receitas (classe 9) e ferramentas (classe 19) e, no Transmog, pela coleção real (aparencia:faltando).
+-- Item tirado ("menos") da categoria que a regra daria fica sem categoria (Diversos). Item sem dados ("pending", ou
+-- aparência que o jogo ainda não informou) fica onde está.
+-- Categorias personalizadas juntam categorias e itens (ex.: Forjador = Mineração + Tecido de Linho) e podem ter uma busca do
+-- motor de filtros (os grupos próprios da 0.28.0 a 0.30.0 viram categorias assim na migração). Fora os itens postos nelas,
+-- não mudam a categoria base de ninguém: o item é membro da base e das personalizadas que a incluem.
+-- trade = subclasses da classe 7 (Comércio); consumable = subclasses da classe 0 (Enum.ItemConsumableSubclass da 12.1.7:
+-- 1 Poção, 2 Elixir, 3 Frasco, 5 Comida e bebida, 13 Tônico); classes = classes inteiras; prof = receitas e ferramentas.
+O.CATEGORIES={
+    {id="min",name="Mineração",short="Minérios",icon="Trade_Mining",color="d9a35b",desc="Minérios e pedras (tabela de coleta)",gather=true},
+    {id="her",name="Herborismo",short="Ervas",icon="Trade_Herbalism",color="6fd08c",desc="Plantas",gather=true,trade={[9]=true},prof="herborismo"},
+    {id="esf",name="Esfolamento",short="Couros",icon="INV_Misc_Pelt_Wolf_01",color="d98a5a",desc="Couros, peles e escamas",gather=true,trade={[6]=true},prof="esfolamento"},
+    {id="transmog",name="Transmog",short="Transmog",icon="INV_Chest_Cloth_31",color="e58ad8",desc="Aparência que a conta ainda não tem",query="aparencia:faltando"},
+    {id="fer",name="Ferraria",short="Ferraria",icon="Trade_BlackSmithing",color="9fb7cf",desc="Barras e reagentes de ferreiro, fabricados ou comprados",trade={[7]=true},prof="ferraria"},
+    {id="alf",name="Tecidos",short="Tecidos",icon="Trade_Tailoring",color="b6a2ff",desc="Tecidos de saque e o que é de alfaiataria",trade={[5]=true},prof="alfaiataria"},
+    {id="cou",name="Couraria",short="Couraria",icon="Trade_LeatherWorking",color="c08a5a",desc="Receitas e ferramentas de couraria",prof="couraria"},
+    {id="enc",name="Encantamento",short="Encantos",icon="Trade_Engraving",color="d27bff",desc="Pós, essências e fragmentos",trade={[12]=true},prof="encantamento"},
+    {id="joa",name="Joalheria",short="Gemas",icon="INV_Misc_Gem_01",color="56e0cf",desc="Gemas e pérolas",trade={[4]=true},classes={[3]=true},prof="joalheria"},
+    {id="eng",name="Engenharia",short="Engenharia",icon="Trade_Engineering",color="c9b37a",desc="Peças, explosivos e dispositivos",trade={[1]=true,[2]=true,[3]=true,[17]=true},prof="engenharia"},
+    {id="esc",name="Escrivania",short="Escrivania",icon="INV_Inscription_Tradeskill01",color="8fc1e8",desc="Tintas, pigmentos e glifos",trade={[16]=true},classes={[16]=true},prof="escrivania"},
+    {id="comida",name="Comida e bebida",short="Comida",icon="INV_Drink_07",color="f2c94c",desc="Pratos, bebidas, carnes e peixes",consumable={[5]=true},trade={[8]=true}},
+    {id="alq",name="Alquimia",short="Poções",icon="Trade_Alchemy",color="ff7a8f",desc="Poções, frascos, elixires e tônicos",consumable={[1]=true,[2]=true,[3]=true,[13]=true},prof="alquimia"},
+    {id="cul",name="Culinária",short="Culinária",icon="INV_Misc_Food_15",color="e8b04a",desc="Receitas e utensílios de culinária",prof="culinaria"},
+    {id="pes",name="Pesca",short="Pesca",icon="Trade_Fishing",color="6ab0d8",desc="Varas e receitas de pesca",prof="pesca"},
+    {id="arq",name="Arqueologia",short="Arqueologia",icon="Trade_Archaeology",color="b89a6a",desc="Ferramentas de arqueologia",prof="arqueologia"},
+    {id="equip",name="Equipamentos",short="Equipamentos",icon="INV_Chest_Plate06",color="5aa2ff",desc="Armas e armaduras",classes={[2]=true,[4]=true}},
+    {id="consum",name="Consumíveis",short="Consumíveis",icon="INV_Scroll_03",color="a8c37a",desc="Os demais consumíveis",classes={[0]=true}},
 }
+O.MAX_CUSTOM,O.MAX_IDS,O.MAX_ACCEPT,O.MAX_NAME,O.MAX_QUERY,O.MAX_ICON=40,200,12,32,200,64
+O.MAX_TABS=60
+O.MAX_STEPS=4000
+-- Ordem dos bancos compartilhados por categoria: padrão guilda e depois Bando de Guerra; "bando" inverte.
+O.ORDER_WARBAND="bando"
+local READY={}
+for i,c in ipairs(O.CATEGORIES) do READY[c.id]=i end
+function O.IsReady(id) return READY[id]~=nil end
+
+-- Tabela de coleta ----------------------------------------------------------------------------------------------------------
+-- Semente (itemIDs conhecidos, a conferir no jogo) mais o que o jogador saqueia de veios, plantas e esfolamento
+-- (Integration/BankOrganizer.lua grava só o itemID, em orgGather, da conta). Na dúvida entre a tabela e as edições do
+-- jogador, valem as edições.
+O.GATHER_SEED={
+    min={2770,2771,2772,2775,2776,3858,7911,10620,11370,23424,23425,23426,23427,36909,36910,36912,52183,52185,53038,72092,72093,
+        72094,72103,109118,109119,123918,123919,151564,152512,152513,152579,168185,171828,171829,171830,171831,171832,171833,
+        187700,188658,189143,190311,190312,190313,190314,190394,190395,190396,210930,210931,210932,210933,210934,210935,210936,
+        210937,210938,2835,2836,2838,7912,12365,12363},
+    her={765,785,2447,2449,2450,2452,2453,3355,3356,3357,3358,3369,3818,3819,3820,3821,4625,8831,8836,8838,8839,8845,8846,
+        13463,13464,13465,13466,13467,13468,22785,22786,22787,22789,22790,22791,22792,22793,36901,36903,36904,36905,36906,36907,
+        39970,52983,52984,52985,52986,52987,52988,72234,72235,72237,79010,79011,109124,109125,109126,109127,109128,109129,
+        124101,124102,124103,124104,124105},
+    esf={783,2318,2319,2934,4232,4234,4235,4304,8169,8170,8171,21887,33470,52976,72120,110609,124113,124115,152541,172089},
+}
+O.GATHER_KINDS={"min","her","esf"}
+O.GATHER_MAX=1200
+-- Subclasse de Comércio que o saque de coleta pode ensinar: Metal e Pedra (veio), Erva (planta) e Couro (esfolamento).
+O.GATHER_TRADE={[7]="min",[9]="her",[6]="esf"}
+local seedIndex={}
+for kind,list in pairs(O.GATHER_SEED) do for _,id in ipairs(list) do seedIndex[id]=kind end end
 
 -- Texto do perfil: só [A-Za-z0-9_] (o código de layout leva), como os filtros salvos. Campos separados por tabulação,
 -- registros por quebra de linha; cada byte fora de [A-Za-z0-9] vira "_" + dois dígitos hexa.
@@ -112,12 +153,171 @@ local function clean(value,limit)
     return value
 end
 local function validID(value) return type(value)=="string" and value:match("^[%w_]+$")~=nil and #value<=24 end
+local function validItem(value) return type(value)=="number" and value>=1 and value<2^31 and value==math.floor(value) end
+-- Lista de itemIDs: números válidos, sem repetição, até limit.
+local function cleanIDs(list,limit)
+    local out,seen={},{}
+    for _,id in ipairs(type(list)=="table" and list or {}) do
+        if #out>=(limit or O.MAX_IDS) then break end
+        if validItem(id) and not seen[id] then seen[id]=true; out[#out+1]=id end
+    end
+    return out
+end
+local function idsText(list) local parts={}; for i,id in ipairs(list) do parts[i]=tostring(id) end; return table.concat(parts,",") end
+local function idsFrom(text) local out={}; for n in tostring(text or ""):gmatch("[^,]+") do out[#out+1]=tonumber(n) end; return out end
+local function catsFrom(text) local out={}; for id in tostring(text or ""):gmatch("[^,]+") do out[#out+1]=id end; return out end
+local function cleanCats(list,limit)
+    local out,seen={},{}
+    for _,id in ipairs(type(list)=="table" and list or {}) do
+        if #out>=(limit or O.MAX_ACCEPT) then break end
+        if validID(id) and not seen[id] then seen[id]=true; out[#out+1]=id end
+    end
+    return out
+end
+O.CleanIDs=cleanIDs
 
--- Grupo = { id, name, icon, query }. Devolve a lista limpa (ids repetidos, nomes vazios e campos longos saem).
+-- Tabela de coleta aprendida: { min = { itemIDs }, her = {...}, esf = {...} } (sem os da semente).
+function O.CleanGather(learned)
+    local out,total={},0
+    for _,kind in ipairs(O.GATHER_KINDS) do
+        out[kind]={}
+        local seen={}
+        for _,id in ipairs(type(learned)=="table" and type(learned[kind])=="table" and learned[kind] or {}) do
+            if total>=O.GATHER_MAX then break end
+            if validItem(id) and not seen[id] and not seedIndex[id] then seen[id]=true; out[kind][#out[kind]+1]=id; total=total+1 end
+        end
+    end
+    return out
+end
+function O.EncodeGather(learned)
+    local lines={}
+    local g=O.CleanGather(learned)
+    for _,kind in ipairs(O.GATHER_KINDS) do if #g[kind]>0 then lines[#lines+1]=kind.."\t"..idsText(g[kind]) end end
+    return escape(table.concat(lines,"\n"))
+end
+function O.DecodeGather(textValue)
+    local learned={}
+    for _,f in ipairs(records(textValue)) do if O.GATHER_SEED[f[1]] then learned[f[1]]=idsFrom(f[2]) end end
+    return O.CleanGather(learned)
+end
+function O.ValidGather(textValue)
+    if type(textValue)~="string" then return false end
+    if textValue=="" then return true end
+    return not textValue:find("[^%w_]") and O.EncodeGather(O.DecodeGather(textValue))==textValue
+end
+-- itemID -> categoria de coleta (semente + aprendidos).
+function O.GatherIndex(learned)
+    local index={}
+    for id,kind in pairs(seedIndex) do index[id]=kind end
+    local g=O.CleanGather(learned)
+    for _,kind in ipairs(O.GATHER_KINDS) do for _,id in ipairs(g[kind]) do index[id]=index[id] or kind end end
+    return index
+end
+-- Saque de coleta (veio, planta ou esfolamento): o item entra na tabela pela subclasse de Comércio. Devolve a categoria
+-- e true quando é novo; muda learned (já limpo por O.CleanGather). Fora de Comércio > Metal e Pedra, Erva e Couro: nada.
+function O.LearnGather(learned,itemID,classID,subclassID)
+    if not validItem(itemID) or classID~=7 then return nil end
+    local kind=O.GATHER_TRADE[subclassID]
+    if not kind then return nil end
+    if seedIndex[itemID] then return seedIndex[itemID],false end
+    for _,k in ipairs(O.GATHER_KINDS) do for _,id in ipairs(learned[k] or {}) do if id==itemID then return k,false end end end
+    local total=0
+    for _,k in ipairs(O.GATHER_KINDS) do total=total+#(learned[k] or {}) end
+    if total>=O.GATHER_MAX then return kind,false end
+    learned[kind]=learned[kind] or {}
+    learned[kind][#learned[kind]+1]=itemID
+    return kind,true
+end
+
+-- Modelo das categorias (perfil, orgCats): só as diferenças em relação ao padrão.
+--   edits[id pronta] = { plus = { itemIDs }, minus = { itemIDs } };
+--   custom = { { id, name, icon, color, include = { ids }, plus, minus, query } };
+--   keep = { itemIDs } ("fica comigo": o banco do personagem guarda); order[id] = O.ORDER_WARBAND.
+-- Nunca guarda nomes de personagens: só IDs de item, nomes e buscas que o jogador escreveu.
+function O.EmptyModel() return {edits={},custom={},keep={},order={}} end
+function O.CleanModel(model)
+    local m=type(model)=="table" and model or {}
+    local out=O.EmptyModel()
+    for _,c in ipairs(O.CATEGORIES) do
+        local e=type(m.edits)=="table" and m.edits[c.id]
+        if type(e)=="table" then
+            local plus,minus=cleanIDs(e.plus),cleanIDs(e.minus)
+            if #plus>0 or #minus>0 then out.edits[c.id]={plus=plus,minus=minus} end
+        end
+    end
+    local seen={}
+    for _,c in ipairs(type(m.custom)=="table" and m.custom or {}) do
+        if #out.custom>=O.MAX_CUSTOM then break end
+        local id,name=type(c)=="table" and c.id,type(c)=="table" and clean(c.name,O.MAX_NAME)
+        if validID(id) and not READY[id] and not seen[id] and name then
+            seen[id]=true
+            local icon=clean(c.icon or "",O.MAX_ICON)
+            local color=type(c.color)=="string" and c.color:match("^%x%x%x%x%x%x$") and c.color:lower() or nil
+            local include={}
+            for _,inc in ipairs(cleanCats(c.include,#O.CATEGORIES)) do if READY[inc] then include[#include+1]=inc end end
+            out.custom[#out.custom+1]={id=id,name=name,icon=icon and icon:match("^[%w_\\]+$") and icon or nil,color=color,include=include,
+                plus=cleanIDs(c.plus),minus=cleanIDs(c.minus),query=clean(c.query or "",O.MAX_QUERY)}
+        end
+    end
+    out.keep=cleanIDs(m.keep)
+    for id,v in pairs(type(m.order)=="table" and m.order or {}) do
+        if v==O.ORDER_WARBAND and (READY[id] or seen[id]) then out.order[id]=v end
+    end
+    return out
+end
+function O.EncodeModel(model)
+    local m=O.CleanModel(model)
+    local lines={"v\t1"}
+    for _,c in ipairs(O.CATEGORIES) do
+        local e=m.edits[c.id]
+        if e then lines[#lines+1]=table.concat({"e",c.id,idsText(e.plus),idsText(e.minus)},"\t") end
+    end
+    for _,c in ipairs(m.custom) do
+        lines[#lines+1]=table.concat({"c",c.id,c.name,c.icon or "",c.color or "",table.concat(c.include,","),idsText(c.plus),idsText(c.minus),c.query or ""},"\t")
+    end
+    if #m.keep>0 then lines[#lines+1]="k\t"..idsText(m.keep) end
+    local ids={}
+    for id in pairs(m.order) do ids[#ids+1]=id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do lines[#lines+1]="o\t"..id.."\t"..m.order[id] end
+    return escape(table.concat(lines,"\n"))
+end
+function O.DecodeModel(textValue)
+    local m=O.EmptyModel()
+    for _,f in ipairs(records(textValue)) do
+        if f[1]=="e" then m.edits[f[2]]={plus=idsFrom(f[3]),minus=idsFrom(f[4])}
+        elseif f[1]=="c" then
+            m.custom[#m.custom+1]={id=f[2],name=f[3],icon=f[4]~="" and f[4] or nil,color=f[5]~="" and f[5] or nil,include=catsFrom(f[6]),
+                plus=idsFrom(f[7]),minus=idsFrom(f[8]),query=f[9]~="" and f[9] or nil}
+        elseif f[1]=="k" then m.keep=idsFrom(f[2])
+        elseif f[1]=="o" then m.order[f[2]]=f[3] end
+    end
+    return O.CleanModel(m)
+end
+function O.ValidModel(textValue)
+    if type(textValue)~="string" then return false end
+    if textValue=="" then return true end
+    return not textValue:find("[^%w_]") and O.EncodeModel(O.DecodeModel(textValue))==textValue
+end
+-- Novo id de categoria personalizada ("c1", "c2"...).
+function O.NewCategoryID(model)
+    local used={}
+    for _,c in ipairs(model and model.custom or {}) do used[c.id]=true end
+    local n=1
+    while used["c"..n] or READY["c"..n] do n=n+1 end
+    return "c"..n
+end
+
+-- Grupos da 0.28.0 a 0.30.0 (orgGroups): só lidos, para a migração --------------------------------------------------------
+-- Grupo = { id, name, icon, query }. Os prontos daquela versão viram as categorias prontas de mesmo id (os grupos
+-- "Poções e frascos" e "Alquimia" viram a Alquimia); os criados pelo jogador viram categorias personalizadas com a busca.
+O.LEGACY_GROUP_IDS={comida=true,pocoes=true,alq=true,esc=true,her=true,fer=true,min=true,eng=true,joa=true,enc=true,alf=true,
+    cou=true,esf=true,cul=true,pes=true,arq=true,transmog=true,equip=true,consum=true}
+O.LEGACY_MAP={pocoes="alq"}
 function O.CleanGroups(list)
     local out,seen={},{}
     for _,g in ipairs(type(list)=="table" and list or {}) do
-        if #out>=O.MAX_GROUPS then break end
+        if #out>=O.MAX_CUSTOM then break end
         local id,name,query=type(g)=="table" and g.id,type(g)=="table" and clean(g.name,O.MAX_NAME),type(g)=="table" and clean(g.query,O.MAX_QUERY)
         local icon=type(g)=="table" and clean(g.icon or "",O.MAX_ICON) or nil
         if validID(id) and not seen[id] and name and query then
@@ -137,32 +337,26 @@ function O.DecodeGroups(textValue)
     for _,f in ipairs(records(textValue)) do list[#list+1]={id=f[1],name=f[2],icon=f[3]~="" and f[3] or nil,query=f[4]} end
     return O.CleanGroups(list)
 end
--- Texto do perfil: "" = os grupos prontos; O.NO_GROUPS = lista vazia (o jogador apagou todos).
 O.NO_GROUPS="none"
-function O.GroupsText(list)
-    local text=O.EncodeGroups(list)
-    if text=="" then return O.NO_GROUPS end
-    if text==O.DEFAULT_GROUPS_TEXT then return "" end
-    return text
-end
-function O.GroupsFromText(textValue)
-    if textValue==nil or textValue=="" then return O.DecodeGroups(O.DEFAULT_GROUPS_TEXT) end
-    if textValue==O.NO_GROUPS then return {} end
-    return O.DecodeGroups(textValue)
-end
 function O.ValidGroups(textValue)
     if type(textValue)~="string" then return false end
     if textValue=="" or textValue==O.NO_GROUPS then return true end
     return not textValue:find("[^%w_]") and O.EncodeGroups(O.DecodeGroups(textValue))==textValue
 end
-O.DEFAULT_GROUPS_TEXT=nil -- preenchido abaixo, depois de EncodeGroups
--- Novo id livre ("g1", "g2"...).
-function O.NewGroupID(list)
-    local used={}
-    for _,g in ipairs(list or {}) do used[g.id]=true end
-    local n=1
-    while used["g"..n] do n=n+1 end
-    return "g"..n
+-- Modelo a partir do perfil: orgCats gravado (0.31.0) ou, sem ele, a migração dos grupos próprios de orgGroups.
+function O.ModelFromSettings(catsText,groupsText)
+    if type(catsText)=="string" and catsText~="" then return O.DecodeModel(catsText),false end
+    local m=O.EmptyModel()
+    local migrated=false
+    if type(groupsText)=="string" and groupsText~="" and groupsText~=O.NO_GROUPS then
+        for _,g in ipairs(O.DecodeGroups(groupsText)) do
+            if not O.LEGACY_GROUP_IDS[g.id] and not READY[g.id] then
+                m.custom[#m.custom+1]={id=g.id,name=g.name,icon=g.icon,include={},plus={},minus={},query=g.query}
+                migrated=true
+            end
+        end
+    end
+    return O.CleanModel(m),migrated
 end
 
 -- Abas ------------------------------------------------------------------------------------------------------------------
@@ -181,75 +375,169 @@ function O.ParseTabKey(key)
     local kind,owner,n=key:match("^(%a+):(.+):(%d+)$")
     if (kind=="bank" or kind=="guild") and owner then return kind,owner,tonumber(n) end
 end
--- Regra de uma aba = { key, group = id do grupo ou nil, dir = "asc" | "desc" }.
+-- Regra de uma aba (0.31.0) = { key, accept = { ids na ordem: a prioridade e a ordem dentro da aba }, misc = Diversos (só
+-- sobras), dir = "asc" | "desc" }. Regras da 0.28.0 a 0.30.0 ({ group, dir }) migram aqui: grupo -> lista de uma
+-- categoria (O.LEGACY_MAP); O.MISC -> Diversos.
+O.MISC="diversos"
+O.MISC_NAME="Diversos"
+local function validKey(key) return type(key)=="string" and #key<=96 and not key:find("[%c\t]") and O.ParseTabKey(key)~=nil end
 function O.CleanTabs(list)
     local out,seen={},{}
     for _,r in ipairs(type(list)=="table" and list or {}) do
         if #out>=O.MAX_TABS then break end
         local key=type(r)=="table" and r.key
-        if type(key)=="string" and #key<=96 and not key:find("[%c\t]") and O.ParseTabKey(key) and not seen[key] then
-            local group=validID(r.group) and r.group or nil
+        if validKey(key) and not seen[key] then
+            local accept,misc={},r.misc==true
+            if r.accept then accept=cleanCats(r.accept)
+            elseif r.group==O.MISC then misc=true
+            elseif validID(r.group) then accept={O.LEGACY_MAP[r.group] or r.group} end
+            if misc then accept={} end
             local dir=r.dir=="desc" and "desc" or "asc"
-            if group or dir=="desc" then seen[key]=true; out[#out+1]={key=key,group=group,dir=dir} end
+            if #accept>0 or misc or dir=="desc" then seen[key]=true; out[#out+1]={key=key,accept=accept,misc=misc,dir=dir} end
         end
     end
     return out
 end
 function O.EncodeTabs(list)
     local lines={}
-    for _,r in ipairs(O.CleanTabs(list)) do lines[#lines+1]=table.concat({r.key,r.group or "",r.dir},"\t") end
+    for _,r in ipairs(O.CleanTabs(list)) do lines[#lines+1]=table.concat({r.key,table.concat(r.accept,","),r.dir,r.misc and "1" or "0"},"\t") end
     return escape(table.concat(lines,"\n"))
 end
+-- Registro de 3 campos = formato da 0.28.0 a 0.30.0 (chave, grupo, direção); de 4 = o atual.
 function O.DecodeTabs(textValue)
     local list={}
-    for _,f in ipairs(records(textValue)) do list[#list+1]={key=f[1],group=f[2]~="" and f[2] or nil,dir=f[3]} end
+    for _,f in ipairs(records(textValue)) do
+        if #f==3 then list[#list+1]={key=f[1],group=f[2]~="" and f[2] or nil,dir=f[3]}
+        else list[#list+1]={key=f[1],accept=catsFrom(f[2]),dir=f[3],misc=f[4]=="1"} end
+    end
     return O.CleanTabs(list)
 end
+-- Válido: o formato atual exato ou o antigo exato (o perfil gravado pela 0.28.0 a 0.30.0 continua válido e migra ao ser lido).
 function O.ValidTabs(textValue)
     if type(textValue)~="string" then return false end
     if textValue=="" then return true end
-    return not textValue:find("[^%w_]") and O.EncodeTabs(O.DecodeTabs(textValue))==textValue
+    if textValue:find("[^%w_]") then return false end
+    if O.EncodeTabs(O.DecodeTabs(textValue))==textValue then return true end
+    local lines,seen={},{}
+    for _,f in ipairs(records(textValue)) do
+        if #f~=3 or not validKey(f[1]) or seen[f[1]] or not (f[2]=="" or validID(f[2])) or (f[3]~="asc" and f[3]~="desc") then return false end
+        seen[f[1]]=true
+        lines[#lines+1]=table.concat(f,"\t")
+    end
+    return #lines>0 and escape(table.concat(lines,"\n"))==textValue
 end
 function O.TabRule(list,key)
     for _,r in ipairs(list or {}) do if r.key==key then return r end end
-    return {key=key,group=nil,dir="asc"}
+    return {key=key,accept={},misc=false,dir="asc"}
 end
--- Troca a regra de uma aba e devolve a lista nova (aba sem grupo e na direção padrão sai da lista).
-function O.SetTabRule(list,key,group,dir)
-    local out={}
-    local done=false
-    for _,r in ipairs(list or {}) do
-        if r.key==key then done=true; out[#out+1]={key=key,group=group,dir=dir or r.dir}
-        else out[#out+1]=r end
+-- Troca a regra de uma aba e devolve a lista nova (aba sem categorias, sem Diversos e na direção padrão sai da lista).
+-- rule = { accept, misc, dir } (campos ausentes mantêm o atual).
+function O.SetTabRule(list,key,rule)
+    local out,done={},false
+    local function merged(old)
+        local r={key=key,accept=old.accept or {},misc=old.misc==true,dir=old.dir or "asc"}
+        if rule.accept then r.accept=rule.accept end
+        if rule.misc~=nil then r.misc=rule.misc==true end
+        if rule.dir then r.dir=rule.dir end
+        if r.misc then r.accept={} end
+        return r
     end
-    if not done then out[#out+1]={key=key,group=group,dir=dir or "asc"} end
+    for _,r in ipairs(list or {}) do
+        if r.key==key then done=true; out[#out+1]=merged(r) else out[#out+1]=r end
+    end
+    if not done then out[#out+1]=merged({}) end
     return O.CleanTabs(out)
 end
 
 -- Classificação ---------------------------------------------------------------------------------------------------------
--- Compila os grupos com o motor de filtros. Grupo com busca inválida fica sem árvore e com o erro (nunca combina).
-function O.Compile(groups,vocab)
-    local out={}
-    for index,g in ipairs(groups or {}) do
-        local tree,err=S().Parse(g.query or "",vocab)
-        out[#out+1]={id=g.id,name=g.name,icon=g.icon,query=g.query,tree=tree,err=err,priority=index}
+-- Catálogo para o plano: as prontas (com a busca do Transmog compilada), as personalizadas, os donos das edições e a
+-- tabela de coleta. vocab = vocabulário do motor de filtros; learned = tabela de coleta aprendida.
+function O.Catalog(model,vocab,learned)
+    model=O.CleanModel(model or O.EmptyModel())
+    vocab=vocab or {chars={}}
+    local cat={list={},ready={},custom={},byID={},owner={},minus={},keep={},order={},gather=O.GatherIndex(learned),model=model}
+    for i,c in ipairs(O.CATEGORIES) do
+        local e={}
+        for k,v in pairs(c) do e[k]=v end
+        e.ready=true; e.index=i
+        if c.query then e.tree,e.err=S().Parse(c.query,vocab) end
+        cat.list[#cat.list+1]=e; cat.ready[#cat.ready+1]=e; cat.byID[e.id]=e
     end
-    return out
+    for _,c in ipairs(model.custom) do
+        local e={id=c.id,name=c.name,short=c.name,icon=c.icon or "INV_Misc_Bag_10",color=c.color,custom=true,include=c.include,
+            plus=c.plus,minusList=c.minus,query=c.query,index=#cat.list+1,includeSet={},minusSet={}}
+        for _,id in ipairs(c.include) do e.includeSet[id]=true end
+        for _,id in ipairs(c.minus) do e.minusSet[id]=true end
+        if c.query then e.tree,e.err=S().Parse(c.query,vocab) end
+        cat.list[#cat.list+1]=e; cat.custom[#cat.custom+1]=e; cat.byID[e.id]=e
+    end
+    for _,c in ipairs(O.CATEGORIES) do
+        local ed=model.edits[c.id]
+        if ed then
+            for _,id in ipairs(ed.plus) do cat.owner[id]=cat.owner[id] or c.id end
+            cat.minus[c.id]={}
+            for _,id in ipairs(ed.minus) do cat.minus[c.id][id]=true end
+        end
+    end
+    for _,c in ipairs(model.custom) do for _,id in ipairs(c.plus) do cat.owner[id]=cat.owner[id] or c.id end end
+    for _,id in ipairs(model.keep) do cat.keep[id]=true end
+    for id,v in pairs(model.order) do cat.order[id]=v end
+    return cat
 end
--- Primeiro grupo (pela prioridade) em que o item combina. Devolve o grupo, ou nil e "pending" quando o item ainda não tem
--- dados e algum grupo pode combinar.
--- 0.29.0: desconhecido num grupo de prioridade maior (aparência que o jogo ainda não informou) decide "pending": o item
--- não cai num grupo de prioridade menor por falta de dado.
-function O.Classify(compiled,item,holder)
-    for _,g in ipairs(compiled or {}) do
-        if g.tree then
-            local v=S().Match(g.tree,item,holder)
-            if v==true then return g end
+local function readyMatch(c,item,holder)
+    if c.query then
+        if not c.tree then return false end
+        return S().Match(c.tree,item,holder)
+    end
+    local cl,sc=item.classID,item.subclassID
+    if c.classes and c.classes[cl] then return true end
+    if cl==7 and c.trade and c.trade[sc] then return true end
+    if cl==0 and c.consumable and c.consumable[sc] then return true end
+    if c.prof and (cl==9 or cl==19) and S().Professions(cl,sc)[c.prof] then return true end
+    return false
+end
+-- Categoria base do item (id) ou nil; nil e "pending" quando faltam dados para decidir.
+function O.CategoryOf(cat,item,holder)
+    if type(item)~="table" or item.pending then return nil,"pending" end
+    local id=item.itemID
+    if id and cat.owner[id] then return cat.owner[id] end
+    local g=id and cat.gather[id]
+    if g then
+        if cat.minus[g] and cat.minus[g][id] then return nil end
+        return g
+    end
+    for _,c in ipairs(cat.ready) do
+        if not c.gather or c.trade or c.prof then
+            local v=readyMatch(c,item,holder)
             if v==nil then return nil,"pending" end
+            if v then
+                if cat.minus[c.id] and id and cat.minus[c.id][id] then return nil end
+                return c.id
+            end
         end
     end
     return nil
 end
+-- Categorias de que o item é membro: a base e as personalizadas que a incluem, que têm o item posto ou cuja busca combina.
+function O.Members(cat,base,item,holder)
+    local set={}
+    if base then set[base]=true end
+    local id=type(item)=="table" and item.itemID
+    for _,c in ipairs(cat.custom) do
+        if not (id and c.minusSet[id]) then
+            if base==c.id or (base and c.includeSet[base]) or (c.tree and type(item)=="table" and not item.pending and S().Match(c.tree,item,holder)==true) then set[c.id]=true end
+        end
+    end
+    return set
+end
+-- Posição da primeira categoria do item na lista de uma aba (nil = a aba não aceita).
+local function bestIndex(index,cats)
+    if not index or not cats then return nil end
+    local best
+    for id in pairs(cats) do local i=index[id]; if i and (not best or i<best) then best=i end end
+    return best
+end
+O.BestIndex=bestIndex
 
 -- Ordem dentro da aba -------------------------------------------------------------------------------------------------
 -- Nível: o do item (com bônus, para arma e armadura; o básico de C_Item.GetItemInfo para o resto) ou, sem ele, o exigido.
@@ -284,23 +572,28 @@ end
 --   kind = "bank" | "warband" | "guild" (o banco principal), mode = "organize" | "stow",
 --   containers = { { id (BagIndex ou aba da guilda), key (TabKey), label, slots = N, rowMajor = colunas ou nil,
 --                    bank = "bank" | "warband" | "guild" (o banco da aba; nil = kind), bag = true nas bolsas,
---                    rule = { group (id do grupo ou O.MISC), dir }, items = { [espaço] = { item, count, bound, untilEquip, locked } },
+--                    rule = { accept, misc, dir }, items = { [espaço] = { item, count, bound, untilEquip, locked } },
 --                    perm = { view, deposit, withdraw = restantes (-1 = sem limite) } (só guilda) } },
---   groups = O.Compile(...), info = função(itemString) -> dados do item (stack = pilha máxima),
---   allowed = função(item, holder, origem, destino) -> o item pode ir para o contêiner de destino; nil = pode.
+--   catalog = O.Catalog(...), info = função(itemString) -> dados do item (stack = pilha máxima),
+--   allowed = função(item, holder, origem, destino) -> o item pode ir para o contêiner de destino; nil = pode,
+--   guildCats = { [id] = true } categorias com aba na guilda do personagem (só nas visitas ao banco),
 -- }
 -- Com o banco do personagem e o Bando de Guerra abertos na mesma visita, as abas dos dois entram no mesmo escopo. As bolsas
 -- entram sempre como último destino; no modo "stow" também como origem.
 --
--- Regra do usuário (14/12/2026): uma aba com grupo só guarda itens do grupo dela. Todo item que não é do grupo sai, nesta
--- ordem de destino: 1) a aba do grupo do item no mesmo banco, na posição da ordem; 2) a aba do grupo em outro banco aberto
--- (quando o jogo deixa); 3) a aba de Diversos do banco (O.MISC, escolhida pelo jogador), para itens sem grupo ou sem
--- espaço; 4) as bolsas, se houver espaço; 5) sem destino: fica e aparece como "fora do lugar, sem destino", com o motivo.
--- Item que um banco não aceita (vinculado ao personagem no Bando de Guerra) segue para o próximo destino, com o motivo.
-O.MISC="diversos"
-O.MISC_NAME="Diversos"
-O.REASON={full="aba do grupo cheia",refused="o Bando de Guerra não aceita (vinculado ao personagem)",nogroup="sem grupo",
-    notab="grupo sem aba nestes bancos",nomisc="sem aba de Diversos",miscfull="Diversos cheia",bagsfull="sem espaço nas bolsas",
+-- Regras (decisão do usuário de 14/12/2026, Roadmap 3.25):
+--   1) item numa aba que aceita uma categoria dele não sai dela: só muda de posição dentro da aba;
+--   2) a mesma categoria em duas abas: a segunda recebe só o que não coube na primeira (ordem dos bancos, depois das abas);
+--   3) Diversos recebe só sobras (itens que nenhuma aba aceita, ou que não couberam) e nunca tira item de outra aba;
+--   4) bancos compartilhados primeiro: para cada categoria, guilda e Bando de Guerra antes do banco do personagem (padrão
+--      guilda, depois Bando de Guerra; O.ORDER_WARBAND inverte por categoria). O banco do personagem fica só com o vinculado
+--      ao personagem (o jogo diz, pelo allowed), o que não coube nos compartilhados e o que o jogador marcou "fica comigo".
+--      Nas visitas ao banco, o que tem a guilda como destino fica onde está, com o motivo "vai para a guilda";
+--   5) o resto da cadeia da 0.29.0: Diversos do mesmo banco, a de outro banco aberto, as bolsas e, sem destino, fica com o
+--      motivo. Aba sem regra não é organizada: o que está nela só sai para uma aba que aceita.
+O.REASON={full="a aba de %s está cheia",fullShared="não coube no Bando de Guerra",refused="o Bando de Guerra não aceita (vinculado ao personagem)",
+    bound="vinculado ao personagem",keep="fica comigo",guild="vai para a guilda",nocat="sem categoria",notab="nenhuma aba aceita %s",
+    norule="aba sem regra",nomisc="sem aba de Diversos",miscfull="Diversos cheia",bagsfull="sem espaço nas bolsas",
     pending="sem dados do item ainda",withdraw="sem retiradas na aba da guilda",deposit="aba sem permissão de depósito"}
 local function sameStack(a,b)
     if not (a and b and a.item==b.item and a.count==b.count) then return false end
@@ -318,96 +611,107 @@ end
 O.CopyState=copyState
 local function stackKey(item,bound) return tostring(item).."#"..(bound and "1" or "0") end
 O.StackKey=stackKey
+local NO_GUILD={alma=true,bando=true,bandoequipar=true,missao=true}
 
 function O.Plan(scope)
-    local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},ungrouped={},unassigned={},overflow={},
-        refused={},evicted={},stranded={},pending=0,stacks=0,blocked={},notes={}}
+    local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
+        pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0}}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
     -- 0.30.0: ponto de pausa para preparar o plano em vários quadros (a integração roda O.Plan numa corrotina com orçamento
     -- por quadro); sem ele, roda direto.
     local yield=scope.yield or function() end
+    local cat=scope.catalog or O.Catalog()
+    plan.catalog=cat
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
-    local byID={}
-    for _,g in ipairs(scope.groups or {}) do byID[g.id]=g end
-    -- Abas: de grupo (por grupo, o banco principal primeiro), de Diversos (por banco) e as bolsas.
-    local groupTabs,tabGroup,miscTabs,isMisc,bags={},{},{},{},{}
+    -- Abas com categorias (o índice de cada categoria na lista), de Diversos e bolsas.
+    local ruled,miscTabs,bags,isMisc,acceptIndex,acceptList={},{},{},{},{},{}
     for ci,c in ipairs(containers) do
         plan.targets[ci]={}; plan.fixed[ci]={}
         local rule=c.rule or {}
         if c.bag then bags[#bags+1]=ci
-        elseif rule.group==O.MISC or (rule.group and byID[rule.group]) then
-            local name=rule.group==O.MISC and O.MISC_NAME or byID[rule.group].name
-            if c.perm and c.perm.deposit==false then
-                plan.blocked[#plan.blocked+1]={ci=ci,reason="deposit",text=(c.label or "aba").." · "..name..": sem permissão de depósito"}
-            elseif rule.group==O.MISC then
-                isMisc[ci]=true; miscTabs[#miscTabs+1]=ci
-            else
-                tabGroup[ci]=rule.group
-                groupTabs[rule.group]=groupTabs[rule.group] or {}
-                table.insert(groupTabs[rule.group],ci)
+        else
+            local list,index={},{}
+            for _,id in ipairs(rule.accept or {}) do if cat.byID[id] and not index[id] then list[#list+1]=id; index[id]=#list end end
+            if rule.misc or #list>0 then
+                if c.perm and c.perm.deposit==false then
+                    plan.blocked[#plan.blocked+1]={ci=ci,reason="deposit",text=(c.label or "aba")..": sem permissão de depósito"}
+                elseif rule.misc then isMisc[ci]=true; miscTabs[#miscTabs+1]=ci
+                else acceptIndex[ci]=index; acceptList[ci]=list; ruled[#ruled+1]=ci end
             end
         end
     end
-    local function primaryFirst(list)
-        table.sort(list,function(a,b)
-            local pa,pb=bankOf(a)==scope.kind and 0 or 1,bankOf(b)==scope.kind and 0 or 1
-            if pa~=pb then return pa<pb end
-            return a<b end)
-    end
-    for _,tabs in pairs(groupTabs) do primaryFirst(tabs) end
-    primaryFirst(miscTabs)
-    -- Cada pilha: grupo, se é da aba onde está e para onde pode ir.
-    local stacks={}
-    for ci,c in ipairs(containers) do
-        yield()
-        for slot,e in pairs(c.items or {}) do
-            local item=info(e.item) or {pending=true}
-            local bank=bankOf(ci)
-            local holder={kind=bank=="warband" and "warband" or bank=="guild" and "guild" or "char",
-                place=c.bag and "bags" or bank,tab=c.tab or 1,bound=e.bound,untilEquip=e.untilEquip,slot=slot}
-            local g,why=O.Classify(scope.groups,item,holder)
-            if why=="pending" then item={pending=true,itemID=item.itemID,name=item.name} end
-            local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,group=g,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
-            s.skey=stackKey(s.key,s.bound)
-            s.foreign=tabGroup[ci]~=nil and (not g or g.id~=tabGroup[ci])
-            plan.stacks=plan.stacks+1
-            if item.pending then
-                plan.pending=plan.pending+1; s.fixed=true
-                if s.foreign then s.reasons[#s.reasons+1]=O.REASON.pending; s.stranded=true end
-            elseif c.bag and plan.mode~="stow" then s.fixed=true
-            elseif c.perm and c.perm.withdraw==0 then
-                s.fixed=true; s.noWithdraw=true
-                if s.foreign then s.reasons[#s.reasons+1]=O.REASON.withdraw; s.stranded=true end
-            elseif g and groupTabs[g.id] then s.cand=g.id
-            elseif s.foreign then
-                s.evict=true; s.reasons[#s.reasons+1]=g and O.REASON.notab or O.REASON.nogroup
-            elseif isMisc[ci] then s.misc=true
-            elseif c.bag then s.fixed=true
-            else
-                s.fixed=true
-                if g then plan.unassigned[#plan.unassigned+1]=s else plan.ungrouped[#plan.ungrouped+1]=s end
-            end
-            stacks[#stacks+1]=s
-        end
-    end
-    table.sort(stacks,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
     local function allow(s,ci)
         if not scope.allowed then return true end
         return scope.allowed(s.item,s.holder,containers[s.ci],containers[ci])~=false
     end
-    -- Espaços que um contêiner oferece: os dele menos as pilhas que ficam nele. 0.30.0: as pilhas fixas são contadas numa
-    -- passada só (refreshFixed), não uma vez por aba.
-    local fixedCount={}
-    local function refreshFixed()
-        fixedCount={}
-        for _,s in ipairs(stacks) do
-            if s.fixed and s.slot<=(containers[s.ci].slots or 0) then fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1 end
+    -- Ordem dos bancos para o item: compartilhados primeiro (guilda e Bando de Guerra pela categoria), o do personagem por
+    -- último; "fica comigo" põe o banco do personagem na frente.
+    local function rank(bank,s)
+        if bank=="bank" then return s.keep and 0 or 3 end
+        local warbandFirst=s.base~=nil and cat.order[s.base]==O.ORDER_WARBAND
+        if bank=="guild" then return warbandFirst and 2 or 1 end
+        return warbandFirst and 1 or 2
+    end
+    local function catName(id) local c=id and cat.byID[id]; return c and c.name or "?" end
+    -- Cada pilha: categoria base, categorias de que é membro e as abas que a aceitam, na ordem dos bancos.
+    local stacks={}
+    for ci,c in ipairs(containers) do
+        yield()
+        for slot,e in pairs(c.items or {}) do
+            -- 0.31.0: pausa por pilha (a primeira leitura dos dados de um item pode custar; o ponto de pausa só cede quando a
+            -- fatia passa do orçamento).
+            yield()
+            local item=info(e.item) or {pending=true}
+            local bank=bankOf(ci)
+            local holder={kind=bank=="warband" and "warband" or bank=="guild" and "guild" or "char",
+                place=c.bag and "bags" or bank,tab=c.tab or 1,bound=e.bound,untilEquip=e.untilEquip,slot=slot}
+            local base,why=O.CategoryOf(cat,item,holder)
+            if why=="pending" then item={pending=true,itemID=item.itemID,name=item.name} end
+            local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,base=base,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
+            s.skey=stackKey(s.key,s.bound)
+            s.cats=item.pending and {} or O.Members(cat,base,item,holder)
+            s.keep=item.itemID~=nil and cat.keep[item.itemID]==true
+            plan.stacks=plan.stacks+1
+            if item.pending then plan.pending=plan.pending+1 end
+            stacks[#stacks+1]=s
         end
     end
-    local function capacity(ci) return (containers[ci].slots or 0)-(fixedCount[ci] or 0) end
-    -- Pilhas desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da direção.
-    local function desired(list,dir)
+    table.sort(stacks,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
+    -- O que não muda de uma passada para outra.
+    for _,s in ipairs(stacks) do
+        yield()
+        s.here=bestIndex(acceptIndex[s.ci],s.cats)
+        s.foreign=acceptIndex[s.ci]~=nil and not s.here
+        s.cands={}
+        if not s.item.pending then
+            for _,ci in ipairs(ruled) do
+                if bestIndex(acceptIndex[ci],s.cats) then
+                    if allow(s,ci) then s.cands[#s.cands+1]=ci
+                    elseif bankOf(ci)=="warband" then s.refusedShared=true end
+                end
+            end
+            table.sort(s.cands,function(a,b)
+                local ra,rb=rank(bankOf(a),s),rank(bankOf(b),s)
+                if ra~=rb then return ra<rb end
+                return a<b end)
+            if scope.guildCats and not s.keep and not NO_GUILD[S().Bind(s.item,s.holder) or ""] then
+                local has=false
+                for id in pairs(s.cats) do if scope.guildCats[id] then has=true end end
+                local best=s.cands[1]
+                s.guildFirst=has and (not best or rank("guild",s)<rank(bankOf(best),s))
+            end
+            -- Banco do personagem: os compartilhados que vêm antes dele.
+            s.shared={}
+            for _,ci in ipairs(s.cands) do
+                if rank(bankOf(ci),s)<rank("bank",s) then s.shared[#s.shared+1]=ci end
+                if bankOf(ci)~="bank" then s.sharedAny=true end
+            end
+        end
+    end
+    -- Desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da aba.
+    local function maxOf(item) return (type(item.stack)=="number" and item.stack>0) and item.stack or nil end
+    local function desired(list,dir,keyOf)
         local totals,order={},{}
         for _,s in ipairs(list) do
             local t=totals[s.skey]
@@ -416,137 +720,152 @@ function O.Plan(scope)
         end
         local out={}
         for _,t in ipairs(order) do
-            local max=(type(t.item.stack)=="number" and t.item.stack>0) and t.item.stack or nil
+            local max=maxOf(t.item)
+            local rank_=keyOf(t.sample)
             if not max then
-                for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s} end
+                for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s,rank=rank_} end
             else
-                for _=1,math.floor(t.count/max) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=max,sample=t.sample} end
-                if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample} end
+                for _=1,math.floor(t.count/max) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=max,sample=t.sample,rank=rank_} end
+                if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample,rank=rank_} end
             end
         end
-        table.sort(out,function(a,b) return O.Before(a,b,dir) end)
+        table.sort(out,function(a,b)
+            if a.rank~=b.rank then return a.rank<b.rank end
+            return O.Before(a,b,dir) end)
         return out
     end
-    -- Distribui as pilhas desejadas pelas abas, na ordem: cada pilha na primeira aba com espaço que a aceita.
-    local function distribute(list,tabs)
-        local cap,placed,unplaced={},{},{}
-        for _,ci in ipairs(tabs) do cap[ci]=capacity(ci); placed[ci]={} end
-        for _,d in ipairs(list) do
-            local done=false
-            local refusedHere=false
-            for _,ci in ipairs(tabs) do
-                if not done and cap[ci]>0 then
-                    if allow(d.sample,ci) then table.insert(placed[ci],d); cap[ci]=cap[ci]-1; done=true else refusedHere=true end
-                end
-            end
-            if not done then d.why=refusedHere and "refused" or "full"; unplaced[#unplaced+1]=d end
-        end
-        return placed,unplaced
+    -- Carga de cada aba em espaços desejados (pilhas do mesmo item se juntam).
+    local load,fixedCount
+    local function slotsFor(n,max) if not max then return n end; return math.ceil(n/max) end
+    local function need(ci,s)
+        local max=maxOf(s.item)
+        if not max then return 1 end
+        local t=load[ci].tot[s.skey]
+        local cur=t or 0
+        return slotsFor(cur+s.count,max)-slotsFor(cur,max)
     end
-    -- A classificação inicial de cada pilha; cada passada recomeça dela. Quem ficou "sem destino" fica de vez (ocupa o espaço),
-    -- e a conta recomeça até nenhuma pilha nova ficar sem destino.
-    for _,s in ipairs(stacks) do
-        s.base={cand=s.cand,evict=s.evict,misc=s.misc,fixed=s.fixed,reasons={}}
-        for i,r in ipairs(s.reasons) do s.base.reasons[i]=r end
+    local function capacity(ci) return (containers[ci].slots or 0)-(fixedCount[ci] or 0) end
+    local function fits(ci,s) return load[ci].used+need(ci,s)<=capacity(ci) end
+    local function put(ci,s)
+        load[ci].used=load[ci].used+need(ci,s)
+        load[ci].tot[s.skey]=(load[ci].tot[s.skey] or 0)+s.count
+        s.dest=ci
     end
-    local placement,miscPlaced,bagTargets
-    for _=1,60 do
+    local function take(ci,s)
+        local max=maxOf(s.item)
+        local cur=load[ci].tot[s.skey] or 0
+        load[ci].used=load[ci].used-(max and (slotsFor(cur,max)-slotsFor(cur-s.count,max)) or 1)
+        load[ci].tot[s.skey]=cur-s.count
+        s.dest=nil
+    end
+    local function stay(s,reason) s.stayReason=reason end
+    local bagTargets
+    -- Passadas: quem fica "sem destino" passa a ocupar o espaço onde está, e a conta recomeça até nenhuma pilha nova ficar
+    -- sem destino.
+    for _=1,40 do
         yield()
         local strandedBefore=0
+        for _,s in ipairs(stacks) do if s.stranded then strandedBefore=strandedBefore+1 end end
+        -- Situação de cada pilha nesta passada.
+        local hard,soft,evict={},{},{}
         for _,s in ipairs(stacks) do
-            if s.stranded then strandedBefore=strandedBefore+1 end
-            if not s.stranded or s.base.fixed then
-                s.cand,s.evict,s.misc,s.fixed=s.base.cand,s.base.evict,s.base.misc,s.base.fixed
-                s.overflow,s.toBags,s.miscDone,s.skip,s.tryOther=nil,nil,nil,nil,nil
-                s.reasons={}; for i,r in ipairs(s.base.reasons) do s.reasons[i]=r end
+            s.dest,s.home,s.soft,s.toGuild,s.stayReason,s.toBags,s.inMisc,s.miscTry=nil,nil,nil,nil,nil,nil,nil,nil
+            if not s.stranded then s.fixed=nil; s.reasons={} end
+            local c=containers[s.ci]
+            local bank=bankOf(s.ci)
+            if s.stranded then -- fica, com os motivos já dados
+            elseif s.item.pending then
+                s.fixed=true
+                if s.foreign then s.reasons={O.REASON.pending}; s.stranded=true end
+            elseif c.bag and plan.mode~="stow" then s.fixed=true
+            elseif c.perm and c.perm.withdraw==0 then
+                s.fixed=true; s.noWithdraw=true
+                if s.foreign then s.reasons={O.REASON.withdraw}; s.stranded=true end
+            elseif s.here then
+                -- Numa aba que aceita uma categoria dele: não sai dela, salvo para o compartilhado (banco do personagem).
+                s.home=s.ci
+                if bank=="bank" then
+                    if s.guildFirst then s.toGuild=true; stay(s,O.REASON.guild)
+                    elseif #s.shared>0 then s.soft=true; s.softCands=s.shared; soft[#soft+1]=s
+                    elseif s.keep and s.sharedAny then stay(s,O.REASON.keep)
+                    elseif s.refusedShared then stay(s,O.REASON.bound) end
+                end
+            elseif isMisc[s.ci] then
+                -- Em Diversos: sai para uma aba que aceita, se couber; senão fica (sobra).
+                s.home=s.ci; s.inMisc=true
+                if #s.cands>0 then s.soft=true; s.softCands=s.cands; soft[#soft+1]=s end
+            elseif s.guildFirst then s.fixed=true; s.toGuild=true; stay(s,O.REASON.guild)
+            elseif #s.cands>0 then hard[#hard+1]=s
+            elseif s.foreign then
+                evict[#evict+1]=s
+                s.reasons[#s.reasons+1]=s.refusedShared and O.REASON.refused or s.base and string.format(O.REASON.notab,catName(s.base)) or O.REASON.nocat
+            else
+                s.fixed=true
+                if not c.bag then stay(s,s.base and string.format(O.REASON.notab,catName(s.base)) or O.REASON.nocat)
+                elseif s.refusedShared then stay(s,O.REASON.refused) end
             end
         end
-        plan.refused={}
-        placement,miscPlaced,bagTargets={},{},{}
-        -- 1 e 2) Grupos. Item que não coube (ou que nenhuma aba do grupo aceita) sai do grupo inteiro: as pilhas dele que estão
-        -- numa aba do próprio grupo ficam (são do grupo); as que estão em aba de outro grupo seguem para Diversos; as outras
-        -- ficam onde estão. A conta recomeça até tudo caber.
-        for _=1,500 do
+        fixedCount={}
+        for _,s in ipairs(stacks) do
+            if s.fixed and s.slot<=(containers[s.ci].slots or 0) then fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1 end
+        end
+        load={}
+        for ci in ipairs(containers) do load[ci]={used=0,tot={}} end
+        for _,s in ipairs(stacks) do if s.home and not s.fixed then put(s.home,s) end end
+        -- Movimentos: quem está fora do lugar procura as abas que aceitam, na ordem; quem está no banco do personagem ou em
+        -- Diversos sai se couber no destino (liberando o lugar para os outros). Repete até ninguém mais mudar.
+        for _=1,1000 do
             yield()
             local changed=false
-            placement={}
-            refreshFixed()
-            local byGroup={}
-            for _,s in ipairs(stacks) do if s.cand then byGroup[s.cand]=byGroup[s.cand] or {}; table.insert(byGroup[s.cand],s) end end
-            for gid,tabs in pairs(groupTabs) do
+            for _,s in ipairs(hard) do
                 yield()
-                local members=byGroup[gid] or {}
-                local dir=(containers[tabs[1]].rule or {}).dir or "asc"
-                local placed,unplaced=distribute(desired(members,dir),tabs)
-                placement[gid]={placed=placed,dir=dir}
-                local drop={}
-                for _,d in ipairs(unplaced) do drop[d.skey]=d.why end
-                for _,s in ipairs(stacks) do
-                    local why=s.cand==gid and drop[s.skey]
-                    if why then
-                        s.cand=nil; changed=true
-                        s.reasons[#s.reasons+1]=why=="refused" and O.REASON.refused or O.REASON.full
-                        if why=="refused" then plan.refused[#plan.refused+1]=s end
-                        if tabGroup[s.ci]==gid then s.fixed=true; s.overflow=true
-                        elseif s.foreign then s.evict=true; s.overflow=true
-                        elseif isMisc[s.ci] then s.misc=true; s.overflow=true
-                        else s.fixed=true; s.overflow=true end
+                if not s.dest then
+                    for _,ci in ipairs(s.cands) do if fits(ci,s) then put(ci,s); changed=true; break end end
+                end
+            end
+            for _,s in ipairs(soft) do
+                yield()
+                if s.dest==s.home then
+                    for _,ci in ipairs(s.softCands) do
+                        if ci~=s.home and fits(ci,s) then take(s.home,s); put(ci,s); changed=true; break end
                     end
                 end
             end
             if not changed then break end
         end
-        -- 3) Diversos, por banco: o que já está na Diversos do banco (sem grupo, ou de grupo sem espaço) mais o que sai das abas
-        -- de grupo daquele banco. Se não cabe, sai inteiro o último item da ordem: as pilhas dele que já estavam em Diversos ficam;
-        -- as que vinham de fora tentam a Diversos do outro banco aberto e, por fim, as bolsas.
-        local banks={}
-        do
-            local seen={}
-            local function add(b) if b and not seen[b] then seen[b]=true; banks[#banks+1]=b end end
-            add(scope.kind)
-            for _,ci in ipairs(miscTabs) do add(bankOf(ci)) end
+        for _,s in ipairs(soft) do
+            if s.dest==s.home and not s.inMisc then stay(s,O.REASON.fullShared) end
         end
-        -- Duas passadas: quem não coube na Diversos do próprio banco ainda pode ir à de um banco já visto.
-        for _,b in ipairs((function() local l={}; for _=1,2 do for _,x in ipairs(banks) do l[#l+1]=x end end; return l end)()) do
-            local tabs={}
-            for _,ci in ipairs(miscTabs) do if bankOf(ci)==b then tabs[#tabs+1]=ci end end
-            local function inRun(s)
-                if s.fixed or s.toBags or (s.skip and s.skip[b]) then return false end
-                if s.miscDone then return s.miscDone==b end
-                if s.misc then return bankOf(s.ci)==b end
-                return s.evict and (bankOf(s.ci)==b or s.tryOther)
+        for _,s in ipairs(hard) do
+            if not s.dest then
+                local why=string.format(O.REASON.full,catName(s.base))
+                if s.foreign then evict[#evict+1]=s; s.reasons[#s.reasons+1]=why
+                else s.fixed=true; if not s.bag then stay(s,why) end; fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1 end
             end
-            if #tabs>0 then
-                for _=1,500 do
-                    yield()
-                    refreshFixed()
-                    local list={}
-                    for _,s in ipairs(stacks) do if inRun(s) then list[#list+1]=s end end
-                    local dir=(containers[tabs[1]].rule or {}).dir or "asc"
-                    local placed,unplaced=distribute(desired(list,dir),tabs)
-                    for ci,l in pairs(placed) do miscPlaced[ci]=l end
-                    if #unplaced==0 then break end
-                    local drop={}
-                    for _,d in ipairs(unplaced) do drop[d.skey]=d.why end
-                    for _,s in ipairs(stacks) do
-                        local why=inRun(s) and drop[s.skey]
-                        if why then
-                            if s.misc then s.fixed=true; s.misc=nil
-                            else s.reasons[#s.reasons+1]=why=="refused" and O.REASON.refused or O.REASON.miscfull; s.tryOther=true; s.skip=s.skip or {}; s.skip[b]=true end
-                        end
-                    end
+        end
+        -- Sobras (Diversos): o mesmo banco primeiro, depois a de outro banco aberto; nunca tira item de outra aba. Na ordem de
+        -- O.Before (como a 0.29.0): com pouco espaço, sobra para as bolsas o fim da ordem, não o que estava por último na aba.
+        table.sort(evict,function(a,b)
+            if O.Before(a,b,"asc") then return true end
+            if O.Before(b,a,"asc") then return false end
+            if a.ci~=b.ci then return a.ci<b.ci end
+            return a.slot<b.slot end)
+        for _,s in ipairs(evict) do
+            local order={}
+            for _,ci in ipairs(miscTabs) do if bankOf(ci)==bankOf(s.ci) then order[#order+1]=ci end end
+            for _,ci in ipairs(miscTabs) do if bankOf(ci)~=bankOf(s.ci) then order[#order+1]=ci end end
+            local refused=false
+            for _,ci in ipairs(order) do
+                if not s.dest and fits(ci,s) then
+                    if allow(s,ci) then put(ci,s) else refused=true end
                 end
-                for _,s in ipairs(stacks) do if inRun(s) and s.evict then s.miscDone=b end end
             end
-        end
-        local hadMisc=#miscTabs>0
-        for _,s in ipairs(stacks) do
-            if s.evict and not s.miscDone and not s.fixed then
-                if not hadMisc then s.reasons[#s.reasons+1]=O.REASON.nomisc end
+            if not s.dest then
+                s.reasons[#s.reasons+1]=#miscTabs==0 and O.REASON.nomisc or refused and O.REASON.refused or O.REASON.miscfull
                 s.toBags=true
             end
         end
-        -- 4) Bolsas: espaços vazios das bolsas (a de reagentes só para reagentes); 5) sem destino: fica, com o motivo.
+        -- Bolsas: espaços vazios (a de reagentes só para reagentes); sem espaço: fica, com o motivo.
         local bagLeft={}
         for _,ci in ipairs(bags) do
             local c=containers[ci]
@@ -556,38 +875,27 @@ function O.Plan(scope)
         end
         local toBags={}
         for _,s in ipairs(stacks) do if s.toBags then toBags[#toBags+1]=s end end
-        local evictDir="asc"
-        for _,d in ipairs(desired(toBags,evictDir)) do
+        bagTargets={}
+        for _,d in ipairs(desired(toBags,"asc",function() return 0 end)) do
             local reagent=d.item.reagent==true or d.item.classID==7
             local pick
             for i,b in ipairs(bagLeft) do if not pick and (not b.reagent or reagent) then pick=i end end
             if pick then
                 local b=table.remove(bagLeft,pick)
                 bagTargets[#bagTargets+1]={ci=b.ci,slot=b.slot,item=d.key,count=d.count,bound=d.bound}
-                d.toBag=true
+                for _,s in ipairs(toBags) do if s.skey==d.skey then s.toBag=true end end
             else
                 for _,s in ipairs(toBags) do if s.skey==d.skey and not s.stranded then s.reasons[#s.reasons+1]=O.REASON.bagsfull; s.stranded=true end end
             end
         end
-        for _,s in ipairs(stacks) do
-            if s.stranded then s.fixed=true; s.toBags=nil; s.evict=nil end
-        end
+        for _,s in ipairs(stacks) do if s.stranded then s.fixed=true; s.toBags=nil; s.dest=nil end end
         local strandedNow=0
         for _,s in ipairs(stacks) do if s.stranded then strandedNow=strandedNow+1 end end
         if strandedNow==strandedBefore then break end
     end
-    -- Itens que não couberam no grupo (uma linha por item).
-    local seenOverflow={}
-    for _,s in ipairs(stacks) do
-        if s.overflow and s.group then
-            local k=s.group.id.."|"..s.skey
-            local o=seenOverflow[k]
-            if not o then o={key=s.key,item=s.item,count=0,group=s.group,stacks=0}; seenOverflow[k]=o; plan.overflow[#plan.overflow+1]=o end
-            o.count=o.count+s.count; o.stacks=o.stacks+1
-        end
-        if s.fixed then plan.fixed[s.ci][s.slot]=true end
-    end
-    -- Alvos: em cada aba, por coluna, nos espaços que não são de pilha que fica.
+    for _,s in ipairs(stacks) do if s.fixed then plan.fixed[s.ci][s.slot]=true end end
+    -- Alvos: em cada aba, por coluna, nos espaços que não são de pilha que fica. Ordem: a categoria (na ordem da aba; em
+    -- Diversos, a do catálogo), depois expansão, nível, qualidade e nome (O.Before).
     local function fill(ci,list)
         local c=containers[ci]
         local index=1
@@ -599,39 +907,34 @@ function O.Plan(scope)
         end
         return index-1
     end
-    for gid,p in pairs(placement) do
-        for _,ci in ipairs(groupTabs[gid]) do
-            local n=fill(ci,p.placed[ci] or {})
-            plan.tabs[#plan.tabs+1]={ci=ci,key=containers[ci].key,label=containers[ci].label,group=byID[gid],dir=p.dir,stacks=n,slots=containers[ci].slots or 0,bank=bankOf(ci)}
+    local byDest={}
+    for _,s in ipairs(stacks) do if s.dest then byDest[s.dest]=byDest[s.dest] or {}; table.insert(byDest[s.dest],s) end end
+    for ci,c in ipairs(containers) do
+        if acceptIndex[ci] or isMisc[ci] then
+            yield()
+            local dir=(c.rule or {}).dir or "asc"
+            local keyOf=isMisc[ci] and function(s) local b=s.base and cat.byID[s.base]; return b and b.index or 999 end
+                or function(s) return bestIndex(acceptIndex[ci],s.cats) or 999 end
+            local n=fill(ci,desired(byDest[ci] or {},dir,keyOf))
+            local accept={}
+            for i,id in ipairs(acceptList[ci] or {}) do accept[i]=cat.byID[id] end
+            plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,accept=accept,misc=isMisc[ci]==true,dir=dir,stacks=n,slots=c.slots or 0,bank=bankOf(ci)}
         end
     end
-    for _,ci in ipairs(miscTabs) do
-        local n=fill(ci,miscPlaced[ci] or {})
-        plan.tabs[#plan.tabs+1]={ci=ci,key=containers[ci].key,label=containers[ci].label,misc=true,group={id=O.MISC,name=O.MISC_NAME},
-            dir=(containers[ci].rule or {}).dir or "asc",stacks=n,slots=containers[ci].slots or 0,bank=bankOf(ci)}
-    end
-    for _,t in ipairs(bagTargets) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound} end
-    table.sort(plan.tabs,function(a,b) return a.ci<b.ci end)
-    -- O que sai do lugar (para a tela: primeiro o que sai, depois o que entra e se reordena).
-    local destOf={}
-    for ci,targets in pairs(plan.targets) do
-        for _,t in pairs(targets) do
-            local k=stackKey(t.item,t.bound)
-            destOf[k]=destOf[k] or {}
-            destOf[k][#destOf[k]+1]=ci
-        end
-    end
+    for _,t in ipairs(bagTargets or {}) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound} end
+    -- Contas e listas para a tela, o autoteste e o sentinela.
     for _,s in ipairs(stacks) do
-        if s.foreign then
-            if s.stranded then
-                plan.stranded[#plan.stranded+1]={stack=s,reasons=s.reasons}
-            else
-                local dests=destOf[s.skey] or {}
-                local ci=dests[1]
-                local c=ci and containers[ci]
-                local kind=c and (c.bag and "bags" or isMisc[ci] and "misc" or "group") or nil
-                plan.evicted[#plan.evicted+1]={stack=s,to=kind,label=c and c.label or nil,bank=ci and bankOf(ci),reasons=s.reasons}
-            end
+        if s.toGuild then plan.counts.guild=plan.counts.guild+1; plan.toGuild[#plan.toGuild+1]=s
+        elseif s.here and s.dest==s.ci then plan.counts.kept=plan.counts.kept+1 end
+        if s.dest and isMisc[s.dest] then plan.counts.leftovers=plan.counts.leftovers+1 end
+        if s.dest and s.dest~=s.ci then plan.counts.moved=plan.counts.moved+1 end
+        if s.stayReason then plan.stays[#plan.stays+1]={stack=s,reason=s.stayReason} end
+        if s.stranded then plan.stranded[#plan.stranded+1]={stack=s,reasons=s.reasons}
+        elseif (s.dest or s.toBag) and s.dest~=s.ci and not s.bag and (s.foreign or not (acceptIndex[s.ci] or isMisc[s.ci])) then
+            local ci=s.dest
+            local c=ci and containers[ci]
+            local kind=s.toBag and "bags" or (ci and isMisc[ci] and "misc") or "tab"
+            plan.evicted[#plan.evicted+1]={stack=s,to=kind,label=c and c.label or nil,bank=ci and bankOf(ci),reasons=s.reasons}
         end
     end
     plan.stackList=stacks
@@ -845,18 +1148,22 @@ function O.Verify(plan,state)
 end
 
 -- Tarefas de outros personagens ------------------------------------------------------------------------------------------
--- holdings: posses da base da conta (AccountInventory h.Each) de personagens que não são o atual; rules: regras das abas
--- do Bando de Guerra e da guilda; labels[key] = nome da aba. Devolve { owner, item (itemString), count, key, group, place }.
--- Item vinculado ao personagem não entra (não pode ir ao Bando de Guerra nem à guilda); vinculado ao Bando de Guerra só vai
--- ao Bando de Guerra.
-function O.Tasks(holdings,compiled,rules,info,me,guildKey,yield)
+-- holdings: posses da base da conta (AccountInventory h.Each) de personagens que não são o atual; cat: O.Catalog; rules:
+-- regras das abas. Devolve { owner, item (itemString), count, key, kind, cat }. Destinos: as abas do Bando de Guerra e da
+-- guilda do personagem atual que aceitam uma categoria do item, na ordem dos bancos da categoria (padrão guilda, depois
+-- Bando de Guerra). Vinculado ao personagem não entra; vinculado ao Bando de Guerra só vai ao Bando de Guerra; "fica
+-- comigo" não vira tarefa.
+function O.Tasks(holdings,cat,rules,info,me,guildKey,yield)
     yield=yield or function() end
+    cat=cat or O.Catalog()
     local dest={}
     for _,r in ipairs(rules or {}) do
         local kind,owner=O.ParseTabKey(r.key)
-        if r.group and (kind=="warband" or (kind=="guild" and owner==guildKey)) then
-            dest[r.group]=dest[r.group] or {}
-            table.insert(dest[r.group],{key=r.key,kind=kind})
+        if not r.misc and (kind=="warband" or (kind=="guild" and owner==guildKey)) then
+            for i,id in ipairs(r.accept or {}) do
+                dest[id]=dest[id] or {}
+                table.insert(dest[id],{key=r.key,kind=kind,i=i})
+            end
         end
     end
     local tasks,by={},{}
@@ -864,25 +1171,27 @@ function O.Tasks(holdings,compiled,rules,info,me,guildKey,yield)
         if index%100==0 then yield() end
         if h.kind=="char" and h.owner~=me and (h.place=="bags" or h.place=="bank") then
             local item=info(h.item) or {pending=true}
-            if not item.pending then
-                local g=O.Classify(compiled,item,h)
-                local options=g and dest[g.id]
-                if options then
-                    local bind=S().Bind(item,h)
-                    local pick
-                    for _,d in ipairs(options) do
-                        if not pick then
-                            if d.kind=="warband" and bind~="alma" and bind~="missao" then pick=d end
-                            if d.kind=="guild" and bind~="alma" and bind~="bando" and bind~="bandoequipar" and bind~="missao" then pick=d end
-                        end
+            if not item.pending and not (item.itemID and cat.keep[item.itemID]) then
+                local base=O.CategoryOf(cat,item,h)
+                local options={}
+                for id in pairs(O.Members(cat,base,item,h)) do for _,d in ipairs(dest[id] or {}) do options[#options+1]=d end end
+                local warbandFirst=base~=nil and cat.order[base]==O.ORDER_WARBAND
+                local function rank(d) if d.kind=="guild" then return warbandFirst and 2 or 1 end; return warbandFirst and 1 or 2 end
+                table.sort(options,function(a,b) if rank(a)~=rank(b) then return rank(a)<rank(b) end; return a.key<b.key end)
+                local bind=S().Bind(item,h)
+                local pick
+                for _,d in ipairs(options) do
+                    if not pick then
+                        if d.kind=="warband" and bind~="alma" and bind~="missao" then pick=d end
+                        if d.kind=="guild" and bind~="alma" and bind~="bando" and bind~="bandoequipar" and bind~="missao" then pick=d end
                     end
-                    if pick then
-                        local id=item.itemID or h.item
-                        local k=h.owner.."|"..tostring(id).."|"..pick.key
-                        local t=by[k]
-                        if not t then t={owner=h.owner,item=h.item,itemID=item.itemID,name=item.name,count=0,key=pick.key,kind=pick.kind,group=g}; by[k]=t; tasks[#tasks+1]=t end
-                        t.count=t.count+(h.count or 0)
-                    end
+                end
+                if pick then
+                    local id=item.itemID or h.item
+                    local k=h.owner.."|"..tostring(id).."|"..pick.key
+                    local t=by[k]
+                    if not t then t={owner=h.owner,item=h.item,itemID=item.itemID,name=item.name,count=0,key=pick.key,kind=pick.kind,cat=base and cat.byID[base]}; by[k]=t; tasks[#tasks+1]=t end
+                    t.count=t.count+(h.count or 0)
                 end
             end
         end
@@ -926,5 +1235,3 @@ function O.UpdateTasks(saved,fresh,now,labels)
     end
     return out,crossed
 end
-
-O.DEFAULT_GROUPS_TEXT=O.EncodeGroups(O.DEFAULT_GROUPS)

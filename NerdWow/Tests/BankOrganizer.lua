@@ -1,6 +1,7 @@
 -- Organização dos bancos (Inventory/BankOrganizer.lua): Lua puro. Dev/Organização-dos-bancos.md.
--- Ordem nas duas direções, conversão do espaço para a coluna em cada banco, pilhas juntadas, aba cheia, item em vários
--- grupos, sem grupo, sem expansão, outro personagem e permissões da guilda; o plano simulado termina com tudo no lugar.
+-- Ordem nas duas direções, conversão do espaço para a coluna em cada banco, pilhas juntadas, aba cheia, categorias
+-- exclusivas (0.31.0), sem categoria, sem expansão, outro personagem e permissões da guilda; o plano simulado termina com
+-- tudo no lugar.
 local t=...
 local test,equal=t.test,t.equal
 
@@ -15,22 +16,31 @@ local ITEMS={
     ["201"]={itemID=201,name="Fio Ondulante",quality=2,classID=7,subclassID=5,subclassName="Tecido",expansion=10,baseLevel=70,stack=200},
     ["300"]={itemID=300,name="Poção de Cura",quality=1,classID=0,subclassID=1,subclassName="Poção",expansion=10,baseLevel=70,stack=20},
     ["400"]={itemID=400,name="Pedra Estranha",quality=0,classID=15,subclassID=0,subclassName="Lixo",expansion=nil,stack=1},
-    ["500"]={itemID=500,name="Elmo Rúnico",quality=4,classID=4,subclassID=4,subclassName="Placa",expansion=10,ilvl=636,reqLevel=80,bindType=1,stack=1},
-    ["501"]={itemID=501,name="Elmo Antigo",quality=3,classID=4,subclassID=4,subclassName="Placa",expansion=10,ilvl=610,reqLevel=80,bindType=2,stack=1},
+    ["500"]={itemID=500,name="Elmo Rúnico",quality=4,classID=4,subclassID=4,subclassName="Placa",expansion=10,ilvl=636,reqLevel=80,bindType=1,stack=1,appearance="tenho"},
+    ["501"]={itemID=501,name="Elmo Antigo",quality=3,classID=4,subclassID=4,subclassName="Placa",expansion=10,ilvl=610,reqLevel=80,bindType=2,stack=1,appearance="tenho"},
     ["900"]={pending=true,itemID=900},
+    -- 0.31.0: Metal e Pedra (o jogo junta minério e barra): o minério e a pedra estão na semente da tabela de coleta; as barras
+    -- e o minério novo, não.
+    ["2770"]={itemID=2770,name="Minério de Cobre",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=1,stack=200},
+    ["2835"]={itemID=2835,name="Pedra Bruta",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=1,stack=200},
+    ["3575"]={itemID=3575,name="Barra de Ferro",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=25,stack=200},
+    ["12359"]={itemID=12359,name="Barra de Tório",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=50,stack=200},
+    ["250000"]={itemID=250000,name="Minério Novo",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=11,baseLevel=80,stack=200},
+    ["2589"]={itemID=2589,name="Tecido de Linho Grosso",quality=1,classID=7,subclassID=5,subclassName="Tecido",expansion=0,baseLevel=5,stack=200},
 }
 local function info(key) return ITEMS[key] or {pending=true} end
 local function O() return t.core().BankOrganizer end
-local function groups(list)
-    local Org=O()
-    return Org.Compile(Org.CleanGroups(list),{chars={}})
+-- 0.31.0: catálogo de categorias (as prontas mais o modelo do jogador).
+local function catalog(model) return O().Catalog(model,{chars={}}) end
+-- Regra da aba: id ou lista de categorias, "misc" (Diversos) ou nil (sem regra).
+local function ruleOf(accept,dir)
+    if accept==nil then return {dir=dir} end
+    if accept=="misc" then return {misc=true,dir=dir} end
+    if type(accept)=="string" then accept={accept} end
+    return {accept=accept,dir=dir}
 end
-local G_ALQ={id="alq",name="Alquimia",query="prof:alquimia"}
-local G_HER={id="her",name="Herborismo",query="prof:herborismo"}
-local G_ALF={id="alf",name="Alfaiataria",query="prof:alfaiataria"}
-local G_POC={id="poc",name="Poções",query="cat:pocao"}
-local function tab(ci,slots,group,dir,items,extra)
-    local c={id=5+ci,key="bank:G-1:"..(5+ci),label="Aba "..ci,slots=slots,rule={group=group,dir=dir},items=items or {}}
+local function tab(ci,slots,accept,dir,items,extra)
+    local c={id=5+ci,key="bank:G-1:"..(5+ci),label="Aba "..ci,slots=slots,rule=ruleOf(accept,dir),items=items or {}}
     for k,v in pairs(extra or {}) do c[k]=v end
     return c
 end
@@ -83,53 +93,77 @@ test("organizar: ordem por expansão e nível nas duas direções, sem expansão
     equal(Org.Before({key="100",item=ITEMS["100"],count=200},{key="100",item=ITEMS["100"],count=12},"asc"),true)
 end)
 
-test("organizar: grupos e regras das abas vão ao perfil em texto seguro e voltam iguais",function()
+test("organizar: categorias, edições e regras das abas vão ao perfil em texto seguro, e as regras antigas migram",function()
     local Org=O()
-    equal(Org.ValidGroups(Org.DEFAULT_GROUPS_TEXT),true)
-    local back=Org.DecodeGroups(Org.DEFAULT_GROUPS_TEXT)
-    equal(#back,#Org.DEFAULT_GROUPS); equal(back[2].query,"cat:pocao ou cat:elixir ou cat:frasco"); equal(back[1].name,"Comida e bebida")
-    assert(not Org.DEFAULT_GROUPS_TEXT:find("[^%w_]"),"texto fora de [A-Za-z0-9_]")
-    -- Busca com "=", acento e aspas sobrevive; id repetido e nome vazio saem.
-    local text=Org.EncodeGroups({{id="g1",name="Níveis altos",query='nvl=600 "pedra"',icon="INV_Misc_Gem_01"},{id="g1",name="Outro",query="x"},{id="g2",name="",query="x"}})
-    local list=Org.DecodeGroups(text)
-    equal(#list,1); equal(list[1].query,'nvl=600 "pedra"'); equal(list[1].icon,"INV_Misc_Gem_01")
-    equal(Org.ValidGroups("abc-def"),false); equal(Org.ValidGroups(""),true)
-    equal(Org.NewGroupID(list),"g2")
-    -- Perfil: vazio = prontos (o texto deles não vai a cada perfil); "none" = lista vazia; prontos sem mudança voltam a "".
-    equal(#Org.GroupsFromText(""),#Org.DEFAULT_GROUPS); equal(#Org.GroupsFromText("none"),0)
-    equal(Org.GroupsText({}),"none"); equal(Org.GroupsText(Org.DEFAULT_GROUPS),""); equal(Org.ValidGroups("none"),true)
-    -- Regras: chave estável por banco e aba (não pela posição), direção padrão "asc"; aba sem grupo e "asc" sai.
-    local rules=Org.SetTabRule({},"bank:Player-1-0ABC:7","alq","desc")
-    rules=Org.SetTabRule(rules,"warband:16","alf")
-    rules=Org.SetTabRule(rules,"guild:Casa Nerd-Azralon:3","poc")
+    -- Modelo: só as diferenças do padrão (edições, personalizadas, "fica comigo" e a ordem dos bancos), em texto seguro.
+    equal(Org.EncodeModel(Org.EmptyModel()),"v_091")
+    local model={edits={min={plus={},minus={2835}},her={plus={2589},minus={}},fer={plus={},minus={}}},
+        custom={{id="c1",name="Forjador",icon="INV_Hammer_09",color="FFB067",include={"min","xyz"},plus={2589},minus={},query=nil},
+            {id="min",name="Sobrescreve pronta",include={}},{id="c2",name=string.rep("x",40),include={}}},
+        keep={500,500,-3},order={min="bando",her="outra"}}
+    local text=Org.EncodeModel(model)
+    assert(not text:find("[^%w_]"),"texto fora de [A-Za-z0-9_]")
+    equal(Org.ValidModel(text),true)
+    local back=Org.DecodeModel(text)
+    -- Edição vazia, id de pronta, nome longo, categoria desconhecida, repetido e negativo saem; nomes de categorias prontas não vão ao texto.
+    equal(back.edits.fer,nil); equal(table.concat(back.edits.min.minus,","),"2835"); equal(table.concat(back.edits.her.plus,","),"2589")
+    equal(#back.custom,1); equal(back.custom[1].name,"Forjador"); equal(table.concat(back.custom[1].include,","),"min"); equal(back.custom[1].color,"ffb067")
+    equal(table.concat(back.keep,","),"500"); equal(back.order.min,"bando"); equal(back.order.her,nil)
+    equal(Org.EncodeModel(back),text)
+    assert(not Org.EncodeModel(back):find("Mineracao",1,true))
+    equal(Org.ValidModel("abc-def"),false); equal(Org.ValidModel(""),true)
+    equal(Org.NewCategoryID(back),"c2")
+    -- Migração dos grupos da 0.28.0 a 0.30.0: os prontos viram as categorias prontas; os do jogador, categorias com a busca.
+    local legacy=Org.EncodeGroups({{id="min",name="Mineração",query="prof:mineracao"},{id="g1",name="Níveis altos",query='nvl=600 "pedra"',icon="INV_Misc_Gem_01"}})
+    equal(Org.ValidGroups(legacy),true)
+    local m,migrated=Org.ModelFromSettings("",legacy)
+    equal(migrated,true); equal(#m.custom,1); equal(m.custom[1].id,"g1"); equal(m.custom[1].query,'nvl=600 "pedra"')
+    local m2=Org.ModelFromSettings(Org.EncodeModel(Org.EmptyModel()),legacy); equal(#m2.custom,0)
+    -- Regras: chave estável por banco e aba, lista ordenada de categorias, Diversos e direção (padrão "asc").
+    local rules=Org.SetTabRule({},"bank:Player-1-0ABC:7",{accept={"min","fer"},dir="desc"})
+    rules=Org.SetTabRule(rules,"warband:16",{accept={"alf"}})
+    rules=Org.SetTabRule(rules,"guild:Casa Nerd-Azralon:3",{misc=true})
     local encoded=Org.EncodeTabs(rules)
     equal(Org.ValidTabs(encoded),true)
     local decoded=Org.DecodeTabs(encoded)
-    equal(#decoded,3); equal(Org.TabRule(decoded,"bank:Player-1-0ABC:7").dir,"desc"); equal(Org.TabRule(decoded,"warband:16").dir,"asc")
-    equal(Org.TabRule(decoded,"guild:Casa Nerd-Azralon:3").group,"poc"); equal(Org.TabRule(decoded,"warband:17").group,nil)
+    equal(#decoded,3); equal(table.concat(Org.TabRule(decoded,"bank:Player-1-0ABC:7").accept,","),"min,fer"); equal(Org.TabRule(decoded,"bank:Player-1-0ABC:7").dir,"desc")
+    equal(Org.TabRule(decoded,"guild:Casa Nerd-Azralon:3").misc,true); equal(#Org.TabRule(decoded,"warband:17").accept,0)
+    -- Diversos com categorias: Diversos vence (só sobras); sem nada e "asc", a regra sai.
+    equal(#Org.TabRule(Org.SetTabRule(decoded,"warband:16",{misc=true}),"warband:16").accept,0)
+    equal(#Org.DecodeTabs(Org.EncodeTabs(Org.SetTabRule(decoded,"warband:16",{accept={}}))),2)
+    -- Regras gravadas pela 0.28.0 a 0.30.0 (chave, grupo, direção) continuam válidas e migram ao ler: grupo -> lista de uma
+    -- categoria ("Poções e frascos" vira Alquimia); "diversos" -> Diversos.
+    local function esc(v) return (v:gsub("[^%w]",function(c) return string.format("_%02X",c:byte()) end)) end
+    local old=esc("bank:Player-1-0ABC:7\tmin\tdesc\nwarband:16\tdiversos\tasc\nguild:Casa Nerd-Azralon:3\tpocoes\tasc")
+    equal(Org.ValidTabs(old),true)
+    local migratedTabs=Org.DecodeTabs(old)
+    equal(table.concat(Org.TabRule(migratedTabs,"bank:Player-1-0ABC:7").accept,","),"min"); equal(Org.TabRule(migratedTabs,"bank:Player-1-0ABC:7").dir,"desc")
+    equal(Org.TabRule(migratedTabs,"warband:16").misc,true); equal(table.concat(Org.TabRule(migratedTabs,"guild:Casa Nerd-Azralon:3").accept,","),"alq")
+    equal(Org.ValidTabs(Org.EncodeTabs(migratedTabs)),true)
+    equal(Org.ValidTabs(esc("bank:x\tmin")),false)
     local kind,owner,n=Org.ParseTabKey("guild:Casa Nerd-Azralon:3"); equal(kind,"guild"); equal(owner,"Casa Nerd-Azralon"); equal(n,3)
-    equal(#Org.DecodeTabs(Org.EncodeTabs(Org.SetTabRule(decoded,"warband:16",nil,"asc"))),2)
     equal(Org.ParseTabKey("lixo"),nil)
 end)
 
-test("organizar: plano junta pilhas, ordena por coluna, tira o que não é do grupo e termina conferido",function()
+test("organizar: plano junta pilhas, ordena por coluna, tira o que a aba não aceita e termina conferido",function()
     local Org=O()
-    -- Aba 1 (Alquimia, antiga → nova) bagunçada; aba 2 (Alfaiataria) com uma erva e um tecido; um item sem grupo na aba 1.
-    local scope={kind="bank",mode="organize",info=info,groups=groups({G_ALQ,G_ALF}),containers={
-        tab(1,8,"alq","asc",{[1]={item="100",count=50},[2]={item="400",count=1},[3]={item="102",count=30},[5]={item="100",count=170},[6]={item="200",count=20}}),
+    -- Aba 1 (Herborismo, antiga → nova) bagunçada; aba 2 (Tecidos) com uma erva e um tecido; um item sem categoria na aba 1.
+    local scope={kind="bank",mode="organize",info=info,catalog=catalog(),containers={
+        tab(1,8,"her","asc",{[1]={item="100",count=50},[2]={item="400",count=1},[3]={item="102",count=30},[5]={item="100",count=170},[6]={item="200",count=20}}),
         tab(2,4,"alf","asc",{[1]={item="104",count=10},[3]={item="201",count=5},[4]={item="200",count=7}}),
     }}
     local plan=Org.Plan(scope)
     equal(plan.failure,nil)
     -- Micoflor 50 + 170 = 200 + 20: uma pilha juntada; o tecido 20 + 7 também.
     equal(plan.merges,2)
-    -- 0.29.0: a pedra (sem grupo) não é do grupo da aba e precisa sair; sem Diversos nem bolsas no escopo, fica "fora do
-    -- lugar, sem destino", com os motivos, e ocupa o espaço 2. O tecido (Alfaiataria) sai para a aba dele.
+    -- 0.29.0: a pedra (sem categoria) não é aceita pela aba e precisa sair; sem Diversos nem bolsas no escopo, fica "fora do
+    -- lugar, sem destino", com os motivos, e ocupa o espaço 2. O tecido sai para a aba de Tecidos; a erva, para a de Herborismo.
     equal(#plan.stranded,1); equal(plan.stranded[1].stack.item.name,"Pedra Estranha"); equal(plan.fixed[1][2],true)
-    equal(table.concat(plan.stranded[1].reasons,", "),"sem grupo, sem aba de Diversos, sem espaço nas bolsas")
-    equal(#plan.ungrouped,0)
+    equal(table.concat(plan.stranded[1].reasons,", "),"sem categoria, sem aba de Diversos, sem espaço nas bolsas")
     local out={}; for _,ev in ipairs(plan.evicted) do out[#out+1]=ev.stack.item.name..">"..ev.to end
-    equal(table.concat(out,","),"Tecido de Linho>group,Raiz de Terramar>group")
+    equal(table.concat(out,","),"Tecido de Linho>tab,Raiz de Terramar>tab")
+    -- As ervas da aba 1 ficam (já numa aba que aceita): 4 pilhas, mais o tecido da aba 2.
+    equal(plan.counts.kept,5)
     local state=run(scope,plan)
     -- Aba 1 por coluna: Folha de Paz (clássico), Raiz (MoP), Micoflor 200 e 20 (TWW); o espaço 2 é da pedra.
     equal(names(state,1,8),"Folha de Paz×30, Pedra Estranha×1, Raiz de Terramar×10, Micoflor×200, Micoflor×20, -, -, -")
@@ -147,44 +181,37 @@ test("organizar: plano junta pilhas, ordena por coluna, tira o que não é do gr
     equal(Org.Plan(scope).moves,0)
 end)
 
-test("organizar: item em vários grupos vai para o primeiro; aba cheia solta o fim da ordem; quem não é do grupo sai",function()
+test("organizar: a mesma categoria em duas abas: a segunda recebe só o que não coube na primeira; quem já está fica",function()
     local Org=O()
-    -- Herborismo antes de Alquimia: a erva vai para Herborismo. Alquimia sem aba neste banco: a poção... é de Poções, sem aba.
-    local scope={kind="warband",info=info,groups=groups({G_HER,G_ALQ,G_POC}),containers={
-        tab(1,3,"alq","asc",{[1]={item="100",count=5}}),
-        tab(2,2,"her","asc",{[1]={item="300",count=3}}),
-        tab(3,4,nil,"asc",{[1]={item="102",count=9},[2]={item="104",count=1},[3]={item="101",count=2}}),
+    -- Duas abas de Herborismo e uma aba sem regra com ervas. A Micoflor já está na segunda aba de Herborismo: fica, mesmo com
+    -- espaço na primeira. As ervas de fora vão para a primeira até encher e o resto para a segunda.
+    local scope={kind="warband",info=info,catalog=catalog(),containers={
+        tab(1,2,"her","asc",{[1]={item="101",count=2}}),
+        tab(2,4,"her","asc",{[1]={item="100",count=5}}),
+        tab(3,4,nil,"asc",{[1]={item="102",count=9},[2]={item="104",count=1},[3]={item="103",count=4},[4]={item="400",count=1}}),
     }}
     local plan=Org.Plan(scope)
-    -- A poção (Poções, sem aba) e a Micoflor que não coube em Herborismo estão em aba de outro grupo: precisam sair, mas sem
-    -- Diversos nem bolsas ficam sem destino (e ocupam o espaço, o que deixa 1 lugar para as ervas).
-    local stranded={}
-    for _,sd in ipairs(plan.stranded) do stranded[#stranded+1]=sd.stack.item.name end
-    table.sort(stranded)
-    equal(table.concat(stranded,", "),"Micoflor, Poção de Cura")
-    -- Aba cheia: só cabe 1 erva (2 espaços, 1 fixo). Soltam-se as últimas da ordem; as que não cabem ficam onde estão.
-    local overflow={}
-    for _,o in ipairs(plan.overflow) do overflow[#overflow+1]=o.item.name end
-    table.sort(overflow)
-    equal(table.concat(overflow,", "),"Lótus Dourado, Micoflor, Raiz de Terramar")
     local state=run(scope,plan)
-    equal(names(state,2,2),"Poção de Cura×3, Folha de Paz×9")
+    equal(names(state,1,2),"Folha de Paz×9, Lótus Dourado×2")
+    equal(names(state,2,4),"Raiz de Terramar×1, Micoflor×5, Erva sem Origem×4, -")
+    -- A aba sem regra não é organizada: a pedra (sem categoria) fica, com o motivo.
+    equal(names(state,3,4),"-, -, -, Pedra Estranha×1")
+    equal(#plan.stays,1); equal(plan.stays[1].reason,"sem categoria")
+    equal(plan.counts.kept,2); equal(plan.counts.moved,3)
     equal(#Org.Verify(plan,state),0)
-    -- A aba de Alquimia não recebe nada: tudo o que é de alquimia aqui é antes de Herborismo.
-    equal(names(state,1,3),"Micoflor×5, -, -")
 end)
 
 test("organizar: Guardar traz das bolsas para a posição certa e respeita o que o banco não aceita",function()
     local Org=O()
     local bags={id=0,key="bags",label="Bolsas",slots=4,bag=true,items={[1]={item="102",count=20},[2]={item="100",count=30},[3]={item="400",count=1},[4]={item="500",count=1,bound=true}}}
-    local scope={kind="warband",mode="stow",info=info,groups=groups({G_ALQ,{id="eq",name="Equipamentos",query="tipo:equipamento"}}),containers={
-        tab(1,4,"alq","asc",{[1]={item="100",count=170},[2]={item="501",count=1}}),
-        tab(2,2,"eq","asc",{}),
+    local scope={kind="warband",mode="stow",info=info,catalog=catalog(),containers={
+        tab(1,4,"her","asc",{[1]={item="100",count=170},[2]={item="501",count=1}}),
+        tab(2,2,"equip","asc",{}),
         bags,
     },allowed=function(item,holder) return not (holder.bound and item.bindType==1) end}
     local plan=Org.Plan(scope)
-    -- Elmo vinculado ao personagem não vai ao Bando de Guerra: fica na bolsa e aparece em "recusados".
-    equal(#plan.refused,1); equal(plan.refused[1].item.name,"Elmo Rúnico")
+    -- Elmo vinculado ao personagem não vai ao Bando de Guerra: fica na bolsa, com o motivo.
+    equal(#plan.stays,1); equal(plan.stays[1].stack.item.name,"Elmo Rúnico"); equal(plan.stays[1].reason,"o Bando de Guerra não aceita (vinculado ao personagem)")
     local state=run(scope,plan)
     -- Folha (clássico) antes da Micoflor (170 + 30 = 200, uma só pilha); o elmo antigo foi para a aba de Equipamentos.
     equal(names(state,1,4),"Folha de Paz×20, Micoflor×200, -, -")
@@ -197,24 +224,24 @@ end)
 
 test("organizar: guilda respeita depósito, retiradas e itens sem dados",function()
     local Org=O()
-    local function gtab(ci,group,items,perm)
-        local c=tab(ci,6,group,"asc",items,{key="guild:Casa-Azralon:"..ci,id=ci,perm=perm}); return c
+    local function gtab(ci,accept,items,perm)
+        local c=tab(ci,6,accept,"asc",items,{key="guild:Casa-Azralon:"..ci,id=ci,perm=perm}); return c
     end
-    local scope={kind="guild",info=info,groups=groups({G_ALQ,G_ALF}),containers={
-        gtab(1,"alq",{[1]={item="200",count=10},[2]={item="100",count=5}},{view=true,deposit=true,withdraw=-1}),
+    local scope={kind="guild",info=info,catalog=catalog(),containers={
+        gtab(1,"her",{[1]={item="200",count=10},[2]={item="100",count=5}},{view=true,deposit=true,withdraw=-1}),
         gtab(2,"alf",{[1]={item="101",count=3},[2]={item="900",count=1}},{view=true,deposit=false,withdraw=-1}),
         gtab(3,nil,{[1]={item="102",count=2},[2]={item="201",count=8}},{view=true,deposit=true,withdraw=0}),
         gtab(4,nil,{[1]={item="104",count=4}},{view=true,deposit=true,withdraw=1}),
     }}
     local plan=Org.Plan(scope)
-    -- Aba 2 sem depósito não recebe: Alfaiataria fica sem aba (bloqueio listado); o tecido da aba 1 fica.
+    -- Aba 2 sem depósito não recebe: Tecidos fica sem aba (bloqueio listado); o tecido da aba 1 fica sem destino.
     local reasons={}
     for _,b in ipairs(plan.blocked) do reasons[#reasons+1]=b.reason end
     assert(table.concat(reasons,","):find("deposit",1,true),table.concat(reasons,","))
     -- Item sem dados não se move e é contado.
     equal(plan.pending,1)
     local state=run(scope,plan)
-    -- Aba 3 sem retiradas: nada sai dela. Aba 4 com 1 retirada: a Raiz vai para Alquimia (cada passo entre abas gasta 1).
+    -- Aba 3 sem retiradas: nada sai dela. Aba 4 com 1 retirada: a Raiz vai para Herborismo (cada passo entre abas gasta 1).
     equal(names(state,3,2),"Folha de Paz×2, Fio Ondulante×8")
     equal(plan.withdrawals[4],1)
     equal(names(state,1,3),"Tecido de Linho×10, Raiz de Terramar×4, Micoflor×5")
@@ -228,9 +255,10 @@ end)
 
 test("organizar: tarefas para outros personagens só com o que pode ir ao Bando de Guerra ou à guilda",function()
     local Org=O()
-    local compiled=groups({G_ALQ,G_ALF,{id="eq",name="Equipamentos",query="tipo:equipamento"}})
-    local rules={{key="warband:16",group="alf"},{key="guild:Casa-Azralon:2",group="alq"},{key="guild:Outra-Azralon:1",group="eq"},
-        {key="bank:G-2:6",group="eq"}}
+    local cat=catalog()
+    -- 0.31.0: Herborismo tem aba na guilda e no Bando de Guerra: a guilda vem primeiro (padrão), salvo a ordem da categoria.
+    local rules=Org.CleanTabs({{key="warband:16",accept={"alf"}},{key="guild:Casa-Azralon:2",accept={"her"}},{key="guild:Outra-Azralon:1",accept={"equip"}},
+        {key="bank:G-2:6",accept={"equip"}},{key="warband:17",accept={"her"}}})
     local holdings={
         {kind="char",owner="G-2",place="bags",tab=1,item="200",count=40},
         {kind="char",owner="G-2",place="bank",tab=1,item="200",count=20},
@@ -240,12 +268,15 @@ test("organizar: tarefas para outros personagens só com o que pode ir ao Bando 
         {kind="char",owner="G-1",place="bags",tab=1,item="201",count=3},
         {kind="warband",owner="warband",place="warband",tab=1,item="200",count=9},
     }
-    local tasks=Org.Tasks(holdings,compiled,rules,info,"G-1","Casa-Azralon")
+    local tasks=Org.Tasks(holdings,cat,rules,info,"G-1","Casa-Azralon")
     -- Elu (G-2): 60 de linho para o Bando de Guerra (bolsas + banco somam) e 15 de Micoflor para a guilda dele.
     -- O elmo vinculado, o equipado, o personagem atual e a guilda de outra chave não entram.
     equal(#tasks,2)
     equal(tasks[1].owner,"G-2"); equal(tasks[1].name,"Micoflor"); equal(tasks[1].key,"guild:Casa-Azralon:2"); equal(tasks[1].count,15)
     equal(tasks[2].name,"Tecido de Linho"); equal(tasks[2].count,60); equal(tasks[2].kind,"warband")
+    -- Ordem da categoria: Bando de Guerra antes da guilda; "fica comigo" não vira tarefa.
+    tasks=Org.Tasks(holdings,catalog({order={her="bando"},keep={200}}),rules,info,"G-1","Casa-Azralon")
+    equal(#tasks,1); equal(tasks[1].name,"Micoflor"); equal(tasks[1].key,"warband:17")
 end)
 
 test("organizar: tarefa é riscada quando a base vê o item sair do personagem e some depois de 7 dias",function()
@@ -271,8 +302,8 @@ end)
 
 test("organizar: estado que muda no meio (servidor lento, outro movimento) continua do lugar certo",function()
     local Org=O()
-    local scope={kind="bank",info=info,groups=groups({G_ALQ}),containers={
-        tab(1,5,"alq","asc",{[1]={item="100",count=10},[2]={item="101",count=1},[4]={item="102",count=3}}),
+    local scope={kind="bank",info=info,catalog=catalog(),containers={
+        tab(1,5,"her","asc",{[1]={item="100",count=10},[2]={item="101",count=1},[4]={item="102",count=3}}),
     }}
     local plan=Org.Plan(scope)
     local state=Org.CopyState(scope)
@@ -433,6 +464,11 @@ local function orgScene(options)
     end
     return s
 end
+-- 0.31.0: regra de uma aba no perfil: id ou lista de categorias, ou "misc" (Diversos).
+local function setRule(s,key,accept,dir)
+    if accept=="misc" then return s.org.SetRule(key,{misc=true,dir=dir}) end
+    return s.org.SetRule(key,{accept=type(accept)=="table" and accept or {accept},misc=false,dir=dir})
+end
 local function liveNames(s,id)
     local b=s.m.bags[id]; local out={}
     for slot=1,b.n do local e=b[slot]; out[#out+1]=e and (LIVE[e.id][1].."×"..e.count) or "-" end
@@ -445,7 +481,7 @@ test("organizar no jogo: executa um passo por vez, espera as travas e confere o 
     s.setBag(7,4,{[1]={104,10},[3]={201,5},[4]={200,7}})
     s.openBank()
     local me="Player-1-AAA"
-    assert(s.org.SetRule("bank:"..me..":6","alq","asc")); assert(s.org.SetRule("bank:"..me..":7","alf","asc"))
+    assert(setRule(s,"bank:"..me..":6","her","asc")); assert(setRule(s,"bank:"..me..":7","alf","asc"))
     -- As regras ficam no perfil em texto seguro.
     assert(s.settings.Read("orgTabs"):match("^[%w_]+$"))
     local plan=assert(s.org.MakePlan("bank","organize"))
@@ -468,7 +504,7 @@ test("organizar no jogo: combate, banco fechado, cancelar e servidor lento param
         local s=orgScene()
         s.setBag(6,6,{[1]={100,50},[2]={102,3},[3]={101,2},[4]={104,9},[6]={100,20}})
         s.openBank()
-        s.org.SetRule("bank:Player-1-AAA:6","alq","asc")
+        setRule(s,"bank:Player-1-AAA:6","her","asc")
         assert(s.org.MakePlan("bank","organize"))
         assert(s.org.Run({mode="auto"}))
         return s
@@ -496,7 +532,7 @@ test("organizar no jogo: combate, banco fechado, cancelar e servidor lento param
     run=s.serve(200,false)
     equal(run.stopped,"slow")
     -- Cursor ocupado por outra coisa: não começa.
-    s=orgScene(); s.setBag(6,3,{[1]={102,1},[3]={100,2}}); s.openBank(); s.org.SetRule("bank:Player-1-AAA:6","alq","asc")
+    s=orgScene(); s.setBag(6,3,{[1]={102,1},[3]={100,2}}); s.openBank(); setRule(s,"bank:Player-1-AAA:6","her","asc")
     assert(s.org.MakePlan("bank","organize"))
     s.m.cursor={bag=6,slot=1,count=1}
     local r,err=s.org.Run(); equal(r,nil); equal(err,"cursor")
@@ -506,7 +542,7 @@ test("organizar no jogo: bloqueio do jogo vira um clique por passo, e o modo é 
     local s=orgScene()
     s.setBag(6,5,{[1]={100,10},[2]={101,1},[4]={102,3}})
     s.openBank()
-    s.org.SetRule("bank:Player-1-AAA:6","alq","asc")
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
     local plan=assert(s.org.MakePlan("bank","organize"))
     -- O jogo bloqueia a primeira chamada (ADDON_ACTION_BLOCKED do NerdWow).
     s.m.block=function() s.orgEvent("ADDON_ACTION_BLOCKED","NerdWow","PickupContainerItem()") end
@@ -547,7 +583,7 @@ local function guildScene(perms)
     s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
     for _=1,6 do s.m.respond(); s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s.r.advance(.5) end
     equal(s.n.AccountInventoryAPI.GuildOpen(),true)
-    s.org.SetRule("guild:Casa Nerd-Azralon:1","alq","asc")
+    setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
     return s
 end
 local function guildNames(s,tab,n)
@@ -630,37 +666,64 @@ test("organizar na tela: abas Itens, Bolsas e Organizar, grade por coluna e regr
     assert(x8>x1 and math.abs(y8-y1)<.5,"espaço 8 fora do alto da coluna 2")
     assert(y7>y1 and math.abs(x7-x1)<.5,"espaço 7 fora da coluna 1")
     equal(view.cells[8].entry.item,"102")
-    -- Organizar: grupos prontos na ordem da prioridade; a aba recebe grupo pelo clique e pelas setas.
+    -- Organizar (0.31.0): o catálogo de categorias à esquerda; o clique nas categorias de uma aba abre a lista ordenada dela.
     assert(I.SetTab("organize"))
     view=V.Surface()
-    local first=view.groupRows[1]; assert(first.shown and first.name.text:find("Comida e bebida",1,true),first.name.text)
+    local first=view.groupRows[1]; assert(first.shown and first.name.text:find("Mineração",1,true),first.name.text)
     local row=view.tabRows[1]
-    equal(row.group.label.text,"Sem grupo")
-    -- 0.29.0: logo depois de "Sem grupo" vem Diversos (a aba do banco para itens sem grupo ou sem espaço).
+    equal(row.group.label.text,"Sem regra")
     row.group.scripts.OnClick(row.group,"LeftButton")
-    equal(s.org.Rules()[1].group,"diversos")
-    row.group.scripts.OnClick(row.group,"RightButton")
-    equal(#s.org.Rules(),0)
-    -- Teclado: Tab anda entre os controles, setas trocam o grupo do seletor focado, Enter aciona.
+    equal(V.Surface().editTab.key,"bank:Player-1-AAA:6")
+    -- Teclado: Tab até o Acrescentar; as setas escolhem a categoria; Enter acrescenta no fim da lista.
     local root=I.Surface().root
-    local target
-    for i,f in ipairs(V.Surface().focusables) do if f.frame==V.Surface().tabRows[1].group then target=i end end
-    for _=1,target do root.scripts.OnKeyDown(root,"TAB") end
-    equal(V.Surface().focus,target)
-    for _=1,4 do root.scripts.OnKeyDown(root,"RIGHT") end
-    equal(s.org.Rules()[1].group,"alq")
-    assert(V.Surface().tabRows[1].group.label.text:find("Alquimia",1,true))
+    local function focusOn(frame)
+        local target
+        for i,f in ipairs(V.Surface().focusables) do if f.frame==frame then target=i end end
+        assert(target,"controle sem foco")
+        while V.Surface().focus~=target do root.scripts.OnKeyDown(root,"TAB") end
+    end
+    focusOn(V.Surface().actions.catAdd)
+    assert(V.Surface().actions.catAdd.label.text:find("Mineração",1,true),V.Surface().actions.catAdd.label.text)
+    root.scripts.OnKeyDown(root,"RIGHT")
+    assert(V.Surface().actions.catAdd.label.text:find("Herborismo",1,true),V.Surface().actions.catAdd.label.text)
+    root.scripts.OnKeyDown(root,"ENTER")
+    equal(table.concat(s.org.Rules()[1].accept,","),"her")
+    -- Acrescentar outra (botões < e >), subir, tirar e Diversos.
+    for _=1,20 do
+        local add=V.Surface().actions.catAdd
+        if add.label.text:find("Tecidos",1,true) then break end
+        local nextB=V.Surface().actions.catNext; nextB.scripts.OnClick(nextB,"LeftButton")
+    end
+    local add=V.Surface().actions.catAdd; add.scripts.OnClick(add,"LeftButton")
+    equal(table.concat(s.org.Rules()[1].accept,","),"her,alf")
+    assert(V.Surface().groupRows[2].name.text:find("2. Tecidos",1,true),V.Surface().groupRows[2].name.text)
+    local up=V.Surface().groupRows[2].up; up.scripts.OnClick(up,"LeftButton")
+    equal(table.concat(s.org.Rules()[1].accept,","),"alf,her")
+    focusOn(V.Surface().groupRows[1].del); root.scripts.OnKeyDown(root,"ENTER")
+    equal(table.concat(s.org.Rules()[1].accept,","),"her")
+    local misc=V.Surface().actions.catMisc; misc.scripts.OnClick(misc,"LeftButton")
+    equal(s.org.Rules()[1].misc,true); equal(#s.org.Rules()[1].accept,0)
+    assert(V.Surface().tabRows[1].group.label.text:find("Diversos",1,true))
+    misc=V.Surface().actions.catMisc; misc.scripts.OnClick(misc,"LeftButton")
+    equal(#s.org.Rules(),0)
+    add=V.Surface().actions.catAdd
+    for _=1,20 do if add.label.text:find("Herborismo",1,true) then break end; local nb=V.Surface().actions.catNext; nb.scripts.OnClick(nb,"LeftButton"); add=V.Surface().actions.catAdd end
+    add.scripts.OnClick(add,"LeftButton")
+    assert(V.Surface().tabRows[1].group.label.text:find("1. Ervas",1,true),V.Surface().tabRows[1].group.label.text)
+    -- Esc sai da edição da aba (a janela continua aberta).
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(V.Surface().editTab,nil); equal(I.Surface().shown,true)
     -- Direção: clique alterna e vai ao perfil.
     row=V.Surface().tabRows[1]
     row.dir.scripts.OnClick(row.dir,"LeftButton"); equal(s.org.Rules()[1].dir,"desc")
     row=V.Surface().tabRows[1]; row.dir.scripts.OnClick(row.dir,"LeftButton"); equal(s.org.Rules()[1].dir,"asc")
-    -- Plano na tela: Organizar mostra movimentos, pilhas que se juntam e "sem grupo"; nada se move antes de Executar.
+    -- Plano na tela: Organizar mostra movimentos, pilhas que se juntam, as contas e o que fica; nada se move antes de Executar.
     local plan=V.Surface().actions.plan
     plan.scripts.OnClick(plan,"LeftButton")
     local lines={}; for _,l in ipairs(V.Surface().lines) do lines[#lines+1]=l.text end
     local all=table.concat(lines,"\n")
     assert(all:find("movimentos",1,true) and all:find("1 pilhas se juntam",1,true),all)
-    -- A pedra não é do grupo da aba: sai; sem Diversos e com as bolsas vazias de espaço, fica fora do lugar, com o motivo.
+    assert(all:find("3 ficam (já numa aba que aceita) · 0 para as sobras · 0 esperam a guilda",1,true),all)
+    -- A pedra não é aceita pela aba: sai; sem Diversos e com as bolsas vazias de espaço, fica fora do lugar, com o motivo.
     assert(all:find("FORA DO LUGAR",1,true) and all:find("Pedra Estranha",1,true),all)
     equal(#s.m.calls,0)
     -- Executar e conferir.
@@ -674,39 +737,35 @@ test("organizar na tela: abas Itens, Bolsas e Organizar, grade por coluna e regr
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(I.Surface().shown,false)
 end)
 
-test("organizar na tela: criar, validar e reordenar grupos; o banco aberto ganha o botão próprio",function()
+test("organizar na tela: criar, validar e apagar categorias personalizadas; o banco aberto ganha o botão próprio",function()
     local s=orgScene()
     s.setBag(6,8,{[1]={100,5}})
     local I=s.items
     assert(I.OpenTab("organize",{kind="bank"}))
     local V=s.n.BankOrganizerUI
-    -- Novo grupo com busca inválida: erro claro, nada salvo.
+    -- Nova categoria com busca inválida: erro claro, nada salvo.
     V.StartEditForTest(nil)
     local view=V.Surface()
     view.editName:SetText("Ervas raras"); view.editQuery:SetText("prof:alquimia q:")
     assert(not V.SaveEdit()); assert(V.Surface().draftError:find("Busca",1,true),V.Surface().draftError)
     -- Um redesenho não apaga o que foi digitado.
     I.Layout(); equal(V.Surface().editName:GetText(),"Ervas raras")
+    -- O Cancelar do editor continua visível sem execução em andamento (a chave dele não é a do Cancelar da execução).
+    equal(V.Surface().actions.editCancel.shown,true); equal(V.Surface().actions.editSave.shown,true)
     view.editQuery:SetText("prof:herborismo q:incomum"); view.editIcon:SetText("INV_Misc_Herb_07")
     assert(V.SaveEdit())
-    local groups=s.org.Groups()
-    equal(groups[#groups].name,"Ervas raras"); equal(groups[#groups].icon,"INV_Misc_Herb_07")
-    assert(s.settings.Read("orgGroups"):match("^[%w_]+$"))
-    -- Subir na prioridade.
-    local before=#groups
-    -- A lista rola com a roda (o grupo novo é o último).
+    local model=s.org.Model()
+    equal(model.custom[1].name,"Ervas raras"); equal(model.custom[1].icon,"INV_Misc_Herb_07"); equal(model.custom[1].query,"prof:herborismo q:incomum")
+    -- Só as diferenças vão ao perfil, em texto seguro e no código do layout; as categorias prontas não são gravadas.
+    assert(s.settings.Read("orgCats"):match("^[%w_]+$"))
+    assert(s.profiles.Export():find("orgCats=",1,true),"categorias fora do código do layout")
+    -- A lista rola com a roda (a personalizada é a última); Apagar tira do modelo.
     local wheel=V.Surface().groupRows[1]; wheel.scripts.OnMouseWheel(wheel,-50)
-    for _=1,3 do
-        view=V.Surface()
-        local rowWith
-        for _,r in ipairs(view.groupRows) do if r.shown and r.name.text:find("Ervas raras",1,true) then rowWith=r end end
-        if rowWith then rowWith.up.scripts.OnClick(rowWith.up,"LeftButton") else I.Layout() end
-    end
-    groups=s.org.Groups(); equal(#groups,before)
-    local pos; for i,g in ipairs(groups) do if g.name=="Ervas raras" then pos=i end end
-    assert(pos<before,"não subiu")
-    -- Grupos e regras vão no código do layout (perfil).
-    assert(s.profiles.Export():find("orgGroups=",1,true),"grupos fora do código do layout")
+    local rowWith
+    for _,r in ipairs(V.Surface().groupRows) do if r.shown and r.name.text:find("Ervas raras",1,true) then rowWith=r end end
+    assert(rowWith,"categoria personalizada fora da lista")
+    rowWith.del.scripts.OnClick(rowWith.del,"LeftButton")
+    equal(#s.org.Model().custom,0)
     -- Botão no banco da Blizzard: quadro próprio, ancorado, sem tocar no BankFrame; abre a aba Organizar.
     local bank=s.r.env.CreateFrame("Frame","BankFrame",s.r.env.UIParent); bank:SetSize(600,400); bank:Show()
     s.r.env.BankFrame=bank
@@ -764,32 +823,33 @@ test("banco da guilda: abre pelo gerenciador de interação, espera as abas e re
     equal(s2.n.AccountInventoryAPI.LastGuildEmpty(),"no_guild")
 end)
 
--- 0.29.0: regra do usuário: aba com grupo só guarda o grupo dela. Destinos, em ordem: aba do grupo no mesmo banco, aba do
--- grupo no outro banco aberto, Diversos do banco, bolsas; sem destino, fica com o motivo.
+-- 0.29.0: regra do usuário: a aba só guarda o que aceita. Destinos, em ordem: a aba que aceita (0.31.0: compartilhados
+-- primeiro), Diversos do banco, a do outro banco aberto, bolsas; sem destino, fica com o motivo.
 test("organizar: itens fora do lugar seguem a cadeia de destinos, com vínculo e motivos",function()
     local Org=O()
-    local function wtab(ci,slots,group,items) return tab(ci,slots,group,"asc",items,{key="warband:"..(14+ci),id=14+ci,bank="warband"}) end
+    local function wtab(ci,slots,accept,items) return tab(ci,slots,accept,"asc",items,{key="warband:"..(14+ci),id=14+ci,bank="warband"}) end
     local function scopeWith(bagItems)
-        return {kind="bank",info=info,groups=groups({G_ALQ,G_ALF,{id="eq",name="Equipamentos",query="tipo:equipamento"}}),containers={
-            tab(1,6,"alq","asc",{[1]={item="100",count=50},[2]={item="200",count=20},[3]={item="400",count=1},[4]={item="500",count=1,bound=true},
+        return {kind="bank",info=info,catalog=catalog(),containers={
+            tab(1,6,"her","asc",{[1]={item="100",count=50},[2]={item="200",count=20},[3]={item="400",count=1},[4]={item="500",count=1,bound=true},
                 [5]={item="201",count=5},[6]={item="101",count=1}},{bank="bank"}),
-            tab(2,2,Org.MISC,"asc",{[1]={item="300",count=3}},{bank="bank"}),
+            tab(2,2,"misc","asc",{[1]={item="300",count=3}},{bank="bank"}),
             wtab(3,4,"alf",{}),
-            wtab(4,2,"eq",{}),
+            wtab(4,2,"equip",{}),
             {id=0,key="bags:0",label="Bolsa 1",slots=2,bag=true,items=bagItems},
         },allowed=function(item,holder,from,to) return not (to and to.bank=="warband" and holder.bound) end}
     end
     local scope=scopeWith({[1]={item="102",count=9}})
     local plan=Org.Plan(scope)
     equal(plan.failure,nil)
-    -- O que sai: os tecidos vão à aba de Alfaiataria do Bando de Guerra; o elmo vinculado não entra no Bando de Guerra e vai à
-    -- Diversos do banco; a pedra (sem grupo) não cabe na Diversos e vai às bolsas.
+    -- O que sai: os tecidos vão à aba de Tecidos do Bando de Guerra; o elmo vinculado não entra no Bando de Guerra e vai à
+    -- Diversos do banco; a pedra (sem categoria) não cabe na Diversos e vai às bolsas. A poção (nenhuma aba aceita) fica na
+    -- Diversos: é sobra.
     local out={}
     for _,ev in ipairs(plan.evicted) do out[#out+1]=ev.stack.item.name..">"..ev.to.."|"..table.concat(ev.reasons,"+") end
     table.sort(out)
-    equal(table.concat(out," ; "),"Elmo Rúnico>misc|o Bando de Guerra não aceita (vinculado ao personagem) ; Fio Ondulante>group| ; "..
-        "Pedra Estranha>bags|sem grupo+Diversos cheia ; Tecido de Linho>group|")
-    equal(#plan.refused,1); equal(plan.refused[1].item.name,"Elmo Rúnico")
+    equal(table.concat(out," ; "),"Elmo Rúnico>misc|o Bando de Guerra não aceita (vinculado ao personagem) ; Fio Ondulante>tab| ; "..
+        "Pedra Estranha>bags|sem categoria+Diversos cheia ; Tecido de Linho>tab|")
+    equal(plan.counts.leftovers,2)
     local state=run(scope,plan)
     equal(names(state,1,6),"Micoflor×50, Lótus Dourado×1, -, -, -, -")
     equal(names(state,2,2),"Poção de Cura×3, Elmo Rúnico×1")
@@ -807,7 +867,7 @@ test("organizar: itens fora do lugar seguem a cadeia de destinos, com vínculo e
     scope=scopeWith({[1]={item="102",count=9},[2]={item="102",count=1}})
     plan=Org.Plan(scope)
     equal(#plan.stranded,1)
-    equal(table.concat(plan.stranded[1].reasons,", "),"sem grupo, Diversos cheia, sem espaço nas bolsas")
+    equal(table.concat(plan.stranded[1].reasons,", "),"sem categoria, Diversos cheia, sem espaço nas bolsas")
     state=run(scope,plan)
     equal(names(state,1,6),"Micoflor×50, Lótus Dourado×1, Pedra Estranha×1, -, -, -")
     equal(#Org.Verify(plan,state),0)
@@ -828,11 +888,11 @@ test("motor de filtros: aparencia:faltando e aparencia:tenho, desconhecido enqua
     equal(S.Match(assert(S.Parse("transmog:falta",{})),helm),true); equal(S.Match(assert(S.Parse("ap:coletada",{})),known),true)
     local _,err=S.Parse("aparencia:roxa",{}); equal(err.code,"unknown_value")
     local sug=S.Suggest("aparencia:",{}); equal(sug[1].token,"aparencia:faltando")
-    -- Grupo Transmog pronto: aparência que a conta ainda não tem; desconhecido não cai em Equipamentos.
+    -- Categoria Transmog pronta: aparência que a conta ainda não tem; desconhecido não cai em Equipamentos.
     local Org=t.core().BankOrganizer
-    local compiled=Org.Compile(Org.DEFAULT_GROUPS,{chars={}})
-    equal(Org.Classify(compiled,helm).id,"transmog"); equal(Org.Classify(compiled,known).id,"equip")
-    local g,why=Org.Classify(compiled,unknown); equal(g,nil); equal(why,"pending")
+    local cat=Org.Catalog(nil,{chars={}})
+    equal(Org.CategoryOf(cat,helm),"transmog"); equal(Org.CategoryOf(cat,known),"equip")
+    local g,why=Org.CategoryOf(cat,unknown); equal(g,nil); equal(why,"pending")
 end)
 
 test("itens da conta: aparência lida da coleção da conta, com cache, espera dos dados e atualização ao coletar",function()
@@ -884,7 +944,8 @@ test("janela itens da conta: painel de filtros acompanha a busca mesmo com a jan
     raro.scripts.OnClick(raro); equal(I.Surface().query,"tecido")
 end)
 
--- 0.29.0: nome e ícone do grupo nas abas da Blizzard (decisão do usuário: só com prova no jogo de que não há taint) ----------
+-- 0.29.0: nome e ícone do grupo nas abas da Blizzard (decisão do usuário: só com prova no jogo de que não há taint). 0.31.0:
+-- a primeira categoria da lista da aba (o recomendado e o personalizado são da entrega seguinte). --------------------------
 test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que a aba aceita e somem se o jogo bloquear",function()
     local s=orgScene()
     s.setBag(6,4,{}); s.setBag(15,4,{})
@@ -897,13 +958,13 @@ test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que
     env.C_Bank.UpdateBankTabSettings=function(...) updates[#updates+1]={...} end
     env.GetFileIDFromPath=function(path) return path:find("Trade_Alchemy",1,true) and 136240 or nil end
     s.openBank()
-    s.org.SetRule("bank:Player-1-AAA:6","alq","asc"); s.org.SetRule("warband:15",s.org.Groups()[1] and "diversos" or "diversos","asc")
+    setRule(s,"bank:Player-1-AAA:6",{"alq","her"},"asc"); setRule(s,"warband:15","misc","asc")
     -- Desligada por padrão: nada acontece.
     local n,why=s.org.ApplyTabLook("bank"); equal(n,nil); equal(why,"off"); equal(#updates,0)
     assert(s.settings.Set("orgTabLook",true))
     n=s.org.ApplyTabLook("bank")
     equal(n,2); equal(#updates,2)
-    -- Banco do personagem: nome do grupo, ícone pelo fileID e os depositFlags da aba como estavam.
+    -- Banco do personagem: nome da primeira categoria, ícone pelo fileID e os depositFlags da aba como estavam.
     equal(updates[1][1],0); equal(updates[1][2],6); equal(updates[1][3],"Alquimia"); equal(updates[1][4],136240); equal(updates[1][5],37)
     equal(updates[2][2],15); equal(updates[2][3],"Diversos"); equal(updates[2][5],8)
     -- Em combate, não.
@@ -922,7 +983,7 @@ test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que
     s2.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
     for _=1,3 do s2.m.respond(); s2.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s2.r.advance(.5) end
     assert(s2.settings.Set("orgTabLook",true))
-    s2.org.SetRule("guild:Casa Nerd-Azralon:1","alq","asc")
+    setRule(s2,"guild:Casa Nerd-Azralon:1","alq","asc")
     local guildCalls={}
     s2.r.env.SetGuildBankTabInfo=function(...) guildCalls[#guildCalls+1]={...} end
     s2.r.env.CanEditGuildBankTabInfo=function() return false end
@@ -933,7 +994,7 @@ end)
 
 -- Medida de desempenho da execução (0.30.0) -----------------------------------------------------------------------------------
 -- Banco cheio no cliente simulado: as 9 abas do banco do personagem e as 5 do Bando de Guerra (98 espaços cada), 85% ocupados
--- com 240 materiais diferentes e pilhas incompletas, grupos em quase todas as abas e a janela aberta na aba Organizar. O
+-- com 240 materiais diferentes e pilhas incompletas, categorias em quase todas as abas e a janela aberta na aba Organizar. O
 -- servidor responde depois de um quadro com ITEM_LOCK_CHANGED, BAG_UPDATE e BAG_UPDATE_DELAYED (também para o inventário,
 -- como no jogo). Mede por fora, com os.clock (CPU real, LuaJIT): leitura (API.Scope), plano e próximo passo (O.Plan e
 -- O.NextStep), movimento (C_Container), janela (UI.Layout e a atualização leve da aba) e eventos; e cada quadro (cada
@@ -961,9 +1022,11 @@ local function fullBankScene()
     end
     s.openBank()
     local me="Player-1-AAA"
-    local rules={[6]="alf",[7]="cou",[8]="fer",[9]="cul",[10]="alq",[11]="enc",[12]="diversos"}
-    for id,g in pairs(rules) do s.org.SetRule("bank:"..me..":"..id,g,"asc") end
-    s.org.SetRule("warband:15","alf","desc"); s.org.SetRule("warband:16","alq","asc"); s.org.SetRule("warband:17","diversos","asc")
+    -- 0.31.0: as mesmas abas com as categorias exclusivas (tecido, couro, metal, carne e peixe, erva, encantamento; Diversos).
+    -- Tecidos e Herborismo também têm aba no Bando de Guerra: o banco do personagem esvazia para lá (compartilhados primeiro).
+    local rules={[6]="alf",[7]="esf",[8]="fer",[9]="comida",[10]="her",[11]="enc",[12]="misc"}
+    for id,g in pairs(rules) do setRule(s,"bank:"..me..":"..id,g,"asc") end
+    setRule(s,"warband:15","alf","desc"); setRule(s,"warband:16","her","asc"); setRule(s,"warband:17","misc","asc")
     return s
 end
 t.fullBankScene=fullBankScene
@@ -1051,7 +1114,7 @@ test("organizar no jogo: servidor lento e itens mudando de lugar no meio não pa
     s.setBag(6,12,{[1]={100,50},[3]={102,30},[5]={100,170},[7]={101,2},[9]={104,6},[11]={102,4}})
     s.setBag(7,6,{[1]={200,20},[2]={201,5}})
     s.openBank()
-    s.org.SetRule("bank:Player-1-AAA:6","alq","asc"); s.org.SetRule("bank:Player-1-AAA:7","alf","asc")
+    setRule(s,"bank:Player-1-AAA:6","her","asc"); setRule(s,"bank:Player-1-AAA:7","alf","asc")
     local plan=assert(s.org.MakePlan("bank","organize"))
     local run=assert(s.org.Run({mode="auto"}))
     local pending=0
@@ -1109,7 +1172,7 @@ test("organizar no jogo: respiro entre itens, que cresce com o servidor lento e 
     for slot=1,16 do items[slot]={slot%2==0 and 100 or 102,slot} end
     s.setBag(6,20,items)
     s.openBank()
-    s.org.SetRule("bank:Player-1-AAA:6","alq","asc")
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
     assert(s.settings.Set("orgPace",.5))
     assert(s.org.MakePlan("bank","organize"))
     local run=assert(s.org.Run({mode="auto"}))
@@ -1181,4 +1244,218 @@ test("organizar: a janela recebe o progresso no máximo 4 vezes por segundo e o 
     assert(run.done>=20,"poucos passos: "..run.done)
     assert(progress<=seconds*4+2,string.format("%d progressos em %.1f s",progress,seconds))
     assert(full<=seconds*2+3,string.format("%d redesenhos completos em %.1f s",full,seconds))
+end)
+
+-- 0.31.0: categorias exclusivas, lista ordenada por aba e bancos compartilhados primeiro (Roadmap 3.25; os casos do usuário) --
+test("organizar: a categoria base é exclusiva, por regra fixa e não pela ordem das abas; a tabela de coleta separa minério de barra",function()
+    local Org=O()
+    local cat=catalog()
+    -- Metal e Pedra: o minério e a pedra (tabela de coleta) são Mineração; as barras, Ferraria; nada é das duas.
+    equal(Org.CategoryOf(cat,ITEMS["2770"]),"min"); equal(Org.CategoryOf(cat,ITEMS["2835"]),"min")
+    equal(Org.CategoryOf(cat,ITEMS["3575"]),"fer"); equal(Org.CategoryOf(cat,ITEMS["250000"]),"fer")
+    -- Erva é Herborismo (e não Alquimia nem Escrivania, que o jogo também liga às ervas); tecido, Tecidos; poção, Alquimia.
+    equal(Org.CategoryOf(cat,ITEMS["100"]),"her"); equal(Org.CategoryOf(cat,ITEMS["200"]),"alf"); equal(Org.CategoryOf(cat,ITEMS["300"]),"alq")
+    -- Sem categoria e sem dados.
+    equal(Org.CategoryOf(cat,ITEMS["400"]),nil); local base,why=Org.CategoryOf(cat,ITEMS["900"]); equal(base,nil); equal(why,"pending")
+    -- Cada item numa só categoria: nenhum item de exemplo é membro de duas prontas.
+    for key,item in pairs(ITEMS) do
+        local b=Org.CategoryOf(cat,item)
+        local n=0; for _ in pairs(Org.Members(cat,b,item)) do n=n+1 end
+        assert(n<=1,"membro de mais de uma categoria: "..key)
+    end
+    -- A tabela de coleta aprende do saque (só Metal e Pedra, Erva e Couro; só o itemID) e muda a categoria.
+    local learned=Org.CleanGather({})
+    local kind,new=Org.LearnGather(learned,250000,7,7); equal(kind,"min"); equal(new,true)
+    kind,new=Org.LearnGather(learned,250000,7,7); equal(new,false)
+    kind,new=Org.LearnGather(learned,2770,7,7); equal(kind,"min"); equal(new,false)
+    equal(Org.LearnGather(learned,999,0,1),nil); equal(Org.LearnGather(learned,999,7,5),nil)
+    local text=Org.EncodeGather(learned)
+    equal(Org.ValidGather(text),true); equal(Org.ValidGather("x-y"),false); assert(not text:find("[^%w_]"))
+    equal(Org.DecodeGather(text).min[1],250000)
+    equal(Org.CategoryOf(Org.Catalog(nil,{chars={}},Org.DecodeGather(text)),ITEMS["250000"]),"min")
+end)
+
+test("organizar: Mineração organizada e depois Ferraria não tiram uma da outra, em qualquer ordem de abas",function()
+    local Org=O()
+    local function scopeOf(first,second)
+        local items={min={[1]={item="3575",count=20},[2]={item="2770",count=40},[3]={item="2835",count=20},[4]={item="12359",count=10}},
+            fer={[1]={item="2770",count=10},[2]={item="3575",count=5}}}
+        return {kind="warband",info=info,catalog=catalog(),containers={
+            tab(1,6,first,"asc",items[first]),tab(2,6,second,"asc",items[second])}}
+    end
+    for _,order in ipairs({{"min","fer"},{"fer","min"}}) do
+        local scope=scopeOf(order[1],order[2])
+        local plan=Org.Plan(scope)
+        local state=run(scope,plan)
+        local ciMin=order[1]=="min" and 1 or 2
+        equal(names(state,ciMin,6),"Minério de Cobre×50, Pedra Bruta×20, -, -, -, -")
+        equal(names(state,3-ciMin,6),"Barra de Ferro×25, Barra de Tório×10, -, -, -, -")
+        equal(#Org.Verify(plan,state),0)
+        -- Organizar de novo (a Ferraria depois da Mineração): nada a fazer; nenhuma aba tira da outra.
+        scope.containers[1].items=state[1]; scope.containers[2].items=state[2]
+        equal(Org.Plan(scope).moves,0)
+    end
+end)
+
+test("organizar: Diversos por último recebe só sobras e nunca tira de abas organizadas",function()
+    local Org=O()
+    local scope={kind="warband",info=info,catalog=catalog(),containers={
+        tab(1,4,"her","asc",{[1]={item="102",count=9},[2]={item="100",count=5}}),
+        tab(2,4,"alf","asc",{[1]={item="200",count=20}}),
+        tab(3,4,"misc","asc",{[1]={item="400",count=1},[2]={item="300",count=3},[3]={item="101",count=2}}),
+    }}
+    local plan=Org.Plan(scope)
+    -- O Lótus sai da Diversos para Herborismo (há aba que aceita e espaço); a pedra e a poção (nenhuma aba aceita) ficam.
+    for _,step in ipairs(plan.steps) do
+        assert(not ((step.from.ci==1 or step.from.ci==2) and step.to.ci==3),"Diversos tirou de uma aba organizada")
+    end
+    equal(plan.counts.kept,3); equal(plan.counts.leftovers,2)
+    local state=run(scope,plan)
+    equal(names(state,1,4),"Folha de Paz×9, Micoflor×5, Lótus Dourado×2, -")
+    equal(names(state,2,4),"Tecido de Linho×20, -, -, -")
+    -- Na Diversos, a ordem do catálogo (Alquimia antes de "sem categoria").
+    equal(names(state,3,4),"Poção de Cura×3, Pedra Estranha×1, -, -")
+    -- A aba que aceita está cheia: o que está na Diversos fica nela (sobra), sem trocar com ninguém.
+    scope.containers[1].slots=2
+    plan=Org.Plan(scope)
+    state=run(scope,plan)
+    equal(names(state,1,2),"Folha de Paz×9, Micoflor×5")
+    equal(plan.counts.leftovers,3)
+end)
+
+test("organizar: o jogador põe e tira itens das categorias e cria as próprias (Forjador = Mineração + Tecido de Linho)",function()
+    local Org=O()
+    -- "mais": o item sai da categoria base dele; "menos": fica sem categoria (vai para Diversos).
+    local model={edits={fer={plus={2770},minus={}},min={plus={},minus={2835}}},custom={}}
+    local cat=catalog(model)
+    equal(Org.CategoryOf(cat,ITEMS["2770"]),"fer"); equal(Org.CategoryOf(cat,ITEMS["2835"]),nil); equal(Org.CategoryOf(cat,ITEMS["3575"]),"fer")
+    local scope={kind="warband",info=info,catalog=cat,containers={
+        tab(1,4,"min","asc",{[1]={item="2770",count=10},[2]={item="2835",count=20}}),
+        tab(2,4,"fer","asc",{}),
+        tab(3,4,"misc","asc",{}),
+    }}
+    local state=run(scope,Org.Plan(scope))
+    equal(names(state,2,4),"Minério de Cobre×10, -, -, -"); equal(names(state,3,4),"Pedra Bruta×20, -, -, -")
+    -- Personalizada: Forjador inclui Mineração e o Tecido de Linho posto nela (que sai de Tecidos); o Linho Grosso tirado dela fica em Tecidos.
+    model={custom={{id="c1",name="Forjador",icon="INV_Hammer_09",include={"min"},plus={200},minus={2589}}}}
+    cat=catalog(model)
+    equal(Org.CategoryOf(cat,ITEMS["200"]),"c1"); equal(Org.CategoryOf(cat,ITEMS["2770"]),"min")
+    assert(Org.Members(cat,"min",ITEMS["2770"]).c1,"Forjador sem a Mineração")
+    equal(Org.Members(cat,"alf",ITEMS["2589"]).c1,nil)
+    scope={kind="warband",info=info,catalog=cat,containers={
+        tab(1,6,"c1","asc",{}),
+        tab(2,6,"alf","asc",{[1]={item="200",count=20},[2]={item="2770",count=10},[3]={item="2589",count=4}}),
+    }}
+    state=run(scope,Org.Plan(scope))
+    equal(names(state,1,6),"Minério de Cobre×10, Tecido de Linho×20, -, -, -, -")
+    equal(names(state,2,6),"Tecido de Linho Grosso×4, -, -, -, -, -")
+    -- Categoria com busca (os grupos próprios da 0.28.0 a 0.30.0): membros pela busca, sem mudar a base de ninguém.
+    cat=catalog({custom={{id="g1",name="Raros",include={},plus={},minus={},query="q:raro"}}})
+    assert(Org.Members(cat,"her",ITEMS["101"]).g1==nil and Org.Members(cat,"her",ITEMS["101"]).her)
+    assert(Org.Members(cat,"equip",ITEMS["501"]).g1,"busca da categoria personalizada não combinou")
+end)
+
+test("organizar: bancos compartilhados primeiro; o banco do personagem fica com o vinculado, o que não coube e o \"fica comigo\"",function()
+    local Org=O()
+    local function wtab(ci,slots,accept,items) return tab(ci,slots,accept,"asc",items,{key="warband:"..(14+ci),id=14+ci,bank="warband"}) end
+    local function scopeWith(model,warItems,guildCats)
+        return {kind="bank",info=info,catalog=catalog(model),guildCats=guildCats,containers={
+            tab(1,6,{"her","equip"},"asc",{[1]={item="100",count=50},[2]={item="500",count=1,bound=true},[3]={item="102",count=9}},{bank="bank"}),
+            wtab(2,2,{"her","equip"},warItems or {}),
+        },allowed=function(item,holder,from,to) return not (to and to.bank=="warband" and holder.bound) end}
+    end
+    -- A Micoflor e a Folha vão para o Bando de Guerra; o elmo vinculado fica (o jogo não deixa).
+    local scope=scopeWith()
+    local plan=Org.Plan(scope)
+    local state=run(scope,plan)
+    equal(names(state,2,2),"Folha de Paz×9, Micoflor×50")
+    equal(names(state,1,6),"Elmo Rúnico×1, -, -, -, -, -")
+    equal(#plan.stays,1); equal(plan.stays[1].reason,"vinculado ao personagem")
+    -- "Fica comigo": a Folha de Paz fica no banco do personagem, com o motivo.
+    plan=Org.Plan(scopeWith({keep={102}}))
+    local reasons={}; for _,sy in ipairs(plan.stays) do reasons[#reasons+1]=sy.stack.item.name..": "..sy.reason end
+    table.sort(reasons)
+    equal(table.concat(reasons," ; "),"Elmo Rúnico: vinculado ao personagem ; Folha de Paz: fica comigo")
+    -- Bando de Guerra cheio: o que não coube fica no banco do personagem, com o motivo (nunca vai para Diversos).
+    plan=Org.Plan(scopeWith(nil,{[1]={item="101",count=2},[2]={item="104",count=3}}))
+    reasons={}; for _,sy in ipairs(plan.stays) do reasons[#reasons+1]=sy.stack.item.name..": "..sy.reason end
+    table.sort(reasons)
+    equal(table.concat(reasons," ; "),"Elmo Rúnico: vinculado ao personagem ; Folha de Paz: não coube no Bando de Guerra ; Micoflor: não coube no Bando de Guerra")
+    -- A guilda tem aba de Herborismo (padrão: guilda antes do Bando de Guerra): as ervas ficam onde estão, "vai para a guilda".
+    plan=Org.Plan(scopeWith(nil,nil,{her=true}))
+    equal(plan.counts.guild,2)
+    -- Ficam na aba (só reordenam dentro dela): nenhum passo vai ao Bando de Guerra.
+    for _,step in ipairs(plan.steps) do equal(step.from.ci,1); equal(step.to.ci,1) end
+    reasons={}; for _,sy in ipairs(plan.toGuild) do reasons[#reasons+1]=sy.item.name end
+    table.sort(reasons); equal(table.concat(reasons,","),"Folha de Paz,Micoflor")
+    -- Ordem da categoria: Bando de Guerra antes da guilda.
+    plan=Org.Plan(scopeWith({order={her="bando"}},nil,{her=true}))
+    equal(plan.counts.guild,0); state=run(scopeWith({order={her="bando"}},nil,{her=true}),plan)
+    equal(names(state,2,2),"Folha de Paz×9, Micoflor×50")
+end)
+
+test("organizar no jogo: regras e grupos gravados pela 0.30.0 continuam valendo, e o saque de coleta completa a tabela",function()
+    local s=orgScene()
+    s.setBag(6,6,{[1]={200,20},[2]={100,50},[3]={102,30}})
+    s.setBag(7,6,{[1]={100,10}})
+    s.openBank()
+    -- Perfil da 0.30.0: aba 6 com o grupo "alf", aba 7 com "her"; um grupo próprio por busca.
+    local function esc(v) return (v:gsub("[^%w]",function(c) return string.format("_%02X",c:byte()) end)) end
+    assert(s.settings.Set("orgTabs",esc("bank:Player-1-AAA:6\talf\tasc\nbank:Player-1-AAA:7\ther\tdesc")))
+    assert(s.settings.Set("orgGroups",s.n.BankOrganizer.EncodeGroups({{id="g1",name="Ervas raras",query="prof:herborismo q:incomum"}})))
+    equal(table.concat(s.org.Rules()[2].accept,","),"her"); equal(s.org.Rules()[2].dir,"desc")
+    equal(s.org.Model().custom[1].name,"Ervas raras")
+    local plan=assert(s.org.MakePlan("bank","organize"))
+    equal(plan.failure,nil)
+    assert(s.org.Run({mode="auto"}))
+    local run=s.serve()
+    equal(run.stopped,nil); equal(#run.wrong,0)
+    equal(liveNames(s,6),"Tecido de Linho×20, -, -, -, -, -")
+    equal(liveNames(s,7),"Micoflor×60, Folha de Paz×30, -, -, -, -")
+    -- Mudar a lista grava no formato novo (o perfil antigo vira o novo, sem perder a direção).
+    setRule(s,"bank:Player-1-AAA:7",{"her","alf"},"desc")
+    equal(s.n.BankOrganizer.ValidTabs(s.settings.Read("orgTabs")),true); equal(#s.org.Rules(),2)
+    -- Tabela de coleta: saque de um veio logo depois da magia do jogador grava só o itemID.
+    local env=s.r.env
+    local loot={{link="|cffffffff|Hitem:250000|h[Minério Novo]|h|r",source="GameObject-0-1-2-3-4-5-6"},{link="|cffffffff|Hitem:3575|h[Barra]|h|r",source="GameObject-0-1-2-3-4-5-6"}}
+    env.GetNumLootItems=function() return #loot end
+    env.GetLootSlotType=function() return 1 end
+    env.GetLootSlotLink=function(slot) return loot[slot].link end
+    env.GetLootSourceInfo=function(slot) return loot[slot].source,1 end
+    env.IsFishingLoot=function() return false end
+    env.C_Item.GetItemInfoInstant=function(link) local id=tonumber(tostring(link):match("item:(%d+)")); return id,"Material","Metal e Pedra","",1,7,id==250000 and 7 or 7 end
+    -- Sem a magia antes: nada (saquear um corpo ou um baú não é coleta).
+    s.orgEvent("LOOT_OPENED",false,false); equal(s.settings.Read("orgGather"),"")
+    s.orgEvent("UNIT_SPELLCAST_SUCCEEDED","player","Cast-1",2575)
+    s.orgEvent("LOOT_OPENED",false,true); equal(s.settings.Read("orgGather"),"")
+    s.orgEvent("UNIT_SPELLCAST_SUCCEEDED","player","Cast-1",2575)
+    s.orgEvent("LOOT_OPENED",false,false)
+    local learned=s.n.BankOrganizer.DecodeGather(s.settings.Read("orgGather"))
+    equal(table.concat(learned.min,","),"250000,3575")
+    -- Da criatura (esfolamento) só entra couro.
+    loot={{link="|cffffffff|Hitem:260000|h[Pele]|h|r",source="Creature-0-1-2-3-4-5-6"},{link="|cffffffff|Hitem:260001|h[Barra]|h|r",source="Creature-0-1-2-3-4-5-6"}}
+    env.C_Item.GetItemInfoInstant=function(link) local id=tonumber(tostring(link):match("item:(%d+)")); return id,"Material","x","",1,7,id==260000 and 6 or 7 end
+    s.orgEvent("UNIT_SPELLCAST_SUCCEEDED","player","Cast-2",8613)
+    s.orgEvent("LOOT_OPENED",false,false)
+    learned=s.n.BankOrganizer.DecodeGather(s.settings.Read("orgGather"))
+    equal(table.concat(learned.esf,","),"260000"); equal(#learned.min,2)
+    -- Sem GetLootSourceInfo no cliente: nada é aprendido e o autoteste anota.
+    env.GetLootSourceInfo=nil
+    s.orgEvent("UNIT_SPELLCAST_SUCCEEDED","player","Cast-3",2575)
+    local n,why=s.org.LearnFromLoot(false); equal(n,0); equal(why,"no_api")
+end)
+
+test("autoteste: a amostra do Bando de Guerra dá as contas que a cena organize_counts confere",function()
+    local s=orgScene()
+    local Fixtures=assert(s.n.SelfTestFixtures,"fixtures do autoteste ausentes")
+    s.org.UseSampleForTest(Fixtures.OrganizeSample())
+    local plan=assert(s.org.MakePlan("warband","organize"))
+    equal(plan.counts.kept,11); equal(plan.counts.leftovers,1); equal(plan.counts.guild,1)
+    -- O minério na aba de Esfolamento espera a guilda; a pedra sem categoria sai para a Diversos; o plano termina conferido.
+    local guild={}; for _,sy in ipairs(plan.stays) do if sy.reason=="vai para a guilda" then guild[#guild+1]=sy.stack.item.name end end
+    equal(table.concat(guild,","),"Minério de Cobre")
+    local state=s.n.BankOrganizer.CopyState(plan.scope)
+    for _,step in ipairs(plan.steps) do s.n.BankOrganizer.Apply(state,step,plan.scope) end
+    equal(#s.n.BankOrganizer.Verify(plan,state),0)
+    s.org.UseSampleForTest(nil)
 end)

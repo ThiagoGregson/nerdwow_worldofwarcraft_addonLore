@@ -32,9 +32,14 @@ addon.InventoryOptions={Register=function(r)
     -- para o código de layout; são editados na aba Organizar da janela.
     local O=addon.BankOrganizer
     local org="Organizar os bancos"
-    -- orgGroups vazio = os grupos prontos (sem pôr o texto deles em cada perfil); "none" = o jogador apagou todos.
+    -- 0.31.0: categorias exclusivas (Roadmap 3.25). orgCats guarda só as diferenças do padrão (edições, personalizadas,
+    -- "fica comigo" e a ordem dos bancos por categoria); vazio = ainda não migrado: os grupos próprios de orgGroups (0.28.0 a
+    -- 0.30.0, só lido) viram categorias personalizadas. orgTabs: a lista ordenada de categorias de cada aba (as regras antigas
+    -- continuam válidas e migram ao ler). orgGather: a tabela de coleta aprendida no saque, da conta (só itemIDs).
     s.Register("orgGroups",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidGroups(value) end})
+    s.Register("orgCats",{type="string",default="",maxLength=12000,profile=true,validate=function(value) return O.ValidModel(value) end})
     s.Register("orgTabs",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidTabs(value) end})
+    s.Register("orgGather",{type="string",default="",maxLength=16000,validate=function(value) return O.ValidGather(value) end})
     s.Register("orgStepMode",{type="string",default="auto",profile=true,values={{value="auto",text="Seguido, com Pausar"},{value="click",text="Um clique por passo"}}})
     r.RegisterOption("bag",{id="orgStepMode",field="orgStepMode",kind="select",order=30,group=org,title="Execução",
         description="Seguido: os movimentos saem um depois do outro, com Pausar e Cancelar. Um clique por passo: você clica em cada movimento."})
@@ -55,6 +60,6 @@ addon.InventoryOptions={Register=function(r)
         availableKey="inventory.tabLookAvailable",
         description="Desligado. Ligado, o botão Aplicar nas abas da aba Organizar dá às abas do banco o nome e o ícone do grupo. Se o jogo bloquear na primeira vez, a opção fica indisponível."})
     r.RegisterAction("inventory.organize",function(services) return services.Inventory("organize") end)
-    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=33,group=org,title="Grupos e abas",button="Abrir",
-        description="Cada aba de banco recebe um grupo (uma profissão ou um tipo de item) e a direção da ordem."})
+    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=33,group=org,title="Categorias e abas",button="Abrir",
+        description="Cada aba de banco recebe uma lista ordenada de categorias (a ordem é a prioridade) e a direção da ordem."})
 end}

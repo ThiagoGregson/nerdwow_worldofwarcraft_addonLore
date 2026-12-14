@@ -398,6 +398,8 @@ local function organizeOpen(tab)
         View.SetKind("warband")
         if tab=="bags" then s.items.SetTab("bags"); View.SetPlaceForTest("warband","warband",1)
         else s.items.SetTab("organize"); assert(Org.MakePlan("warband","organize")) end
+        -- 0.31.0: a aba 1 em edição (lista ordenada de categorias à esquerda).
+        if tab=="organize_tab" then View.EditTabForTest(Org.Tabs("warband")[1]) end
         s.nui.Layout(); s.items.Layout()
         local surface=s.items.Surface()
         return s,surface.root,nil,surface.theme,surface.window.Parts()
@@ -405,6 +407,33 @@ local function organizeOpen(tab)
 end
 scenes[#scenes+1]={id="itens_conta_bolsas",open=organizeOpen("bags"),check=itemsCheck,checkName="items_place",region="itens"}
 scenes[#scenes+1]={id="itens_conta_organizar",open=organizeOpen("organize"),check=itemsCheck,checkName="items_place",region="itens"}
+-- 0.31.0: aba em edição. Além do lugar da janela: as linhas das categorias e os botões da lista (anterior, acrescentar, próximo,
+-- Diversos e Pronto) ficam dentro da coluna da esquerda e não se sobrepõem.
+local function organizeTabCheck(s,width,height,rect)
+    local problems=itemsCheck(s,width,height,rect)
+    local view=s.n.BankOrganizerUI.Surface()
+    if not view.editTab then problems[#problems+1]="aba sem edição"; return problems end
+    local column
+    local list={}
+    for _,r in ipairs(view.groupRows) do if r.shown then local b=rect(r); column=column or b; list[#list+1]={"linha",b} end end
+    if not column then problems[#problems+1]="lista da aba vazia"; return problems end
+    for _,key in ipairs({"catPrev","catAdd","catNext","catMisc","catDone"}) do
+        local b=view.actions[key]
+        if not (b and b.shown) then problems[#problems+1]="botão "..key.." ausente" else list[#list+1]={key,rect(b)} end
+    end
+    local right=column.left+column.width+.5
+    for _,e in ipairs(list) do
+        if e[2].left<column.left-.5 or e[2].left+e[2].width>right then problems[#problems+1]=e[1].." fora da coluna" end
+    end
+    for i=1,#list do for j=i+1,#list do
+        local a,b=list[i][2],list[j][2]
+        if a.left<b.left+b.width-.5 and b.left<a.left+a.width-.5 and a.bottom<b.bottom+b.height-.5 and b.bottom<a.bottom+a.height-.5 then
+            problems[#problems+1]=list[i][1].." sobre "..list[j][1]
+        end
+    end end
+    return problems
+end
+scenes[#scenes+1]={id="itens_conta_organizar_aba",open=organizeOpen("organize_tab"),check=organizeTabCheck,checkName="items_place",region="itens"}
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo

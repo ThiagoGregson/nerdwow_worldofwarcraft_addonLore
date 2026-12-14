@@ -38,6 +38,13 @@ addon.InventoryOptions={Register=function(r)
     s.Register("orgStepMode",{type="string",default="auto",profile=true,values={{value="auto",text="Seguido, com Pausar"},{value="click",text="Um clique por passo"}}})
     r.RegisterOption("bag",{id="orgStepMode",field="orgStepMode",kind="select",order=30,group=org,title="Execução",
         description="Seguido: os movimentos saem um depois do outro, com Pausar e Cancelar. Um clique por passo: você clica em cada movimento."})
+    -- 0.30.0: respiro entre um movimento e o seguinte, depois da confirmação do servidor (cresce sozinho se o jogo demorar).
+    s.Register("orgPace",{type="number",default=.35,min=.2,max=2,step=.05,profile=true})
+    r.RegisterOption("bag",{id="orgPace",field="orgPace",kind="slider",order=30.5,group=org,title="Intervalo entre itens (bancos)",
+        description="Segundos de respiro depois que o servidor confirma cada movimento no banco e no Bando de Guerra. Cresce sozinho se o jogo demorar e volta depois."})
+    s.Register("orgPaceGuild",{type="number",default=.8,min=.3,max=2,step=.05,profile=true})
+    r.RegisterOption("bag",{id="orgPaceGuild",field="orgPaceGuild",kind="slider",order=30.6,group=org,title="Intervalo entre itens (guilda)",
+        description="O mesmo para o banco da guilda, que responde mais devagar."})
     s.Register("orgButton",{type="boolean",default=true,profile=true})
     r.RegisterOption("bag",{id="orgButton",field="orgButton",kind="switch",order=31,group=org,title="Botão no banco aberto",
         description="\"Organizar com o NerdWow\" sobre o banco e o banco da guilda da Blizzard."})

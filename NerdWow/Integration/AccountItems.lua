@@ -931,7 +931,16 @@ function UI.ListenOrganizer()
     local o=addon.BankOrganizerAPI
     if not o or st.orgListening then return end
     st.orgListening=true
-    o.Listen("accountItems",function() if ui.root and ui.root:IsShown() and st.tab~="items" then safe(UI.Layout,"account_items_organize")() end end)
+    -- 0.30.0: "progress" atualiza só a barra e as linhas do progresso (sem redesenhar a janela).
+    o.Listen("accountItems",function(kind)
+        if not (ui.root and ui.root:IsShown() and st.tab~="items") then return end
+        local view=addon.BankOrganizerUI
+        if kind=="progress" and view and view.Progress then
+            local ok,done=addon.DiagnosticAPI.Try(view.Progress)
+            if ok and done then return end
+        end
+        safe(UI.Layout,"account_items_organize")()
+    end)
 end
 -- Eventos da janela: criados na primeira abertura (combate e tamanho da tela só importam com ela aberta).
 function UI.Listen()

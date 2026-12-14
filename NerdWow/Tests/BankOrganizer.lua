@@ -304,8 +304,9 @@ local function orgScene(options)
     local m={bags={},cursor=nil,calls={},inFlight=0,maxInFlight=0,guild=options.guild}
     s.m=m
     env.debugprofilestop=function() return s.r.now*1000 end
-    -- C_Timer como no jogo: assíncrono, no relógio simulado.
+    -- C_Timer como no jogo: assíncrono, no relógio simulado. coroutine como no jogo (o plano grande é preparado em fatias).
     env.C_Timer={After=function(delay,callback) s.r.after(delay,callback) end}
+    env.coroutine=coroutine
     env.InCombatLockdown=function() return s.combat==true end
     env.IsControlKeyDown=function() return s.ctrl==true end
     env.IsShiftKeyDown=function() return s.shift==true end
@@ -511,14 +512,20 @@ test("organizar no jogo: bloqueio do jogo vira um clique por passo, e o modo é 
     s.m.block=function() s.orgEvent("ADDON_ACTION_BLOCKED","NerdWow","PickupContainerItem()") end
     local run=assert(s.org.Run({mode="auto"}))
     equal(run.mode,"click"); equal(run.paused,true); equal(run.blocked,1)
-    -- Cada clique faz um passo; entre os cliques nada se move.
-    local guard=0
+    -- Cada clique faz no máximo um movimento (a confirmação e o respiro seguem sozinhos); sem clique pendente nada se move.
+    local guard,clicks=0,0
     while not run.finished and guard<30 do
         guard=guard+1
         local before=#s.m.calls
-        s.r.advance(1); equal(#s.m.calls,before)
-        s.org.Step(); s.m.respond(); s.org.Step()
+        s.r.advance(1); if s.m.inFlight>0 then s.m.respond() end
+        equal(#s.m.calls,before)
+        clicks=clicks+1; s.org.Step()
+        for _=1,40 do
+            s.r.advance(.1); if s.m.inFlight>0 then s.m.respond() end
+            if run.finished or (not run.stepping and run.b.phase=="ready") then break end
+        end
     end
+    assert(run.done<=clicks,"mais movimentos que cliques")
     equal(run.finished,true); equal(run.stopped,nil); equal(#run.wrong,0)
     equal(liveNames(s,6),"Folha de Paz×3, Micoflor×10, Lótus Dourado×1, -, -")
     -- Modo escolhido nas opções: um clique por passo desde o começo.
@@ -922,4 +929,256 @@ test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que
     n,why=s2.org.ApplyTabLook("guild"); equal(why,"guild_rank"); equal(#guildCalls,0)
     s2.r.env.CanEditGuildBankTabInfo=function() return true end
     n=s2.org.ApplyTabLook("guild"); equal(n,1); equal(guildCalls[1][1],1); equal(guildCalls[1][2],"Alquimia")
+end)
+
+-- Medida de desempenho da execução (0.30.0) -----------------------------------------------------------------------------------
+-- Banco cheio no cliente simulado: as 9 abas do banco do personagem e as 5 do Bando de Guerra (98 espaços cada), 85% ocupados
+-- com 240 materiais diferentes e pilhas incompletas, grupos em quase todas as abas e a janela aberta na aba Organizar. O
+-- servidor responde depois de um quadro com ITEM_LOCK_CHANGED, BAG_UPDATE e BAG_UPDATE_DELAYED (também para o inventário,
+-- como no jogo). Mede por fora, com os.clock (CPU real, LuaJIT): leitura (API.Scope), plano e próximo passo (O.Plan e
+-- O.NextStep), movimento (C_Container), janela (UI.Layout e a atualização leve da aba) e eventos; e cada quadro (cada
+-- callback de C_Timer e cada evento entregue). Os números são do LuaJIT fora do jogo: servem para comparar antes e depois.
+local function fullBankScene()
+    local s=orgScene()
+    local seed=12345
+    local function rnd(n) seed=(seed*1103515245+12345)%2147483648; return seed%n+1 end
+    local subs={5,6,7,8,9,12}
+    for i=1,240 do
+        local id=20000+i
+        LIVE[id]={"Material "..i,rnd(3),7,subs[rnd(#subs)],rnd(12)-1,rnd(80),200}
+    end
+    local bankIds={6,7,8,9,10,11,12,13,14}
+    local warIds={15,16,17,18,19}
+    for _,id in ipairs(bankIds) do local items={}; for slot=1,98 do if rnd(100)<=85 then items[slot]={20000+rnd(240),rnd(200)} end end; s.setBag(id,98,items) end
+    for _,id in ipairs(warIds) do local items={}; for slot=1,98 do if rnd(100)<=85 then items[slot]={20000+rnd(240),rnd(200)} end end; s.setBag(id,98,items) end
+    s.r.env.C_Bank.FetchPurchasedBankTabIDs=function(kind) return kind==0 and bankIds or warIds end
+    -- O servidor responde como no jogo: travas, BAG_UPDATE e BAG_UPDATE_DELAYED para todos os quadros.
+    local respond=s.m.respond
+    function s.m.respond()
+        respond()
+        s.orgEvent("BAG_UPDATE",6); s.orgEvent("BAG_UPDATE_DELAYED")
+        s.invEvents.scripts.OnEvent(s.invEvents,"BAG_UPDATE_DELAYED")
+    end
+    s.openBank()
+    local me="Player-1-AAA"
+    local rules={[6]="alf",[7]="cou",[8]="fer",[9]="cul",[10]="alq",[11]="enc",[12]="diversos"}
+    for id,g in pairs(rules) do s.org.SetRule("bank:"..me..":"..id,g,"asc") end
+    s.org.SetRule("warband:15","alf","desc"); s.org.SetRule("warband:16","alq","asc"); s.org.SetRule("warband:17","diversos","asc")
+    return s
+end
+t.fullBankScene=fullBankScene
+local function measureRun(s,maxMoves)
+    local clock=os.clock
+    local parts={read=0,plan=0,move=0,ui=0,events=0}
+    local maxes={}
+    local function wrapField(tbl,key,part)
+        local fn=tbl[key]
+        if type(fn)~="function" then return end
+        tbl[key]=function(...)
+            local t0=clock(); local r={fn(...)}; local d=clock()-t0
+            parts[part]=parts[part]+d
+            if d>(maxes[key] or 0) then maxes[key]=d end
+            return unpack(r)
+        end
+    end
+    wrapField(s.n.BankOrganizerAPI,"Scope","read")
+    wrapField(s.n.BankOrganizer,"NextStep","plan")
+    wrapField(s.r.env.C_Container,"PickupContainerItem","move"); wrapField(s.r.env.C_Container,"SplitContainerItem","move")
+    wrapField(s.items,"Layout","ui")
+    if s.n.BankOrganizerUI.Progress then wrapField(s.n.BankOrganizerUI,"Progress","ui") end
+    local frames={max=0,total=0,n=0}
+    local function frame(fn,...)
+        local t0=clock(); fn(...); local d=clock()-t0
+        frames.n=frames.n+1; frames.total=frames.total+d; if d>frames.max then frames.max=d end
+    end
+    local after=s.r.after
+    s.r.after=function(delay,callback) after(delay,function() frame(callback) end) end
+    s.r.env.C_Timer={After=function(delay,callback) s.r.after(delay,callback) end}
+    local onEvent=s.orgFrame.scripts.OnEvent
+    s.orgFrame.scripts.OnEvent=function(...) local t0=clock(); frame(onEvent,...); parts.events=parts.events+(clock()-t0) end
+    local invEvent=s.invEvents.scripts.OnEvent
+    s.invEvents.scripts.OnEvent=function(...) local t0=clock(); frame(invEvent,...); parts.events=parts.events+(clock()-t0) end
+    assert(s.items.OpenTab("organize",{kind="bank"}))
+    -- Preparo do plano com o relógio real (como no jogo): mede o total e o quadro mais caro do preparo.
+    local simClock=s.r.env.debugprofilestop
+    s.r.env.debugprofilestop=function() return clock()*1000 end
+    frames.max,frames.total,frames.n=0,0,0
+    local t0=clock()
+    local first0=clock()
+    local plan,why=s.org.MakePlan("bank","organize")
+    local firstSlice=(clock()-first0)*1000
+    local planFrames=1
+    for _=1,20000 do if plan then break end; s.r.advance(.01); planFrames=planFrames+1; plan=s.org.Plan() end
+    assert(plan,"plano não ficou pronto: "..tostring(why))
+    local planMs=(clock()-t0)*1000
+    planFrames=plan.slices or planFrames
+    planFrameMax=plan.maxSliceMs or planFrameMax
+    local sliceList=plan.sliceList
+    local planFrameMax=math.max(firstSlice,frames.max*1000)
+    s.r.env.debugprofilestop=simClock
+    for k in pairs(parts) do parts[k]=0 end
+    frames.max,frames.total,frames.n=0,0,0
+    local run=assert(s.org.Run({mode="auto"}))
+    local simStart=s.r.now
+    for _=1,20000 do
+        if run.finished or run.done>=maxMoves then break end
+        s.r.advance(.05)
+        if s.m.inFlight>0 then s.m.respond() end
+    end
+    local moves=run.done
+    if not run.finished then s.org.Cancel() end
+    local per=function(v) return moves>0 and v*1000/moves or 0 end
+    return {sliceList=sliceList,maxes=maxes,planFrames=planFrames,planFrameMax=planFrameMax,moves=moves,planned=plan.moves,planMs=planMs,read=per(parts.read),plan=per(parts.plan),move=per(parts.move),ui=per(parts.ui),
+        events=per(parts.events),frameMax=frames.max*1000,frameAvg=frames.n>0 and frames.total*1000/frames.n or 0,
+        stepSeconds=moves>0 and (s.r.now-simStart)/moves or 0,stopped=run.stopped,finished=run.finished}
+end
+t.measureRun=measureRun
+test("organizar: medida de desempenho com o banco cheio (banco do personagem e Bando de Guerra)",function()
+    local s=fullBankScene()
+    local r=measureRun(s,40)
+    assert(r.moves>0,"nenhum movimento")
+    t.orgBench=string.format("Organizar com o banco cheio (14 abas, %d movimentos no plano, %d medidos): plano inicial %.0f ms em %d quadros (a fatia mais cara %.1f ms); por passo: leitura %.2f ms, "..
+        "plano/passo %.2f ms, movimento %.2f ms, janela %.2f ms, eventos %.2f ms; quadro mais caro %.2f ms (médio %.2f ms); %.2f s simulados por passo (LuaJIT, cliente simulado).",
+        r.planned,r.moves,r.planMs,r.planFrames,r.planFrameMax,r.read,r.plan,r.move,r.ui,r.events,r.frameMax,r.frameAvg,r.stepSeconds)
+    t.orgBenchMax=r.maxes; t.orgBenchMax.slices=table.concat(r.sliceList or {},",")
+end)
+
+-- 0.30.0: ritmo, leitura por passo e plano velho -----------------------------------------------------------------------------
+-- "no_source" real (banco do personagem 15 movimentos, Bando de Guerra 10): a execução andava à frente do servidor e parava
+-- quando o plano envelhecia. Servidor lento (responde só depois de 0,8 s) e itens que mudam de lugar no meio: termina.
+test("organizar no jogo: servidor lento e itens mudando de lugar no meio não param a organização",function()
+    local s=orgScene()
+    s.setBag(6,12,{[1]={100,50},[3]={102,30},[5]={100,170},[7]={101,2},[9]={104,6},[11]={102,4}})
+    s.setBag(7,6,{[1]={200,20},[2]={201,5}})
+    s.openBank()
+    s.org.SetRule("bank:Player-1-AAA:6","alq","asc"); s.org.SetRule("bank:Player-1-AAA:7","alf","asc")
+    local plan=assert(s.org.MakePlan("bank","organize"))
+    local run=assert(s.org.Run({mode="auto"}))
+    local pending=0
+    local moved=false
+    for i=1,4000 do
+        if run.finished then break end
+        s.r.advance(.1)
+        if s.m.inFlight>0 then pending=pending+1; if pending>=8 then pending=0; s.m.respond() end end
+        -- No meio: o jogador tira a Raiz de onde o plano a espera e a põe noutro espaço vazio (o plano envelhece).
+        if not moved and run.done>=2 then
+            local b=s.m.bags[6]
+            for slot=1,b.n do local e=b[slot]; if e and e.id==104 and not e.locked then
+                for free=1,b.n do if not b[free] then b[free]=e; b[slot]=nil; moved=true; break end end
+                break end end
+        end
+    end
+    assert(moved,"o item não foi mexido no meio")
+    equal(run.finished,true); equal(run.stopped,nil)
+    assert(run.replans>=1,"o plano não foi refeito")
+    equal(#run.wrong,0)
+    equal(liveNames(s,6),"Folha de Paz×34, Raiz de Terramar×6, Micoflor×200, Micoflor×20, Lótus Dourado×2, -, -, -, -, -, -, -")
+end)
+
+-- Nenhum passo lê o banco inteiro: só os espaços do passo (e, numa divergência, só as abas do passo).
+test("organizar no jogo: nenhum passo faz leitura completa do banco",function()
+    local s=t.fullBankScene()
+    assert(s.items.OpenTab("organize",{kind="bank"}))
+    local plan=s.org.MakePlan("bank","organize")
+    for _=1,2000 do if plan then break end; s.r.advance(.05); plan=s.org.Plan() end
+    assert(plan)
+    local scopes,reads=0,0
+    local scope=s.n.BankOrganizerAPI.Scope
+    s.n.BankOrganizerAPI.Scope=function(...) scopes=scopes+1; return scope(...) end
+    local info=s.r.env.C_Container.GetContainerItemInfo
+    s.r.env.C_Container.GetContainerItemInfo=function(...) reads=reads+1; return info(...) end
+    local run=assert(s.org.Run({mode="auto"}))
+    for _=1,3000 do
+        if run.done>=30 then break end
+        s.r.advance(.05); if s.m.inFlight>0 then s.m.respond() end
+    end
+    local done=run.done
+    local stepReads=reads
+    equal(scopes,0)
+    s.org.Cancel()
+    equal(scopes,1) -- só a conferência no fim (Cancel)
+    reads=stepReads
+    assert(done>=30,"poucos passos: "..done)
+    -- Por passo: conferir os dois espaços antes, depois na confirmação (algumas vezes) — nunca as 14 abas (1.372 espaços).
+    assert(reads/done<=16,string.format("%.1f leituras por passo",reads/done))
+end)
+
+test("organizar no jogo: respiro entre itens, que cresce com o servidor lento e volta depois",function()
+    local s=orgScene()
+    local items={}
+    for slot=1,16 do items[slot]={slot%2==0 and 100 or 102,slot} end
+    s.setBag(6,20,items)
+    s.openBank()
+    s.org.SetRule("bank:Player-1-AAA:6","alq","asc")
+    assert(s.settings.Set("orgPace",.5))
+    assert(s.org.MakePlan("bank","organize"))
+    local run=assert(s.org.Run({mode="auto"}))
+    equal(run.interval,.5)
+    -- Movimentos: horário de cada pegar.
+    local times={}
+    local pickup=s.r.env.C_Container.PickupContainerItem
+    s.r.env.C_Container.PickupContainerItem=function(...) if not s.m.cursor then times[#times+1]=s.r.now end; return pickup(...) end
+    local split=s.r.env.C_Container.SplitContainerItem
+    s.r.env.C_Container.SplitContainerItem=function(...) times[#times+1]=s.r.now; return split(...) end
+    -- Servidor lento nos 3 primeiros (2 s): o respiro cresce; depois rápido: volta ao escolhido.
+    local slowFor=3
+    local waited=0
+    local maxInterval=0
+    for _=1,4000 do
+        if run.finished then break end
+        s.r.advance(.1)
+        maxInterval=math.max(maxInterval,run.interval)
+        if s.m.inFlight>0 then
+            waited=waited+1
+            if run.done>=slowFor or waited>=20 then waited=0; s.m.respond() end
+        end
+    end
+    equal(run.finished,true); equal(run.stopped,nil)
+    assert(maxInterval>.5,"o respiro não cresceu com o servidor lento")
+    -- Depois de passos tranquilos o respiro volta a diminuir (sem ficar abaixo do escolhido).
+    assert(run.interval<maxInterval and run.interval>=.5,string.format("respiro %.2f (pico %.2f)",run.interval,maxInterval))
+    -- Entre um movimento e o seguinte: a confirmação e pelo menos o respiro escolhido.
+    for i=2,#times do assert(times[i]-times[i-1]>=.5-1e-6,string.format("movimentos a %.2f s",times[i]-times[i-1])) end
+    -- Faixa segura nas opções.
+    assert(not s.settings.Set("orgPace",.1)); assert(not s.settings.Set("orgPace",3)); equal(s.settings.Read("orgPace"),.5)
+end)
+
+test("organizar: plano grande preparado em vários quadros, com Preparando o plano na janela",function()
+    local s=t.fullBankScene()
+    assert(s.items.OpenTab("organize",{kind="bank"}))
+    local API=s.n.BankOrganizerAPI
+    local budget=API.PLAN_BUDGET_MS
+    API.PLAN_BUDGET_MS=-1 -- toda pausa vira um quadro novo
+    local plan,why=s.org.MakePlan("bank","organize")
+    equal(plan,nil); equal(why,"preparing"); equal(s.org.Preparing(),true)
+    local text={}; for _,l in ipairs(s.n.BankOrganizerUI.Surface().lines or {}) do text[#text+1]=l.text end
+    assert(table.concat(text,"\n"):find("Preparando o plano",1,true),table.concat(text,"\n"))
+    local r,err=s.org.Run(); equal(r,nil); equal(err,"no_plan")
+    local frames=0
+    for _=1,100000 do if s.org.Plan() then break end; s.r.advance(.01); frames=frames+1 end
+    API.PLAN_BUDGET_MS=budget
+    plan=assert(s.org.Plan())
+    assert(plan.slices>50,"poucas fatias: "..tostring(plan.slices))
+    equal(s.org.Preparing(),false)
+end)
+
+test("organizar: a janela recebe o progresso no máximo 4 vezes por segundo e o redesenho completo no máximo 2",function()
+    local s=t.fullBankScene()
+    assert(s.items.OpenTab("organize",{kind="bank"}))
+    local plan=s.org.MakePlan("bank","organize")
+    for _=1,2000 do if plan then break end; s.r.advance(.05); plan=s.org.Plan() end
+    assert(s.settings.Set("orgPace",.2))
+    local full,progress=0,0
+    local layout=s.items.Layout
+    s.items.Layout=function(...) full=full+1; return layout(...) end
+    local prog=s.n.BankOrganizerUI.Progress
+    s.n.BankOrganizerUI.Progress=function(...) progress=progress+1; return prog(...) end
+    local run=assert(s.org.Run({mode="auto"}))
+    local start=s.r.now
+    for _=1,600 do s.r.advance(.05); if s.m.inFlight>0 then s.m.respond() end end
+    local seconds=s.r.now-start
+    s.org.Cancel()
+    assert(run.done>=20,"poucos passos: "..run.done)
+    assert(progress<=seconds*4+2,string.format("%d progressos em %.1f s",progress,seconds))
+    assert(full<=seconds*2+3,string.format("%d redesenhos completos em %.1f s",full,seconds))
 end)

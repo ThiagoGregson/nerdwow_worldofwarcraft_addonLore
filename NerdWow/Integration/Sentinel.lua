@@ -438,9 +438,14 @@ function API.OrganizeRun(place, summary)
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
-        record(id, #errors == 0 and newFaults == 0 and n(summary.failed) == 0 and n(summary.blocked) == 0, "inventario", {
+        -- 0.30.0: parar antes do fim (no_source, slow…) reprova; só "cancel" (o jogador) não. A 0.29.0 aprovava "parou: no_source".
+        local stoppedEarly = type(summary.stopped) == "string" and summary.stopped ~= "cancel"
+        record(id, #errors == 0 and newFaults == 0 and n(summary.failed) == 0 and n(summary.blocked) == 0 and not stoppedEarly, "inventario", {
             string.format("%s: %d movimentos feitos, %d falhas, %d bloqueios em %.0f ms%s", ORG_PLACES[place], n(summary.moves),
                 n(summary.failed), n(summary.blocked), n(summary.ms), type(summary.stopped) == "string" and (" (parou: " .. summary.stopped .. ")") or ""),
+            -- 0.30.0: ritmo: planos refeitos, respiro médio entre itens e o quadro mais caro do NerdWow na execução.
+            string.format("plano refeito %d vezes; respiro médio %.2f s; quadro mais caro %.1f ms; fatia mais cara do preparo %.1f ms", n(summary.replans), n(summary.interval),
+                n(summary.maxFrame), n(summary.planSlice)),
             (function()
                 local list = {}
                 for code, times in pairs(type(summary.codes) == "table" and summary.codes or {}) do

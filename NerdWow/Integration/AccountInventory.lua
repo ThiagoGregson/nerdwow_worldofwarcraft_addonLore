@@ -190,13 +190,22 @@ local function flush()
     end
     if changed then API.Invalidate() end
 end
+-- 0.30.0: durante a organização dos bancos, cada movimento dispara BAG_UPDATE_DELAYED; a foto inteira do banco a cada um
+-- deles pesava no quadro. Hold(lugar, true) adia as fotos do lugar; Hold(lugar, false) tira uma só no fim.
+st.hold,st.deferred={},{}
 local function mark(place)
+    if st.hold[place] then st.deferred[place]=true; return end
     st.dirty[place]=true
     if st.queued then return end
     st.queued=true
     after(API.SETTLE,safe(flush,"inventory_flush"))
 end
 API.Mark=mark
+function API.Hold(place,on)
+    if on then st.hold[place]=true; return end
+    st.hold[place]=nil
+    if st.deferred[place] then st.deferred[place]=nil; mark(place) end
+end
 
 -- Banco da guilda: aba por aba, só as que o personagem vê. ----------------------------------------------------------
 local function guildTabInfo(tab)

@@ -162,7 +162,13 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     s.api.OrganizeRun("guild",{moves=2,failed=1,blocked=0,ms=300}); s.flush(); equal(s.case("org_guild").status,"failed")
     -- 0.29.0: toda execução com falha é gravada, com os códigos (só os da lista; nunca nomes).
     s.api.OrganizeRun("guild",{moves=1,failed=2,blocked=0,ms=900,stopped="guild_failed",codes={timeout=1,locked=1,["Thalyss"]=3}}); s.flush()
-    equal(s.case("org_guild").evidence[2],"falhas: locked×1, timeout×1")
+    equal(s.case("org_guild").evidence[3],"falhas: locked×1, timeout×1")
+    -- 0.30.0: parar antes do fim reprova (a 0.29.0 aprovava "parou: no_source"); ritmo gravado; cancelar não reprova.
+    s.api.OrganizeRun("warband",{moves=10,failed=0,blocked=0,ms=7325,stopped="no_source",replans=2,interval=.42,maxFrame=1.5,planSlice=6.8}); s.flush()
+    equal(s.case("org_warband").status,"failed")
+    equal(s.case("org_warband").evidence[2],"plano refeito 2 vezes; respiro médio 0.42 s; quadro mais caro 1.5 ms; fatia mais cara do preparo 6.8 ms")
+    s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=0,ms=900,stopped="cancel"}); s.flush()
+    equal(s.case("org_bank").status,"passed")
     -- Prova da aplicação do nome e do ícone nas abas: aprova sem bloqueio, reprova com bloqueio.
     s.api.TabLookApplied("bank",3); s.flush()
     equal(s.case("org_tablook").status,"passed"); equal(s.case("org_tablook").evidence[1],"banco do personagem e Bando de Guerra: nome e ícone aplicados em 3 abas")
@@ -288,7 +294,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.29.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.30.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

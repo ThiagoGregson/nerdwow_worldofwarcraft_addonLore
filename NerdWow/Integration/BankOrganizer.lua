@@ -20,8 +20,20 @@ local API={}
 addon.BankOrganizerAPI=API
 local O=addon.BankOrganizer
 local Acc=addon.AccountInventory
-API.TICK=.1          -- intervalo entre passos (e da conferência das travas)
-API.STEP_TIMEOUT=6   -- servidor sem resposta: para
+API.TICK=.1          -- tique de conferência (travas e confirmação do servidor)
+API.STEP_TIMEOUT=6   -- servidor sem resposta num passo: relê as abas do passo e refaz o plano
+-- 0.30.0: ritmo. Entre um movimento e o seguinte: confirmação do servidor (trava liberada e espaço atualizado) e depois um
+-- respiro (opções orgPace e orgPaceGuild, de API.PACE_MIN a API.PACE_MAX s). O respiro cresce sozinho (×API.PACE_GROW) quando a
+-- confirmação demora mais de API.SLOW_CONFIRM_MS ou um quadro do NerdWow passa de API.FRAME_BUDGET_MS, e volta a diminuir
+-- (×API.PACE_CALM) depois de API.CALM_STEPS passos tranquilos, sem ficar abaixo do escolhido.
+API.PACE_MIN,API.PACE_MAX=.2,2
+API.PACE_DEFAULT,API.PACE_GUILD_DEFAULT=.35,.8
+API.PACE_GROW,API.PACE_CALM,API.CALM_STEPS=1.5,.8,4
+API.SLOW_CONFIRM_MS=1500
+API.FRAME_BUDGET_MS=8
+API.PLAN_BUDGET_MS=6       -- plano preparado em fatias deste tamanho, uma por quadro
+API.UI_PROGRESS_MS=250     -- a barra e as linhas do progresso: no máximo 4 vezes por segundo
+API.UI_FULL_MS=500         -- redesenho completo durante a execução: no máximo 2 vezes por segundo
 API.GUILD_SLOTS=98
 local st={settings=nil,listeners={},run=nil,plan=nil,scope=nil,lastResult=nil,events=nil,button=nil,me=nil}
 
@@ -41,7 +53,30 @@ local function combat() local f=G("InCombatLockdown"); return (st.combat or (f a
 local function after(delay,fn) local t=G("C_Timer"); if t and t.After then t.After(delay,fn) end end
 local function read(key) return st.settings and st.settings.Read(key) end
 local function inv() return addon.AccountInventoryAPI end
-local function notify() for _,fn in pairs(st.listeners) do pcall(fn) end end
+-- Avisos à tela. Durante a execução: "progress" (só a barra e as linhas do progresso) no máximo a cada API.UI_PROGRESS_MS e
+-- o redesenho completo no máximo a cada API.UI_FULL_MS, com um aviso final atrasado para não perder o último estado.
+local function notifyNow(kind)
+    st.uiMs=st.uiMs or 0
+    for _,fn in pairs(st.listeners) do pcall(fn,kind) end
+end
+local function notify(kind)
+    local running=st.run and not st.run.finished
+    if not running then notifyNow(kind); return end
+    local f=G("debugprofilestop"); local t=f and f() or 0
+    local gap=kind=="progress" and API.UI_PROGRESS_MS or API.UI_FULL_MS
+    local key=kind=="progress" and "progress" or "full"
+    st.uiLast=st.uiLast or {}
+    if t-(st.uiLast[key] or -1e9)>=gap then st.uiLast[key]=t; notifyNow(kind); return end
+    st.uiPending=st.uiPending or {}
+    if st.uiPending[key] then return end
+    st.uiPending[key]=true
+    local timer=G("C_Timer")
+    if timer and timer.After then timer.After(gap/1000,function()
+        st.uiPending[key]=nil
+        local f2=G("debugprofilestop"); st.uiLast[key]=f2 and f2() or 0
+        notifyNow(kind)
+    end) end
+end
 local function safe(fn,stage)
     return function(...)
         local ok,fault=addon.DiagnosticAPI.Try(fn,...)
@@ -143,7 +178,8 @@ local function bagContainer(id,key,label,extra)
     return c
 end
 -- Monta o escopo do plano para um banco aberto. mode "stow" acrescenta as bolsas (0 a 5) como origem.
-function API.Scope(kind,mode)
+function API.Scope(kind,mode,yield)
+    yield=yield or function() end
     if not API.IsOpen(kind) then return nil,"closed" end
     if st.sample then
         local containers={}
@@ -181,6 +217,7 @@ function API.Scope(kind,mode)
                 local name=tabNames[id] or ("Aba "..tab)
                 local label=which==kind and name or ((which=="bank" and "Banco" or "Bando de Guerra").." · "..name)
                 containers[#containers+1]=bagContainer(id,key,label,{tab=tab,rowMajor=rowMajor,rule=O.TabRule(rules,key),bank=which})
+                yield()
             end
             return true
         end
@@ -242,36 +279,90 @@ end
 
 -- Plano --------------------------------------------------------------------------------------------------------------------
 -- Devolve o plano (com scope) ou nil e o motivo: closed, combat, no_character, no_guild, guild_reading, running.
+-- 0.30.0: o plano de vários bancos cheios pesava um quadro inteiro (353 ms no LuaJIT do cliente simulado). Agora roda numa
+-- corrotina, em fatias de API.PLAN_BUDGET_MS por quadro; a primeira fatia roda na hora e, se o plano couber nela (bancos
+-- pequenos), ele já volta. Senão, a tela mostra "Preparando o plano…" e o plano chega por Listen.
+-- work(yield) roda dentro da corrotina e devolve o plano; scope = escopo pronto (atalho para só planejar).
+local function planJob(work,onDone)
+    if type(work)=="table" then local scope=work; work=function(yield) scope.yield=yield; local plan=O.Plan(scope); scope.yield=nil; return plan end end
+    local co=G("coroutine")
+    if not co or not co.create then onDone(work(function() end)); return end
+    local sliceStart=0
+    local yield=function() if clock()-sliceStart>API.PLAN_BUDGET_MS then co.yield() end end
+    local thread=co.create(function() return work(yield) end)
+    local slices,maxSlice=0,0
+    local sliceList={}
+    local function slice()
+        slices=slices+1
+        sliceStart=clock()
+        local ok,result=co.resume(thread)
+        local spent=clock()-sliceStart
+        sliceList[slices]=spent
+        if spent>maxSlice then maxSlice=spent end
+        if not ok then
+            addon.DiagnosticAPI.Record("interface","organize_failed",{message=tostring(result)},{stage="organize_plan"})
+            onDone(nil,"plan_failed")
+            return
+        end
+        if co.status(thread)=="dead" then if type(result)=="table" then result.slices=slices; result.maxSliceMs=maxSlice; result.sliceList=sliceList end; onDone(result); return end
+        after(0,slice)
+    end
+    slice()
+end
+API.PlanJob=planJob
 function API.MakePlan(kind,mode)
     if st.run and not st.run.finished then return nil,"running" end
+    if st.preparing then return nil,"preparing" end
     if combat() then return nil,"combat" end
-    local scope,why=API.Scope(kind,mode)
-    if not scope then return nil,why end
-    -- O holder de cada espaço leva o número do espaço (para IsItemAllowedInBankType).
-    for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+    if not API.IsOpen(kind) then return nil,"closed" end
     local t0=clock()
-    local plan=O.Plan(scope)
-    plan.ms=clock()-t0
-    plan.scope=scope
-    plan.tasks=API.Tasks()
-    st.plan,st.scope=plan,scope
-    st.lastResult=nil
-    notify()
-    return plan
+    local job={kind=kind,mode=mode}
+    st.preparing=job
+    st.plan,st.scope=nil,nil
+    local ready,failure
+    -- Leitura, plano e tarefas dentro da corrotina, com pausas: nenhum quadro carrega o banco inteiro.
+    planJob(function(yield)
+        local scope,why=API.Scope(kind,mode,yield)
+        if not scope then failure=why; return nil end
+        -- O holder de cada espaço leva o número do espaço (para IsItemAllowedInBankType).
+        for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+        scope.yield=yield
+        local plan=O.Plan(scope)
+        scope.yield=nil
+        plan.scope=scope
+        plan.tasks=API.Tasks(yield)
+        return plan
+    end,function(plan,err)
+        if st.preparing~=job then return end
+        st.preparing=nil
+        if not plan then st.planError=failure or err; notifyNow(); return end
+        plan.ms=clock()-t0
+        local scope=plan.scope
+        st.plan,st.scope=plan,scope
+        st.lastResult=nil
+        ready=plan
+        -- Plano preparado em vários quadros: o redesenho fica para o quadro seguinte (não soma com a última fatia).
+        if plan.slices and plan.slices>1 then after(0,function() notifyNow() end) else notifyNow() end
+    end)
+    if ready then return ready end
+    if failure and not st.preparing then return nil,failure end
+    notifyNow()
+    return nil,"preparing"
 end
+function API.Preparing() return st.preparing~=nil end
 function API.Plan() return st.plan end
 function API.ClearPlan() if st.run and not st.run.finished then return false end; st.plan,st.scope=nil,nil; notify(); return true end
 
 -- Tarefas para outros personagens (base da conta) ----------------------------------------------------------------------------
 -- Recalcula com o que a base sabe dos outros personagens, risca as que a base viu acontecer e guarda.
-function API.Tasks()
+function API.Tasks(yield)
     local a=inv()
     local store=a and a.Store()
     if not store then return {} end
     local me=a.Me()
     local holdings={}
     store.Each(function(h) holdings[#holdings+1]=h end)
-    local fresh=O.Tasks(holdings,API.Compiled(),API.Rules(),a.Info,me and me.guid,me and me.guild)
+    local fresh=O.Tasks(holdings,API.Compiled(),API.Rules(),a.Info,me and me.guid,me and me.guild,yield)
     local labels={}
     for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind)) do labels[t.key]=t.label end end
     local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels)
@@ -307,7 +398,7 @@ local STOP_TEXT={combat="Você entrou em combate: a organização parou com segu
     cursor="O cursor estava ocupado com outra coisa: a organização parou sem mexer nele.",slow="O servidor não respondeu a tempo: a organização parou.",
     stuck="Um movimento não aconteceu duas vezes seguidas: a organização parou.",cancel="Cancelado por você.",
     blocked="O jogo bloqueou um movimento automático: siga com um clique por passo.",no_source="Um item mudou de lugar durante a organização.",
-    no_space="Faltou um espaço livre para abrir caminho.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
+    no_space="Faltou um espaço livre para abrir caminho.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
     guild_failed="O banco da guilda não confirmou um movimento duas vezes seguidas: a organização parou (veja os códigos).",
     cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou."}
 API.STOP_TEXT=STOP_TEXT
@@ -348,36 +439,22 @@ local function finish(run,reason)
         for ci,c in ipairs(run.scope.containers) do mapped[ci]=state[byKey[c.key]] or {} end
         run.wrong=O.Verify(run.plan,mapped)
     else run.wrong=nil end
-    if inv() and inv().Mark then inv().Mark("bank") end
+    local a=inv()
+    if a and a.Hold then a.Hold("bank",false); a.Hold("bags",false) end
+    if a and a.Mark then a.Mark("bank") end
     st.lastResult=run
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.OrganizeRun and run.done>0 then
-        pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes})
+        pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
+            replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice})
     end
-    notify()
+    notifyNow()
 end
 API.Finish=finish
 local function stop(run,reason,detail)
     if run.finished then return end
     if detail then run.failed[#run.failed+1]=detail end
     finish(run,reason)
-end
--- Lê o estado ao vivo na ordem dos contêineres do plano. Devolve o estado e se algum espaço está travado.
-local function liveState(run)
-    local scope=API.Scope(run.kind,run.plan.mode)
-    if not scope then return nil end
-    local byKey={}
-    for ci,c in ipairs(scope.containers) do byKey[c.key]=c end
-    local state,locked={},false
-    for ci,c in ipairs(run.scope.containers) do
-        local live=byKey[c.key]
-        state[ci]=live and live.items or {}
-        if live then
-            c.perm=live.perm or c.perm
-            if live.locked then locked=true end
-        end
-    end
-    return state,locked
 end
 -- Executa um passo agora. Devolve true se fez as chamadas.
 local function execute(run,step)
@@ -439,9 +516,33 @@ local function matches(real,want)
     return real~=nil and real.item==want.item and real.count==want.count
 end
 local tick
+-- Um só tique pendente por vez: o mais novo vale (eventos em rajada não empilham tiques).
 local function schedule(run,delay)
     local token=run.token
-    after(delay or API.TICK,function() if st.run==run and run.token==token then safe(tick,"organize_tick")(run) end end)
+    local own={}
+    run.tickToken=own
+    after(delay or API.TICK,function()
+        if st.run==run and run.token==token and run.tickToken==own then
+            local t0=clock()
+            safe(tick,"organize_tick")(run)
+            local spent=clock()-t0
+            if spent>(run.maxFrame or 0) then run.maxFrame=spent end
+            if spent>API.FRAME_BUDGET_MS then run.frameOver=true end
+        end
+    end)
+end
+-- Ritmo adaptativo depois de cada movimento confirmado: devolve o respiro em segundos.
+local function pace(run,confirmMs)
+    local base=run.paceBase
+    if (confirmMs or 0)>API.SLOW_CONFIRM_MS or run.frameOver then
+        run.interval=math.min(API.PACE_MAX,run.interval*API.PACE_GROW); run.calm=0
+    else
+        run.calm=run.calm+1
+        if run.calm>=API.CALM_STEPS then run.interval=math.max(base,run.interval*API.PACE_CALM); run.calm=0 end
+    end
+    run.frameOver=false
+    run.paceTotal=run.paceTotal+run.interval; run.paceCount=run.paceCount+1
+    return run.interval
 end
 local function guildFail(run,code)
     local g=run.g
@@ -491,6 +592,7 @@ local function guildTick(run)
         run.plan,run.scope=plan,scope
         run.model=O.CopyState(scope)
         run.total=run.done+plan.moves
+        run.replans=run.replans+1
         st.plan,st.scope=plan,scope
         g.phase="ready"
         notify()
@@ -519,8 +621,8 @@ local function guildTick(run)
         if ok then
             run.model=g.expect; g.expect=nil
             run.done=run.done+1; g.retried=false; g.phase="ready"
-            notify()
-            return schedule(run,.05)
+            notify("progress")
+            return schedule(run,pace(run,clock()-g.since))
         end
         if clock()-g.since>API.GUILD_TIMEOUT*1000 then return guildFail(run,"timeout") end
         return schedule(run)
@@ -573,71 +675,173 @@ local function guildTick(run)
     return guildPlace(run)
 end
 
+-- Bancos do personagem e do Bando de Guerra (0.30.0) -------------------------------------------------------------------------
+-- A execução segue os passos que a simulação do plano já calculou, sobre um modelo (o estado do plano aplicado passo a passo).
+-- Cada passo lê só os dois espaços envolvidos: confere com o modelo, move, espera o servidor confirmar (trava liberada e
+-- espaço igual ao esperado) e respira (pace). Nada de reler os bancos inteiros nem de refazer o plano a cada passo.
+-- Divergência (o "no_source" da 0.29.0: a execução andava à frente do servidor e parava quando o plano envelhecia): relê só
+-- as abas do passo; se o item já está no destino, o passo conta como feito; senão o plano é refeito do estado real (em
+-- fatias) e a execução segue. Só para de vez se o mesmo item divergir de novo depois de refazer o plano.
+local function readTab(c)
+    local fresh=bagContainer(c.id,c.key,c.label,{})
+    return fresh.items
+end
+local function bankReplan(run,reason)
+    local b=run.b
+    b.phase="replan"
+    local containers={}
+    for ci,c in ipairs(run.scope.containers) do
+        local copy={}
+        for k,v in pairs(c) do copy[k]=v end
+        local items={}
+        for slot,e in pairs(run.model[ci] or {}) do items[slot]={item=e.item,count=e.count,bound=e.bound,slot=slot} end
+        copy.items=items
+        containers[ci]=copy
+    end
+    local scope={kind=run.scope.kind,mode=run.scope.mode,containers=containers,groups=run.scope.groups,info=run.scope.info,allowed=run.scope.allowed}
+    notify()
+    planJob(scope,function(plan)
+        if run.finished or st.run~=run then return end
+        if not plan then return stop(run,"no_source") end
+        plan.scope=scope; plan.tasks=run.plan.tasks
+        run.plan,run.scope=plan,scope
+        run.model=O.CopyState(scope)
+        run.steps=plan.steps; b.si=1
+        run.total=run.done+plan.moves
+        run.replans=run.replans+1
+        st.plan,st.scope=plan,scope
+        b.phase="ready"
+        notify()
+        schedule(run,API.TICK)
+    end)
+end
+local function bankDiverge(run,reason)
+    local b=run.b
+    local step=b.step or run.steps[b.si]
+    if cursorBusy() and run.mine then clearCursor() end
+    run.mine=false
+    if not step then return bankReplan(run,reason) end
+    local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+    -- Relê só as abas do passo e põe no modelo.
+    run.model[step.from.ci]=readTab(from)
+    if step.to.ci~=step.from.ci then run.model[step.to.ci]=readTab(to) end
+    run.reads=run.reads+1
+    -- O passo já aconteceu (o servidor confirmou depois do prazo): conta como feito.
+    local mf,mt=run.model[step.from.ci][step.from.slot],run.model[step.to.ci][step.to.slot]
+    if b.expect and matches(mf,b.expect.from) and matches(mt,b.expect.to) and not (mf and mf.locked) and not (mt and mt.locked) then
+        b.expect=nil; b.step=nil
+        run.done=run.done+1; b.si=b.si+1
+        b.phase="rest"; b.restUntil=clock()+pace(run,API.SLOW_CONFIRM_MS+1)*1000
+        notify("progress")
+        return schedule(run,(b.restUntil-clock())/1000)
+    end
+    b.expect=nil; b.step=nil
+    local key=O.StackKey(step.item,nil)
+    b.failKey[key]=(b.failKey[key] or 0)+1
+    if b.failKey[key]>=2 then
+        run.failed[#run.failed+1]=(run.nextText or describe(run,step)).." ["..reason.."]"
+        return stop(run,(reason=="timeout" or reason=="locked") and "slow" or "no_source")
+    end
+    run.divergences=run.divergences+1
+    bankReplan(run,reason)
+end
+local function bankTick(run)
+    local b=run.b
+    if b.phase=="replan" then return end
+    if b.phase=="rest" then
+        if clock()<b.restUntil then return schedule(run,(b.restUntil-clock())/1000) end
+        b.phase="ready"
+    end
+    if b.phase=="confirm" then
+        local step=b.step
+        local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+        local rf,rt=realSlot(from,step.from.slot),realSlot(to,step.to.slot)
+        if matches(rf,b.expect.from) and matches(rt,b.expect.to) and not (rf and rf.locked) and not (rt and rt.locked) then
+            run.model[step.from.ci][step.from.slot]=b.expect.from
+            run.model[step.to.ci][step.to.slot]=b.expect.to
+            local confirmMs=clock()-b.since
+            b.expect=nil; b.step=nil
+            run.done=run.done+1; b.si=b.si+1
+            b.phase="rest"; b.restUntil=clock()+pace(run,confirmMs)*1000
+            notify("progress")
+            return schedule(run,(b.restUntil-clock())/1000)
+        end
+        if clock()-b.since>API.STEP_TIMEOUT*1000 then return bankDiverge(run,"timeout") end
+        return schedule(run,API.TICK)
+    end
+    -- Pronto para o próximo passo.
+    if cursorBusy() then return stop(run,"cursor") end
+    local step=run.steps[b.si]
+    if not step then return finish(run,"done") end
+    run.next=step
+    run.nextText=describe(run,step)
+    if run.mode=="click" and not run.stepping then notify("progress"); return end
+    local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+    local rf,rt=realSlot(from,step.from.slot),realSlot(to,step.to.slot)
+    if (rf and rf.locked) or (rt and rt.locked) then
+        b.lockSince=b.lockSince or clock()
+        if clock()-b.lockSince>API.STEP_TIMEOUT*1000 then b.lockSince=nil; b.step=step; return bankDiverge(run,"locked") end
+        return schedule(run,API.TICK)
+    end
+    b.lockSince=nil
+    if not matches(rf,run.model[step.from.ci][step.from.slot]) or not matches(rt,run.model[step.to.ci][step.to.slot]) then
+        b.step=step
+        return bankDiverge(run,"no_source")
+    end
+    -- O que se espera nos dois espaços depois do passo.
+    local mini={[step.from.ci]={},[step.to.ci]={}}
+    local function copyOf(e) return e and {item=e.item,count=e.count,bound=e.bound} or nil end
+    mini[step.from.ci][step.from.slot]=copyOf(run.model[step.from.ci][step.from.slot])
+    mini[step.to.ci][step.to.slot]=copyOf(run.model[step.to.ci][step.to.slot])
+    O.Apply(mini,step,run.scope)
+    b.expect={from=mini[step.from.ci][step.from.slot],to=mini[step.to.ci][step.to.slot]}
+    b.step=step
+    run.stepping=false
+    local ok,err=execute(run,step)
+    if not ok then
+        if err=="cursor_stuck" then return stop(run,"cursor_stuck",run.nextText) end
+        return bankDiverge(run,err)
+    end
+    b.phase="confirm"; b.since=clock()
+    schedule(run,API.TICK)
+end
+
 tick=function(run)
     if run.finished or run.paused then return end
     if combat() then return stop(run,"combat") end
     if not API.IsOpen(run.kind) then return stop(run,"closed") end
     if run.g then return guildTick(run) end
-    if cursorBusy() then return stop(run,"cursor") end
-    local state,locked=liveState(run)
-    if not state then return stop(run,"closed") end
-    if locked then
-        run.waitSince=run.waitSince or clock()
-        if clock()-run.waitSince>API.STEP_TIMEOUT*1000 then return stop(run,"slow") end
-        if run.mode=="auto" or run.stepping then schedule(run) end
-        return
-    end
-    run.waitSince=nil
-    local step,why=O.NextStep(run.scope,run.plan,state)
-    if not step then
-        if why=="done" then return finish(run,"done") end
-        return stop(run,why)
-    end
-    run.next=step
-    run.nextText=describe(run,step)
-    if run.mode=="click" and not run.stepping then notify(); return end
-    run.stepping=false
-    -- O mesmo passo duas vezes seguidas sem efeito: para.
-    local sig=step.type..step.from.ci..":"..step.from.slot..">"..step.to.ci..":"..step.to.slot..":"..(step.count or 0)
-    if run.lastSig==sig then
-        run.repeats=(run.repeats or 0)+1
-        if run.repeats>=2 then return stop(run,"stuck",run.nextText) end
-    else run.repeats=0 end
-    run.lastSig=sig
-    local ok,err=execute(run,step)
-    if not ok then
-        if err=="withdraw" then return stop(run,"withdraw",run.nextText) end
-        if err=="cursor_stuck" then return stop(run,"cursor_stuck",run.nextText) end
-        run.failed[#run.failed+1]=run.nextText
-        if #run.failed>=3 then return stop(run,"stuck") end
-    else
-        run.done=run.done+1
-        local from=containerOf(run,step.from.ci)
-        if from.guild and step.from.ci~=step.to.ci and from.perm and type(from.perm.withdraw)=="number" and from.perm.withdraw>0 then
-            from.perm.withdraw=from.perm.withdraw-1
-        end
-    end
-    run.waitSince=clock()
-    notify()
-    if run.mode=="auto" then schedule(run) end
+    return bankTick(run)
 end
 -- Começa a execução do plano atual. Só por um clique do jogador (a tela chama ao clicar em Executar).
 function API.Run(options)
     local plan=st.plan
     if not plan then return nil,"no_plan" end
     if st.sample then return nil,"sample" end
+    if st.preparing then return nil,"preparing" end
     if st.run and not st.run.finished then return nil,"running" end
     if combat() then return nil,"combat" end
     if not API.IsOpen(plan.kind) then return nil,"closed" end
     if cursorBusy() then return nil,"cursor" end
     local mode=(options and options.mode) or read("orgStepMode") or "auto"
+    local guild=plan.kind=="guild"
+    local base=tonumber(read(guild and "orgPaceGuild" or "orgPace")) or (guild and API.PACE_GUILD_DEFAULT or API.PACE_DEFAULT)
+    base=math.max(API.PACE_MIN,math.min(API.PACE_MAX,base))
     local run={kind=plan.kind,plan=plan,scope=plan.scope,mode=mode=="click" and "click" or "auto",done=0,total=plan.moves,failed={},blocked=0,
-        started=clock(),token={},finished=false}
+        started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=0}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
-    if plan.kind=="guild" then run.g={phase="refresh",codes={}} end
+    if guild then run.g={phase="refresh",codes={}}
+    else
+        run.model=O.CopyState(plan.scope)
+        run.steps=plan.steps
+        run.b={phase="ready",si=1,failKey={}}
+    end
+    -- As fotos do inventário esperam o fim (uma só, em vez de uma por movimento).
+    local a=inv()
+    if a and a.Hold then a.Hold("bank",true); a.Hold("bags",true) end
     st.run=run
     st.lastResult=nil
-    notify()
+    notifyNow()
     safe(tick,"organize_tick")(run)
     return run
 end
@@ -826,7 +1030,7 @@ function API.Initialize(options)
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","BANKFRAME_OPENED","BANKFRAME_CLOSED","GUILDBANKFRAME_OPENED",
         "GUILDBANKFRAME_CLOSED","PLAYER_INTERACTION_MANAGER_FRAME_SHOW","PLAYER_INTERACTION_MANAGER_FRAME_HIDE","ITEM_LOCK_CHANGED",
-        "BAG_UPDATE_DELAYED","GUILDBANKBAGSLOTS_CHANGED","GUILDBANK_ITEM_LOCK_CHANGED","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"}) do
+        "BAG_UPDATE","BAG_UPDATE_DELAYED","GUILDBANKBAGSLOTS_CHANGED","GUILDBANK_ITEM_LOCK_CHANGED","ADDON_ACTION_BLOCKED","ADDON_ACTION_FORBIDDEN"}) do
         pcall(events.RegisterEvent,events,event)
     end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
@@ -864,7 +1068,7 @@ function API.Initialize(options)
             -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
             if run and not run.finished and not run.paused then
                 if run.g and (event=="GUILDBANKBAGSLOTS_CHANGED" or event=="GUILDBANK_ITEM_LOCK_CHANGED") then run.g.signal=true; schedule(run,.05)
-                elseif run.mode=="auto" then schedule(run,.05) end
+                elseif run.b and run.b.phase=="confirm" then schedule(run,.05) end
             end
         end,"organize_event")()
     end)

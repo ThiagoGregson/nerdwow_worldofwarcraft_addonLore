@@ -586,6 +586,7 @@ function V.LayoutOrganize(c)
         local p=run.total>0 and math.min(1,run.done/run.total) or (run.finished and 1 or 0)
         Kit.anchor(bar.bg,c.body,rightX,y,rightW,barH); Kit.tint(bar.bg,"ffffff",.08); bar.bg:Show()
         Kit.anchor(bar.fill,c.body,rightX,y,math.max(1,rightW*p),barH); Kit.tint(bar.fill,fx(t,"fx1"),.85); bar.fill:Show()
+        st.barGeom={x=rightX,y=y,w=rightW,h=barH}
         y=y+barH+.35*e
     elseif ui.bar then ui.bar.bg:Hide(); ui.bar.fill:Hide() end
     -- Linhas do plano, do resultado e das tarefas (rolagem própria).
@@ -642,10 +643,12 @@ function V.PlanLines(plan,run,t)
     local function add(text,hex,role,indent,done) lines[#lines+1]={text=text,hex=hex,role=role,indent=indent,done=done} end
     local function name(s) local it=s.item or (a and a.Info(s.key)); return it and it.name or "item" end
     if st.message then add(st.message,"ff9a8a") end
+    if api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
     if run then
         if not run.finished then
-            add(string.format("Organizando: %d de %d movimentos%s",run.done,run.total,run.paused and " · pausado" or ""),t.ink,"winRow")
-            if run.nextText then add("Próximo: "..run.nextText,t.inkSoft,nil,true) end
+            add(V.ProgressText(run),t.ink,"winRow")
+            if run.b and run.b.phase=="replan" then add("Refazendo o plano a partir do estado real…",t.inkSoft,nil,true)
+            elseif run.nextText then add("Próximo: "..run.nextText,t.inkSoft,nil,true) end
             if run.notice then add(run.notice,"ffcf6a") end
         else
             local seconds=(run.ms or 0)/1000
@@ -791,6 +794,35 @@ function V.Key(key,shift)
     return false
 end
 function V.Focus() local f=st.focusables[st.focus]; return f and f.frame end
+-- 0.30.0: progresso sem redesenhar a janela. Durante a execução, a organização avisa "progress" no máximo 4 vezes por
+-- segundo; aqui só a barra e as duas primeiras linhas (situação e próximo passo) mudam. O redesenho completo fica para as
+-- mudanças de fase (começo, plano refeito, fim), no máximo 2 vezes por segundo.
+function V.ProgressText(run)
+    local text=string.format("Organizando: %d de %d movimentos",run.done,run.total)
+    if run.paused then text=text.." · pausado" end
+    if run.interval then text=text..string.format(" · respiro %.1f s",run.interval) end
+    return text
+end
+function V.Progress()
+    local c=V.ctx
+    if not c or st.tab~="organize" then return false end
+    local run=org().Current()
+    if not run or run.finished then return false end
+    local bar,g=ui.bar,st.barGeom
+    if bar and g and bar.fill.shown~=false then
+        local p=run.total>0 and math.min(1,run.done/run.total) or 0
+        Kit.anchor(bar.fill,c.body,g.x,g.y,math.max(1,g.w*p),g.h)
+    end
+    local first=st.planLines and st.planLines[1+(st.message and 1 or 0)]
+    local line1,line2=ui.lines["plan1"],ui.lines["plan2"]
+    if st.offset==0 and first and line1 and not st.message then
+        local text=V.ProgressText(run)
+        if line1.text~=text then D().fit(c.ts,line1,text,"winRow",c.theme.ink,g and g.w or 200) end
+        local nextText=run.nextText and ("Próximo: "..run.nextText)
+        if nextText and line2 and line2.text~=nextText then D().fit(c.ts,line2,nextText,"winRowNote",c.theme.inkSoft,(g and g.w or 200)-1.1*c.e) end
+    end
+    return true
+end
 function V.Surface()
     return {tab=st.tab,place=st.place,kind=st.kind,who=st.who,bagTab=st.bagTab,grid=st.bagsGrid,cells=ui.cells,groupRows=ui.groupRows,
         tabRows=ui.tabRows,actions=ui.actions,lines=st.planLines,focusables=st.focusables,focus=st.focus,editing=st.editing,draftError=st.draftError,

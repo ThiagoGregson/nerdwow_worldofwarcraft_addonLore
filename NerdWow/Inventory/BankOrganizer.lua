@@ -40,7 +40,16 @@ function O.Position(kind,slot,rowMajor)
     return math.floor((slot-1)/rows)+1,(slot-1)%rows+1
 end
 -- Espaços na ordem da tela por coluna: a primeira coluna de cima para baixo, depois a seguinte.
+-- 0.30.0: a ordem de cada formato de aba é calculada uma vez (o plano e os passos a pedem a cada espaço). Só leitura.
+local fillCache={}
 function O.FillOrder(kind,numSlots,rowMajor)
+    local key=tostring(kind)..":"..tostring(numSlots)..":"..tostring(rowMajor)
+    if fillCache[key] then return fillCache[key] end
+    local list=O.FillOrderUncached(kind,numSlots,rowMajor)
+    fillCache[key]=list
+    return list
+end
+function O.FillOrderUncached(kind,numSlots,rowMajor)
     local list={}
     if type(numSlots)~="number" or numSlots<1 then return list end
     if not rowMajor then for s=1,numSlots do list[#list+1]=s end; return list end
@@ -315,6 +324,9 @@ function O.Plan(scope)
         refused={},evicted={},stranded={},pending=0,stacks=0,blocked={},notes={}}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
+    -- 0.30.0: ponto de pausa para preparar o plano em vários quadros (a integração roda O.Plan numa corrotina com orçamento
+    -- por quadro); sem ele, roda direto.
+    local yield=scope.yield or function() end
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
     local byID={}
     for _,g in ipairs(scope.groups or {}) do byID[g.id]=g end
@@ -348,6 +360,7 @@ function O.Plan(scope)
     -- Cada pilha: grupo, se é da aba onde está e para onde pode ir.
     local stacks={}
     for ci,c in ipairs(containers) do
+        yield()
         for slot,e in pairs(c.items or {}) do
             local item=info(e.item) or {pending=true}
             local bank=bankOf(ci)
@@ -383,12 +396,16 @@ function O.Plan(scope)
         if not scope.allowed then return true end
         return scope.allowed(s.item,s.holder,containers[s.ci],containers[ci])~=false
     end
-    -- Espaços que um contêiner oferece: os dele menos as pilhas que ficam nele.
-    local function capacity(ci)
-        local n=containers[ci].slots or 0
-        for _,s in ipairs(stacks) do if s.ci==ci and s.fixed and s.slot<=(containers[ci].slots or 0) then n=n-1 end end
-        return n
+    -- Espaços que um contêiner oferece: os dele menos as pilhas que ficam nele. 0.30.0: as pilhas fixas são contadas numa
+    -- passada só (refreshFixed), não uma vez por aba.
+    local fixedCount={}
+    local function refreshFixed()
+        fixedCount={}
+        for _,s in ipairs(stacks) do
+            if s.fixed and s.slot<=(containers[s.ci].slots or 0) then fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1 end
+        end
     end
+    local function capacity(ci) return (containers[ci].slots or 0)-(fixedCount[ci] or 0) end
     -- Pilhas desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da direção.
     local function desired(list,dir)
         local totals,order={},{}
@@ -434,6 +451,7 @@ function O.Plan(scope)
     end
     local placement,miscPlaced,bagTargets
     for _=1,60 do
+        yield()
         local strandedBefore=0
         for _,s in ipairs(stacks) do
             if s.stranded then strandedBefore=strandedBefore+1 end
@@ -449,11 +467,15 @@ function O.Plan(scope)
         -- numa aba do próprio grupo ficam (são do grupo); as que estão em aba de outro grupo seguem para Diversos; as outras
         -- ficam onde estão. A conta recomeça até tudo caber.
         for _=1,500 do
+            yield()
             local changed=false
             placement={}
+            refreshFixed()
+            local byGroup={}
+            for _,s in ipairs(stacks) do if s.cand then byGroup[s.cand]=byGroup[s.cand] or {}; table.insert(byGroup[s.cand],s) end end
             for gid,tabs in pairs(groupTabs) do
-                local members={}
-                for _,s in ipairs(stacks) do if s.cand==gid then members[#members+1]=s end end
+                yield()
+                local members=byGroup[gid] or {}
                 local dir=(containers[tabs[1]].rule or {}).dir or "asc"
                 local placed,unplaced=distribute(desired(members,dir),tabs)
                 placement[gid]={placed=placed,dir=dir}
@@ -496,6 +518,8 @@ function O.Plan(scope)
             end
             if #tabs>0 then
                 for _=1,500 do
+                    yield()
+                    refreshFixed()
                     local list={}
                     for _,s in ipairs(stacks) do if inRun(s) then list[#list+1]=s end end
                     local dir=(containers[tabs[1]].rule or {}).dir or "asc"
@@ -616,6 +640,7 @@ function O.Plan(scope)
     local steps={}
     local failure
     for _=1,O.MAX_STEPS do
+        yield()
         local step,why=O.NextStep(scope,plan,state)
         if not step then failure=why; break end
         steps[#steps+1]=step
@@ -674,9 +699,14 @@ end
 function O.NextStep(scope,plan,state)
     local containers=scope.containers
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
-    -- Itens que algum alvo pede (só esses se juntam e se movem), por item e vínculo.
-    local wanted={}
-    for ci,targets in pairs(plan.targets) do for _,t in pairs(targets) do wanted[stackKey(t.item,t.bound)]=true end end
+    -- Itens que algum alvo pede (só esses se juntam e se movem), por item e vínculo. Os alvos não mudam durante o plano: a
+    -- tabela é feita uma vez (0.30.0; antes era refeita a cada passo, lixo para o coletor do Lua).
+    local wanted=plan.wanted
+    if not wanted then
+        wanted={}
+        for _,targets in pairs(plan.targets) do for _,t in pairs(targets) do wanted[stackKey(t.item,t.bound)]=true end end
+        plan.wanted=wanted
+    end
     -- 1) Juntar pilhas incompletas do mesmo item (a menor vai para a maior; empate: a de lugar posterior vai para a anterior).
     local partial={}
     for ci,c in ipairs(containers) do
@@ -819,7 +849,8 @@ end
 -- do Bando de Guerra e da guilda; labels[key] = nome da aba. Devolve { owner, item (itemString), count, key, group, place }.
 -- Item vinculado ao personagem não entra (não pode ir ao Bando de Guerra nem à guilda); vinculado ao Bando de Guerra só vai
 -- ao Bando de Guerra.
-function O.Tasks(holdings,compiled,rules,info,me,guildKey)
+function O.Tasks(holdings,compiled,rules,info,me,guildKey,yield)
+    yield=yield or function() end
     local dest={}
     for _,r in ipairs(rules or {}) do
         local kind,owner=O.ParseTabKey(r.key)
@@ -829,7 +860,8 @@ function O.Tasks(holdings,compiled,rules,info,me,guildKey)
         end
     end
     local tasks,by={},{}
-    for _,h in ipairs(holdings or {}) do
+    for index,h in ipairs(holdings or {}) do
+        if index%100==0 then yield() end
         if h.kind=="char" and h.owner~=me and (h.place=="bags" or h.place=="bank") then
             local item=info(h.item) or {pending=true}
             if not item.pending then

@@ -17,7 +17,7 @@ local O=addon.BankOrganizer
 local Acc=addon.AccountInventory
 W.ROOT="NerdWowBankOrganizer"
 local LINE=1.42
-local st={settings=nil,pieces=nil,section="mapa",tab=nil,cat="min",scroll={},focus=0,focusables={},keyboard=false,icq="",itq="",
+local st={settings=nil,pieces=nil,section="mapa",tab=nil,cat="min",scroll={},focus=0,focusables={},keyboard=false,icq="",itq="",itemsCache={},
     confirm=nil,showStore=false,baTab=nil,pick=1,editIcon=false}
 local ui={objs={},used={}}
 W.SECTIONS={{key="mapa",name="Mapa dos bancos"},{key="aba",name="Editar a aba"},{key="categorias",name="Categorias"},
@@ -55,7 +55,16 @@ local function safe(fn,stage)
         return ok
     end
 end
-local function relayout() if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")() end end
+local function relayout() st.soon=nil; if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")() end end
+-- Redesenho no quadro seguinte (um só, por mais avisos que cheguem antes).
+function W.RelayoutSoon()
+    if st.soon then return end
+    local timer=G("C_Timer")
+    if not (timer and timer.After) then relayout(); return end
+    local token={}
+    st.soon=token
+    timer.After(0,function() if st.soon==token then relayout() end end)
+end
 local function units(width,height) return math.min(width,height*3440/1440)/100 end
 local function viewport() local d=addon.DiagnosticAPI.Dimensions(UIParent); return d.viewportWidth,d.viewportHeight end
 
@@ -331,14 +340,32 @@ local function planFor(kind)
     return plan
 end
 local function ciOf(plan,key) for ci,c in ipairs(plan.scope.containers) do if c.key==key then return ci end end end
--- Situação de uma aba no plano: fora do lugar (saem), reordenar (passos que tocam a aba).
+-- Situação de uma aba no plano: fora do lugar (saem), reordenar (passos que tocam a aba), esperam a guilda.
+-- 0.34.0: calculada uma vez por plano para todas as abas (antes, cada cartão do Mapa percorria todos os passos e pilhas).
 local function tabStatus(plan,key)
     local ci=plan and ciOf(plan,key)
     if not ci then return nil end
-    local wrong,moves=0,0
-    for _,s in ipairs(plan.stackList or {}) do if s.ci==ci and (s.dest or s.toBag) and s.dest~=ci then wrong=wrong+1 end end
-    for _,step in ipairs(plan.steps or {}) do if step.from.ci==ci or step.to.ci==ci then moves=moves+1 end end
-    return {ci=ci,wrong=wrong,moves=moves}
+    local all=plan.windowStatus
+    if not all then
+        all={}
+        local function of(i) local x=all[i]; if not x then x={ci=i,wrong=0,moves=0,waits=0}; all[i]=x end; return x end
+        for _,s in ipairs(plan.stackList or {}) do
+            if (s.dest or s.toBag) and s.dest~=s.ci then of(s.ci).wrong=of(s.ci).wrong+1 end
+            if s.toGuild then of(s.ci).waits=of(s.ci).waits+1 end
+        end
+        for _,step in ipairs(plan.steps or {}) do
+            of(step.from.ci).moves=of(step.from.ci).moves+1
+            if step.to.ci~=step.from.ci then of(step.to.ci).moves=of(step.to.ci).moves+1 end
+        end
+        plan.windowStatus=all
+    end
+    return all[ci] or {ci=ci,wrong=0,moves=0,waits=0}
+end
+-- Linha do conteúdo à vista? (0.34.0: listas longas só desenham o que aparece; o resto só soma a altura.)
+local function inView(y,h)
+    local off=st.scroll[st.section] or 0
+    local viewH=st.viewH or 1e9
+    return y+(h or 0)>=off-1 and y<=off+viewH+1
 end
 function W.RuleText(rule)
     if rule.misc then return O.MISC_NAME.." · só sobras" end
@@ -381,6 +408,20 @@ function S.mapa(w)
         end
     end
     local plan=org().Plan()
+    -- 0.34.0: o que espera a guilda (de propósito) e o que já está nas bolsas, a caminho.
+    local api=org()
+    local waits=plan and plan.kind~="guild" and plan.mode~="carry" and plan.counts and plan.counts.guild or 0
+    local marks=api.CarryMarks and #api.CarryMarks() or 0
+    if waits>0 or marks>0 then
+        local parts={}
+        if waits>0 then parts[#parts+1]=string.format("%d pilhas esperam a guilda (de propósito: guilda é longo prazo)",waits) end
+        if marks>0 then parts[#parts+1]=string.format("%d nas bolsas, a caminho da guilda",marks) end
+        local lineText=table.concat(parts," · ")
+        local pw,ph=pill("mapa.transp","Ver o transporte",{x=-10000,y=-10000,tip={"Ver o transporte","Separar nas bolsas ou só listar o que levar para a guilda."},onClick=function() W.SetSection("exec") end})
+        Kit.anchor(ui.objs.pill["mapa.transp"],ui.content,w-pw,y); mark(ui.objs.pill["mapa.transp"],ui.content,y,ph); st.focusables[#st.focusables].y=y
+        local th=text("mapa.waits",lineText,"winRowNote",fx(t,"fx1"),0,y+(ph-st.sizes.winRowNote*LINE)/2,w-pw-.6*e)
+        y=y+math.max(ph,th)+.4*e
+    end
     local cols=w>=3*18*e and 3 or (w>=2*18*e and 2 or 1)
     local colW=(w-(cols-1)*.8*e)/cols
     local colY={}
@@ -396,6 +437,27 @@ function S.mapa(w)
         text("mapa.bsub."..b.kind,(live and "visita atual" or "outra visita").." · "..(b.kind=="guild" and "7 colunas de 14" or "14 colunas de 7"),
             "winRowNote",t.inkSoft,x+2*e,cy+st.sizes.winRow*LINE,colW-2*e)
         cy=cy+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.35*e
+        -- 0.34.0: o organizador neste banco da guilda (por guilda; o mesmo seletor de Configurações › Itens da conta).
+        local guildOff=false
+        if b.kind=="guild" then
+            local gkey=api.GuildKey and api.GuildKey()
+            if not gkey then
+                cy=cy+text("mapa.gnone","Sem guilda: o organizador não mexe em banco da guilda.","winRowNote",t.inkSoft,x,cy,colW,true)+.3*e
+            else
+                local mode=api.GuildMode(gkey)
+                guildOff=mode=="nao"
+                cy=cy+text("mapa.gmodeh","O ORGANIZADOR NESTE BANCO","winNavGroup",t.inkSoft,x,cy,colW)+.2*e
+                local specs={}
+                for _,m in ipairs(O.GUILD_MODES) do
+                    specs[#specs+1]={"mapa.gmode."..m.key,m.name,{selected=mode==m.key,group="mapa.gmode",tip={m.name,m.tip},
+                        onClick=function() api.SetGuildMode(gkey,m.key); relayout() end}}
+                end
+                cy=cy+pills(specs,x,cy,colW,.25*e)+.25*e
+                local desc
+                for _,m in ipairs(O.GUILD_MODES) do if m.key==mode then desc=m.tip end end
+                cy=cy+text("mapa.gmoded",desc or "","winRowNote",guildOff and "ffcf6a" or t.inkSoft,x,cy,colW,true)+.35*e
+            end
+        end
         if #tabs==0 then
             cy=cy+text("mapa.empty."..b.kind,b.kind=="guild" and "Abra o banco da guilda uma vez para a conta conhecer as abas." or "Abra o banco uma vez para a conta conhecer as abas.",
                 "winRowNote",t.inkSoft,x,cy,colW,true)+.4*e
@@ -414,7 +476,7 @@ function S.mapa(w)
                 f:SetScript("OnLeave",function(self) self.hover=false; self.paint(); hideTip(self) end)
                 return f end)
             card.key=tb.key
-            Kit.anchor(card,ui.content,x,cy,colW,cardH); card:Show(); card:SetAlpha(live and 1 or .55)
+            Kit.anchor(card,ui.content,x,cy,colW,cardH); card:Show(); card:SetAlpha((live and not guildOff) and 1 or .55)
             mark(card,ui.content,cy,cardH)
             card.paint=function()
                 card.bg.Place(0,0,colW,cardH,.45*e); card.bg.Color(st.tab==tb.key and fx(t,"fx1") or "ffffff",st.tab==tb.key and .18 or (card.hover and .1 or .05))
@@ -433,7 +495,8 @@ function S.mapa(w)
             local by=cy+.3*e+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.2*e
             local bw=(colW-(tx-x))*.42
             bar("mapa.fill."..tb.key,tx,by+st.sizes.winRowNote*.45,bw,math.max(3,.3*e),used/slots)
-            local stText=not live and "outra visita" or (status and (status.wrong>0 and (status.wrong.." fora do lugar") or (status.moves>0 and ("reordenar "..status.moves) or "organizada")))
+            local stText=guildOff and "o organizador não mexe" or not live and "outra visita" or (status and (status.wrong>0 and (status.wrong.." fora do lugar") or (status.moves>0 and ("reordenar "..status.moves) or "organizada"))
+                ..((status.waits or 0)>0 and (" · "..status.waits.." esperam a guilda") or ""))
                 or "veja o plano"
             local stHex=not live and t.inkSoft or (status and (status.wrong>0 and MARK.out or (status.moves>0 and MARK.move or MARK["in"]))) or t.inkSoft
             text("mapa.tstat."..tb.key,used.." / "..slots.."  ·  "..stText,"winRowNote",stHex,tx+bw+.5*e,by,colW-(tx-x)-bw-.9*e)
@@ -669,18 +732,23 @@ local function model() return org().Model() end
 local function setModel(m) org().SetModel(m); relayout() end
 local function baseOf(item) local cat=catalog(); return O.CategoryOf(cat,item,{}) end
 -- Itens da conta de uma categoria (membros pela base e pelas personalizadas). Devolve { item(dados), key, count }.
+-- 0.34.0: na ordem em que vão para o banco (ordem manual da categoria, depois a automática: expansão, perícia, nível,
+-- qualidade e nome), guardada por catálogo (o catálogo muda quando o modelo ou a ordem mudam).
 local function accountItems(catID)
     local a=inv()
     local cat=catalog()
+    if st.itemsFor==cat and st.itemsCache[catID] then return st.itemsCache[catID] end
+    if st.itemsFor~=cat then st.itemsFor,st.itemsCache=cat,{} end
     local list={}
     for _,g in ipairs(a and a.Groups() or {}) do
         local base=O.CategoryOf(cat,g.item,g.holders and g.holders[1])
         if base and O.Members(cat,base,g.item,g.holders and g.holders[1])[catID] then
             local n=0; for _,h in ipairs(g.holders or {}) do n=n+(h.count or 0) end
-            list[#list+1]={item=g.item,count=n}
+            list[#list+1]={item=g.item,count=n,base=base,key=g.key}
         end
     end
-    table.sort(list,function(x,y) return (x.item.name or "")<(y.item.name or "") end)
+    O.SortMembers(cat,catID,list)
+    st.itemsCache[catID]=list
     return list
 end
 W.AccountItems=accountItems
@@ -704,7 +772,11 @@ function W.StoreText()
             table.concat(c.plus,", "),table.concat(c.minus,", "),c.query and (", busca \""..c.query.."\"") or "")
     end
     if #m.keep>0 then L[#L+1]="  fica comigo: {"..table.concat(m.keep,", ").."}" end
-    for id,v in pairs(m.order) do L[#L+1]="  "..id..": Bando de Guerra antes da guilda" end
+    for id,v in pairs(m.order) do L[#L+1]="  "..id..": Bando de Guerra antes da guilda (padrão: guilda, longo prazo)" end
+    for _,c in ipairs(m.custom) do if c.expFrom then L[#L+1]=string.format("  %s: expansões %d a %d",c.id,c.expFrom,c.expTo) end end
+    local order=org().Order()
+    local ids={}; for id in pairs(order) do ids[#ids+1]=id end; table.sort(ids)
+    for _,id in ipairs(ids) do L[#L+1]=string.format("  ordem manual de %s: {%s}",id,table.concat(order[id],", ")) end
     if #L==1 then L[#L+1]="  nada: tudo como o padrão" end
     L[#L+1]="Perfil › abas (chave estável por banco e aba)"
     for _,r in ipairs(org().Rules()) do
@@ -712,6 +784,11 @@ function W.StoreText()
             r.dir=="desc" and "nova » antiga" or "antiga » nova",r.name=="pers" and (", nome \""..tostring(r.pName).."\"") or (r.name=="game" and ", nome do jogo" or ""),
             r.origName and (", original \""..r.origName.."\"") or "")
     end
+    local modes=org().GuildModes and org().GuildModes() or {}
+    local gk=org().GuildKey and org().GuildKey()
+    L[#L+1]="Perfil › organizador da guilda: "..(gk and O.GuildModeName(O.GuildMode(modes,gk)) or "sem guilda")..
+        " (só o que difere de \"Não mexer\"; a chave é a da guilda, sem nomes de jogadores)"
+    L[#L+1]="Perfil › levar para a guilda: "..(org().CarryMode()=="lista" and "só listar" or "separar nas bolsas")
     L[#L+1]="Conta › tabela de coleta aprendida: "..#(org().Learned().min or {})+#(org().Learned().her or {})+#(org().Learned().esf or {}).." itens (só IDs)"
     L[#L+1]="O padrão de cada categoria vem do jogo e da tabela de coleta e não é gravado; o nome recomendado também não."
     L[#L+1]="Itens guardados por ID; nada de nomes de outros jogadores."
@@ -796,6 +873,24 @@ function S.categorias(w)
         for _,r in ipairs(cat.ready) do inc[#inc+1]={"cat.inc."..r.id,r.name,{selected=set[r.id],group="cat.inc",tip={r.name,set[r.id] and "Incluída: clique para tirar." or "Clique para incluir."},
             onClick=function() setModel(O.ModelInclude(model(),c.id,r.id)) end}} end
         y=y+pills(inc,dx,y,dw)+.4*e
+        -- 0.34.0: faixa de expansões (De ... até); "todas" não é gravada.
+        local E=addon.ItemSearch.EXPANSIONS
+        local from,to=custom.expFrom or 0,custom.expTo or O.EXP_LAST
+        local function expName(i) local x=E[i+1]; return x and x.name or tostring(i) end
+        local function setRange(a,b)
+            a=math.max(0,math.min(O.EXP_LAST,a)); b=math.max(0,math.min(O.EXP_LAST,b))
+            if a==0 and b==O.EXP_LAST then setModel(O.ModelSet(model(),c.id,{expFrom=false,expTo=false})) else setModel(O.ModelSet(model(),c.id,{expFrom=a,expTo=b})) end
+        end
+        y=y+text("cat.exph","EXPANSÕES","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        y=y+pills({{"cat.expde","De: "..expName(from),{cycle=function(step) local a=(from+step)%(O.EXP_LAST+1); setRange(a,math.max(a,to)) end,
+                onClick=function() local a=(from+1)%(O.EXP_LAST+1); setRange(a,math.max(a,to)) end,group="cat.exp",
+                tip={"De: "..expName(from),"Clique, botão direito ou setas: a primeira expansão da faixa."}}},
+            {"cat.expate","até: "..expName(to),{cycle=function(step) local b=(to+step)%(O.EXP_LAST+1); setRange(math.min(from,b),b) end,
+                onClick=function() local b=(to+1)%(O.EXP_LAST+1); setRange(math.min(from,b),b) end,group="cat.exp",
+                tip={"até: "..expName(to),"Clique, botão direito ou setas: a última expansão da faixa."}}},
+            {"cat.expall","Todas",{selected=custom.expFrom==nil,disabled=custom.expFrom==nil,group="cat.exp",tip={"Todas as expansões","Tira a faixa."},onClick=function() setRange(0,O.EXP_LAST) end}}},dx,y,dw)+.2*e
+        y=y+text("cat.expnote","Ex.: Esfolamento antigo (Clássico até Cataclysm) e Esfolamento novo (Pandária até Midnight), cada um na sua aba. Item posto por você entra sempre.",
+            "winRowNote",t.inkSoft,dx,y,dw,true)+.4*e
         if st.confirm==c.id then
             y=y+pills({{"cat.delyes","Apagar \""..c.name.."\"",{primary=true,tip={"Confirmar","A categoria some das abas que a aceitam."},onClick=function() st.confirm=nil; setModel(O.ModelDelete(model(),c.id)); st.cat="min" end}},
                 {"cat.delno","Cancelar",{tip={"Cancelar"},onClick=function() st.confirm=nil; relayout() end}}},dx,y,dw)+.4*e
@@ -803,38 +898,105 @@ function S.categorias(w)
             y=y+pills({{"cat.del","Apagar categoria",{tip={"Apagar categoria","Pede confirmação."},onClick=function() st.confirm=c.id; relayout() end}}},dx,y,dw)+.4*e
         end
     end
-    -- Ordem dos bancos compartilhados.
-    y=y+text("cat.orderh","BANCOS COMPARTILHADOS","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+    -- Onde guardar a longo prazo (0.34.0: guilda = longo prazo, Bando de Guerra = passagem; padrão guilda).
+    y=y+text("cat.orderh","ONDE GUARDAR A LONGO PRAZO","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
     local warbandFirst=m.order[c.id]==O.ORDER_WARBAND
-    y=y+pills({{"cat.og","Guilda primeiro",{selected=not warbandFirst,group="cat.order",tip={"Guilda, depois Bando de Guerra","Padrão."},onClick=function() setModel(O.ModelOrder(model(),c.id,false)) end}},
-        {"cat.ow","Bando de Guerra primeiro",{selected=warbandFirst,group="cat.order",tip={"Bando de Guerra, depois guilda"},onClick=function() setModel(O.ModelOrder(model(),c.id,true)) end}}},dx,y,dw)+.4*e
-    -- Itens da conta nesta categoria.
+    y=y+pills({{"cat.og","Guilda primeiro",{selected=not warbandFirst,group="cat.order",tip={"Guilda primeiro","Padrão. O item espera o transporte para a guilda em vez de ir para o Bando de Guerra."},onClick=function() setModel(O.ModelOrder(model(),c.id,false)) end}},
+        {"cat.ow","Bando de Guerra primeiro",{selected=warbandFirst,group="cat.order",tip={"Bando de Guerra primeiro","O Bando de Guerra recebe antes da guilda."},onClick=function() setModel(O.ModelOrder(model(),c.id,true)) end}}},dx,y,dw)+.25*e
+    y=y+text("cat.ordernote","A guilda guarda a longo prazo; o Bando de Guerra é passagem. Com \"Guilda primeiro\", o item espera o transporte em vez de ir para o Bando de Guerra.",
+        "winRowNote",t.inkSoft,dx,y,dw,true)+.4*e
+    -- Itens da conta nesta categoria, em grade de 7 linhas por coluna, na ordem em que vão para o banco (0.34.0, Tela 9:
+    -- itemsGrid). Arrastar um item sobre outro, ou Alt + setas no item escolhido, muda a posição (ordem manual, gravada só
+    -- para as categorias reordenadas); as setas sozinhas andam pela grade.
     local items=accountItems(c.id)
     local keep={}; for _,id in ipairs(m.keep) do keep[id]=true end
     local edits=custom or m.edits[c.id] or {plus={},minus={}}
     local plusSet={}; for _,id in ipairs(edits.plus or {}) do plusSet[id]=true end
-    y=y+text("cat.itemsh","ITENS NA CONTA ("..#items..")","winNavGroup",t.inkSoft,dx,y,dw)+.25*e
-    local shown=math.min(#items,st.allItems and 400 or 40)
+    local manual=org().HasManualOrder(c.id)
+    local headH=text("cat.itemsh","ITENS ("..#items.."), NA ORDEM EM QUE VÃO PARA O BANCO","winNavGroup",t.inkSoft,dx,y,dw*.6)
+    if manual then
+        local pw,ph=pill("cat.auto","Voltar à ordem automática",{x=-10000,y=-10000,tip={"Voltar à ordem automática","Esquece a ordem manual desta categoria."},
+            onClick=function() org().ResetOrder(c.id); relayout() end})
+        Kit.anchor(ui.objs.pill["cat.auto"],ui.content,dx+dw-pw,y); mark(ui.objs.pill["cat.auto"],ui.content,y,ph); st.focusables[#st.focusables].y=y
+        text("cat.manual","ordem manual","winBadge",fx(t,"fx1"),dx+dw-pw-6*e,y+(ph-st.sizes.winBadge*LINE)/2,5.5*e)
+        headH=math.max(headH,ph)
+    end
+    y=y+headH+.2*e
+    y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item, ou selecione e use Alt + setas, para pôr na posição que quiser; a ordem manual vale em todas as abas que usam a categoria.",
+        "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
+    local shown=math.min(#items,st.allItems and 400 or 140)
+    local ids={}
+    for i=1,#items do ids[i]=items[i].item.itemID end
+    st.gridIDs,st.gridCat=ids,c.id
+    local cell=math.floor(math.max(1.6*e,math.min(2.3*e,dw/math.max(4,math.ceil(shown/7)))))
+    local colsFit=math.max(1,math.floor(dw/cell))
+    local band=7*colsFit
+    local bands=math.max(1,math.ceil(shown/band))
+    local sel
     for i=1,shown do
         local it=items[i].item
-        local rowH=math.ceil(1.9*e)
-        tex("cat.it.i"..i,it.icon,dx,y,rowH,rowH)
-        local bx=dx+dw
-        local specs={{"cat.it.x"..i,"×",{tip={"Tirar "..tostring(it.name).." de "..c.name},onClick=function() setModel(O.ModelTake(model(),c.id,it.itemID)) end,group="cat.items"}},
-            {"cat.it.k"..i,keep[it.itemID] and "Fica comigo: sim" or "Fica comigo",{selected=keep[it.itemID],group="cat.items",
-                tip={"Fica comigo","O banco do personagem guarda este item mesmo com aba compartilhada que o aceite."},onClick=function() setModel(O.ModelKeep(model(),it.itemID,not keep[it.itemID])) end}}}
-        for _,sp in ipairs(specs) do
-            local o=sp[3]; o.x,o.y=-10000,-10000
-            local pw,ph=pill(sp[1],sp[2],o)
-            bx=bx-pw-.2*e
-            Kit.anchor(ui.objs.pill[sp[1]],ui.content,bx,y+(rowH-ph)/2); mark(ui.objs.pill[sp[1]],ui.content,y,rowH); st.focusables[#st.focusables].y=y
+        local k=i-1
+        local bi=math.floor(k/band); local within=k%band
+        local cx=dx+math.floor(within/7)*cell
+        local cy=y+bi*(7*cell+.4*e)+(within%7)*cell
+        local pin=O.ManualIndex(catalog(),c.id,it,items[i].base)~=nil
+        local b=obj("gcell","cat.g"..i,function()
+            local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
+            f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
+            f.num=Kit.label(f,"OVERLAY"); f.num:SetWordWrap(false); f.pin=Kit.texture(f,"OVERLAY",1)
+            if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
+            f:SetScript("OnClick",function(self) safe(function() st.selItem=self.itemID; relayout() end,"organizer_grid")() end)
+            f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
+            f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
+            f:SetScript("OnDragStart",function(self) st.dragID=self.itemID end)
+            f:SetScript("OnDragStop",function(self) safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
+            return f end)
+        b.itemID,b.index=it.itemID,i
+        Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
+        mark(b,ui.content,cy,cell)
+        local isSel=st.selItem==it.itemID
+        if isSel then sel=items[i]; st.selIndex=i end
+        b.paint=function()
+            b.bg.Place(0,0,cell-2,cell-2,.25*e); b.bg.Color(isSel and fx(t,"fx1") or "000000",isSel and .45 or (b.hover and .5 or .38))
+            b.edge.Place(0,0,cell-2,cell-2,.25*e,st.L.px)
+            if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(Q.Color(it.quality or 1),pin and .95 or .7) end
         end
-        text("cat.it.n"..i,tostring(it.name or it.itemID).."  ×"..items[i].count..(plusSet[it.itemID] and "  · posto por você" or ""),"winRowNote",Q.Color(it.quality or 1),dx+rowH+.3*e,y+(rowH-st.sizes.winRowNote*LINE)/2,bx-dx-rowH-.6*e)
-        y=y+rowH+.15*e
+        b.paint()
+        Kit.anchor(b.icon,b,2,2,cell-6,cell-6); b.icon:SetTexture(it.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
+        local nw=st.ts.line(b.num,tostring(i),"winBadge",t.ink)
+        Kit.anchor(b.num,b,cell-4-nw,cell-3-st.sizes.winBadge*LINE); b.num:Show()
+        if pin then Kit.anchor(b.pin,b,2,2,math.max(3,cell*.18),math.max(3,cell*.18)); Kit.tint(b.pin,fx(t,"fx1"),1); b.pin:Show() else b.pin:Hide() end
+        local skill=O.Skill(it)
+        local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
+        b.tip={tostring(it.name or it.itemID),(exp and exp.short or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)..
+            " · posição "..i.." de "..#items..(pin and " · ordem manual" or "")}
+        focusable(b,{activate=function() st.selItem=it.itemID; relayout() end,group="cat.grid",grid={index=i,count=shown,id=it.itemID},
+            label=tostring(it.name or it.itemID)..", posição "..i.." de "..#items..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
     end
+    st.gridCells=shown
+    if shown==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
+    else y=y+bands*(7*cell+.4*e) end
     if #items>shown then
         local _,h=pill("cat.more",string.format("Mostrar mais %d",#items-shown),{x=dx,y=y,tip={"Mostrar todos os itens"},onClick=function() st.allItems=true; relayout() end})
         y=y+h+.3*e
+    end
+    -- Item escolhido: expansão, perícia, nível e posição; tirar da categoria e "fica comigo".
+    if sel then
+        local it=sel.item
+        local s_=2*e
+        tex("cat.seli",it.icon,dx,y,s_,s_)
+        local skill=O.Skill(it)
+        local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
+        text("cat.seln",tostring(it.name or it.itemID).."  ×"..sel.count,"winRow",Q.Color(it.quality or 1),dx+s_+.4*e,y,dw-s_-.4*e)
+        text("cat.seld",(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it).." · posição "..(st.selIndex or 0).." de "..#items..
+            (plusSet[it.itemID] and " · posto por você" or ""),"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e)
+        y=y+math.max(s_,st.sizes.winRow*LINE+st.sizes.winRowNote*LINE)+.3*e
+        y=y+pills({{"cat.selout","Tirar de "..c.name,{tip={"Tirar de "..c.name,c.custom and ("Não entra mais em "..c.name..".") or "Fica sem categoria (vai para Diversos)."},
+                onClick=function() st.selItem=nil; setModel(O.ModelTake(model(),c.id,it.itemID)) end}},
+            {"cat.selkeep",keep[it.itemID] and "Fica comigo: sim" or "Fica comigo",{selected=keep[it.itemID],
+                tip={"Fica comigo","O banco do personagem guarda este item mesmo com aba compartilhada que o aceite."},onClick=function() setModel(O.ModelKeep(model(),it.itemID,not keep[it.itemID])) end}}},dx,y,dw)+.4*e
+    elseif shown>0 then
+        y=y+text("cat.selnone","Selecione um item para ver os detalhes ou tirá-lo da categoria.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
     end
     -- Pôr item (busca nos itens da conta).
     y=y+.3*e+text("cat.puth","PÔR ITEM NESTA CATEGORIA","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
@@ -885,6 +1047,33 @@ function S.categorias(w)
     y=y+.2*e+sh+.3*e
     if st.showStore then y=y+text("cat.storet",W.StoreText(),"winRowNote",t.ink,dx,y,dw,true)+.4*e end
     return math.max(y,ly)
+end
+
+-- Ordem manual na grade (0.34.0): o item vai para a posição to (1 = primeira) da lista mostrada; grava a categoria inteira.
+function W.MoveGridItem(itemID,to)
+    local ids=st.gridIDs
+    if not ids or not st.gridCat then return false end
+    local ok=org().Reorder(st.gridCat,ids,itemID,to)
+    st.selItem=itemID
+    relayout()
+    return ok
+end
+function W.CellUnderMouse()
+    for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] and b:IsShown() and b.IsMouseOver and b:IsMouseOver() then return b end end
+end
+-- Soltar o item arrastado sobre outro: ele fica na posição do outro.
+function W.DropOn(target)
+    local id=st.dragID
+    st.dragID=nil
+    if not id or not target or target.itemID==id then return false end
+    return W.MoveGridItem(id,target.index)
+end
+function W.DragForTest(fromIndex,toIndex)
+    local from,to
+    for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] then if b.index==fromIndex then from=b elseif b.index==toIndex then to=b end end end
+    if not from or not to then error("célula ausente na grade") end
+    from:GetScript("OnDragStart")(from)
+    return W.DropOn(to)
 end
 
 -- Antes e depois: a grade de agora e a de depois, com o que sai, entra, muda de lugar e fica, mais o resumo.
@@ -976,18 +1165,93 @@ function S.previa(w)
     return y
 end
 
--- Execução: progresso, ritmo, Organizar, Pausar, Continuar e Cancelar, passos, tarefas de outros personagens e itens sem destino.
+-- Execução: progresso, ritmo, Organizar, Pausar, Continuar e Cancelar, passos, transporte para a guilda, tarefas de outros
+-- personagens e itens sem destino.
+-- 0.34.0: o que espera a guilda é de propósito (guilda = longo prazo); a tela diz isso no fim e na barra, para não parecer trava.
+local function waitsOf(run,plan)
+    local counts=(run and run.counts) or (plan and plan.counts) or {}
+    return counts.guild or 0
+end
 function W.ProgressText(run)
     if not run then return "Nada em andamento." end
+    local carry=run.plan and run.plan.mode=="carry"
     if run.finished then
         if run.stopped then return org().STOP_TEXT[run.stopped] or ("Parou: "..tostring(run.stopped)) end
-        return string.format("Concluído: %d movimentos em %.1f s",run.done,(run.ms or 0)/1000)
+        if carry then
+            local rest=#(run.plan.rest or {})
+            return string.format("Separado. %d pilhas nas bolsas, a caminho da guilda.",run.carried or run.done)..(rest>0 and string.format(" %d ficam para a próxima viagem.",rest) or "")
+        end
+        local waits=waitsOf(run)
+        return string.format("Pronto. %d de %d movimentos feitos",run.done,run.total)..
+            (waits>0 and string.format(" · %d pilhas esperam a guilda (de propósito, não é trava).",waits) or string.format(" em %.1f s.",(run.ms or 0)/1000))
     end
-    local text_=string.format("Organizando: %d de %d movimentos",run.done,run.total)
+    local text_=string.format(carry and "Separando para a guilda: %d de %d pilhas" or "Organizando: %d de %d movimentos",run.done,run.total)
+    local waits=not carry and waitsOf(run) or 0
+    if waits>0 then text_=text_..string.format(" · %d esperam a guilda",waits) end
     if run.paused then text_=text_.." · pausado" end
     if run.interval then text_=text_..string.format(" · respiro %.1f s",run.interval) end
     return text_
 end
+-- Assinatura do que muda a estrutura da Execução (botões): com ela igual, o aviso da organização só atualiza (W.Progress).
+local function execShape(run)
+    if not run then return "none" end
+    return table.concat({tostring(run.finished),tostring(run.paused),tostring(run.mode),tostring(run.verifying),tostring(run.wrong~=nil),
+        tostring(#(run.failed or {})),tostring(run.plan and run.plan.mode),tostring(run.notice)},"|")
+end
+-- Linha de passo (uma linha só, para a altura ser fixa e a lista poder pular o que não aparece).
+local function stepLine(run,plan,step,i,at)
+    local api=org()
+    local textValue=(run and run.scope and api.Describe(run,step)) or (plan and api.Describe({scope=plan.scope},step)) or "passo"
+    local hex=(run and i<at) and st.theme.inkSoft or ((run and i==at and not run.finished) and fx(st.theme,"fx1") or st.theme.ink)
+    return (run and i<at and "feito · " or "")..textValue,hex
+end
+-- Bloco do transporte para a guilda (visita ao banco): o que espera, Separar nas bolsas ou Só listar.
+local function transport(plan,run,x,y,w)
+    local e,t=st.e,st.theme
+    local api=org()
+    local waits=plan and plan.kind~="guild" and plan.mode~="carry" and (plan.counts and plan.counts.guild or 0) or 0
+    local marks=api.CarryMarks and #api.CarryMarks() or 0
+    if waits==0 and marks==0 then return y end
+    local running=run and not run.finished
+    if waits>0 then
+        y=y+text("exec.trh",string.format("%d PILHAS ESPERAM A GUILDA",waits),"winNavGroup",fx(t,"fx1"),x,y,w)+.2*e
+        y=y+text("exec.trn","Guilda é longo prazo: estas pilhas ficaram no mesmo espaço de propósito (não foram para o Bando de Guerra). Leve-as na próxima visita à guilda.",
+            "winRowNote",t.inkSoft,x,y,w,true)+.25*e
+        local mode=api.CarryMode()
+        y=y+pills({{"exec.trbag","Separar nas bolsas",{selected=mode=="bolsas",group="exec.trmode",tip={"Separar nas bolsas","Leva para espaços livres das bolsas, um item por vez, e marca \"a caminho da guilda\"."},
+                onClick=function() api.SetCarryMode("bolsas") end}},
+            {"exec.trlist","Só listar",{selected=mode=="lista",group="exec.trmode",tip={"Só listar","O que levar e para qual aba da guilda; não ocupa as bolsas."},
+                onClick=function() api.SetCarryMode("lista") end}}},x,y,w)+.3*e
+        if mode=="bolsas" then
+            local free=api.FreeBagSlots(plan)
+            local fit=math.min(free,waits)
+            y=y+text("exec.trfree",string.format("Bolsas: %d espaços livres. Cabem %d de %d.%s",free,fit,waits,fit<waits and " O resto fica para a próxima viagem." or ""),
+                "winRowNote",t.ink,x,y,w,true)+.25*e
+            local why=running and "Uma organização está em andamento." or (combat() and "Em combate: espere o fim do combate.") or (fit==0 and "Sem espaço livre nas bolsas.") or
+                (api.Sample and api.Sample()~=nil and "Banco de exemplo do autoteste: nada é movido.") or nil
+            local _,h=pill("exec.trgo",string.format("Separar %d para a guilda",fit),{x=x,y=y,primary=true,disabled=why~=nil,
+                tip={"Separar para a guilda",why or "Um item por vez, com o mesmo ritmo e a confirmação do servidor."},
+                onClick=function() local r,err=api.Separate(); st.message=not r and err~="preparing" and W.Reason(err) or nil; if st.message then relayout() end end})
+            y=y+h+.3*e
+        else
+            local list=api.CarryList(plan)
+            local rowH=st.sizes.winRowNote*LINE
+            for i,it in ipairs(list) do
+                if i>40 then y=y+text("exec.trmore","+ "..(#list-40),"winRowNote",t.inkSoft,x,y,w)+.1*e; break end
+                if inView(y,rowH) then
+                    text("exec.tr"..i,string.format("%s ×%d · %s » guilda › %s",it.name,it.count,it.from,it.tabLabel),"winRowNote",Q.Color(it.quality or 1),x,y,w)
+                end
+                y=y+rowH+.08*e
+            end
+            y=y+.2*e
+        end
+    end
+    if marks>0 then
+        y=y+text("exec.trbags",string.format("%d pilhas já estão nas bolsas, a caminho da guilda.",marks),"winRowNote",fx(t,"fx1"),x,y,w,true)+.3*e
+    end
+    return y
+end
+W.Transport=transport
 function S.exec(w)
     local e,t=st.e,st.theme
     local api=org()
@@ -1000,7 +1264,7 @@ function S.exec(w)
     local b=bar("exec.bar",0,y,w,math.max(6,.55*e),total>0 and done/total or (run and run.finished and 1 or 0))
     st.barGeom=b.geom
     y=y+math.max(6,.55*e)+.3*e
-    local _,sh=text("exec.status",W.ProgressText(run),"winRow",run and run.stopped and "ff9a8a" or t.ink,0,y,w)
+    text("exec.status",W.ProgressText(run),"winRow",run and run.stopped and "ff9a8a" or t.ink,0,y,w)
     y=y+st.sizes.winRow*LINE+.1*e
     local paceBank,paceGuild=tonumber(read("orgPace")) or .35,tonumber(read("orgPaceGuild")) or .8
     local visit=openVisit()
@@ -1009,47 +1273,62 @@ function S.exec(w)
     y=y+st.sizes.winRowNote*LINE+.4*e
     local fight=combat()
     local acts={}
+    -- 0.34.0: os botões só chamam a organização; o aviso dela (Listen) atualiza a tela, sem um segundo redesenho no clique.
     if running then
-        if run.mode=="click" then acts[#acts+1]={"exec.step","Próximo passo",{primary=true,disabled=fight,tip={"Próximo passo",run.nextText or "Faz o próximo movimento."},onClick=function() api.Step(); relayout() end}} end
-        if run.paused then acts[#acts+1]={"exec.resume","Continuar",{primary=true,disabled=fight,tip={"Continuar","Segue de onde parou."},onClick=function() api.Resume(); relayout() end}}
-        elseif run.mode=="auto" then acts[#acts+1]={"exec.pause","Pausar",{tip={"Pausar","Termina o movimento atual e espera."},onClick=function() api.Pause(); relayout() end}} end
-        acts[#acts+1]={"exec.cancel","Cancelar",{tip={"Cancelar","Para agora; nada fica no cursor."},onClick=function() api.Cancel(); relayout() end}}
+        if run.mode=="click" then acts[#acts+1]={"exec.step","Próximo passo",{primary=true,disabled=fight,tip={"Próximo passo",run.nextText or "Faz o próximo movimento."},onClick=function() api.Step() end}} end
+        if run.paused then acts[#acts+1]={"exec.resume","Continuar",{primary=true,disabled=fight,tip={"Continuar","Segue de onde parou."},onClick=function() api.Resume() end}}
+        elseif run.mode=="auto" then acts[#acts+1]={"exec.pause","Pausar",{tip={"Pausar","Termina o movimento atual e espera."},onClick=function() api.Pause() end}} end
+        acts[#acts+1]={"exec.cancel","Cancelar",{tip={"Cancelar","Para agora; nada fica no cursor."},onClick=function() api.Cancel() end}}
     else
         local kind=visit=="guild" and "guild" or "bank"
-        local why=not visit and "Abra o banco (ou o banco da guilda) para organizar." or (fight and "Em combate: espere o fim do combate.") or nil
-        if plan and visitOf(plan.kind)==visit and not plan.done then
+        local guildOff=visit=="guild" and api.GuildOn and not api.GuildOn()
+        local why=not visit and "Abra o banco (ou o banco da guilda) para organizar." or (fight and "Em combate: espere o fim do combate.")
+            or (guildOff and "O organizador não mexe neste banco da guilda.") or nil
+        if plan and plan.mode~="carry" and visitOf(plan.kind)==visit and not plan.done then
             local sample=api.Sample and api.Sample()~=nil
             acts[#acts+1]={"exec.run","Organizar ("..plan.moves..")",{primary=true,disabled=fight or sample,tip={"Executar o plano",sample and "Banco de exemplo do autoteste: nada é movido." or (plan.moves.." movimentos; Pausar e Cancelar a qualquer momento.")},
-                onClick=function() local r,err=api.Run(); st.message=not r and W.Reason(err) or nil; relayout() end}}
+                onClick=function() local r,err=api.Run(); st.message=not r and W.Reason(err) or nil; if st.message then relayout() end end}}
         end
         acts[#acts+1]={"exec.plan",plan and "Refazer o plano" or "Ver o plano",{primary=not plan,disabled=why~=nil,tip={"Ver o plano",why or "Lê o banco aberto e calcula o que vai para onde, sem mexer em nada."},
             onClick=function() local p,err=api.MakePlan(kind,"organize"); st.message=not p and err~="preparing" and W.Reason(err) or nil; relayout() end}}
         acts[#acts+1]={"exec.stow","Guardar das bolsas",{disabled=why~=nil,tip={"Guardar das bolsas",why or "Os itens das bolsas que alguma aba aceita vão para a posição certa."},
             onClick=function() local p,err=api.MakePlan(kind,"stow"); st.message=not p and err~="preparing" and W.Reason(err) or nil; relayout() end}}
-        if plan and not running then acts[#acts+1]={"exec.discard","Descartar o plano",{tip={"Descartar","Volta às regras sem mexer em nada."},onClick=function() api.ClearPlan(); relayout() end}} end
+        if plan and not running then acts[#acts+1]={"exec.discard","Descartar o plano",{tip={"Descartar","Volta às regras sem mexer em nada."},onClick=function() api.ClearPlan() end}} end
     end
     y=y+pills(acts,0,y,w)+.5*e
     -- Linhas: situação, resultado, passos, sem destino, ficam e tarefas.
     local lines={}
     local function add(textValue,hex,role) lines[#lines+1]={text=textValue,hex=hex,role=role} end
     if st.message then add(st.message,"ff9a8a") end
+    if run and run.notice and not run.finished then add(run.notice,"ffcf6a") end
     if api.ReadingGuild and api.ReadingGuild() then add("Lendo as abas da guilda, uma por vez…",t.ink,"winRow")
     elseif api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
-    if not plan and not st.message and api.PlanError and api.PlanError() then add(W.Reason(api.PlanError()),"ff9a8a") end
+    if visit=="guild" and api.GuildOn and not api.GuildOn() then
+        add("O organizador não mexe neste banco da guilda. Para usar, mude em Mapa dos bancos › O organizador neste banco (ou em Configurações › Itens da conta) para \"Só depositar\" ou \"Organizar tudo\".",t.ink,"winRow")
+    elseif not plan and not st.message and api.PlanError and api.PlanError() then add(W.Reason(api.PlanError()),"ff9a8a") end
     if run and run.finished then
         if run.verifying then add("Conferindo o banco…",t.inkSoft)
         elseif run.wrong then
             if #run.wrong==0 then add("Conferido: tudo no lugar do plano.",t.inkSoft)
             else add(string.format("Não deu certo: %d espaços diferentes do plano",#run.wrong),"ffcf6a") end
         end
-        for _,f in ipairs(run.failed) do add("Falhou: "..f,"ff9a8a") end
+        for i,f in ipairs(run.failed) do if i>6 then add("+ "..(#run.failed-6).." falhas","ff9a8a"); break end; add("Falhou: "..f,"ff9a8a") end
     end
     if plan then
         local n=plan.counts or {}
-        if plan.done then add("Nada a fazer: tudo já está no lugar.",fx(t,"fx1"),"winRow")
-        else add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow") end
-        add(string.format("%d ficam (já numa aba que aceita) · %d para as sobras · %d esperam a guilda",n.kept or 0,n.leftovers or 0,n.guild or 0),t.inkSoft)
-        if plan.pending>0 then add(string.format("%d pilhas ainda carregando dados: ficam onde estão desta vez.",plan.pending),t.inkSoft) end
+        if plan.mode=="carry" then
+            add(string.format("%d pilhas para as bolsas, a caminho da guilda · %d ficam para a próxima viagem",#(plan.carry or {}),#(plan.rest or {})),t.ink,"winRow")
+        else
+            if plan.done then add("Nada a fazer: tudo já está no lugar.",fx(t,"fx1"),"winRow")
+            else add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow") end
+            add(string.format("%d ficam (já numa aba que aceita) · %d para as sobras · %d esperam a guilda",n.kept or 0,n.leftovers or 0,n.guild or 0),t.inkSoft)
+            if plan.kind=="guild" and plan.guildMode=="depositar" then add(string.format("Só depositar: %d pilhas da guilda ficam onde estão; só os espaços vazios recebem.",n.held or 0),t.inkSoft) end
+            if plan.kind=="guild" and ((n.carry or 0)+(n.carryStay or 0))>0 then
+                add(string.format("%d pilhas a caminho, nas bolsas: entram no plano, cada uma vai para a aba da guilda que a aceita, já em ordem.",(n.carry or 0)+(n.carryStay or 0)),fx(t,"fx1"))
+                if (n.carryStay or 0)>0 then add(string.format("%d ficam nas bolsas: sem espaço na guilda.",n.carryStay),"ffcf6a") end
+            end
+        end
+        if plan.pending and plan.pending>0 then add(string.format("%d pilhas ainda carregando dados: ficam onde estão desta vez.",plan.pending),t.inkSoft) end
         if plan.failure then add("O plano para antes do fim: "..(api.STOP_TEXT[plan.failure] or plan.failure),"ffcf6a") end
         for _,bl in ipairs(plan.blocked or {}) do add("Bloqueado: "..bl.text,"ffcf6a") end
     end
@@ -1061,35 +1340,43 @@ function S.exec(w)
     local aw=two and w-sw-e or w
     local top=y+.3*e
     local sy=top
-    -- Passos.
+    -- Passos: só os que aparecem são desenhados (linha de altura fixa).
     local steps=(run and run.steps) or (plan and plan.steps) or {}
     if run and run.g then steps=run.plan and run.plan.steps or steps end
     local at=run and ((run.b and run.b.si) or (run.g and run.g.si)) or 0
+    st.stepRows={}
+    st.stepFirst=nil
     if #steps>0 then
         sy=sy+text("exec.stepsh","PASSOS","winNavGroup",t.inkSoft,0,sy,sw)+.2*e
         local first=math.max(1,(at or 1)-3)
         local last=math.min(#steps,first+59)
-        st.stepRows={}
+        local rowH=st.sizes.winRowNote*LINE
+        st.stepFirst,st.stepLast,st.stepTop,st.stepW=first,last,sy,sw
         for i=first,last do
-            local step=steps[i]
-            local textValue=(run and run.scope and api.Describe(run,step)) or (plan and api.Describe({scope=plan.scope},step)) or "passo"
-            local hex=(run and i<at) and t.inkSoft or ((run and i==at and not run.finished) and fx(t,"fx1") or t.ink)
-            local h=text("exec.s"..(i-first+1),(i<at and "feito · " or "")..textValue,"winRowNote",hex,0,sy,sw)
-            st.stepRows[i]=ui.objs.fs["exec.s"..(i-first+1)]
-            sy=sy+h+.08*e
+            if inView(sy,rowH) then
+                local value,hex=stepLine(run,plan,steps[i],i,at)
+                text("exec.s"..(i-first+1),value,"winRowNote",hex,0,sy,sw)
+                st.stepRows[i]=ui.objs.fs["exec.s"..(i-first+1)]
+            end
+            sy=sy+rowH+.08*e
         end
         if last<#steps then sy=sy+text("exec.smore","+ "..(#steps-last).." passos","winRowNote",t.inkSoft,0,sy,sw)+.1*e end
     end
-    -- Sem destino e ficam.
+    -- Transporte para a guilda, sem destino e ficam.
     local ay=two and top or sy+.5*e
+    if not running then ay=transport(plan,run,ax,ay,aw) end
+    local rowH=st.sizes.winRowNote*LINE
     if plan and #(plan.stranded or {})>0 then
         ay=ay+text("exec.homeh","SEM DESTINO · FICAM ONDE ESTÃO","winNavGroup","ffcf6a",ax,ay,aw)+.2*e
         local a=inv()
         for i,sd in ipairs(plan.stranded) do
             if i>20 then ay=ay+text("exec.homemore","+ "..(#plan.stranded-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
-            local sk=sd.stack
-            local it=sk.item or (a and a.Info(sk.key)) or {}
-            ay=ay+text("exec.home"..i,(it.name or "item").." ×"..sk.count.." · "..table.concat(sd.reasons,", "),"winRowNote","ffcf6a",ax,ay,aw,true)+.1*e
+            if inView(ay,rowH) then
+                local sk=sd.stack
+                local it=sk.item or (a and a.Info(sk.key)) or {}
+                text("exec.home"..i,(it.name or "item").." ×"..sk.count.." · "..table.concat(sd.reasons,", "),"winRowNote","ffcf6a",ax,ay,aw)
+            end
+            ay=ay+rowH+.1*e
         end
         ay=ay+.3*e
     end
@@ -1098,9 +1385,12 @@ function S.exec(w)
         local a=inv()
         for i,sy_ in ipairs(plan.stays) do
             if i>20 then ay=ay+text("exec.staymore","+ "..(#plan.stays-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
-            local sk=sy_.stack
-            local it=sk.item or (a and a.Info(sk.key)) or {}
-            ay=ay+text("exec.stay"..i,(it.name or "item").." ×"..sk.count.." · "..sy_.reason,"winRowNote",sy_.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,ax,ay,aw,true)+.1*e
+            if inView(ay,rowH) then
+                local sk=sy_.stack
+                local it=sk.item or (a and a.Info(sk.key)) or {}
+                text("exec.stay"..i,(it.name or "item").." ×"..sk.count.." · "..sy_.reason,"winRowNote",sy_.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,ax,ay,aw)
+            end
+            ay=ay+rowH+.1*e
         end
         ay=ay+.3*e
     end
@@ -1111,9 +1401,14 @@ function S.exec(w)
     if not tasks or #tasks==0 then ay=ay+text("exec.tasks0","Nenhuma tarefa.","winRowNote",t.inkSoft,ax,ay,aw)+.1*e end
     for i,task in ipairs(tasks or {}) do
         if i>30 then break end
-        ay=ay+text("exec.task"..i,(task.done and "feita · " or "")..string.format("%s: levar %d %s para o %s, %s",task.ownerName or "?",task.count,task.name or "item",task.place or "banco",task.label or "aba"),
-            "winRowNote",task.done and t.inkSoft or t.ink,ax,ay,aw,true)+.1*e
+        if inView(ay,rowH) then
+            text("exec.task"..i,(task.done and "feita · " or "")..string.format("%s: levar %d %s para o %s, %s",task.ownerName or "?",task.count,task.name or "item",task.place or "banco",task.label or "aba"),
+                "winRowNote",task.done and t.inkSoft or t.ink,ax,ay,aw)
+        end
+        ay=ay+rowH+.1*e
     end
+    st.execShape=execShape(run)
+    st.execRun=run
     return math.max(sy,ay)
 end
 W.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em combate: espere o fim do combate.",
@@ -1121,7 +1416,9 @@ W.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em c
     running="Uma organização está em andamento.",no_view="O jogo não deixa ver esse banco agora.",no_plan="Veja o plano antes.",cursor="Solte o item do cursor antes.",
     sample="Banco de exemplo do autoteste: só o plano, nada é movido.",preparing="O plano ainda está sendo preparado.",
     guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
-    no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido)."}
+    no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
+    guild_off="O organizador não mexe neste banco da guilda. Para usar, mude em Mapa dos bancos › O organizador neste banco (ou em Configurações › Itens da conta) para \"Só depositar\" ou \"Organizar tudo\".",
+    bags_full="Sem espaço livre nas bolsas: libere espaço e separe de novo.",nothing_to_carry="Nada espera a guilda agora.",guild="Na guilda, as pilhas a caminho entram no plano."}
 function W.Reason(code) return W.REASONS[code] or tostring(code) end
 
 -- Janela --------------------------------------------------------------------------------------------------------------
@@ -1152,11 +1449,12 @@ function W.SetSection(key)
     return true
 end
 function W.Section() return st.section end
+-- 0.34.0: só repinta o controle cujo foco mudou (os outros já foram pintados no desenho).
 local function paintFocus()
     for i,f in ipairs(st.focusables) do
         local b=f.frame
-        b.focused=i==st.focus and st.keyboard==true
-        if b.paint then b.paint() end
+        local want=i==st.focus and st.keyboard==true
+        if b.focused~=want then b.focused=want; if b.paint then b.paint() end end
     end
 end
 -- Foco mudou pelo teclado: deixa o controle à vista (rolagem), mostra o rótulo na dica e, com a opção, fala.
@@ -1293,22 +1591,53 @@ function W.Layout()
     paintFocus()
     if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
 end
--- Progresso sem redesenhar: a barra, a situação e o passo atual (a organização avisa "progress" no máximo 4 vezes por
--- segundo). Devolve true quando deu conta.
+-- Progresso sem redesenhar: a barra, a situação, o ritmo e as linhas dos passos à vista (a organização avisa "progress" no
+-- máximo 4 vezes por segundo). 0.34.0: também os outros avisos da execução (plano refeito, fim, conferência) quando a
+-- estrutura da Execução não mudou (os mesmos botões): o quadro da janela durante a execução fica só com o que mudou.
+-- Devolve true quando deu conta.
 function W.Progress()
     if not ui.root or not ui.root:IsShown() or st.section~="exec" or not st.ts then return false end
     local run=org().Current()
-    if not run or run.finished then return false end
+    if not run or run~=st.execRun then return false end
+    if run.finished and execShape(run)~=st.execShape then return false end
     local b=ui.objs.bar and ui.objs.bar["exec.bar"]
     if b and b.geom then
         local g=b.geom
-        Kit.anchor(b.fill,ui.content,g.x,g.y,math.max(1,g.w*(run.total>0 and math.min(1,run.done/run.total) or 0)),g.h)
+        local p=run.total>0 and math.min(1,run.done/run.total) or (run.finished and 1 or 0)
+        Kit.anchor(b.fill,ui.content,g.x,g.y,math.max(1,g.w*p),g.h)
     end
     local fs=ui.objs.fs and ui.objs.fs["exec.status"]
-    if fs then local value=W.ProgressText(run); if fs:GetText()~=value then D().fit(st.ts,fs,value,"winRow",st.theme.ink,st.L and 1e9 or 1e9) end end
+    if fs then local value=W.ProgressText(run); if fs:GetText()~=value then D().fit(st.ts,fs,value,"winRow",run.stopped and "ff9a8a" or st.theme.ink,st.barGeom and st.barGeom.w or 1e9) end end
+    local pace=ui.objs.fs and ui.objs.fs["exec.pace"]
+    if pace and not run.finished and run.interval then
+        local value=string.format("Esperando o servidor confirmar cada item · respiro de %.1f s (cresce sozinho se o jogo demorar)",run.interval)
+        if pace:GetText()~=value then D().fit(st.ts,pace,value,"winRowNote",st.theme.inkSoft,st.barGeom and st.barGeom.w or 1e9) end
+    end
     local at=(run.b and run.b.si) or (run.g and run.g.si) or 0
+    -- Passos à vista: a janela anda com o passo atual (mesmos objetos, só o texto e a cor).
+    local steps=(run.g and run.plan and run.plan.steps) or run.steps or (run.plan and run.plan.steps) or {}
+    if st.stepFirst and (at<st.stepFirst or at>st.stepFirst+20 or steps~=st.stepList) then
+        local first=math.max(1,at-3)
+        local rows={}
+        for i,row in pairs(st.stepRows or {}) do rows[#rows+1]={i=i,row=row} end
+        table.sort(rows,function(a,b) return a.i<b.i end)
+        st.stepRows={}
+        for k,r in ipairs(rows) do
+            local i=first+k-1
+            if steps[i] then
+                local value,hex=stepLine(run,run.plan,steps[i],i,at)
+                D().fit(st.ts,r.row,value,"winRowNote",hex,st.stepW or 1e9)
+                st.stepRows[i]=r.row
+            else r.row:SetText("") end
+        end
+        st.stepFirst=first
+    end
+    st.stepList=steps
     for i,row in pairs(st.stepRows or {}) do
-        if row and row.SetTextColor then Kit.ink(row,i<at and st.theme.inkSoft or (i==at and fx(st.theme,"fx1") or st.theme.ink)) end
+        if row and row.SetTextColor then
+            local hex=i<at and st.theme.inkSoft or ((i==at and not run.finished) and fx(st.theme,"fx1") or st.theme.ink)
+            if row.nerdHex~=hex then Kit.ink(row,hex); row.nerdHex=hex end
+        end
     end
     st.progressAt=at
     return true
@@ -1322,7 +1651,23 @@ function W.Key(self,key)
     local shift=G("IsShiftKeyDown") and IsShiftKeyDown()
     if key=="SHIFT-TAB" then key="TAB"; shift=true end
     local n=#st.focusables
-    if key=="TAB" and ctrl then
+    local f0=st.focusables[st.focus]
+    local gridArrow=st.keyboard and f0 and f0.grid and (key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT")
+    if gridArrow then
+        -- Grade de itens da categoria (0.34.0): setas andam (cima e baixo na coluna de 7, esquerda e direita entre colunas);
+        -- Alt + setas levam o item escolhido junto (ordem manual).
+        local d=({UP=-1,DOWN=1,LEFT=-7,RIGHT=7})[key]
+        local alt=G("IsAltKeyDown") and IsAltKeyDown()
+        local id=f0.grid.id
+        if alt then
+            W.MoveGridItem(id,f0.grid.index+d)
+            for i,x in ipairs(st.focusables) do if x.grid and x.grid.id==id then st.focus=i end end
+        else
+            local target=f0.grid.index+d
+            for i,x in ipairs(st.focusables) do if x.grid and x.grid.index==target then st.focus=i end end
+        end
+        paintFocus(); announce()
+    elseif key=="TAB" and ctrl then
         local i=1; for k,x in ipairs(W.SECTIONS) do if x.key==st.section then i=k end end
         W.SetSection(W.SECTIONS[((i-1+(shift and -1 or 1))%#W.SECTIONS)+1].key)
     elseif key=="ESCAPE" then
@@ -1392,7 +1737,13 @@ function W.Listen()
     st.listening=true
     o.Listen("bankOrganizerWindow",function(kind)
         if not (ui.root and ui.root:IsShown()) then return end
-        if kind=="progress" then local ok,done=addon.DiagnosticAPI.Try(W.Progress); if ok and done then return end end
+        -- 0.34.0: durante a execução e no fim dela, só o que mudou (W.Progress); o redesenho completo, quando a estrutura muda
+        -- (outros botões), vai para o quadro seguinte, sem somar ao quadro do tique.
+        local run=o.Current()
+        local live=run and (not run.finished or run.verifying)
+        local ending=run and run.finished and st.execRun==run and st.section=="exec" and st.execShape~=execShape(run)
+        if kind=="progress" or ((live or ending) and st.section=="exec") then local ok,done=addon.DiagnosticAPI.Try(W.Progress); if ok and done then return end end
+        if live or ending then W.RelayoutSoon(); return end
         relayout()
     end)
 end
@@ -1406,7 +1757,7 @@ function W.Initialize(settings,options)
         if not ui.root or not ui.root:IsShown() then return end
         for _,key in ipairs(keys) do
             if key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha" or key=="pieces" or key=="profile"
-                or key=="reduceMotion" or key=="orgTabs" or key=="orgCats" or key=="orgGather" or key=="orgTabLook" or key=="orgPace" or key=="orgPaceGuild" then
+                or key=="reduceMotion" or key=="orgTabs" or key=="orgCats" or key=="orgGather" or key=="orgTabLook" or key=="orgPace" or key=="orgPaceGuild" or key=="orgGuildModes" or key=="orgOrder" or key=="orgCarry" then
                 st.counts=nil; relayout(); return end
         end
     end)
@@ -1441,3 +1792,8 @@ function W.Click(key,button)
 end
 function W.SetCategoryForTest(id) st.cat=id; relayout() end
 function W.SetTabForTest(key) st.tab=key; relayout() end
+-- Foco do teclado numa célula da grade de itens da categoria (posição index).
+function W.FocusGridForTest(index)
+    for i,f in ipairs(st.focusables) do if f.grid and f.grid.index==index then st.focus=i; st.keyboard=true; paintFocus(); return true end end
+    error("célula ausente na grade: "..tostring(index))
+end

@@ -1495,10 +1495,43 @@ local function organizeScene(scene)
                 record(id, size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil,
                     "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
                 record(id, size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
+                -- 0.34.0: o que espera a guilda é de propósito; o bloco do transporte oferece Separar nas bolsas e Só listar.
+                local head = Win.Text("exec.trh") or ""
+                record(id, size, "organize_transport", head:find("ESPERAM A GUILDA", 1, true) ~= nil and Win.Text("exec.trfree") ~= nil,
+                    "bloco do transporte ausente: " .. head)
+            end
+            if section == "mapa" then
+                -- 0.34.0: o organizador no banco da guilda, por guilda (a amostra está em Organizar tudo).
+                local p = w.pill["mapa.gmode.tudo"]
+                record(id, size, "organize_guild_mode", p ~= nil and w.used[p] == true and p.selected == true and w.pill["mapa.gmode.nao"] ~= nil,
+                    "seletor da guilda ausente no Mapa")
             end
             measure(id, size, w.root, nil, nil, w.window)
             shot(id, size, w.frame)
         end
+        -- 0.34.0: grade da categoria com ordem manual (sem gravar no perfil: a amostra guarda a ordem nela mesma) e o transporte
+        -- em "Só listar".
+        Win.Open("categorias"); Win.SetCategoryForTest("min"); wait(API.SETTLE)
+        local ids = {}
+        for _, b in pairs(Win.Surface().objs.gcell or {}) do if Win.Surface().used[b] then ids[b.index] = b.itemID end end
+        if #ids >= 2 then Org.Reorder("min", ids, ids[#ids], 1) end
+        Win.SetCategoryForTest("min"); wait(API.SETTLE)
+        local wo = Win.Surface()
+        checkTheme("organizador_ordem", size, wo.theme)
+        record("organizador_ordem", size, "organize_manual_order", #ids < 2 or (Win.Text("cat.manual") == "ordem manual" and Org.HasManualOrder("min")),
+            "a grade não mostrou a ordem manual (" .. #ids .. " itens)")
+        measure("organizador_ordem", size, wo.root, nil, nil, wo.window)
+        shot("organizador_ordem", size, wo.frame)
+        Org.ResetOrder("min")
+        Org.SetCarryMode("lista")
+        Win.Open("exec"); wait(API.SETTLE)
+        local wt = Win.Surface()
+        checkTheme("organizador_transporte", size, wt.theme)
+        record("organizador_transporte", size, "organize_carry_list", (Win.Text("exec.tr1") or ""):find("guilda", 1, true) ~= nil,
+            "lista do transporte ausente: " .. tostring(Win.Text("exec.tr1")))
+        measure("organizador_transporte", size, wt.root, nil, nil, wt.window)
+        shot("organizador_transporte", size, wt.frame)
+        Org.SetCarryMode("bolsas")
         Win.Toggle(false)
     end
     -- O plano simulado termina conferido (nada é executado no banco real: Executar recusa a amostra).

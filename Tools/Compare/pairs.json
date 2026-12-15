@@ -22,7 +22,9 @@
     "organizador_aba": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('aba')", "label": "Tela 9 · Organizador dos bancos, Editar a aba" },
     "organizador_categorias": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias" },
     "organizador_previa": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('previa')", "label": "Tela 9 · Organizador dos bancos, Antes e depois" },
-    "organizador_exec": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução" }
+    "organizador_exec": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução" },
+    "organizador_ordem": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias com a grade em ordem (ordem manual)" },
+    "organizador_transporte": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.state.transporte='lista'; window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução com o transporte para a guilda (Só listar)" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",

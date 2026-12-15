@@ -135,6 +135,15 @@ local function inventoryInfo(key)
     if key=="inventory.forgettable" then return #inv.Characters()>0 end
     -- 0.29.0: a opção de nome e ícone nas abas fica indisponível depois de um bloqueio do jogo.
     if key=="inventory.tabLookAvailable" then local o=addon.BankOrganizerAPI; return not o or o.TabLookAvailable() end
+    -- 0.34.0: o organizador no banco da guilda do personagem (Não mexer, Só depositar, Organizar tudo).
+    local o=addon.BankOrganizerAPI
+    if key=="inventory.guildModes" then
+        local values={}
+        for _,m in ipairs(addon.BankOrganizer.GUILD_MODES) do values[#values+1]={value=m.key,text=m.name} end
+        return values
+    end
+    if key=="inventory.guildMode" then return o and o.GuildMode() or addon.BankOrganizer.GUILD_MODE_DEFAULT end
+    if key=="inventory.hasGuild" then return o~=nil and o.GuildKey()~=nil end
 end
 local function inventoryAction(operation)
     local inv=addon.AccountInventoryAPI
@@ -264,6 +273,12 @@ function UI.Initialize(options)
         end,
         WriteInfo=function(key,value)
             if key=="inventory.pick" then inventoryPick=value; UI.Refresh(); return true end
+            if key=="inventory.guildMode" then
+                local o=addon.BankOrganizerAPI
+                local ok=o and o.SetGuildMode(nil,value)
+                UI.Refresh()
+                return ok==true
+            end
             local ok,code=profileWrite(key,value)
             -- A digitação no campo do código não refaz o livro (o EditBox mantém foco e cursor).
             if key~="profiles.code" then UI.Refresh() end

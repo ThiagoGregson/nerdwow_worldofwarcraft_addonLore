@@ -153,9 +153,12 @@ function Fixtures.OrganizeSample()
     local rules = {}
     for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, accept = c.rule.accept, misc = c.rule.misc, dir = c.rule.dir } end
     -- 0.31.0: a guilda de exemplo tem uma aba de Mineração (bancos compartilhados primeiro: o minério que está na aba de
-    -- Esfolamento espera a guilda, com o motivo "vai para a guilda").
+    -- Esfolamento espera a guilda, com o motivo "espera a guilda (longo prazo)").
     rules[#rules + 1] = { key = "guild:" .. data.guild.key .. ":1", accept = { "min" }, dir = "asc" }
-    return { kind = "warband", containers = containers, rules = addon.BankOrganizer.CleanTabs(rules), info = data.info, guild = data.guild.key }
+    -- 0.34.0: a guilda de exemplo em "Organizar tudo" (o minério espera a guilda) e 12 espaços livres nas bolsas para o
+    -- "Separar nas bolsas" (nada é movido: Executar e Separar recusam a amostra).
+    return { kind = "warband", containers = containers, rules = addon.BankOrganizer.CleanTabs(rules), info = data.info, guild = data.guild.key,
+        guildModes = { [data.guild.key] = "tudo" }, freeBags = 12 }
 end
 
 -- Monta uma base em memória (AccountInventory) com o exemplo. now: hora do servidor para o "visto em".

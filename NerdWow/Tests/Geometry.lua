@@ -430,9 +430,22 @@ local function organizerOpen(section)
         local m,id=s.n.BankOrganizer.ModelNew(Org.Model())
         m=s.n.BankOrganizer.ModelInclude(m,id,"min")
         Org.SetModel(m)
-        assert(W.Open(section))
+        -- 0.34.0: "ordem" = Categorias com a grade de uma categoria do jogo em ordem manual; "transporte" = Execução com a lista
+        -- do que levar para a guilda.
+        local open=section=="ordem" and "categorias" or section=="transporte" and "exec" or section
+        if section=="transporte" then Org.SetCarryMode("lista") end
+        assert(W.Open(open))
         W.SetTabForTest(first)
         if section=="categorias" then W.SetCategoryForTest(id) end
+        if section=="ordem" then
+            W.SetCategoryForTest("min")
+            local ids={}
+            for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] then ids[b.index]=b.itemID end end
+            if #ids>=2 then Org.Reorder("min",ids,ids[#ids],1) end
+            W.SetCategoryForTest("min")
+            -- O primeiro item escolhido: o detalhe com expansão, perícia, nível e posição.
+            for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] and b.index==1 then b:GetScript("OnClick")(b,"LeftButton") end end
+        end
         s.nui.Layout()
         local surface=W.Surface()
         return s,surface.root,nil,surface.theme,surface.window.Parts()
@@ -459,11 +472,18 @@ local function organizerCheck(s,width,height,rect)
             problems[#problems+1]=fixed[i][1].." sobre "..fixed[j][1]
         end
     end end
+    -- 0.34.0: as células da grade de itens da categoria ficam dentro da largura visível.
+    for key,b in pairs(surface.objs.gcell or {}) do
+        if surface.used[b] and b.shown then
+            local r=rect(b)
+            if r.left<view.left-.5 or r.left+r.width>view.left+view.width+.5 then problems[#problems+1]="célula "..key.." fora da largura visível" end
+        end
+    end
     if (surface.contentH or 0)>(surface.viewH or 0)+.5 and (surface.maxScroll or 0)<=0 then problems[#problems+1]="conteúdo maior que a área sem rolagem" end
     return problems
 end
 local ORGANIZER_SCREENS={{1280,720},{2560,1440}}
-for _,section in ipairs({"mapa","aba","categorias","previa","exec"}) do
+for _,section in ipairs({"mapa","aba","categorias","previa","exec","ordem","transporte"}) do
     scenes[#scenes+1]={id="organizador_"..section,open=organizerOpen(section),check=organizerCheck,checkName="organizer_place",region="organizador",screens=ORGANIZER_SCREENS}
 end
 

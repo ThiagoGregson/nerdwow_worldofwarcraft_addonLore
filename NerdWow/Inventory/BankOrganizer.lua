@@ -255,6 +255,13 @@ end
 --   keep = { itemIDs } ("fica comigo": o banco do personagem guarda); order[id] = O.ORDER_WARBAND.
 -- Nunca guarda nomes de personagens: só IDs de item, nomes e buscas que o jogador escreveu.
 function O.EmptyModel() return {edits={},custom={},keep={},order={}} end
+-- Expansões (ids de Inventory/ItemSearch.lua: 0 Clássico a 11 Midnight).
+O.EXP_LAST=11
+local function cleanExp(value,default)
+    value=tonumber(value)
+    if not value or value~=math.floor(value) or value<0 or value>O.EXP_LAST then return default end
+    return value
+end
 function O.CleanModel(model)
     local m=type(model)=="table" and model or {}
     local out=O.EmptyModel()
@@ -275,8 +282,12 @@ function O.CleanModel(model)
             local color=type(c.color)=="string" and c.color:match("^%x%x%x%x%x%x$") and c.color:lower() or nil
             local include={}
             for _,inc in ipairs(cleanCats(c.include,#O.CATEGORIES)) do if READY[inc] then include[#include+1]=inc end end
+            -- 0.34.0: faixa de expansões (De ... até); "todas" não é gravada.
+            local from,to=cleanExp(c.expFrom,0),cleanExp(c.expTo,O.EXP_LAST)
+            if from>to then from,to=to,from end
+            if from==0 and to==O.EXP_LAST then from,to=nil,nil end
             out.custom[#out.custom+1]={id=id,name=name,icon=icon and icon:match("^[%w_\\]+$") and icon or nil,color=color,include=include,
-                plus=cleanIDs(c.plus),minus=cleanIDs(c.minus),query=clean(c.query or "",O.MAX_QUERY)}
+                plus=cleanIDs(c.plus),minus=cleanIDs(c.minus),query=clean(c.query or "",O.MAX_QUERY),expFrom=from,expTo=to}
         end
     end
     out.keep=cleanIDs(m.keep)
@@ -293,7 +304,10 @@ function O.EncodeModel(model)
         if e then lines[#lines+1]=table.concat({"e",c.id,idsText(e.plus),idsText(e.minus)},"\t") end
     end
     for _,c in ipairs(m.custom) do
-        lines[#lines+1]=table.concat({"c",c.id,c.name,c.icon or "",c.color or "",table.concat(c.include,","),idsText(c.plus),idsText(c.minus),c.query or ""},"\t")
+        local fields={"c",c.id,c.name,c.icon or "",c.color or "",table.concat(c.include,","),idsText(c.plus),idsText(c.minus),c.query or ""}
+        -- 0.34.0: faixa de expansões só quando difere de "todas" (o registro de 9 campos continua o mesmo).
+        if c.expFrom then fields[10]=tostring(c.expFrom); fields[11]=tostring(c.expTo) end
+        lines[#lines+1]=table.concat(fields,"\t")
     end
     if #m.keep>0 then lines[#lines+1]="k\t"..idsText(m.keep) end
     local ids={}
@@ -308,7 +322,7 @@ function O.DecodeModel(textValue)
         if f[1]=="e" then m.edits[f[2]]={plus=idsFrom(f[3]),minus=idsFrom(f[4])}
         elseif f[1]=="c" then
             m.custom[#m.custom+1]={id=f[2],name=f[3],icon=f[4]~="" and f[4] or nil,color=f[5]~="" and f[5] or nil,include=catsFrom(f[6]),
-                plus=idsFrom(f[7]),minus=idsFrom(f[8]),query=f[9]~="" and f[9] or nil}
+                plus=idsFrom(f[7]),minus=idsFrom(f[8]),query=f[9]~="" and f[9] or nil,expFrom=tonumber(f[10]),expTo=tonumber(f[11])}
         elseif f[1]=="k" then m.keep=idsFrom(f[2])
         elseif f[1]=="o" then m.order[f[2]]=f[3] end
     end
@@ -391,7 +405,7 @@ function O.ModelNew(model)
     m.custom[#m.custom+1]={id=id,name="Minha categoria "..(#m.custom+1),icon="INV_Misc_Note_06",color="ff9ad5",include={},plus={},minus={}}
     return O.CleanModel(m),id
 end
--- fields = { name, icon, color, query } (ausente mantém; query "" tira a busca).
+-- fields = { name, icon, color, query, expFrom, expTo } (ausente mantém; query "" tira a busca; expFrom/expTo false = todas).
 function O.ModelSet(model,customID,fields)
     local m=O.CleanModel(model)
     local c=customIn(m,customID)
@@ -400,6 +414,9 @@ function O.ModelSet(model,customID,fields)
         if fields.icon~=nil then c.icon=fields.icon end
         if fields.color~=nil then c.color=fields.color end
         if fields.query~=nil then c.query=fields.query~="" and fields.query or nil end
+        if fields.expFrom~=nil then c.expFrom=fields.expFrom or nil; if c.expFrom and not c.expTo then c.expTo=O.EXP_LAST end end
+        if fields.expTo~=nil then c.expTo=fields.expTo or nil; if c.expTo and not c.expFrom then c.expFrom=0 end end
+        if not c.expFrom or not c.expTo then c.expFrom,c.expTo=nil,nil end
     end
     return O.CleanModel(m)
 end
@@ -409,6 +426,145 @@ function O.ModelDelete(model,customID)
     for _,c in ipairs(m.custom) do if c.id~=customID then out[#out+1]=c end end
     m.custom=out; m.order[customID]=nil
     return O.CleanModel(m)
+end
+
+-- Ordem manual (0.34.0, Tela 9: arrastar na grade da categoria) -----------------------------------------------------------
+-- order[catID] = { itemIDs na ordem que o jogador escolheu } (perfil, orgOrder). Vale em todas as abas que usam a categoria;
+-- a personalizada usa a dela e, sem ela, a da categoria base do item. Itens fora da lista vêm depois, na ordem automática.
+O.MAX_ORDER_CATS,O.MAX_ORDER_IDS=60,400
+function O.CleanOrder(order)
+    local out,n={},0
+    local ids={}
+    for id in pairs(type(order)=="table" and order or {}) do ids[#ids+1]=id end
+    table.sort(ids,function(a,b) return tostring(a)<tostring(b) end)
+    for _,id in ipairs(ids) do
+        if n>=O.MAX_ORDER_CATS then break end
+        local list=cleanIDs(order[id],O.MAX_ORDER_IDS)
+        if validID(id) and #list>0 then out[id]=list; n=n+1 end
+    end
+    return out
+end
+function O.EncodeOrder(order)
+    local o=O.CleanOrder(order)
+    local ids,lines={},{}
+    for id in pairs(o) do ids[#ids+1]=id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do lines[#lines+1]=id.."\t"..idsText(o[id]) end
+    return escape(table.concat(lines,"\n"))
+end
+function O.DecodeOrder(textValue)
+    local order={}
+    for _,f in ipairs(records(textValue)) do order[f[1]]=idsFrom(f[2]) end
+    return O.CleanOrder(order)
+end
+function O.ValidOrder(textValue)
+    if type(textValue)~="string" then return false end
+    if textValue=="" then return true end
+    return not textValue:find("[^%w_]") and O.EncodeOrder(O.DecodeOrder(textValue))==textValue
+end
+-- Move o item para a posição to (1 = primeira) da lista atual (list = a ordem que a tela mostra) e grava a lista inteira.
+-- Devolve a ordem nova.
+function O.Reorder(order,catID,list,itemID,to)
+    local out=O.CleanOrder(order)
+    local cur,from={},nil
+    for i,id in ipairs(list or {}) do cur[i]=id; if id==itemID then from=i end end
+    if not from then return out,false end
+    to=math.max(1,math.min(#cur,math.floor(tonumber(to) or from)))
+    if to==from then return out,false end
+    table.remove(cur,from); table.insert(cur,to,itemID)
+    out[catID]=cur
+    return O.CleanOrder(out),true
+end
+function O.ResetOrder(order,catID)
+    local out=O.CleanOrder(order)
+    out[catID]=nil
+    return out
+end
+
+-- Organizador da guilda por guilda (0.34.0; decisão do usuário de 15/12/2026) ---------------------------------------------
+-- "nao" (Não mexer, padrão de guilda nova): nada de leitura guiada, movimento ou troca de nome na guilda; a leitura passiva
+-- da 0.32.0 continua e o que iria para a guilda vai para o Bando de Guerra. "depositar" (Só depositar): nunca tira nem
+-- move o que está na guilda; só põe itens nos espaços vazios das abas que aceitam, na ordem das abas. "tudo" (Organizar
+-- tudo): o comportamento da 0.32.0. Perfil (orgGuildModes): "v 1" (marca de migração feita) e "g chave modo" só para o que
+-- difere de "nao". Guilda com regras de aba gravadas antes da 0.34.0 migra para "tudo" (O.MigrateGuildModes).
+O.GUILD_MODES={{key="nao",name="Não mexer",tip="O organizador não lê, não move e não renomeia nada neste banco da guilda. O que iria para a guilda vai para o Bando de Guerra."},
+    {key="depositar",name="Só depositar",tip="Nunca tira nem move o que já está na guilda. Só põe itens nos espaços vazios das abas que aceitam, na ordem das abas."},
+    {key="tudo",name="Organizar tudo",tip="Organiza as abas da guilda como as do banco: ordem, juntar pilhas e Diversos."}}
+O.GUILD_MODE_DEFAULT="nao"
+local GUILD_MODE={nao=true,depositar=true,tudo=true}
+O.MAX_GUILD_MODES=40
+local function validGuildKey(key) return type(key)=="string" and key~="" and #key<=96 and not key:find("[%c\t]") end
+function O.CleanGuildModes(map)
+    local out,keys={},{}
+    for k,v in pairs(type(map)=="table" and map or {}) do if validGuildKey(k) and GUILD_MODE[v] and v~="nao" then keys[#keys+1]=k end end
+    table.sort(keys)
+    for i,k in ipairs(keys) do if i>O.MAX_GUILD_MODES then break end; out[k]=map[k] end
+    return out
+end
+function O.EncodeGuildModes(map)
+    local m=O.CleanGuildModes(map)
+    local keys,lines={},{"v\t1"}
+    for k in pairs(m) do keys[#keys+1]=k end
+    table.sort(keys)
+    for _,k in ipairs(keys) do lines[#lines+1]="g\t"..k.."\t"..m[k] end
+    return escape(table.concat(lines,"\n"))
+end
+-- Devolve o mapa e se o texto já é da 0.34.0 (vazio = ainda não migrado).
+function O.DecodeGuildModes(textValue)
+    local map,marked={},false
+    for _,f in ipairs(records(textValue)) do
+        if f[1]=="v" then marked=true elseif f[1]=="g" then map[f[2]]=f[3] end
+    end
+    return O.CleanGuildModes(map),marked
+end
+function O.ValidGuildModes(textValue)
+    if type(textValue)~="string" then return false end
+    if textValue=="" then return true end
+    return not textValue:find("[^%w_]") and O.EncodeGuildModes((O.DecodeGuildModes(textValue)))==textValue
+end
+function O.GuildMode(map,guildKey)
+    local v=guildKey and type(map)=="table" and map[guildKey]
+    return GUILD_MODE[v] and v or O.GUILD_MODE_DEFAULT
+end
+function O.GuildModeName(mode) for _,m in ipairs(O.GUILD_MODES) do if m.key==mode then return m.name end end; return O.GUILD_MODES[1].name end
+function O.SetGuildMode(map,guildKey,mode)
+    local out=O.CleanGuildModes(map)
+    if validGuildKey(guildKey) then out[guildKey]=GUILD_MODE[mode] and mode~="nao" and mode or nil end
+    return O.CleanGuildModes(out)
+end
+-- Migração: cada guilda com regra de aba gravada (categorias, Diversos, direção ou nome) fica em "Organizar tudo".
+function O.MigrateGuildModes(rules,map)
+    local out=O.CleanGuildModes(map)
+    for _,r in ipairs(rules or {}) do
+        local kind,owner=O.ParseTabKey(r.key)
+        if kind=="guild" and owner and not out[owner] then out[owner]="tudo" end
+    end
+    return O.CleanGuildModes(out)
+end
+
+-- Perícia dos materiais de profissão (0.34.0) -----------------------------------------------------------------------------
+-- A Blizzard achatou os níveis: nos materiais o nível empata e quem decide a ordem é a perícia exigida (Cobre 1, Estanho 65…).
+-- O código de interface da 12.1.7 não tem a perícia mínima da receita (TradeSkillRecipeInfo só traz a dificuldade relativa;
+-- requiredSkillRank é por espaço de reagente) e a coleta não passa pela janela de profissões: a tabela é a semente abaixo
+-- (valores do usuário, Clássico) mais item.skill quando os dados do item o trouxerem. Item sem perícia vem depois.
+O.SKILL_SEED={
+    -- Minérios
+    [2770]=1,[2771]=65,[2775]=75,[2772]=125,[2776]=155,[3858]=175,[7911]=205,[10620]=245,
+    -- Barras (Aço: 165, por receita de ferraria)
+    [2840]=1,[3576]=65,[2841]=65,[2842]=75,[3575]=125,[3859]=165,[3577]=155,[3860]=175,[6037]=205,[12359]=245,
+    -- Pedras
+    [2835]=1,[2836]=65,[2838]=125,[7912]=175,[12365]=245,
+    -- Ervas
+    [2447]=1,[765]=1,[2449]=15,[785]=50,[2450]=70,[3820]=85,[2453]=100,[3355]=115,[3369]=120,[3356]=125,[3357]=150,[3818]=160,
+    [3821]=170,[3358]=185,[3819]=195,[4625]=205,[8831]=210,[8836]=220,[8838]=230,[8839]=235,[8845]=245,[8846]=250,
+    [13464]=260,[13463]=270,[13465]=280,[13466]=285,[13467]=290,[13468]=300,
+    -- Couros
+    [2934]=1,[2318]=1,[783]=1,[2319]=100,[4232]=100,[4234]=150,[4235]=150,[4304]=200,[8169]=200,[8170]=250,[8171]=250,
+}
+function O.Skill(item)
+    if type(item)~="table" then return nil end
+    if type(item.skill)=="number" and item.skill>0 then return item.skill end
+    return item.itemID and O.SKILL_SEED[item.itemID] or nil
 end
 
 -- Grupos da 0.28.0 a 0.30.0 (orgGroups): só lidos, para a migração --------------------------------------------------------
@@ -628,10 +784,16 @@ end
 -- Classificação ---------------------------------------------------------------------------------------------------------
 -- Catálogo para o plano: as prontas (com a busca do Transmog compilada), as personalizadas, os donos das edições e a
 -- tabela de coleta. vocab = vocabulário do motor de filtros; learned = tabela de coleta aprendida.
-function O.Catalog(model,vocab,learned)
+-- 0.34.0: manual = O.CleanOrder (ordem manual por categoria): cat.manual[catID][itemID] = posição.
+function O.Catalog(model,vocab,learned,manual)
     model=O.CleanModel(model or O.EmptyModel())
     vocab=vocab or {chars={}}
-    local cat={list={},ready={},custom={},byID={},owner={},minus={},keep={},order={},gather=O.GatherIndex(learned),model=model}
+    local cat={list={},ready={},custom={},byID={},owner={},minus={},keep={},order={},gather=O.GatherIndex(learned),model=model,manual={}}
+    for id,list in pairs(O.CleanOrder(manual)) do
+        local index={}
+        for i,itemID in ipairs(list) do index[itemID]=i end
+        cat.manual[id]=index
+    end
     for i,c in ipairs(O.CATEGORIES) do
         local e={}
         for k,v in pairs(c) do e[k]=v end
@@ -641,7 +803,7 @@ function O.Catalog(model,vocab,learned)
     end
     for _,c in ipairs(model.custom) do
         local e={id=c.id,name=c.name,short=c.name,icon=c.icon or "INV_Misc_Bag_10",color=c.color,custom=true,include=c.include,
-            plus=c.plus,minusList=c.minus,query=c.query,index=#cat.list+1,includeSet={},minusSet={}}
+            plus=c.plus,minusList=c.minus,query=c.query,index=#cat.list+1,includeSet={},minusSet={},expFrom=c.expFrom,expTo=c.expTo}
         for _,id in ipairs(c.include) do e.includeSet[id]=true end
         for _,id in ipairs(c.minus) do e.minusSet[id]=true end
         if c.query then e.tree,e.err=S().Parse(c.query,vocab) end
@@ -695,13 +857,21 @@ function O.CategoryOf(cat,item,holder)
     return nil
 end
 -- Categorias de que o item é membro: a base e as personalizadas que a incluem, que têm o item posto ou cuja busca combina.
+-- 0.34.0: personalizada com faixa de expansões (expFrom a expTo) só recebe, das incluídas e da busca, os itens da faixa; o
+-- item posto nela entra sempre; item sem expansão fica fora de uma faixa.
+function O.InRange(c,item)
+    if not c.expFrom then return true end
+    local e=type(item)=="table" and item.expansion
+    return type(e)=="number" and e>=c.expFrom and e<=c.expTo
+end
 function O.Members(cat,base,item,holder)
     local set={}
     if base then set[base]=true end
     local id=type(item)=="table" and item.itemID
     for _,c in ipairs(cat.custom) do
         if not (id and c.minusSet[id]) then
-            if base==c.id or (base and c.includeSet[base]) or (c.tree and type(item)=="table" and not item.pending and S().Match(c.tree,item,holder)==true) then set[c.id]=true end
+            if base==c.id then set[c.id]=true
+            elseif ((base and c.includeSet[base]) or (c.tree and type(item)=="table" and not item.pending and S().Match(c.tree,item,holder)==true)) and O.InRange(c,item) then set[c.id]=true end
         end
     end
     return set
@@ -716,6 +886,23 @@ end
 O.BestIndex=bestIndex
 
 -- Ordem dentro da aba -------------------------------------------------------------------------------------------------
+-- Posição manual do item na categoria (a da personalizada; sem ela, a da base do item) ou nil.
+function O.ManualIndex(cat,catID,item,base)
+    local id=type(item)=="table" and item.itemID
+    if not id or not cat or not cat.manual then return nil end
+    -- A categoria com ordem própria usa só a dela; sem ela, a da base do item.
+    local m=(catID and cat.manual[catID]) or (base and cat.manual[base])
+    return m and m[id] or nil
+end
+-- Membros de uma categoria em ordem (tela Categorias): ordem manual, depois O.Before. list = { { item, key, count } }.
+function O.SortMembers(cat,catID,list,bases)
+    table.sort(list,function(a,b)
+        local ma=O.ManualIndex(cat,catID,a.item,bases and bases[a] or a.base) or math.huge
+        local mb=O.ManualIndex(cat,catID,b.item,bases and bases[b] or b.base) or math.huge
+        if ma~=mb then return ma<mb end
+        return O.Before(a,b,"asc") end)
+    return list
+end
 -- Nível: o do item (com bônus, para arma e armadura; o básico de C_Item.GetItemInfo para o resto) ou, sem ele, o exigido.
 function O.Level(item)
     if type(item)~="table" then return 0 end
@@ -724,13 +911,17 @@ function O.Level(item)
     if type(item.reqLevel)=="number" and item.reqLevel>0 then return item.reqLevel end
     return 0
 end
--- a, b = { item = dados, key = itemString, count }. Expansão, nível, qualidade, nome, ID, itemString e quantidade (pilha
--- cheia antes), para o resultado ser estável. "desc" inverte expansão e nível. Sem expansão: no fim nas duas direções.
+-- a, b = { item = dados, key = itemString, count }. Expansão, perícia (0.34.0: materiais de profissão; sem perícia depois),
+-- nível, qualidade, nome, ID, itemString e quantidade (pilha cheia antes), para o resultado ser estável. "desc" inverte
+-- expansão, perícia e nível. Sem expansão: no fim nas duas direções.
 function O.Before(a,b,dir)
     local ia,ib=a.item or {},b.item or {}
     local ea,eb=ia.expansion,ib.expansion
     if (ea==nil)~=(eb==nil) then return eb==nil end
     if ea~=eb then if dir=="desc" then return ea>eb end; return ea<eb end
+    local ka,kb=O.Skill(ia),O.Skill(ib)
+    if (ka==nil)~=(kb==nil) then return kb==nil end
+    if ka~=kb then if dir=="desc" then return ka>kb end; return ka<kb end
     local la,lb=O.Level(ia),O.Level(ib)
     if la~=lb then if dir=="desc" then return la>lb end; return la<lb end
     local qa,qb=ia.quality or 0,ib.quality or 0
@@ -752,8 +943,12 @@ end
 --                    perm = { view, deposit, withdraw = restantes (-1 = sem limite) } (só guilda) } },
 --   catalog = O.Catalog(...), info = função(itemString) -> dados do item (stack = pilha máxima),
 --   allowed = função(item, holder, origem, destino) -> o item pode ir para o contêiner de destino; nil = pode,
---   guildCats = { [id] = true } categorias com aba na guilda do personagem (só nas visitas ao banco),
+--   guildCats = { [id] = aba } categorias com aba na guilda do personagem (só nas visitas ao banco, com o organizador da
+--               guilda ligado; aba = número da primeira aba da guilda que aceita, ou true),
+--   guildMode = "tudo" | "depositar" (só na visita à guilda; 0.34.0),
 -- }
+-- 0.34.0: items[espaço].carry = true marca, nas bolsas, a pilha separada "a caminho da guilda" (só essas saem das bolsas na
+-- visita à guilda; nenhuma outra pilha das bolsas é usada).
 -- Com o banco do personagem e o Bando de Guerra abertos na mesma visita, as abas dos dois entram no mesmo escopo. As bolsas
 -- entram sempre como último destino; no modo "stow" também como origem.
 --
@@ -768,7 +963,8 @@ end
 --   5) o resto da cadeia da 0.29.0: Diversos do mesmo banco, a de outro banco aberto, as bolsas e, sem destino, fica com o
 --      motivo. Aba sem regra não é organizada: o que está nela só sai para uma aba que aceita.
 O.REASON={full="a aba de %s está cheia",fullShared="não coube no Bando de Guerra",refused="o Bando de Guerra não aceita (vinculado ao personagem)",
-    bound="vinculado ao personagem",keep="fica comigo",guild="vai para a guilda",nocat="sem categoria",notab="nenhuma aba aceita %s",
+    bound="vinculado ao personagem",keep="fica comigo",guild="espera a guilda (longo prazo)",carryStay="sem espaço na guilda: fica nas bolsas",
+    nocat="sem categoria",notab="nenhuma aba aceita %s",
     norule="aba sem regra",nomisc="sem aba de Diversos",miscfull="Diversos cheia",bagsfull="sem espaço nas bolsas",
     pending="sem dados do item ainda",withdraw="sem retiradas na aba da guilda",deposit="aba sem permissão de depósito"}
 local function sameStack(a,b)
@@ -791,7 +987,7 @@ local NO_GUILD={alma=true,bando=true,bandoequipar=true,missao=true}
 
 function O.Plan(scope)
     local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
-        pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0}}
+        pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0,carry=0,carryStay=0,held=0},guildMode=scope.guildMode}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
     -- 0.30.0: ponto de pausa para preparar o plano em vários quadros (a integração roda O.Plan numa corrotina com orçamento
@@ -845,6 +1041,9 @@ function O.Plan(scope)
             local base,why=O.CategoryOf(cat,item,holder)
             if why=="pending" then item={pending=true,itemID=item.itemID,name=item.name} end
             local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,base=base,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
+            -- 0.34.0: levada nas bolsas para a guilda (só na visita à guilda) e, em "Só depositar", o que já está na guilda.
+            s.carry=c.bag and e.carry==true and scope.kind=="guild" or nil
+            s.held=scope.guildMode=="depositar" and not c.bag and bank=="guild" or nil
             s.skey=stackKey(s.key,s.bound)
             s.cats=item.pending and {} or O.Members(cat,base,item,holder)
             s.keep=item.itemID~=nil and cat.keep[item.itemID]==true
@@ -873,7 +1072,10 @@ function O.Plan(scope)
                 return a<b end)
             if scope.guildCats and not s.keep and not NO_GUILD[S().Bind(s.item,s.holder) or ""] then
                 local has=false
-                for id in pairs(s.cats) do if scope.guildCats[id] then has=true end end
+                for id in pairs(s.cats) do
+                    local tab=scope.guildCats[id]
+                    if tab then has=true; if type(tab)=="number" and (not s.guildTab or tab<s.guildTab) then s.guildTab=tab end end
+                end
                 local best=s.cands[1]
                 s.guildFirst=has and (not best or rank("guild",s)<rank(bankOf(best),s))
             end
@@ -897,16 +1099,19 @@ function O.Plan(scope)
         local out={}
         for _,t in ipairs(order) do
             local max=maxOf(t.item)
-            local rank_=keyOf(t.sample)
+            local rank_,cid=keyOf(t.sample)
+            -- 0.34.0: ordem manual da categoria (a da aba; sem ela, a da base do item).
+            local man=O.ManualIndex(cat,cid,t.item,t.sample.base) or math.huge
             if not max then
-                for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s,rank=rank_} end
+                for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s,rank=rank_,man=man} end
             else
-                for _=1,math.floor(t.count/max) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=max,sample=t.sample,rank=rank_} end
-                if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample,rank=rank_} end
+                for _=1,math.floor(t.count/max) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=max,sample=t.sample,rank=rank_,man=man} end
+                if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample,rank=rank_,man=man} end
             end
         end
         table.sort(out,function(a,b)
             if a.rank~=b.rank then return a.rank<b.rank end
+            if a.man~=b.man then return a.man<b.man end
             return O.Before(a,b,dir) end)
         return out
     end
@@ -953,16 +1158,22 @@ function O.Plan(scope)
             elseif s.item.pending then
                 s.fixed=true
                 if s.foreign then s.reasons={O.REASON.pending}; s.stranded=true end
+            elseif s.carry then
+                -- 0.34.0: levada nas bolsas para a guilda: vai para a aba que aceita, já em ordem; sem espaço, fica nas bolsas.
+                if #s.cands>0 then hard[#hard+1]=s else s.fixed=true; stay(s,O.REASON.carryStay) end
             elseif c.bag and plan.mode~="stow" then s.fixed=true
             elseif c.perm and c.perm.withdraw==0 then
                 s.fixed=true; s.noWithdraw=true
                 if s.foreign then s.reasons={O.REASON.withdraw}; s.stranded=true end
+            elseif s.held then s.fixed=true
+            elseif s.guildFirst then
+                -- 0.34.0: espera a guilda no mesmo espaço (não é reordenada nem vai para o Bando de Guerra): de propósito.
+                s.fixed=true; s.toGuild=true; stay(s,O.REASON.guild)
             elseif s.here then
                 -- Numa aba que aceita uma categoria dele: não sai dela, salvo para o compartilhado (banco do personagem).
                 s.home=s.ci
                 if bank=="bank" then
-                    if s.guildFirst then s.toGuild=true; stay(s,O.REASON.guild)
-                    elseif #s.shared>0 then s.soft=true; s.softCands=s.shared; soft[#soft+1]=s
+                    if #s.shared>0 then s.soft=true; s.softCands=s.shared; soft[#soft+1]=s
                     elseif s.keep and s.sharedAny then stay(s,O.REASON.keep)
                     elseif s.refusedShared then stay(s,O.REASON.bound) end
                 end
@@ -970,7 +1181,6 @@ function O.Plan(scope)
                 -- Em Diversos: sai para uma aba que aceita, se couber; senão fica (sobra).
                 s.home=s.ci; s.inMisc=true
                 if #s.cands>0 then s.soft=true; s.softCands=s.cands; soft[#soft+1]=s end
-            elseif s.guildFirst then s.fixed=true; s.toGuild=true; stay(s,O.REASON.guild)
             elseif #s.cands>0 then hard[#hard+1]=s
             elseif s.foreign then
                 evict[#evict+1]=s
@@ -1016,7 +1226,11 @@ function O.Plan(scope)
             if not s.dest then
                 local why=string.format(O.REASON.full,catName(s.base))
                 if s.foreign then evict[#evict+1]=s; s.reasons[#s.reasons+1]=why
-                else s.fixed=true; if not s.bag then stay(s,why) end; fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1 end
+                else
+                    s.fixed=true
+                    if s.carry then stay(s,O.REASON.carryStay) elseif not s.bag then stay(s,why) end
+                    fixedCount[s.ci]=(fixedCount[s.ci] or 0)+1
+                end
             end
         end
         -- Sobras (Diversos): o mesmo banco primeiro, depois a de outro banco aberto; nunca tira item de outra aba. Na ordem de
@@ -1089,8 +1303,8 @@ function O.Plan(scope)
         if acceptIndex[ci] or isMisc[ci] then
             yield()
             local dir=(c.rule or {}).dir or "asc"
-            local keyOf=isMisc[ci] and function(s) local b=s.base and cat.byID[s.base]; return b and b.index or 999 end
-                or function(s) return bestIndex(acceptIndex[ci],s.cats) or 999 end
+            local keyOf=isMisc[ci] and function(s) local b=s.base and cat.byID[s.base]; return b and b.index or 999,s.base end
+                or function(s) local i=bestIndex(acceptIndex[ci],s.cats); return i or 999,i and acceptList[ci][i] end
             local n=fill(ci,desired(byDest[ci] or {},dir,keyOf))
             local accept={}
             for i,id in ipairs(acceptList[ci] or {}) do accept[i]=cat.byID[id] end
@@ -1102,6 +1316,8 @@ function O.Plan(scope)
     for _,s in ipairs(stacks) do
         if s.toGuild then plan.counts.guild=plan.counts.guild+1; plan.toGuild[#plan.toGuild+1]=s
         elseif s.here and s.dest==s.ci then plan.counts.kept=plan.counts.kept+1 end
+        if s.carry then if s.dest then plan.counts.carry=plan.counts.carry+1 else plan.counts.carryStay=plan.counts.carryStay+1 end end
+        if s.held then plan.counts.held=plan.counts.held+1 end
         if s.dest and isMisc[s.dest] then plan.counts.leftovers=plan.counts.leftovers+1 end
         if s.dest and s.dest~=s.ci then plan.counts.moved=plan.counts.moved+1 end
         if s.stayReason then plan.stays[#plan.stays+1]={stack=s,reason=s.stayReason} end
@@ -1190,8 +1406,9 @@ function O.NextStep(scope,plan,state)
         plan.wanted=wanted
     end
     -- 1) Juntar pilhas incompletas do mesmo item (a menor vai para a maior; empate: a de lugar posterior vai para a anterior).
+    -- 0.34.0: o transporte para a guilda (O.CarryPlan) não junta: cada pilha vai inteira para um espaço das bolsas.
     local partial={}
-    for ci,c in ipairs(containers) do
+    for ci,c in ipairs(plan.noMerge and {} or containers) do
         yield()
         for slot=1,c.slots or 0 do
             local e=state[ci][slot]
@@ -1297,6 +1514,68 @@ function O.NextStep(scope,plan,state)
     end
     return nil,"done"
 end
+-- Transporte para a guilda (0.34.0) ---------------------------------------------------------------------------------------
+-- Na visita ao banco: as pilhas que esperam a guilda (plan.toGuild) vão, uma a uma e inteiras, para espaços vazios das
+-- bolsas (a de reagentes só recebe reagentes), quantas couberem; o resto fica para a próxima viagem. Devolve um plano com
+-- os mesmos campos que a execução usa (targets, fixed, steps), mode = "carry", e as listas carry (o que vai) e rest (o que
+-- fica). Na guilda, essas pilhas entram no plano como origem (items[espaço].carry).
+function O.CarryPlan(scope,plan)
+    local containers=scope.containers or {}
+    local info=scope.info or function() return {} end
+    local out={kind=scope.kind,mode="carry",targets={},fixed={},carry={},rest={},noMerge=true,counts={guild=0},stays={},stranded={},evicted={},
+        tabs={},blocked={},notes={},catalog=plan and plan.catalog}
+    local free={}
+    for ci,c in ipairs(containers) do
+        out.targets[ci]={}; out.fixed[ci]={}
+        for slot,_ in pairs(c.items or {}) do out.fixed[ci][slot]=true end
+        if c.bag then
+            for slot=1,c.slots or 0 do
+                if not (c.items and c.items[slot]) then free[#free+1]={ci=ci,slot=slot,reagent=c.reagent==true or c.id==5} end
+            end
+        end
+    end
+    out.free=#free
+    local list={}
+    for _,s in ipairs(plan and plan.toGuild or {}) do if not containers[s.ci].bag then list[#list+1]=s end end
+    table.sort(list,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
+    for _,s in ipairs(list) do
+        local item=s.item or info(s.key) or {}
+        local reagent=item.reagent==true or item.classID==7
+        local pick
+        for i,b in ipairs(free) do if not b.reagent or reagent then pick=i; break end end
+        if pick then
+            local b=table.remove(free,pick)
+            out.targets[b.ci][b.slot]={item=s.key,count=s.count,bound=s.bound}
+            out.fixed[s.ci][s.slot]=nil
+            out.carry[#out.carry+1]={stack=s,to={ci=b.ci,slot=b.slot},guildTab=s.guildTab}
+        else out.rest[#out.rest+1]={stack=s,guildTab=s.guildTab} end
+    end
+    out.counts.guild=#out.rest
+    local state=copyState(scope)
+    local steps={}
+    local failure
+    for _=1,O.MAX_STEPS do
+        local step,why=O.NextStep(scope,out,state)
+        if not step then failure=why; break end
+        step.carry=true
+        steps[#steps+1]=step
+        O.Apply(state,step,scope)
+    end
+    out.steps=steps
+    out.failure=failure~="done" and failure or nil
+    out.moves=#steps
+    out.count={merge=0,move=#steps,swap=0,split=0,park=0}
+    out.merges=0
+    out.done=#steps==0 and not out.failure
+    return out
+end
+-- "Só listar" (0.34.0): o que levar e para qual aba da guilda, sem ocupar as bolsas. { stack, guildTab }.
+function O.CarryList(plan)
+    local out={}
+    for _,s in ipairs(plan and plan.toGuild or {}) do out[#out+1]={stack=s,guildTab=s.guildTab} end
+    return out
+end
+
 -- Aplica um passo ao estado (simulação e testes). Devolve true.
 function O.Apply(state,step,scope)
     local from,to=step.from,step.to

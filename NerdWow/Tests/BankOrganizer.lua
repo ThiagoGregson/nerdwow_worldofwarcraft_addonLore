@@ -588,6 +588,8 @@ local function guildScene(perms)
     for _=1,6 do s.m.respond(); s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s.r.advance(.5) end
     equal(s.n.AccountInventoryAPI.GuildOpen(),true)
     setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
+    -- 0.34.0: guilda nova começa em "Não mexer"; estas cenas organizam a guilda.
+    assert(s.org.SetGuildMode(nil,"tudo"))
     return s
 end
 -- 0.32.0: o plano da guilda vem depois da leitura guiada do inventário (uma aba por vez, com intervalo, e a aba do jogador
@@ -728,7 +730,8 @@ test("organizar na tela: janela do organizador com as cinco seções, teclado, l
     W.Click("exec.run")
     local run=s.serve()
     equal(run.stopped,nil); equal(#run.wrong,0)
-    assert(W.Text("exec.status"):find("Concluído",1,true),W.Text("exec.status"))
+    -- 0.34.0: "Pronto. X de X movimentos feitos" (com as pilhas que esperam a guilda, quando há).
+    assert(W.Text("exec.status"):find("Pronto. 4 de 4 movimentos feitos",1,true),W.Text("exec.status"))
     -- Esc fecha a janela.
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(W.Shown(),false)
 end)
@@ -741,13 +744,19 @@ test("organizar na tela: categorias (pôr, tirar, devolver, fica comigo, ordem, 
     local W=s.win
     assert(W.Open("categorias"))
     W.SetCategoryForTest("her")
-    assert(W.Text("cat.it.n1"):find("Folha de Paz",1,true),W.Text("cat.it.n1"))
+    -- 0.34.0: grade de itens; o item escolhido mostra os detalhes e as ações.
+    local function pick(id)
+        for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] and b.itemID==id then b.scripts.OnClick(b,"LeftButton"); return b end end
+        error("item fora da grade: "..tostring(id))
+    end
+    pick(102)
+    assert(W.Text("cat.seln"):find("Folha de Paz",1,true),W.Text("cat.seln"))
     -- Tirar e devolver ("Tirados por você").
-    W.Click("cat.it.x1")
+    W.Click("cat.selout")
     equal(table.concat(s.org.Model().edits.her.minus,","),"102")
     W.Click("cat.back1"); equal(s.org.Model().edits.her,nil)
     -- Fica comigo e a ordem dos bancos da categoria.
-    W.Click("cat.it.k1"); equal(table.concat(s.org.Model().keep,","),"102")
+    pick(102); W.Click("cat.selkeep"); equal(table.concat(s.org.Model().keep,","),"102")
     W.Click("cat.ow"); equal(s.org.Model().order.her,"bando")
     W.Click("cat.og"); equal(s.org.Model().order.her,nil)
     -- Pôr item: busca nos itens da conta; o linho sai de Tecidos e entra em Herborismo.
@@ -989,6 +998,9 @@ test("organizar: nome e ícone do grupo nas abas só por clique, preservam o que
     for _=1,3 do s2.m.respond(); s2.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s2.r.advance(.5) end
     assert(s2.settings.Set("orgTabLook",true))
     setRule(s2,"guild:Casa Nerd-Azralon:1","alq","asc")
+    -- 0.34.0: com "Não mexer" (guilda nova) nada é renomeado na guilda.
+    local _,off=s2.org.ApplyTabLook("guild"); equal(off,"guild_off")
+    assert(s2.org.SetGuildMode(nil,"tudo"))
     local guildCalls={}
     s2.r.env.SetGuildBankTabInfo=function(...) guildCalls[#guildCalls+1]={...} end
     s2.r.env.CanEditGuildBankTabInfo=function() return false end
@@ -1391,7 +1403,7 @@ test("organizar: bancos compartilhados primeiro; o banco do personagem fica com 
     reasons={}; for _,sy in ipairs(plan.stays) do reasons[#reasons+1]=sy.stack.item.name..": "..sy.reason end
     table.sort(reasons)
     equal(table.concat(reasons," ; "),"Elmo Rúnico: vinculado ao personagem ; Folha de Paz: não coube no Bando de Guerra ; Micoflor: não coube no Bando de Guerra")
-    -- A guilda tem aba de Herborismo (padrão: guilda antes do Bando de Guerra): as ervas ficam onde estão, "vai para a guilda".
+    -- A guilda tem aba de Herborismo (padrão: guilda antes do Bando de Guerra): as ervas ficam onde estão, "espera a guilda (longo prazo)".
     plan=Org.Plan(scopeWith(nil,nil,{her=true}))
     equal(plan.counts.guild,2)
     -- Ficam na aba (só reordenam dentro dela): nenhum passo vai ao Bando de Guerra.
@@ -1479,7 +1491,7 @@ test("autoteste: a amostra do Bando de Guerra dá as contas que a cena organize_
     local plan=assert(s.org.MakePlan("warband","organize"))
     equal(plan.counts.kept,11); equal(plan.counts.leftovers,1); equal(plan.counts.guild,1)
     -- O minério na aba de Esfolamento espera a guilda; a pedra sem categoria sai para a Diversos; o plano termina conferido.
-    local guild={}; for _,sy in ipairs(plan.stays) do if sy.reason=="vai para a guilda" then guild[#guild+1]=sy.stack.item.name end end
+    local guild={}; for _,sy in ipairs(plan.stays) do if sy.reason=="espera a guilda (longo prazo)" then guild[#guild+1]=sy.stack.item.name end end
     equal(table.concat(guild,","),"Minério de Cobre")
     local state=s.n.BankOrganizer.CopyState(plan.scope)
     for _,step in ipairs(plan.steps) do s.n.BankOrganizer.Apply(state,step,plan.scope) end
@@ -1573,6 +1585,7 @@ local function guildFullScene()
     for _=1,4 do s.m.respond(); s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED"); s.r.advance(.5) end
     local rules={"alf","esf","fer","comida","her","enc","misc"}
     for tab,g in ipairs(rules) do setRule(s,"guild:Casa Nerd-Azralon:"..tab,g,"asc") end
+    assert(s.org.SetGuildMode(nil,"tudo"))
     return s
 end
 local function measureGuild(s,maxMoves)
@@ -1681,4 +1694,368 @@ test("organizar: nome recomendado das categorias, personalizado com limite, orig
     equal(s.org.TabLook("warband:15").rule.name,"game"); equal(s.org.TabLook("warband:15").orig,nil); equal(s.org.TabLook("warband:15").pending,false)
     -- Banco fechado e em combate: motivo.
     s.combat=true; n,why=s.org.ApplyTabLook("bank"); equal(why,"combat"); s.combat=false
+end)
+
+-- 0.34.0: orçamento de quadro da janela durante a execução (sentinela org_bank da 0.33.0: 45,5 ms na etapa "janela") -------
+-- Cena do usuário: banco cheio, janela aberta na Execução, guilda com abas para a maior parte das categorias (muitas pilhas
+-- esperam a guilda) e poucos movimentos. Cada quadro (tique, evento, aviso à janela, clique) é medido com o relógio real.
+local function measureWindow(maxMoves)
+    local clock=os.clock
+    local s=fullBankScene()
+    for tab,g in ipairs({"fer","her","esf","comida","enc"}) do setRule(s,"guild:Casa Nerd-Azralon:"..tab,g,"asc") end
+    if s.org.SetGuildMode then s.org.SetGuildMode("Casa Nerd-Azralon","tudo") end
+    local frames={max=0,n=0,over={},window=0}
+    local inFrame=false
+    local function frame(fn,...)
+        if inFrame then return fn(...) end
+        inFrame=true
+        local t0=clock(); local r={fn(...)}; local d=(clock()-t0)*1000
+        inFrame=false
+        frames.n=frames.n+1; if d>frames.max then frames.max=d end
+        if d>8 then frames.over[#frames.over+1]=frames.n end
+        return unpack(r)
+    end
+    local after=s.r.after
+    s.r.after=function(delay,callback) after(delay,function() frame(callback) end) end
+    s.r.env.C_Timer={After=function(delay,callback) s.r.after(delay,callback) end}
+    local onEvent=s.orgFrame.scripts.OnEvent
+    s.orgFrame.scripts.OnEvent=function(...) frame(onEvent,...) end
+    local invEvent=s.invEvents.scripts.OnEvent
+    s.invEvents.scripts.OnEvent=function(...) frame(invEvent,...) end
+    -- Custo da janela em cada chamada (redesenho completo ou só o progresso).
+    for _,name in ipairs({"Layout","Progress"}) do
+        local fn=s.win[name]
+        s.win[name]=function(...) local t0=clock(); local r={fn(...)}; local d=(clock()-t0)*1000; if d>frames.window then frames.window=d end; return unpack(r) end
+    end
+    assert(s.win.Open("exec",{kind="bank"}))
+    local plan=s.org.MakePlan("bank","organize")
+    for _=1,4000 do if plan then break end; s.r.advance(.05); plan=s.org.Plan() end
+    assert(plan,"plano não ficou pronto")
+    local simClock=s.r.env.debugprofilestop
+    s.r.env.debugprofilestop=function() return s.r.now*1000+clock()*1000 end
+    frames.max,frames.n,frames.over,frames.window=0,0,{},0
+    local run=frame(function() return assert(s.org.Run({mode="auto"})) end)
+    for _=1,20000 do
+        if run.finished or run.done>=maxMoves then break end
+        s.r.advance(.05)
+        if s.m.inFlight>0 then s.m.respond() end
+    end
+    -- O clique em Cancelar (quando não terminou sozinho) também é um quadro; depois a conferência final em fatias.
+    if not run.finished then frame(function() s.org.Cancel() end) end
+    for _=1,400 do s.r.advance(.05); if not run.verifying then break end end
+    for _=1,20 do s.r.advance(.05) end
+    s.r.env.debugprofilestop=simClock
+    return {run=run,max=frames.max,n=frames.n,over=frames.over,window=frames.window,planned=plan.moves,waits=plan.counts and plan.counts.guild or 0,stage=run.maxFrameStage,runMax=run.maxFrame}
+end
+t.measureWindow=measureWindow
+test("organizar: orçamento de quadro da janela na execução (nenhum quadro acima de 8 ms, com a janela aberta)",function()
+    local best,worst
+    for _=1,5 do
+        collectgarbage("collect")
+        local r=measureWindow(12)
+        assert(r.run.done>0,"nenhum movimento: "..tostring(r.run.stopped))
+        if not best or r.max<best.max then best=r end
+        if not worst or r.max>worst.max then worst=r end
+        if r.max<=8 then break end
+    end
+    t.orgWindowBench=string.format("Janela do organizador na execução (banco cheio, %d movimentos no plano, %d esperam a guilda, %d feitos): quadro mais caro %.1f ms na melhor rodada e %.1f ms na pior (a janela sozinha: %.1f ms; etapa no sentinela: %s, %.1f ms) em %d quadros (LuaJIT, cliente simulado, relógio real).",
+        best.planned,best.waits,best.run.done,best.max,worst.max,best.window,tostring(best.stage),best.runMax or 0,best.n)
+    assert(best.max<=8,t.orgWindowBench)
+end)
+
+-- 0.34.0 (decisões do usuário de 15/12/2026: guilda = longo prazo, Bando de Guerra = passagem) ---------------------------
+local function bankPlan(s,mode)
+    local p=s.org.MakePlan("bank",mode or "organize")
+    for _=1,400 do if p then return p end; s.r.advance(.05); p=s.org.Plan() end
+    error("plano do banco não ficou pronto: "..tostring(s.org.PlanError()))
+end
+local function stepsTouching(plan,ci,slot)
+    local n=0
+    for _,st in ipairs(plan.steps) do if (st.from.ci==ci and st.from.slot==slot) or (st.to.ci==ci and st.to.slot==slot) then n=n+1 end end
+    return n
+end
+
+test("organizar: modos do organizador da guilda no perfil (texto seguro, padrão Não mexer e migração das regras)",function()
+    local Org=O()
+    equal(Org.GuildMode({},"Casa-Reino"),"nao"); equal(Org.GuildMode(nil,nil),"nao")
+    local text=Org.EncodeGuildModes({["Casa-Reino"]="tudo",["Outra-Reino"]="nao",["Terceira-Reino"]="depositar"})
+    assert(Org.ValidGuildModes(text),text); equal(text:find("[^%w_]"),nil)
+    local map,marked=Org.DecodeGuildModes(text)
+    equal(marked,true); equal(map["Casa-Reino"],"tudo"); equal(map["Outra-Reino"],nil); equal(map["Terceira-Reino"],"depositar")
+    -- Vazio = perfil de antes da 0.34.0 (ainda não migrado); a marca "v 1" fica mesmo sem nenhuma guilda ligada.
+    local _,old=Org.DecodeGuildModes(""); equal(old,false)
+    local _,empty=Org.DecodeGuildModes(Org.EncodeGuildModes({})); equal(empty,true)
+    equal(Org.ValidGuildModes("lixo!"),false); equal(Org.ValidGuildModes(""),true)
+    -- Migração: a guilda com regra de aba gravada fica em "Organizar tudo"; o Bando de Guerra não conta.
+    local rules=Org.CleanTabs({{key="guild:Casa-Reino:1",accept={"her"}},{key="guild:Casa-Reino:2",misc=true},{key="warband:15",accept={"alf"}}})
+    local mig=Org.MigrateGuildModes(rules,{})
+    equal(mig["Casa-Reino"],"tudo"); local n=0; for _ in pairs(mig) do n=n+1 end; equal(n,1)
+    -- O que o jogador já escolheu não muda na migração.
+    equal(Org.MigrateGuildModes(rules,{["Casa-Reino"]="depositar"})["Casa-Reino"],"depositar")
+    equal(Org.SetGuildMode(mig,"Casa-Reino","nao")["Casa-Reino"],nil)
+    equal(Org.GuildModeName("depositar"),"Só depositar")
+end)
+
+test("organizar no jogo: guilda nova fica em Não mexer (o que iria para a guilda vai ao Bando de Guerra); perfil com regras migra para Organizar tudo",function()
+    -- Perfil da 0.33.0 com regra na aba da guilda: migra para "Organizar tudo" na primeira leitura, sem perder nada.
+    local s=orgScene()
+    assert((s.settings.Read("orgGuildModes") or "")~="","migração não gravada no carregamento")
+    assert(s.settings.Set("orgGuildModes",""))
+    setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
+    -- Antes da gravação a leitura já dá o resultado da migração; a gravação vem no carregamento ou na troca de perfil.
+    equal(s.org.GuildMode(),"tudo")
+    equal(s.org.MigrateGuildModes(),true); equal(s.org.MigrateGuildModes(),false)
+    equal(s.org.GuildMode(),"tudo")
+    equal(#s.org.Rules(),1)
+    -- Guilda nova (perfil sem regra de guilda): "Não mexer".
+    s=orgScene()
+    s.setBag(6,4,{[1]={100,5}})
+    s.setBag(15,4,{})
+    s.openBank()
+    setRule(s,"bank:Player-1-AAA:6","her","asc"); setRule(s,"warband:15","her","asc")
+    equal(s.org.GuildMode(),"nao")
+    -- Regra nova na guilda depois da migração: continua "Não mexer" até o jogador escolher.
+    setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
+    equal(s.org.GuildMode(),"nao")
+    local plan=bankPlan(s)
+    equal(plan.counts.guild,0)
+    local toWarband=false
+    for _,st in ipairs(plan.steps) do if plan.scope.containers[st.to.ci].bank=="warband" then toWarband=true end end
+    equal(toWarband,true)
+    -- Tarefas: sem destino na guilda com "Não mexer".
+    for _,task in ipairs(plan.tasks or {}) do assert(not task.key:find("^guild:"),"tarefa para a guilda com Não mexer") end
+    -- "Organizar tudo": a erva espera a guilda no mesmo espaço.
+    assert(s.org.SetGuildMode(nil,"tudo"))
+    plan=bankPlan(s)
+    equal(plan.counts.guild,1)
+    equal(stepsTouching(plan,1,1),0)
+end)
+
+test("organizar no jogo: Não mexer na guilda não lê as abas, não planeja e não renomeia",function()
+    local s=guildScene()
+    assert(s.org.SetGuildMode(nil,"nao"))
+    local queries=#s.queries
+    local plan,why=s.org.MakePlan("guild","organize")
+    equal(plan,nil); equal(why,"guild_off")
+    s.r.advance(2)
+    equal(#s.queries,queries)
+    equal(#s.org.PendingTabLooks("guild"),0)
+    assert(s.settings.Set("orgTabLook",true))
+    local ok,reason=s.org.CanApplyTabLook("guild"); equal(ok,false); equal(reason,"guild_off")
+    -- A janela diz o que fazer, sem erro.
+    assert(s.win.Open("exec"))
+    local lines={}; for _,l in ipairs(s.win.Surface().lines or {}) do lines[#lines+1]=l.text end
+    assert(table.concat(lines,"\n"):find("O organizador não mexe neste banco da guilda",1,true),table.concat(lines,"\n"))
+    -- Mapa: o seletor da guilda troca o modo.
+    s.win.SetSection("mapa")
+    s.win.Click("mapa.gmode.depositar"); equal(s.org.GuildMode(),"depositar")
+    s.win.Click("mapa.gmode.tudo"); equal(s.org.GuildMode(),"tudo")
+end)
+
+test("organizar: Só depositar nunca tira nem move o que está na guilda; só os espaços vazios recebem, das bolsas, o que vai a caminho",function()
+    local Org=O()
+    local function scope(mode,slots)
+        return {kind="guild",guildMode=mode,info=info,catalog=catalog(),containers={
+            {id=1,tab=1,key="guild:G-R:1",label="Aba 1",slots=slots or 6,bank="guild",guild=true,rule={accept={"her"}},perm={view=true,deposit=true,withdraw=-1},
+                items={[2]={item="100",count=10},[4]={item="104",count=3}}},
+            {id=0,key="bags:0",label="Bolsa 1",slots=4,bag=true,items={[1]={item="102",count=5,carry=true},[2]={item="101",count=2},[3]={item="200",count=4,carry=true}}},
+        }}
+    end
+    local sc=scope("depositar")
+    local plan=Org.Plan(sc)
+    equal(plan.counts.held,2); equal(plan.counts.carry,1); equal(plan.counts.carryStay,1)
+    for _,st in ipairs(plan.steps) do equal(st.from.ci,2); equal(st.from.slot,1); equal(sc.containers[st.to.ci].guild,true) end
+    equal(#plan.steps,1)
+    local state=run(sc,plan)
+    -- A Folha vai para o primeiro espaço vazio; a Micoflor e a Raiz não mudam; o Lótus (sem marca) fica nas bolsas.
+    equal(names(state,1,6),"Folha de Paz×5, Micoflor×10, -, Raiz de Terramar×3, -, -")
+    equal(state[2][2].item,"101")
+    local reasons={}; for _,sy in ipairs(plan.stays) do reasons[#reasons+1]=sy.stack.item.name..": "..sy.reason end
+    equal(table.concat(reasons,";"),"Tecido de Linho: sem espaço na guilda: fica nas bolsas")
+    equal(next(plan.withdrawals or {}),nil)
+    -- "Organizar tudo": a pilha levada entra no plano já em ordem (antiga » nova).
+    sc=scope("tudo")
+    plan=Org.Plan(sc)
+    state=run(sc,plan)
+    equal(names(state,1,6),"Folha de Paz×5, Raiz de Terramar×3, Micoflor×10, -, -, -")
+    equal(state[2][2].item,"101")
+    -- Sem espaço na guilda: a pilha levada fica nas bolsas, com o motivo.
+    sc=scope("depositar",4)
+    sc.containers[1].items[1]={item="101",count=1}; sc.containers[1].items[3]={item="101",count=1}
+    plan=Org.Plan(sc)
+    equal(#plan.steps,0); equal(plan.counts.carryStay,2)
+end)
+
+test("organizar: o que espera a guilda fica no mesmo espaço (não é reordenado nem vai ao Bando de Guerra) e o transporte vai às bolsas",function()
+    local Org=O()
+    local function scope()
+        return {kind="bank",info=info,catalog=catalog(),guildCats={her=1},containers={
+            tab(1,6,"her","asc",{[1]={item="100",count=50},[3]={item="102",count=9}},{bank="bank"}),
+            tab(2,4,"her","asc",{},{bank="warband",key="warband:15"}),
+            tab(3,4,"misc","asc",{[2]={item="104",count=3}},{bank="bank"}),
+            {id=0,key="bags:0",label="Bolsa 1",slots=3,bag=true,items={[2]={item="200",count=1}}},
+        }}
+    end
+    local sc=scope()
+    local plan=Org.Plan(sc)
+    equal(plan.counts.guild,3); equal(#plan.steps,0)
+    for _,sy in ipairs(plan.stays) do equal(sy.reason,"espera a guilda (longo prazo)") end
+    equal(plan.fixed[1][1],true); equal(plan.fixed[1][3],true); equal(plan.fixed[3][2],true)
+    -- Separar nas bolsas: cabem 2 de 3 (a bolsa tem 2 espaços livres); o resto fica para a próxima viagem.
+    local carry=Org.CarryPlan(sc,plan)
+    equal(#carry.carry,2); equal(#carry.rest,1); equal(carry.moves,2)
+    for _,st in ipairs(carry.steps) do equal(sc.containers[st.to.ci].bag,true); equal(st.carry,true); equal(st.split,false) end
+    local state=run(sc,carry)
+    equal(state[4][1].item,"100"); equal(state[4][3].item,"102"); equal(state[4][2].item,"200")
+    equal(carry.carry[1].guildTab,1)
+    equal(#Org.Verify(carry,state),0)
+    -- "Só listar": o que levar e para qual aba, sem tocar nas bolsas.
+    local list=Org.CarryList(plan)
+    equal(#list,3); equal(list[1].guildTab,1)
+end)
+
+test("organizar no jogo: Separar nas bolsas marca a caminho da guilda e, na guilda, a pilha levada entra na aba; marca some se a pilha sai das bolsas",function()
+    local s=guildScene()
+    s.setBag(6,4,{[1]={100,5},[2]={102,3}})
+    s.setBag(0,4,{})
+    s.openBank()
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
+    equal(s.org.GuildMode(),"tudo")
+    local plan=bankPlan(s)
+    equal(plan.counts.guild,2)
+    local run=s.org.Separate({mode="auto"})
+    for _=1,100 do if run then break end; s.r.advance(.05); run=s.org.Current() end
+    assert(run,"Separar não começou: "..tostring(s.org.PlanError()))
+    run=s.serve(400)
+    equal(run.stopped,nil); equal(run.done,2); equal(#run.wrong,0)
+    assert(s.win.ProgressText(run):find("Separado. 2 pilhas nas bolsas, a caminho da guilda.",1,true),s.win.ProgressText(run))
+    local marks=s.org.CarryMarks()
+    equal(#marks,2)
+    for _,m in ipairs(marks) do equal(m.bag,0); equal(m.key,"guild:Casa Nerd-Azralon:1") end
+    equal(s.m.bags[6][1],nil); equal(s.m.bags[6][2],nil)
+    -- A pilha que sai das bolsas por outro caminho (vendida, usada) perde a marca, sem erro.
+    local slot2=nil
+    for slot=1,4 do if s.m.bags[0][slot] and s.m.bags[0][slot].id==102 then slot2=slot end end
+    s.m.bags[0][slot2]=nil
+    s.orgEvent("BAG_UPDATE_DELAYED")
+    equal(#s.org.CarryMarks(),1)
+    -- Item comum nas bolsas (sem marca) nunca é usado na guilda.
+    s.m.bags[0][4]={id=104,count=2}
+    -- Visita à guilda: o banco fecha, o plano da guilda leva a Micoflor das bolsas para a aba que aceita.
+    s.bankOpen=false; s.inventoryEvent("BANKFRAME_CLOSED"); s.orgEvent("BANKFRAME_CLOSED")
+    local gplan=guildPlan(s)
+    equal(gplan.counts.carry,1)
+    local gr=assert(s.org.Run({mode="auto"}))
+    gr=s.serve(800)
+    equal(gr.stopped,nil); equal(#gr.wrong,0)
+    local inBags={}
+    for slot=1,4 do local e=s.m.bags[0][slot]; if e then inBags[#inBags+1]=LIVE[e.id][1] end end
+    equal(table.concat(inBags,","),"Raiz de Terramar")
+    assert(guildNames(s,1,4):find("Micoflor×13",1,true),guildNames(s,1,4))
+    equal(#s.org.CarryMarks(),0)
+end)
+
+test("organizar: perícia ordena os materiais de profissão (Cobre 1, Estanho 65…); sem perícia depois, nas duas direções",function()
+    local Org=O()
+    local function it(id,name) return {item={itemID=id,name=name,expansion=0,baseLevel=10,quality=1},key=tostring(id),count=1} end
+    local copper,tin,steel,gold,other=it(2770,"Minério de Cobre"),it(2771,"Minério de Estanho"),it(3859,"Barra de Aço"),it(3577,"Barra de Ouro"),it(99999,"Abacate")
+    equal(Org.Skill(copper.item),1); equal(Org.Skill(steel.item),165); equal(Org.Skill(other.item),nil)
+    equal(Org.Before(copper,tin,"asc"),true); equal(Org.Before(tin,copper,"desc"),true)
+    -- O defeito da 0.33.0: nível empatado e o nome punha a Barra de Aço antes da de Ouro.
+    equal(Org.Before(gold,steel,"asc"),true)
+    equal(Org.Before(steel,other,"asc"),true); equal(Org.Before(steel,other,"desc"),true)
+    -- Perícia vinda dos dados do item vale sobre a semente.
+    equal(Org.Skill({itemID=2770,skill=300}),300)
+    -- Minérios do Clássico na ordem da semente.
+    local list={}
+    for _,id in ipairs({10620,2776,7911,2771,2772,3858,2775,2770}) do list[#list+1]=it(id,"m"..id) end
+    table.sort(list,function(a,b) return Org.Before(a,b,"asc") end)
+    local ids={}; for i,x in ipairs(list) do ids[i]=x.item.itemID end
+    equal(table.concat(ids,","),"2770,2771,2775,2772,2776,3858,7911,10620")
+end)
+
+test("organizar: ordem manual da categoria (gravar, plano e personalizada usando a da base)",function()
+    local Org=O()
+    local order,changed=Org.Reorder({},"her",{102,104,100},100,1)
+    equal(changed,true); equal(table.concat(order.her,","),"100,102,104")
+    local text=Org.EncodeOrder(order)
+    assert(Org.ValidOrder(text)); equal(table.concat(Org.DecodeOrder(text).her,","),"100,102,104")
+    equal(Org.ResetOrder(order,"her").her,nil)
+    local _,same=Org.Reorder(order,"her",{100,102,104},100,1); equal(same,false)
+    -- O plano segue a ordem manual na aba que usa a categoria (antes da ordem automática).
+    local function scope(cat)
+        return {kind="bank",info=info,catalog=cat,containers={tab(1,4,"her","asc",{[1]={item="102",count=1},[2]={item="100",count=2},[3]={item="104",count=3}})}}
+    end
+    local sc=scope(Org.Catalog(nil,{chars={}},nil,{her={100}}))
+    local state=run(sc,Org.Plan(sc))
+    equal(names(state,1,4),"Micoflor×2, Folha de Paz×1, Raiz de Terramar×3, -")
+    -- Personalizada sem ordem própria usa a da base; com a própria, a dela.
+    local model={custom={{id="c1",name="Ervas",include={"her"},plus={},minus={}}}}
+    local cat=Org.Catalog(model,{chars={}},nil,{her={104}})
+    sc={kind="bank",info=info,catalog=cat,containers={tab(1,4,"c1","asc",{[1]={item="102",count=1},[2]={item="100",count=2},[3]={item="104",count=3}})}}
+    state=run(sc,Org.Plan(sc))
+    equal(names(state,1,4),"Raiz de Terramar×3, Folha de Paz×1, Micoflor×2, -")
+    cat=Org.Catalog(model,{chars={}},nil,{her={104},c1={100}})
+    sc.catalog=cat
+    state=run(sc,Org.Plan(sc))
+    equal(names(state,1,4),"Micoflor×2, Folha de Paz×1, Raiz de Terramar×3, -")
+end)
+
+test("organizar na tela: grade da categoria (arrastar, setas, Alt + setas, ordem manual e voltar à automática)",function()
+    local s=orgScene()
+    s.setBag(6,8,{[1]={100,5},[2]={102,3},[3]={104,2}})
+    s.openBank()
+    s.r.env.IsAltKeyDown=function() return s.alt==true end
+    local W=s.win
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("her")
+    local function gridIDs()
+        local list={}
+        for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] then list[b.index]=b.itemID end end
+        return table.concat(list,",")
+    end
+    -- Ordem automática: expansão (Folha, Clássico; Raiz, Pandária; Micoflor, The War Within).
+    equal(gridIDs(),"102,104,100")
+    equal(W.Text("cat.manual"),nil)
+    -- Arrastar a Micoflor sobre a Folha: a Micoflor fica na primeira posição; só a categoria reordenada é gravada.
+    W.DragForTest(3,1)
+    equal(gridIDs(),"100,102,104")
+    equal(table.concat(s.org.Order().her,","),"100,102,104")
+    equal(W.Text("cat.manual"),"ordem manual")
+    assert((s.settings.Read("orgOrder") or "")~="")
+    -- Teclado: setas andam pela grade; Alt + setas levam o item escolhido.
+    W.FocusGridForTest(1)
+    W.Key(nil,"DOWN")
+    local f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.index,2)
+    s.alt=true; W.Key(nil,"UP"); s.alt=false
+    equal(gridIDs(),"102,100,104")
+    f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.id,102)
+    -- O item escolhido mostra expansão, nível e posição.
+    assert(W.Text("cat.seld"):find("posição 1 de 3",1,true),W.Text("cat.seld"))
+    -- Voltar à ordem automática.
+    W.Click("cat.auto")
+    equal(s.org.Order().her,nil); equal(gridIDs(),"102,104,100")
+end)
+
+test("organizar: faixa de expansões nas personalizadas (De ... até), gravada só quando difere de todas",function()
+    local Org=O()
+    local model=Org.CleanModel({custom={{id="c1",name="Ervas antigas",include={"her"},plus={101},minus={},expFrom=0,expTo=4}}})
+    equal(model.custom[1].expFrom,0); equal(model.custom[1].expTo,4)
+    local cat=catalog(model)
+    local function member(key) local item=ITEMS[key]; local base=Org.CategoryOf(cat,item,{}); return Org.Members(cat,base,item,{}).c1==true end
+    equal(member("102"),true); equal(member("104"),true); equal(member("100"),false); equal(member("103"),false)
+    -- Item posto por você entra sempre.
+    equal(member("101"),true)
+    local back=Org.DecodeModel(Org.EncodeModel(model))
+    equal(back.custom[1].expFrom,0); equal(back.custom[1].expTo,4)
+    assert(Org.ValidModel(Org.EncodeModel(model)))
+    -- "Todas" não é gravada: o registro continua o de 9 campos.
+    local all=Org.CleanModel({custom={{id="c1",name="Ervas",include={"her"},plus={},minus={},expFrom=0,expTo=11}}})
+    equal(all.custom[1].expFrom,nil)
+    local plain=Org.EncodeModel(Org.CleanModel({custom={{id="c1",name="Ervas",include={"her"},plus={},minus={}}}}))
+    equal(Org.EncodeModel(all),plain)
+    -- ModelSet: De e até; false volta a todas.
+    local m2=Org.ModelSet(all,"c1",{expFrom=4,expTo=11})
+    equal(m2.custom[1].expFrom,4); equal(m2.custom[1].expTo,11)
+    equal(Org.ModelSet(m2,"c1",{expFrom=false,expTo=false}).custom[1].expFrom,nil)
 end)

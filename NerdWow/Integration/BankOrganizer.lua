@@ -105,13 +105,37 @@ function API.SetModel(model)
     return st.settings.Set("orgCats",O.EncodeModel(model))
 end
 function API.Learned() return O.DecodeGather(read("orgGather") or "") end
--- Catálogo pronto para o plano e a tela; refeito quando o modelo, a tabela de coleta ou a amostra mudam.
+-- 0.34.0: ordem manual por categoria (orgOrder; na amostra, sample.order).
+function API.Order()
+    if st.sample then return O.CleanOrder(st.sample.order) end
+    return O.DecodeOrder(read("orgOrder") or "")
+end
+function API.SetOrder(order)
+    st.catalog=nil
+    if st.sample then st.sample.order=O.CleanOrder(order); notify(); return true end
+    if not st.settings then return false end
+    local ok=st.settings.Set("orgOrder",O.EncodeOrder(order))
+    notify()
+    return ok
+end
+-- Move o item para a posição to da lista que a tela mostra (list = itemIDs na ordem) e grava a categoria inteira.
+function API.Reorder(catID,list,itemID,to)
+    local order,changed=O.Reorder(API.Order(),catID,list,itemID,to)
+    if not changed then return false end
+    return API.SetOrder(order)
+end
+function API.ResetOrder(catID) return API.SetOrder(O.ResetOrder(API.Order(),catID)) end
+function API.HasManualOrder(catID) return API.Order()[catID]~=nil end
+-- Catálogo pronto para o plano e a tela; refeito quando o modelo, a tabela de coleta, a ordem manual ou a amostra mudam.
+-- 0.34.0: a chave é o texto bruto do perfil (sem decodificar a cada redesenho); na amostra, quem muda o modelo ou a ordem
+-- limpa o catálogo.
 function API.Catalog()
-    local model=API.Model()
-    local key=O.EncodeModel(model).."|"..tostring(read("orgGather") or "").."|"..tostring(st.sample~=nil)
+    local key=st.sample and "amostra" or table.concat({tostring(read("orgCats") or ""),tostring(read("orgGroups") or ""),tostring(read("orgGather") or ""),
+        tostring(read("orgOrder") or "")},"|")
     if st.catalog and st.catalogKey==key then return st.catalog end
+    local model=API.Model()
     local vocab=inv() and inv().Vocab() or {chars={}}
-    st.catalog=O.Catalog(model,vocab,API.Learned())
+    st.catalog=O.Catalog(model,vocab,API.Learned(),API.Order())
     st.catalogKey=key
     return st.catalog
 end
@@ -123,18 +147,59 @@ function API.SetRule(key,rule)
     if not st.settings then return false end
     return st.settings.Set("orgTabs",O.EncodeTabs(O.SetTabRule(API.Rules(),key,rule)))
 end
--- Categorias com aba na guilda do personagem (nas visitas ao banco, o que é delas espera a guilda).
+-- Organizador da guilda por guilda (0.34.0) ---------------------------------------------------------------------------------
+-- orgGuildModes (perfil): só o que difere de "Não mexer". Sem a marca "v 1" (perfil da 0.33.0 ou anterior), a guilda com
+-- regra de aba gravada migra para "Organizar tudo", sem perder nada; guilda nova e sem guilda: "Não mexer". A gravação da
+-- migração acontece no carregamento e na troca de perfil (API.MigrateGuildModes), nunca dentro de um plano; até lá, a leitura
+-- já devolve o resultado da migração.
+function API.GuildKey()
+    if st.sample then return st.sample.guild end
+    local a=inv(); local me=a and a.Me()
+    return me and me.guild or nil
+end
+function API.GuildModes()
+    if st.sample then return st.sample.guildModes or (st.sample.guild and {[st.sample.guild]="tudo"} or {}) end
+    local map,marked=O.DecodeGuildModes(read("orgGuildModes") or "")
+    if not marked then map=O.MigrateGuildModes(API.Rules(),map) end
+    return map
+end
+function API.MigrateGuildModes()
+    if st.sample or not st.settings then return false end
+    local _,marked=O.DecodeGuildModes(read("orgGuildModes") or "")
+    if marked then return false end
+    return st.settings.Set("orgGuildModes",O.EncodeGuildModes(O.MigrateGuildModes(API.Rules(),{})))==true
+end
+function API.GuildMode(guildKey)
+    guildKey=guildKey or API.GuildKey()
+    if not guildKey then return O.GUILD_MODE_DEFAULT end
+    return O.GuildMode(API.GuildModes(),guildKey)
+end
+function API.GuildOn(guildKey) return API.GuildMode(guildKey)~="nao" end
+function API.SetGuildMode(guildKey,mode)
+    guildKey=guildKey or API.GuildKey()
+    if not guildKey then return false end
+    if st.sample then st.sample.guildModes=O.SetGuildMode(API.GuildModes(),guildKey,mode); notify(); return true end
+    if not st.settings then return false end
+    local ok=st.settings.Set("orgGuildModes",O.EncodeGuildModes(O.SetGuildMode(API.GuildModes(),guildKey,mode)))
+    notify()
+    return ok
+end
+-- Categorias com aba na guilda do personagem (nas visitas ao banco, o que é delas espera a guilda): id -> número da primeira
+-- aba da guilda que aceita. 0.34.0: com o organizador da guilda em "Não mexer", nenhuma (o item vai para o Bando de Guerra).
 function API.GuildCats(rules,guildKey)
-    if not guildKey then return nil end
+    if not guildKey or not API.GuildOn(guildKey) then return nil end
     local set,any={},false
     for _,r in ipairs(rules or {}) do
-        local kind,owner=O.ParseTabKey(r.key)
-        if kind=="guild" and owner==guildKey and not r.misc then for _,id in ipairs(r.accept) do set[id]=true; any=true end end
+        local kind,owner,tab=O.ParseTabKey(r.key)
+        if kind=="guild" and owner==guildKey and not r.misc then
+            for _,id in ipairs(r.accept) do if not set[id] or tab<set[id] then set[id]=tab end; any=true end
+        end
     end
     return any and set or nil
 end
 -- Nome e ícone da aba de banco: os do jogo (C_Bank.FetchPurchasedBankTabData, GetGuildBankTabInfo) quando há, senão "Aba N".
 local tabNames,tabIcons={},{}
+function API.GuildTabLabel(tab) return tabNames["g"..tostring(tab)] or ("Aba "..tostring(tab)) end
 
 -- Abas conhecidas de cada banco ------------------------------------------------------------------------------------------
 -- { key, kind, tab (1..), id (BagIndex ou aba da guilda), label, live, seen }. Banco do personagem: só o atual.
@@ -252,12 +317,13 @@ function API.Scope(kind,mode,yield)
         local rules=API.Rules()
         for _,c in ipairs(st.sample.containers) do
             local items={}
-            for slot,e in pairs(c.items) do items[slot]={item=e.item,count=e.count} end
-            containers[#containers+1]={id=c.id,tab=c.tab,key=c.key,label=c.label,slots=c.slots,items=items,rule=O.TabRule(rules,c.key)}
+            for slot,e in pairs(c.items) do items[slot]={item=e.item,count=e.count,carry=e.carry} end
+            containers[#containers+1]={id=c.id,tab=c.tab,key=c.key,label=c.label,slots=c.slots,items=items,rule=O.TabRule(rules,c.key),
+                bag=c.bag,reagent=c.reagent,bank=c.bank,guild=c.guild}
         end
         local info=st.sample.info
         return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=function(key) return info[key] or {pending=true} end,
-            guildCats=kind~="guild" and API.GuildCats(rules,st.sample.guild) or nil}
+            guildCats=kind~="guild" and API.GuildCats(rules,st.sample.guild) or nil,guildMode=kind=="guild" and API.GuildMode(st.sample.guild) or nil}
     end
     local a=inv()
     local me=a and a.Me()
@@ -322,6 +388,12 @@ function API.Scope(kind,mode,yield)
     for bag=0,5 do
         containers[#containers+1]=bagContainer(bag,"bags:"..bag,bag==5 and "Bolsa de reagentes" or ("Bolsa "..(bag+1)),{bag=true,tab=bag==5 and 2 or 1,reagent=bag==5},yield)
     end
+    -- 0.34.0: pilhas separadas "a caminho da guilda" (a marca vale só para o mesmo item no mesmo espaço).
+    local marks={}
+    for _,m in ipairs(API.CarryMarks()) do marks[m.bag..":"..m.slot]=m end
+    for _,c in ipairs(containers) do
+        if c.bag then for slot,e in pairs(c.items) do local m=marks[c.id..":"..slot]; if m and m.item==e.item then e.carry=true end end end
+    end
     -- O destino aceita o item? Bando de Guerra: o jogo diz (C_Bank.IsItemAllowedInBankType pela posição de origem); guilda: nada
     -- vinculado; bolsas e banco do personagem: tudo.
     local function allowed(item,holder,from,to)
@@ -338,7 +410,7 @@ function API.Scope(kind,mode,yield)
         return true
     end
     return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=a.Info,allowed=allowed,
-        guildCats=kind~="guild" and API.GuildCats(rules,me.guild) or nil}
+        guildCats=kind~="guild" and API.GuildCats(rules,me.guild) or nil,guildMode=kind=="guild" and API.GuildMode(me.guild) or nil}
 end
 local function stateOf(scope)
     local state={}
@@ -389,6 +461,8 @@ function API.MakePlan(kind,mode)
     if st.preparing then return nil,"preparing" end
     if combat() then return nil,"combat" end
     if not API.IsOpen(kind) then return nil,"closed" end
+    -- 0.34.0: "Não mexer": nada de leitura guiada nem plano na guilda (a leitura passiva da 0.32.0 continua).
+    if kind=="guild" and not API.GuildOn() then st.plan,st.scope=nil,nil; st.planError="guild_off"; notify(); return nil,"guild_off" end
     local job={kind=kind,mode=mode}
     st.plan,st.scope=nil,nil
     st.planError=nil
@@ -457,7 +531,9 @@ function API.Tasks(yield)
     local me=a.Me()
     local holdings={}
     store.Each(function(h) holdings[#holdings+1]=h end)
-    local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,me and me.guild,yield)
+    local guildKey=me and me.guild
+    if guildKey and not API.GuildOn(guildKey) then guildKey=nil end
+    local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,guildKey,yield)
     local labels={}
     for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind)) do labels[t.key]=t.label end end
     local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels)
@@ -634,6 +710,79 @@ local function guildPerm(tab)
     return canDeposit==true,withdraw
 end
 local function realSlot(c,slot) if c.guild then return guildSlot(c.id,slot) end; return bagSlot(c.id,slot) end
+
+-- Transporte para a guilda (0.34.0) -----------------------------------------------------------------------------------------
+-- Marcas "a caminho da guilda" do personagem (base da conta). Cada leitura confere com as bolsas: marca cujo espaço não tem
+-- mais o mesmo item (vendido, usado, movido por outro caminho) some sem erro; a quantidade acompanha a pilha.
+function API.CarryMarks()
+    if st.sample then return st.sample.carry or {} end
+    local a=inv(); local store=a and a.Store(); local me=a and a.Me()
+    if not store or not store.Carry or not me then return {} end
+    local list,out,changed=store.Carry(me.guid),{},false
+    for _,m in ipairs(list) do
+        local real=bagSlot(m.bag,m.slot)
+        if real and real.item==m.item then
+            if real.count~=m.count then m.count=real.count; changed=true end
+            out[#out+1]=m
+        else changed=true end
+    end
+    if changed and not (store.ReadOnly and store.ReadOnly()) then store.SetCarry(me.guid,out) end
+    return out
+end
+local function addCarryMark(run,step)
+    local to=containerOf(run,step.to.ci)
+    if not to.bag or st.sample then return end
+    local a=inv(); local store=a and a.Store(); local me=a and a.Me()
+    if not store or not store.SetCarry or not me or (store.ReadOnly and store.ReadOnly()) then return end
+    local list=store.Carry(me.guid)
+    local key
+    for _,c in ipairs(run.plan.carry or {}) do
+        if c.to.ci==step.to.ci and c.to.slot==step.to.slot and c.guildTab and me.guild then key=O.TabKey("guild",me.guild,c.guildTab) end
+    end
+    list[#list+1]={bag=to.id,slot=step.to.slot,item=step.item,count=step.count,key=key,since=now()}
+    store.SetCarry(me.guid,list)
+    run.carried=(run.carried or 0)+1
+end
+API.CARRY_MODES={{key="bolsas",name="Separar nas bolsas"},{key="lista",name="Só listar"}}
+function API.CarryMode()
+    local v=st.sample and st.sample.carryMode or read("orgCarry")
+    return v=="lista" and "lista" or "bolsas"
+end
+function API.SetCarryMode(mode)
+    if st.sample then st.sample.carryMode=mode; notify(); return true end
+    if not st.settings then return false end
+    local ok=st.settings.Set("orgCarry",mode=="lista" and "lista" or "bolsas"); notify(); return ok
+end
+-- O que levar e para qual aba ("Só listar"), do plano do banco: { name, icon, count, from, tab, tabLabel }.
+function API.CarryList(plan)
+    plan=plan or st.plan
+    local a=inv()
+    local out={}
+    if not plan or plan.kind=="guild" then return out end
+    local cs=plan.scope and plan.scope.containers or {}
+    for _,e in ipairs(O.CarryList(plan)) do
+        local s_=e.stack
+        local item=s_.item or (a and a.Info(s_.key)) or {}
+        local c=cs[s_.ci]
+        out[#out+1]={name=item.name or "item",icon=item.icon,count=s_.count,from=c and c.label or "?",tab=e.guildTab,
+            tabLabel=e.guildTab and API.GuildTabLabel(e.guildTab) or "guilda",itemID=item.itemID,quality=item.quality}
+    end
+    return out
+end
+-- Espaços livres nas bolsas (o que cabe no "Separar nas bolsas"): os do escopo do plano (a bolsa de reagentes conta à parte).
+function API.FreeBagSlots(plan)
+    plan=plan or st.plan
+    if st.sample and st.sample.freeBags then return st.sample.freeBags,0 end
+    local n,reagent=0,0
+    for _,c in ipairs(plan and plan.scope and plan.scope.containers or {}) do
+        if c.bag then
+            for slot=1,c.slots or 0 do
+                if not (c.items and c.items[slot]) then if c.reagent or c.id==5 then reagent=reagent+1 else n=n+1 end end
+            end
+        end
+    end
+    return n,reagent
+end
 local function matches(real,want)
     if not want then return real==nil end
     return real~=nil and real.item==want.item and real.count==want.count
@@ -879,7 +1028,12 @@ local function bankReplan(run,reason)
     local scope={kind=run.scope.kind,mode=run.scope.mode,containers=containers,catalog=run.scope.catalog,info=run.scope.info,allowed=run.scope.allowed,
         guildCats=run.scope.guildCats}
     notify()
-    planJob(scope,function(plan)
+    -- 0.34.0: no transporte para a guilda, o plano refeito é o do transporte (o que ainda espera, para as bolsas).
+    local work=scope
+    if run.plan.mode=="carry" then
+        work=function(yield) scope.yield=yield; local p=O.CarryPlan(scope,O.Plan(scope)); scope.yield=nil; return p end
+    end
+    planJob(work,function(plan)
         if run.finished or st.run~=run then return end
         if not plan then return stop(run,"no_source") end
         plan.scope=scope; plan.tasks=run.plan.tasks
@@ -909,6 +1063,7 @@ local function bankDiverge(run,reason)
     -- O passo já aconteceu (o servidor confirmou depois do prazo): conta como feito.
     local mf,mt=run.model[step.from.ci][step.from.slot],run.model[step.to.ci][step.to.slot]
     if b.expect and matches(mf,b.expect.from) and matches(mt,b.expect.to) and not (mf and mf.locked) and not (mt and mt.locked) then
+        if step.carry then addCarryMark(run,step) end
         b.expect=nil; b.step=nil
         run.done=run.done+1; b.si=b.si+1
         b.phase="rest"; b.restUntil=clock()+pace(run,API.SLOW_CONFIRM_MS+1)*1000
@@ -939,6 +1094,7 @@ local function bankTick(run)
         if matches(rf,b.expect.from) and matches(rt,b.expect.to) and not (rf and rf.locked) and not (rt and rt.locked) then
             run.model[step.from.ci][step.from.slot]=b.expect.from
             run.model[step.to.ci][step.to.slot]=b.expect.to
+            if step.carry then addCarryMark(run,step) end
             local confirmMs=clock()-b.since
             b.expect=nil; b.step=nil
             run.done=run.done+1; b.si=b.si+1
@@ -1026,6 +1182,45 @@ function API.Run(options)
     safe(tick,"organize_tick")(run)
     return run
 end
+-- "Separar nas bolsas" (0.34.0): na visita ao banco, leva as pilhas que esperam a guilda, uma por vez, para espaços livres das
+-- bolsas (quantas couberem; o resto fica para a próxima viagem) e marca cada uma "a caminho da guilda" depois que o servidor
+-- confirma. Plano novo do banco aberto (em fatias) e execução com o mesmo ritmo dos outros movimentos. Só pelo clique.
+function API.Separate(options)
+    if st.sample then return nil,"sample" end
+    if st.preparing then return nil,"preparing" end
+    if st.run and not st.run.finished then return nil,"running" end
+    if combat() then return nil,"combat" end
+    local kind=st.plan and st.plan.kind or (API.IsOpen("bank") and "bank") or nil
+    if not kind or kind=="guild" then return nil,"no_plan" end
+    if not API.IsOpen(kind) then return nil,"closed" end
+    if cursorBusy() then return nil,"cursor" end
+    local job={kind=kind,mode="carry"}
+    st.preparing=job; st.planError=nil
+    local started,result
+    planJob(function(yield)
+        local scope,why=API.Scope(kind,"organize",yield)
+        if not scope then return {fail=why} end
+        for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+        scope.yield=yield
+        local plan=O.Plan(scope)
+        local cplan=O.CarryPlan(scope,plan)
+        scope.yield=nil
+        cplan.scope=scope; cplan.parent=plan
+        return cplan
+    end,function(cplan,err)
+        if st.preparing~=job then return end
+        st.preparing=nil
+        if not cplan or cplan.fail then st.planError=(cplan and cplan.fail) or err; notifyNow(); return end
+        if #cplan.carry==0 then st.planError=#(cplan.rest or {})>0 and "bags_full" or "nothing_to_carry"; notifyNow(); return end
+        cplan.tasks=st.plan and st.plan.tasks
+        cplan.ms=0
+        st.plan,st.scope=cplan,cplan.scope
+        started,result=true,API.Run(options)
+    end)
+    if started then return result end
+    notifyNow()
+    return nil,"preparing"
+end
 -- Um passo (modo "um clique por passo"): também só pelo clique.
 function API.Step()
     local run=st.run
@@ -1089,6 +1284,7 @@ function API.CanApplyTabLook(kind)
     if combat() then return false,"combat" end
     if not API.IsOpen(kind) then return false,"closed" end
     if kind=="guild" then
+        if not API.GuildOn() then return false,"guild_off" end
         local f=G("CanEditGuildBankTabInfo")
         if not G("SetGuildBankTabInfo") or not f or call(f)~=true then return false,"guild_rank" end
     elseif not (G("C_Bank") and G("C_Bank").UpdateBankTabSettings) then return false,"no_api" end
@@ -1194,6 +1390,7 @@ end
 -- Abas do banco aberto com nome ou ícone diferente do escolhido (o "Renomear N no jogo" do Mapa).
 function API.PendingTabLooks(kind)
     local list={}
+    if kind=="guild" and not API.GuildOn() then return list end
     for _,k in ipairs(kind=="guild" and {"guild"} or {"bank","warband"}) do
         for _,t in ipairs(API.Tabs(k)) do if API.TabLook(t.key).pending then list[#list+1]=t.key end end
     end
@@ -1340,6 +1537,13 @@ API.Button=function() return st.button end
 -- options = { Settings }
 function API.Initialize(options)
     st.settings=options.Settings
+    -- 0.34.0: migração dos modos da guilda no carregamento e a cada troca de perfil.
+    addon.DiagnosticAPI.Try(API.MigrateGuildModes)
+    if st.settings and st.settings.Subscribe then
+        st.settings.Subscribe(function(keys)
+            for _,key in ipairs(keys or {}) do if key=="profile" then addon.DiagnosticAPI.Try(API.MigrateGuildModes); return end end
+        end)
+    end
     if not G("CreateFrame") or not G("C_Container") then return end
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","BANKFRAME_OPENED","BANKFRAME_CLOSED","GUILDBANKFRAME_OPENED",
@@ -1383,6 +1587,8 @@ function API.Initialize(options)
                 end
                 return
             end
+            -- 0.34.0: marcas "a caminho da guilda" conferidas com as bolsas quando nada está em execução.
+            if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) then API.CarryMarks() end
             -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar. Na guilda, o sinal vale em qualquer
             -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
             if run and not run.finished and not run.paused then
@@ -1397,7 +1603,7 @@ end
 -- Amostra fictícia (autoteste e geometria): o banco de SelfTestFixtures.OrganizeSample faz as vezes do banco aberto. Só o
 -- plano e a tela; Executar recusa ("sample"). nil volta ao banco real.
 function API.UseSampleForTest(sample)
-    st.sample=sample
+    st.sample=sample; st.catalog=nil
     st.plan,st.scope,st.lastResult=nil,nil,nil
     if st.run and not st.run.finished then st.run.token={}; finish(st.run,"cancel") end
     st.run=nil
@@ -1407,4 +1613,4 @@ function API.Sample() return st.sample end
 
 -- Testes ------------------------------------------------------------------------------------------------------------------
 function API.SetPlanForTest(plan,scope) st.plan=plan; if plan then plan.scope=scope end; st.scope=scope end
-function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false; st.catalog=nil end
+function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false; st.catalog=nil; st.preparing=nil; st.planError=nil end

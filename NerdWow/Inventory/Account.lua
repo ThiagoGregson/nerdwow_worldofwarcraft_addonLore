@@ -131,6 +131,24 @@ function A.CleanTasks(list)
     return out
 end
 
+-- Transporte para a guilda (0.34.0): pilhas separadas nas bolsas "a caminho da guilda", por personagem do jogador.
+-- carry[GUID] = { { bag (0 a 5), slot, item = itemString, count, key = aba da guilda de destino ou nil, since = hora } }.
+-- Só a marca: se a pilha sair das bolsas por outro caminho (vendida, usada, movida), a marca some sem erro.
+A.MAX_CARRY=120
+function A.CleanCarry(list)
+    local out,seen={},{}
+    if type(list)~="table" then return out end
+    for _,c in ipairs(list) do
+        if #out>=A.MAX_CARRY then break end
+        if type(c)=="table" and count(c.bag) and c.bag<=5 and count(c.slot) and c.slot>=1 and text(c.item,160) and count(c.count) and c.count>0
+            and (c.key==nil or text(c.key,96)) and (c.since==nil or count(c.since)) then
+            local k=c.bag..":"..c.slot
+            if not seen[k] then seen[k]=true; out[#out+1]={bag=c.bag,slot=c.slot,item=c.item,count=c.count,key=c.key,since=c.since} end
+        end
+    end
+    return out
+end
+
 -- saved: o valor gravado (ou nil). Devolve handle, raiz, código. Raiz de esquema mais novo: só leitura (code
 -- "schema_newer"); raiz com outro formato é trocada por uma nova (code "repaired").
 function A.Open(saved)
@@ -156,6 +174,13 @@ function A.Open(saved)
         root.warband=root.warband~=nil and validPlace(root.warband) or nil
         -- 0.28.0 (aditivo): tarefas da organização dos bancos para outros personagens. Inválidas saem uma a uma.
         if root.tasks~=nil then root.tasks=A.CleanTasks(root.tasks) end
+        -- 0.34.0 (aditivo): marcas "a caminho da guilda" por personagem. Inválidas saem.
+        if root.carry~=nil then
+            if type(root.carry)~="table" then root.carry=nil
+            else for guid,list in pairs(root.carry) do
+                if type(guid)~="string" then root.carry[guid]=nil else root.carry[guid]=A.CleanCarry(list); if #root.carry[guid]==0 then root.carry[guid]=nil end end
+            end end
+        end
         if type(root.guilds)~="table" then root.guilds={} end
         for key,guild in pairs(root.guilds) do
             if type(key)~="string" or type(guild)~="table" then root.guilds[key]=nil
@@ -242,6 +267,16 @@ function A.Open(saved)
     function h.SetTasks(list)
         if not writable() then return false end
         root.tasks=A.CleanTasks(list)
+        return true
+    end
+    -- Transporte para a guilda (0.34.0): marcas do personagem; SetCarry troca a lista inteira (vazia apaga).
+    function h.Carry(guid) return copy(root.carry and root.carry[guid] or {}) end
+    function h.SetCarry(guid,list)
+        if not writable() or type(guid)~="string" then return false end
+        local clean=A.CleanCarry(list)
+        if #clean==0 then if root.carry then root.carry[guid]=nil end; return true end
+        root.carry=root.carry or {}
+        root.carry[guid]=clean
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end

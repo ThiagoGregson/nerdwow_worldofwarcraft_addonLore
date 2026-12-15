@@ -42,6 +42,10 @@ local function scene(width,height,options)
     env.GetNumGuildBankTabs=function() return #s.guildTabs end
     env.GetGuildBankTabInfo=function(tab) local g=s.guildTabs[tab]; return "Aba "..tab,"icone",g.viewable end
     env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end
+    -- 0.32.0: aba que a janela da Blizzard mostra (GetCurrentGuildBankTab) e a troca dela.
+    s.guildCur=1
+    env.GetCurrentGuildBankTab=function() return s.guildCur end
+    env.SetCurrentGuildBankTab=function(tab) s.guildCur=tab end
     env.QueryGuildBankLog=function() s.logQueries=s.logQueries+1; error("registro de transações não pode ser pedido") end
     env.GetGuildBankItemLink=function(tab,slot) local e=s.guildTabs[tab].items[slot]; return e and e[1] end
     env.GetGuildBankItemInfo=function(tab,slot) local e=s.guildTabs[tab].items[slot]; if e then return "tex",e[2] end end
@@ -110,14 +114,18 @@ test("itens da conta: fotos das bolsas, equipado, banco, Bando de Guerra e guild
     s.bank[6]={}; s.inventoryEvent("BAG_UPDATE_DELAYED")
     assert(holders(s,210796):find("banco, aba 1: 10",1,true),"foto do banco perdida com o banco fechado")
     local h=s.inv.Holders(210796)[1]; equal(s.inv.Live(h),h.place=="bags")
-    -- Guilda: só as abas visíveis, uma por vez; o registro de transações nunca é pedido.
+    -- Guilda (0.32.0): na abertura, nenhuma consulta do NerdWow; a leitura é passiva, da aba que a janela mostra, quando a
+    -- resposta dela chega (a consulta é a da Blizzard). O registro de transações nunca é pedido.
     s.inventoryEvent("GUILDBANKFRAME_OPENED")
-    for _=1,3 do s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED") end
-    equal(table.concat(s.queries,","),"1,3")
-    equal(s.logQueries,0)
+    equal(#s.queries,0)
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
     assert(holders(s,222730):find("Casa Nerd (guilda), aba 1: 200",1,true),holders(s,222730))
-    equal(holders(s,2589):find("999",1,true),nil)
+    equal(holders(s,19019):find("aba 3",1,true),nil)
+    -- O jogador clica na aba 3 (a Blizzard consulta) e ela entra; a aba que o posto não vê nunca entra.
+    s.guildCur=3; s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
     assert(holders(s,19019):find("aba 3: 1",1,true))
+    equal(holders(s,2589):find("999",1,true),nil)
+    equal(#s.queries,0); equal(s.logQueries,0)
     -- Visto em por lugar; custo das fotos medido.
     assert(s.store.Seen("warband","warband")); assert(s.inv.Perf().scans>=4)
     -- Nada de nome de outro jogador no que é salvo; só o personagem e a guilda do jogador.
@@ -273,4 +281,72 @@ test("esquecer personagem pelas Configurações tira só ele, com confirmação"
     equal(store.Character("Player-1-AAA"),nil)
     assert(s.store.Character("Player-1-AAA"),"foto real fora da base da conta")
     s.inv.UseStoreForTest(nil); assert(holders(s,2589):find(": 7",1,true),holders(s,2589))
+end)
+
+-- 0.32.0: defeito real da 0.30.0: o servidor não respondeu às consultas do NerdWow e a foto da guilda foi gravada com as 7
+-- abas vazias, e a janela da Blizzard ficou vazia. Cenário com o relógio simulado e uma janela da guilda visível.
+local function guildScene()
+    local s=scene()
+    local env=s.r.env
+    env.debugprofilestop=function() return s.r.now*1000 end
+    env.C_Timer={After=function(delay,callback) s.r.after(delay,callback) end}
+    env.GuildBankFrame={mode="bank",IsVisible=function() return s.guildWindow~=false end}
+    s.n.SentinelAPI=s.n.SentinelAPI or {}
+    s.windows={}
+    s.n.SentinelAPI.GuildWindow=function(summary) s.windows[#s.windows+1]=summary end
+    s.inventoryEvent("GUILDBANKFRAME_OPENED")
+    return s
+end
+test("banco da guilda: resposta vazia não apaga a foto; só a segunda leitura vazia confirmada grava a aba vazia",function()
+    local s=guildScene()
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    assert(holders(s,222730):find("aba 1: 200",1,true))
+    -- O servidor responde sem os itens (o que aconteceu às 13h20): a foto fica.
+    local saved=s.guildTabs[1].items
+    s.guildTabs[1].items={}
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    assert(holders(s,222730):find("aba 1: 200",1,true),"resposta vazia apagou a foto")
+    -- Segunda leitura vazia, de outro evento, 2 s depois: o jogo confirmou que a aba está vazia.
+    s.r.advance(s.inv.GUILD_CONFIRM_GAP+.1)
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    equal(holders(s,222730),"Thalyss, bolsa de reagentes: 12")
+    -- Os itens voltam: a próxima resposta grava de novo.
+    s.guildTabs[1].items=saved
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    assert(holders(s,222730):find("aba 1: 200",1,true))
+    equal(#s.queries,0)
+end)
+
+test("banco da guilda: a abertura não consulta nada e a janela mostra os itens que o NerdWow leu na aba dela",function()
+    local s=guildScene()
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    equal(#s.queries,0)
+    equal(#s.windows,1)
+    local w=s.windows[1]
+    equal(w.source,"open"); equal(w.read,2); equal(w.shown,2); equal(w.queries,0)
+    -- Leitura guiada (só por pedido, o Organizar): uma aba por vez, com a aba atual trocada como a Blizzard faz, intervalo
+    -- mínimo entre as consultas, e a aba que a janela mostrava de volta no fim, com a consulta dela.
+    s.guildCur=3
+    local done
+    local times={}
+    local query=s.r.env.QueryGuildBankTab
+    s.r.env.QueryGuildBankTab=function(tab) times[#times+1]=s.r.now; query(tab); s.r.after(.3,function() s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED") end) end
+    assert(s.inv.GuildSweep(function(ok,why,answered,total) done={ok=ok,why=why,answered=answered,total=total} end))
+    for _=1,200 do if done then break end; s.r.advance(.1) end
+    assert(done,"leitura guiada não terminou")
+    equal(done.ok,true); equal(done.answered,2)
+    equal(table.concat(s.queries,","),"1,3,3")
+    equal(s.guildCur,3)
+    for i=2,#times do assert(times[i]-times[i-1]>=s.inv.GUILD_QUERY_GAP-.001,"consultas sem o intervalo seguro") end
+    s.r.advance(1)
+    local last=s.windows[#s.windows]
+    equal(last.source,"sweep"); assert(last.shown>0 and last.read==last.shown,"janela vazia depois da leitura guiada")
+    -- Servidor sem resposta: nada é gravado por cima e a aba do jogador volta mesmo assim.
+    s.r.env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end
+    s.guildTabs[1].items={}
+    done=nil
+    assert(s.inv.GuildSweep(function(ok,why) done={ok=ok,why=why} end))
+    for _=1,400 do if done then break end; s.r.advance(.1) end
+    equal(done.ok,false); equal(done.why,"no_answer"); equal(s.guildCur,3)
+    assert(holders(s,222730):find("aba 1: 200",1,true),"aba sem resposta apagou a foto")
 end)

@@ -340,11 +340,33 @@ local function planJob(work,onDone)
     slice()
 end
 API.PlanJob=planJob
+-- 0.32.0: na guilda, o plano lê antes todas as abas pela leitura guiada do inventário (uma aba por vez, com intervalo, e a
+-- aba que a janela mostrava de volta no fim); aba sem resposta não vira plano ("guild_no_answer").
+local startPlan
 function API.MakePlan(kind,mode)
     if st.run and not st.run.finished then return nil,"running" end
     if st.preparing then return nil,"preparing" end
     if combat() then return nil,"combat" end
     if not API.IsOpen(kind) then return nil,"closed" end
+    local job={kind=kind,mode=mode}
+    st.plan,st.scope=nil,nil
+    st.planError=nil
+    local a=inv()
+    if kind=="guild" and not st.sample and a and a.GuildSweep then
+        st.preparing=job; job.sweeping=true
+        local started=a.GuildSweep(function(ok,why)
+            if st.preparing~=job then return end
+            job.sweeping=false
+            if not ok then st.preparing=nil; st.planError=why=="no_answer" and "guild_no_answer" or why; notifyNow(); return end
+            st.preparing=nil
+            startPlan(kind,mode)
+        end)
+        if not started then st.preparing=nil
+        else notifyNow(); return nil,"preparing" end
+    end
+    return startPlan(kind,mode)
+end
+startPlan=function(kind,mode)
     local t0=clock()
     local job={kind=kind,mode=mode}
     st.preparing=job
@@ -380,6 +402,8 @@ function API.MakePlan(kind,mode)
     return nil,"preparing"
 end
 function API.Preparing() return st.preparing~=nil end
+function API.ReadingGuild() return st.preparing~=nil and st.preparing.sweeping==true end
+function API.PlanError() return st.planError end
 function API.Plan() return st.plan end
 function API.ClearPlan() if st.run and not st.run.finished then return false end; st.plan,st.scope=nil,nil; notify(); return true end
 
@@ -428,10 +452,12 @@ local STOP_TEXT={combat="Você entrou em combate: a organização parou com segu
     cursor="O cursor estava ocupado com outra coisa: a organização parou sem mexer nele.",slow="O servidor não respondeu a tempo: a organização parou.",
     stuck="Um movimento não aconteceu duas vezes seguidas: a organização parou.",cancel="Cancelado por você.",
     blocked="O jogo bloqueou um movimento automático: siga com um clique por passo.",no_source="Um item mudou de lugar durante a organização.",
-    no_space="Faltou um espaço livre para abrir caminho.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
+    no_space="Faltou um espaço livre para abrir caminho.",guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: a organização parou sem mexer em nada.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
     guild_failed="O banco da guilda não confirmou um movimento duas vezes seguidas: a organização parou (veja os códigos).",
     cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou."}
 API.STOP_TEXT=STOP_TEXT
+-- 0.32.0: definidas na seção da guilda (usadas em finish, que vem antes).
+local guildShow,queryWait,guildCurrent
 local function containerOf(run,ci) return run.scope.containers[ci] end
 local function describe(run,step)
     local a=inv()
@@ -472,6 +498,13 @@ local function finish(run,reason)
     local a=inv()
     if a and a.Hold then a.Hold("bank",false); a.Hold("bags",false) end
     if a and a.Mark then a.Mark("bank") end
+    -- 0.32.0: guilda: a aba que o jogador via volta a ser a atual, com a consulta dela (a janela da Blizzard redesenha quando a
+    -- resposta chega), respeitando o intervalo seguro. Vale para o fim, o cancelamento e a falha; com o banco fechado, nada.
+    if run.g and run.g.origin and API.IsOpen("guild") then
+        local origin=run.g.origin
+        run.restore=origin
+        after(queryWait(),function() if API.IsOpen("guild") then guildShow(origin); run.restored=origin; notify() end end)
+    end
     st.lastResult=run
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.OrganizeRun and run.done>0 then
@@ -517,12 +550,17 @@ end
 -- falha no sentinela.
 API.GUILD_TIMEOUT=12
 API.GUILD_QUERY_WAIT=4
-API.GUILD_CODES={stale=true,pickup=true,place=true,timeout=true,deposit=true,withdraw=true,locked=true,no_source=true,no_space=true,switch=true}
-local function guildCurrent() return call(G("GetCurrentGuildBankTab")) end
-local function guildShow(tab)
+API.GUILD_CODES={stale=true,pickup=true,place=true,timeout=true,deposit=true,withdraw=true,locked=true,no_source=true,no_space=true,switch=true,
+    no_answer=true}
+guildCurrent=function() return call(G("GetCurrentGuildBankTab")) end
+-- 0.32.0: a consulta é a do inventário (aba atual trocada e consultada, contada para o intervalo seguro).
+guildShow=function(tab)
+    local a=inv()
+    if a and a.GuildShow then a.GuildShow(tab); return end
     local set=G("SetCurrentGuildBankTab"); if set then pcall(set,tab) end
     local query=G("QueryGuildBankTab"); if query then pcall(query,tab) end
 end
+queryWait=function() local a=inv(); return a and a.GuildQueryWait and a.GuildQueryWait() or 0 end
 local function guildSlot(tab,slot)
     local link=call(G("GetGuildBankItemLink"),tab,slot)
     if type(link)~="string" then return nil end
@@ -605,10 +643,22 @@ local function guildTick(run)
             for _,c in ipairs(run.scope.containers) do if c.guild then g.queue[#g.queue+1]=c.id end end
         end
         if g.waiting and not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+        -- 0.32.0: aba sem resposta do servidor (o prazo venceu sem sinal) não vira plano.
+        if g.waiting and not g.signal then g.unanswered=(g.unanswered or 0)+1 end
+        g.waiting=false
+        -- Intervalo seguro entre as consultas do NerdWow.
+        local wait=queryWait()
+        if wait>0 and g.queue[g.qi+1] then return schedule(run,wait) end
         g.qi=g.qi+1
         local tab=g.queue[g.qi]
         if tab then guildShow(tab); g.waiting=true; g.signal=false; g.since=clock(); return schedule(run) end
         g.queue=nil
+        if (g.unanswered or 0)>0 and not g.final then
+            g.codes.no_answer=(g.codes.no_answer or 0)+1
+            run.failed[#run.failed+1]=string.format("%d abas sem resposta do servidor [no_answer]",g.unanswered)
+            return stop(run,g.retried and "guild_failed" or "guild_no_answer")
+        end
+        g.unanswered=0
         local scope=API.Scope("guild",run.plan.mode)
         if not scope then return stop(run,"closed") end
         for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
@@ -677,8 +727,10 @@ local function guildTick(run)
         local deposit=guildPerm(to.id)
         if not deposit then return guildFail(run,"deposit") end
     end
-    -- A aba de origem fica ativa antes de pegar (como a Blizzard).
+    -- A aba de origem fica ativa antes de pegar (como a Blizzard), com o intervalo seguro desde a última consulta.
     if from.guild and guildCurrent()~=from.id then
+        local wait=queryWait()
+        if wait>0 then return schedule(run,wait) end
         guildShow(from.id); g.phase="switch"; g.since=clock(); g.signal=false
         return schedule(run)
     end
@@ -863,7 +915,7 @@ function API.Run(options)
         started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=0,
         counts=plan.counts}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
-    if guild then run.g={phase="refresh",codes={}}
+    if guild then run.g={phase="refresh",codes={},origin=guildCurrent()}
     else
         run.model=O.CopyState(plan.scope)
         run.steps=plan.steps

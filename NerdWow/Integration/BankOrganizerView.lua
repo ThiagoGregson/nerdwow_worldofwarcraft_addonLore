@@ -729,7 +729,10 @@ V.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em c
     no_character="O personagem ainda não carregou.",no_guild="O personagem não está numa guilda.",
     guild_reading="Ainda lendo as abas da guilda: espere um instante.",running="Uma organização está em andamento.",
     no_view="O jogo não deixa ver esse banco agora.",no_plan="Veja o plano antes.",cursor="Solte o item do cursor antes.",
-    sample="Banco de exemplo do autoteste: só o plano, nada é movido."}
+    sample="Banco de exemplo do autoteste: só o plano, nada é movido.",
+    guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
+    no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
+    preparing="O plano ainda está sendo preparado."}
 function V.Reason(code) return V.REASONS[code] or tostring(code) end
 -- Texto do plano, do resultado e das tarefas: { text, hex, role, indent, done }.
 function V.PlanLines(plan,run,t)
@@ -738,7 +741,9 @@ function V.PlanLines(plan,run,t)
     local function add(text,hex,role,indent,done) lines[#lines+1]={text=text,hex=hex,role=role,indent=indent,done=done} end
     local function name(s) local it=s.item or (a and a.Info(s.key)); return it and it.name or "item" end
     if st.message then add(st.message,"ff9a8a") end
-    if api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
+    if api.ReadingGuild and api.ReadingGuild() then add("Lendo as abas da guilda, uma por vez…",t.ink,"winRow")
+    elseif api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
+    if not plan and not st.message and api.PlanError and api.PlanError() then add(V.Reason(api.PlanError()),"ff9a8a") end
     if run then
         if not run.finished then
             add(V.ProgressText(run),t.ink,"winRow")

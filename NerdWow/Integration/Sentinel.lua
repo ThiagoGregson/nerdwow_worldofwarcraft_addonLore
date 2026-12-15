@@ -416,11 +416,31 @@ function API.InventoryGuildEmpty(reason)
         and tostring(previous.last.evidence[1]):find(reason, 1, true) then return end
     record("inv_guild_empty", false, "inventario", { "motivo " .. reason .. ": " .. GUILD_EMPTY[reason] })
 end
+-- 0.32.0: janela do banco da guilda depois de uma leitura do NerdWow. summary = { source ("open": leitura passiva na
+-- abertura; "sweep": depois da leitura guiada, com a aba do jogador de volta), read (itens lidos pelo NerdWow na aba que a
+-- janela mostra), shown (itens que a janela desenha nela, pela mesma chamada de GuildBankFrameMixin:Update), queries
+-- (consultas do NerdWow desde a abertura), suspect (respostas vazias que não apagaram a foto) }. Reprova se o NerdWow leu
+-- itens e a janela não mostra nenhum. A primeira por versão e fonte; depois, só as que falham. Só números.
+local GUILD_SOURCES = { open = "abertura (leitura passiva)", sweep = "depois da leitura guiada (aba devolvida)" }
+function API.GuildWindow(summary)
+    if not enabled() or type(summary) ~= "table" or not GUILD_SOURCES[summary.source] then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local function n(value) return type(value) == "number" and value or 0 end
+    local passed = n(summary.read) > 0 and n(summary.shown) > 0
+    local previous = store.Cases().guild_window
+    if previous and previous.last and previous.last.version == deps.Version() and passed and type(previous.last.evidence) == "table"
+        and tostring(previous.last.evidence[1]):find(GUILD_SOURCES[summary.source], 1, true) then return end
+    record("guild_window", passed, "inventario", {
+        string.format("%s: %d itens lidos pelo NerdWow na aba mostrada, %d desenhados pela janela", GUILD_SOURCES[summary.source],
+            n(summary.read), n(summary.shown)),
+        string.format("consultas do NerdWow desde a abertura: %d; respostas vazias que não apagaram a foto: %d", n(summary.queries), n(summary.suspect)) })
+end
 -- 0.28.0: primeira execução real da organização por tipo de banco (bank, warband, guild) por versão. summary = { moves,
 -- failed, blocked, ms, stopped, codes }. Reprova com falha, bloqueio, ação bloqueada ou erro de Lua do NerdWow na janela.
 -- 0.29.0: codes = { [código] = vezes } das falhas da guilda (só códigos da lista; nunca nome de item, aba ou jogador).
 local ORG_CODES = { stale = true, pickup = true, place = true, timeout = true, deposit = true, withdraw = true, locked = true,
-    no_source = true, no_space = true, switch = true }
+    no_source = true, no_space = true, switch = true, no_answer = true }
 local ORG_PLACES = { bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
 function API.OrganizeRun(place, summary)
     if not enabled() or not ORG_PLACES[place] or type(summary) ~= "table" then return end

@@ -1506,6 +1506,15 @@ local function organizeScene(scene)
     local _, hasApi = Org.GatherApi()
     if hasApi then result({ scene = "itens_conta_organizar", check = "organize_gather_api", passed = true })
     else run.writer.Skip({ scene = "itens_conta_organizar", check = "organize_gather_api", detail = "GetLootSourceInfo indisponível: a tabela de coleta só tem a semente" }) end
+    -- 0.32.0: a janela do banco da guilda mostra os itens depois das leituras do NerdWow (sentinela guild_window, gravado na
+    -- primeira abertura real da guilda e depois da leitura guiada do Organizar). O autoteste não abre o banco: lê a prova.
+    local window = addon.SentinelAPI and addon.SentinelAPI.Case and addon.SentinelAPI.Case("guild_window")
+    if not window then
+        run.writer.Skip({ scene = "itens_conta_organizar", check = "guild_window", detail = "aguarda a primeira abertura real do banco da guilda" })
+    else
+        record("itens_conta_organizar", nil, "guild_window", window.status == "passed",
+            "janela da guilda vazia depois de uma leitura do NerdWow: " .. tostring(type(window.evidence) == "table" and window.evidence[1]))
+    end
     -- 0.29.0: prova da ausência de taint do nome e do ícone nas abas, pela primeira aplicação real (sentinela org_tablook).
     -- O autoteste não aplica nas abas reais do jogador: lê a prova. Sem aplicação ainda: anotado, sem reprovar.
     local proof = addon.SentinelAPI and addon.SentinelAPI.Case and addon.SentinelAPI.Case("org_tablook")

@@ -53,6 +53,9 @@ Sentinel.CASES = {
     { id = "org_guild", title = "Organizar os bancos: primeira execução real no banco da guilda" },
     -- 0.29.0: prova da ausência de taint na primeira aplicação real do nome e do ícone do grupo às abas da Blizzard.
     { id = "org_tablook", title = "Organizar os bancos: nome e ícone do grupo aplicados às abas da Blizzard" },
+    -- 0.32.0: a janela do banco da guilda da Blizzard mostra os itens que o NerdWow leu na aba dela (nenhuma consulta do
+    -- NerdWow deixa a janela vazia).
+    { id = "guild_window", title = "Banco da guilda: a janela da Blizzard mostra os itens depois das leituras do NerdWow" },
 }
 local KNOWN = {}
 for _, case in ipairs(Sentinel.CASES) do KNOWN[case.id] = true end

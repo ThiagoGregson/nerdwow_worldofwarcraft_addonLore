@@ -586,6 +586,19 @@ local function guildScene(perms)
     setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
     return s
 end
+-- 0.32.0: o plano da guilda vem depois da leitura guiada do inventário (uma aba por vez, com intervalo, e a aba do jogador
+-- de volta): responde como o servidor até o plano ficar pronto.
+local function guildPlan(s,mode)
+    local plan=s.org.MakePlan("guild",mode or "organize")
+    for _=1,600 do
+        if plan then return plan end
+        s.r.advance(.1)
+        if s.m.inFlight>0 then s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED") end
+        plan=s.org.Plan()
+        if not plan and not s.org.Preparing() then error("plano da guilda: "..tostring(s.org.PlanError())) end
+    end
+    error("plano da guilda não ficou pronto")
+end
 local function guildNames(s,tab,n)
     local out={}
     for slot=1,n do local e=s.m.bags["g"..tab][slot]; out[#out+1]=e and (LIVE[e.id][1].."×"..e.count) or "-" end
@@ -593,7 +606,7 @@ local function guildNames(s,tab,n)
 end
 test("organizar no jogo: guilda move só na aba ativa, espera a confirmação e confere o resultado",function()
     local s=guildScene()
-    assert(s.org.MakePlan("guild","organize"))
+    guildPlan(s)
     local run=assert(s.org.Run({mode="auto"}))
     run=s.serve(600)
     equal(run.stopped,nil); equal(#run.failed,0); equal(s.m.cursor,nil)
@@ -604,13 +617,13 @@ test("organizar no jogo: guilda move só na aba ativa, espera a confirmação e 
     equal(s.m.maxInFlight<=2,true)
     assert(table.concat(s.m.guildCalls,","):find("set 2",1,true),"a aba de origem não ficou ativa")
     -- Um novo plano com o estado real: nada a fazer.
-    equal(s.org.MakePlan("guild","organize").moves,0)
+    equal(guildPlan(s).moves,0)
 end)
 
 test("organizar no jogo: guilda sem resposta tenta de novo uma vez com o plano refeito e para com os códigos",function()
     -- Retiradas: uma só na aba 2; a segunda saída para com withdraw, sem item no cursor.
     local s=guildScene({deposit=true,withdraw=1})
-    local plan=assert(s.org.MakePlan("guild","organize"))
+    local plan=guildPlan(s)
     local limit; for _,b in ipairs(plan.blocked) do if b.reason=="withdraw" then limit=b end end
     assert(limit and limit.need==2 and limit.left==1,"limite não avisado")
     local run=assert(s.org.Run({mode="auto"}))
@@ -618,16 +631,17 @@ test("organizar no jogo: guilda sem resposta tenta de novo uma vez com o plano r
     equal(run.stopped,"withdraw"); equal(run.g.codes.withdraw,1); equal(s.m.cursor,nil)
     -- Servidor que não confirma: prazo da guilda, nova tentativa (relê as abas e refaz o plano), depois para.
     s=guildScene()
-    assert(s.org.MakePlan("guild","organize"))
+    guildPlan(s)
     run=assert(s.org.Run({mode="auto"}))
-    -- A releitura inicial responde; depois, mais nenhuma resposta.
-    for _=1,40 do s.r.advance(.1); if s.m.inFlight>0 and #s.m.calls==0 then s.m.respond() end end
+    -- A releitura inicial responde (0.32.0: uma aba por segundo, no mínimo); depois do primeiro movimento, mais nenhuma resposta.
+    for _=1,200 do s.r.advance(.1); if #s.m.calls>0 then break end; if s.m.inFlight>0 then s.m.respond() end end
     run=s.serve(600,false)
-    -- Primeiro o prazo vence (timeout); na nova tentativa, a releitura ainda mostra o item travado (locked): para.
-    equal(run.stopped,"guild_failed"); equal(run.g.codes.timeout,1); equal(run.g.codes.locked,1); equal(s.m.cursor,nil)
+    -- Primeiro o prazo vence (timeout); na nova tentativa, a releitura fica sem resposta (0.32.0: no_answer, nada é planejado
+    -- em cima de abas sem dados): para.
+    equal(run.stopped,"guild_failed"); equal(run.g.codes.timeout,1); equal(run.g.codes.no_answer,1); equal(s.m.cursor,nil)
     -- Cancelar com o item no cursor (levando para outra aba): o item volta ao lugar.
     s=guildScene()
-    assert(s.org.MakePlan("guild","organize"))
+    guildPlan(s)
     run=assert(s.org.Run({mode="auto"}))
     for _=1,200 do
         s.r.advance(.1)
@@ -808,12 +822,13 @@ test("banco da guilda: abre pelo gerenciador de interação, espera as abas e re
     s.r.advance(s.n.AccountInventoryAPI.GUILD_TABS_WAIT+.5)
     equal(codes(s,"inventory_guild_empty"),"no_tabs")
     assert(guild.place.tabs[1],"resposta vazia apagou a aba guardada")
-    -- Abrir pelos dois eventos (o documentado e o do Retail) não lê duas vezes.
+    -- Abrir pelos dois eventos (o documentado e o do Retail) não abre duas leituras; 0.32.0: a abertura não consulta nada.
     s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE",10)
     s.guildTab(1,{[1]={102,4}},{deposit=true,withdraw=-1})
     local before=#s.queries
-    s.inventoryEvent("GUILDBANKFRAME_OPENED"); s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
-    equal(#s.queries-before,1)
+    s.inventoryEvent("GUILDBANKFRAME_OPENED"); local g=s.n.AccountInventoryAPI.GuildState()
+    s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
+    equal(s.n.AccountInventoryAPI.GuildState(),g); equal(#s.queries-before,0)
     -- Sem guilda informada: motivo no_guild (uma vez por sessão); outro tipo de interação não abre nada.
     local s2=orgScene(); s2.noGuild=true
     s2.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",8)
@@ -1458,4 +1473,64 @@ test("autoteste: a amostra do Bando de Guerra dá as contas que a cena organize_
     for _,step in ipairs(plan.steps) do s.n.BankOrganizer.Apply(state,step,plan.scope) end
     equal(#s.n.BankOrganizer.Verify(plan,state),0)
     s.org.UseSampleForTest(nil)
+end)
+
+-- 0.32.0: a janela do banco da guilda ficava vazia com o NerdWow ativo. O organizador lê as abas trocando a aba atual; no fim,
+-- no cancelamento e na falha, a aba que o jogador via volta, com a consulta dela, e as consultas respeitam o intervalo seguro.
+test("organizar no jogo: o organizador da guilda devolve a aba que o jogador via (fim, cancelar e falha)",function()
+    local function lastQuery(s) return s.queries[#s.queries] end
+    -- Fim: o jogador via a aba 2.
+    local s=guildScene()
+    s.m.gcur=2
+    guildPlan(s)
+    equal(s.m.gcur,2); equal(lastQuery(s),2)
+    local times={}
+    local query=s.r.env.QueryGuildBankTab
+    s.r.env.QueryGuildBankTab=function(tab) times[#times+1]={tab=tab,at=s.r.now}; query(tab) end
+    local run=assert(s.org.Run({mode="auto"}))
+    run=s.serve(800)
+    equal(run.stopped,nil); equal(run.g.origin,2)
+    for _=1,30 do s.r.advance(.1); if s.m.inFlight>0 then s.m.respond() end end
+    equal(run.restored,2); equal(s.m.gcur,2); equal(lastQuery(s),2)
+    -- A cópia do cliente da aba devolvida (o que a janela desenha) bate com o servidor, em todas as abas consultadas.
+    for tab=1,2 do
+        local shown,real=0,0
+        for slot=1,98 do
+            if s.r.env.GetGuildBankItemInfo(tab,slot) then shown=shown+1 end
+            if s.m.bags["g"..tab][slot] then real=real+1 end
+        end
+        equal(shown,real)
+    end
+    -- Consultas de releitura e de troca de origem: nunca menos de 1 s entre elas (a de levar o item no cursor é a da Blizzard).
+    local carry=0
+    for i=2,#times do if times[i].at-times[i-1].at<1-.001 then carry=carry+1 end end
+    assert(carry<=run.done,"consultas do NerdWow sem o intervalo seguro")
+    -- Cancelar com o item no cursor.
+    s=guildScene(); s.m.gcur=3
+    guildPlan(s)
+    run=assert(s.org.Run({mode="auto"}))
+    for _=1,300 do
+        s.r.advance(.1)
+        if s.m.cursor then break end
+        if s.m.inFlight>0 then s.m.respond() end
+    end
+    assert(s.m.cursor,"nenhum item no cursor"); assert(s.org.Cancel())
+    s.r.advance(1.5); for _=1,10 do if s.m.inFlight>0 then s.m.respond() end; s.r.advance(.1) end
+    equal(s.m.cursor,nil); equal(s.m.gcur,3); equal(lastQuery(s),3)
+    -- Falha: o servidor para de responder; a organização para e a aba do jogador volta mesmo assim.
+    s=guildScene(); s.m.gcur=2
+    guildPlan(s)
+    run=assert(s.org.Run({mode="auto"}))
+    run=s.serve(800,false)
+    assert(run.finished and run.stopped~=nil,"não parou")
+    s.r.advance(1.5)
+    equal(s.m.gcur,2); equal(lastQuery(s),2)
+    -- Leitura da guilda sem resposta: nenhum plano em cima de abas vazias, e nada foi movido.
+    s=guildScene()
+    s.r.env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end
+    local plan,why=s.org.MakePlan("guild","organize")
+    equal(plan,nil); equal(why,"preparing")
+    for _=1,400 do s.r.advance(.1); if not s.org.Preparing() then break end end
+    equal(s.org.Plan(),nil); equal(s.org.PlanError(),"guild_no_answer"); equal(#s.m.calls,0)
+    equal(s.m.gcur,1)
 end)

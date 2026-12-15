@@ -17,7 +17,6 @@ local Acc,S=addon.AccountInventory,addon.ItemSearch
 local st={store=nil,settings=nil,dirty={},combat=false,queued=false,bankOpen=false,guild=nil,version=0,listeners={},
     infos={},waiting={},perf={scans=0,totalMs=0,maxMs=0,last=nil},photographed={},testInfo=nil,realStore=nil,appear={}}
 API.SETTLE=.4
-API.GUILD_WAIT=1.5
 API.GUILD_SLOTS=98
 
 local function G(name) return rawget(_G,name) end
@@ -207,11 +206,44 @@ function API.Hold(place,on)
     if st.deferred[place] then st.deferred[place]=nil; mark(place) end
 end
 
--- Banco da guilda: aba por aba, só as que o personagem vê. ----------------------------------------------------------
+-- Banco da guilda (0.32.0) ------------------------------------------------------------------------------------------
+-- Defeito real (0.30.0, 14/12/2026): com o NerdWow ativo, a janela da Blizzard mostrava todas as abas vazias, e a foto da
+-- guilda foi gravada com as 7 abas vazias. Evidência no SavedVariables: às 13h20 os "vistos em" das 7 abas saíram a cada
+-- 1 a 2 s, o prazo API.GUILD_WAIT (1,5 s) vencendo em todas, sem GUILDBANKBAGSLOTS_CHANGED: o servidor não respondeu a
+-- nenhuma das consultas do NerdWow (às 11h07, com o mesmo código, cada aba respondeu em ~0,66 s). Código da Blizzard
+-- 12.1.7.71423 (Blizzard_GuildBankUI.lua): a janela mostra GetGuildBankItemInfo(GetCurrentGuildBankTab(), i)
+-- (GuildBankFrameMixin:Update) e só consulta a aba atual ao abrir (GuildBankFrameTabMixin:OnClick) e ao trocar de aba
+-- (GuildBankTabMixin:OnClick); GUILDBANKBAGSLOTS_CHANGED só redesenha. A leitura da 0.28.0 a 0.31.0 consultava todas as
+-- abas em rajada (0,35 s entre elas) logo na abertura, junto com a consulta da própria janela, sem trocar a aba atual: sem
+-- resposta, a janela ficou sem dados, e a leitura gravou cada aba vazia por cima da foto (o "não esvazia a base" só
+-- protegia o KeepTabs).
+-- Agora:
+--   * na abertura, nenhuma consulta: a leitura é passiva, da aba que a janela mostra, quando GUILDBANKBAGSLOTS_CHANGED chega
+--     para ela (a consulta é a da Blizzard);
+--   * leitura de todas as abas só por pedido (API.GuildSweep, pelo Organizar): uma aba por vez, como a Blizzard (aba atual
+--     trocada e consultada), esperando a resposta e API.GUILD_QUERY_GAP s entre consultas, e no fim devolve a aba que a
+--     janela mostrava, com a consulta dela; aba sem resposta não é gravada;
+--   * resposta vazia não apaga foto com itens: só grava "aba vazia" depois de duas leituras vazias de eventos diferentes, a
+--     API.GUILD_CONFIRM_GAP s uma da outra (ou se a foto já era vazia);
+--   * conferência da janela (sentinela guild_window): depois de ler itens na aba atual, a janela visível no modo banco tem de
+--     mostrar os mesmos itens, pela mesma chamada que ela usa para desenhar.
+API.GUILD_QUERY_GAP=1        -- consultas do NerdWow: no mínimo 1 s entre elas (o organizador da 0.30.0 respondeu a todas com 1,08 s)
+API.GUILD_SWEEP_WAIT=4       -- espera pela resposta de uma aba na leitura guiada
+API.GUILD_CONFIRM_GAP=2      -- duas leituras vazias a esta distância confirmam a aba vazia
+API.GUILD_READ_DELAY=.2      -- eventos em rajada: uma leitura só
+API.GUILD_CHECK_DELAY=.3     -- a janela redesenha no mesmo evento; a conferência vem depois
 local function guildTabInfo(tab)
     local name,_,viewable=call(G("GetGuildBankTabInfo"),tab)
     return viewable==true,name
 end
+local function currentGuildTab() return call(G("GetCurrentGuildBankTab")) end
+local function storedGuildTab(key,tab)
+    local root=photos() and photos().Root()
+    local g=root and root.guilds and root.guilds[key]
+    local place=g and g.place
+    return place and place.tabs and place.tabs[tab]
+end
+-- Lê a aba; devolve quantas pilhas e se gravou. Vazia por cima de foto com itens: só na segunda leitura vazia confirmada.
 local function readGuildTab(g,tab)
     local list={}
     for slot=1,API.GUILD_SLOTS do
@@ -221,11 +253,39 @@ local function readGuildTab(g,tab)
             list[#list+1]={item=link,count=itemCount or 1}
         end
     end
+    if #list==0 then
+        local stored=storedGuildTab(g.key,tab)
+        if type(stored)=="string" and stored~="" then
+            g.empties=g.empties or {}
+            local first=g.empties[tab]
+            if not first or clock()-first<API.GUILD_CONFIRM_GAP*1000 then
+                g.empties[tab]=first or clock()
+                g.suspect=(g.suspect or 0)+1
+                return 0,false
+            end
+        end
+    end
+    if g.empties then g.empties[tab]=nil end
     g.items=(g.items or 0)+#list
+    g.read[tab]=#list
     photos().SetTab(g.key,"guild",tab,list,now())
+    return #list,true
 end
+-- Itens que a janela da Blizzard desenha na aba atual (a mesma chamada de GuildBankFrameMixin:Update); nil sem a janela
+-- visível no modo banco.
+local function guildWindowItems()
+    local frame=G("GuildBankFrame")
+    if not (frame and frame.IsVisible and frame:IsVisible()) then return nil end
+    if frame.mode and frame.mode~="bank" then return nil end
+    local tab=currentGuildTab()
+    if not tab then return nil end
+    local n=0
+    for slot=1,API.GUILD_SLOTS do if call(G("GetGuildBankItemInfo"),tab,slot)~=nil then n=n+1 end end
+    return n,tab
+end
+API.GuildWindowItems=guildWindowItems
 -- 0.28.0: a abertura do banco da guilda que termina sem nenhuma aba gravada vira registro no diagnóstico, com o motivo
--- (no_guild, combat, read_only, no_tabs, no_viewable, no_slots). Uma vez por motivo e sessão.
+-- (no_guild, combat, read_only, no_tabs, no_viewable, no_slots; 0.32.0: no_answer). Uma vez por motivo e sessão.
 local GUILD_REASONS={
     no_guild="o jogo ainda não informou a guilda do personagem (GetGuildInfo vazio)",
     combat="o banco abriu em combate; a leitura fica para a próxima abertura",
@@ -233,6 +293,7 @@ local GUILD_REASONS={
     no_tabs="o jogo não informou nenhuma aba (GetNumGuildBankTabs = 0) nem depois de GUILDBANK_UPDATE_TABS",
     no_viewable="nenhuma aba pode ser vista por este posto (isViewable falso em todas)",
     no_slots="as abas visíveis responderam sem nenhum item",
+    no_answer="o servidor não respondeu à consulta das abas (a foto anterior ficou)",
 }
 API.GUILD_REASONS=GUILD_REASONS
 local function guildEmpty(reason,detail)
@@ -246,27 +307,27 @@ local function guildEmpty(reason,detail)
     if sentinel and sentinel.InventoryGuildEmpty then pcall(sentinel.InventoryGuildEmpty,reason) end
 end
 API.LastGuildEmpty=function() return st.lastGuildEmpty end
-local function guildNext()
-    local g=st.guild
-    if not g or not photos() then return end
-    g.index=g.index+1
-    local tab=g.tabs[g.index]
-    if not tab then
-        -- Só apaga abas antigas quando alguma foi lida agora: resposta vazia do servidor não esvazia a base.
-        if #g.tabs>0 then photos().KeepTabs(g.key,"guild",g.keep) end
-        g.done=true
-        local ms=clock()-g.started
-        if (g.items or 0)>0 then photographed("guild",#g.tabs*API.GUILD_SLOTS,ms) else guildEmpty("no_slots",#g.tabs.." abas") end
-        API.Invalidate()
-        return
-    end
-    g.current=tab
-    local token={}
-    g.token=token
-    local query=G("QueryGuildBankTab")
+-- Conferência da janela depois de uma leitura com itens (source: "open" na leitura passiva, "sweep" depois da leitura guiada).
+local function guildWindowCheck(g,tab,read,source)
+    after(API.GUILD_CHECK_DELAY,safe(function()
+        if st.guild~=g or g.closed then return end
+        local shown,current=guildWindowItems()
+        if shown==nil or current~=tab then return end
+        local sentinel=addon.SentinelAPI
+        if sentinel and sentinel.GuildWindow then
+            pcall(sentinel.GuildWindow,{source=source,read=read,shown=shown,queries=g.queries or 0,suspect=g.suspect or 0})
+        end
+        st.lastGuildWindow={source=source,read=read,shown=shown,queries=g.queries or 0}
+    end,"inventory_guild"))
+end
+API.LastGuildWindow=function() return st.lastGuildWindow end
+-- Consulta do NerdWow: troca a aba atual (como a Blizzard) e consulta, contando.
+local function guildQuery(g,tab)
+    local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
+    if set then pcall(set,tab) end
     if query then pcall(query,tab) end
-    -- Sem resposta a tempo: lê o que o cliente já tem e segue.
-    after(API.GUILD_WAIT,function() if st.guild==g and g.token==token then safe(function() readGuildTab(g,tab); guildNext() end,"inventory_guild")() end end)
+    g.queries=(g.queries or 0)+1
+    st.lastGuildQuery=clock()
 end
 -- Abertura (0.28.0). No Retail 12.1.7 a janela do banco da guilda abre pelo gerenciador de interação
 -- (Blizzard_GuildBankUI_Bootstrap: RegisterPlayerInteraction(Enum.PlayerInteractionType.GuildBanker = 10), evento
@@ -274,7 +335,7 @@ end
 -- EventRouting.lua): escutar só ele deixava a guilda sem nenhuma aba, em silêncio. Os dois caminhos chegam aqui; a
 -- segunda chegada com a leitura em andamento é ignorada. As abas podem chegar depois da abertura (GUILDBANK_UPDATE_TABS,
 -- o mesmo evento em que GuildBankFrameMixin escolhe a aba): sem abas, espera esse evento ou API.GUILD_TABS_WAIT s e
--- tenta uma vez mais.
+-- tenta uma vez mais. 0.32.0: a abertura não consulta nada (leitura passiva).
 API.GUILD_TABS_WAIT=3
 local function guildOpened(retry)
     if st.guild and not st.guild.closed and not retry then return end
@@ -291,17 +352,19 @@ local function guildOpened(retry)
     end
     if #tabs==0 then
         if not retry then
-            local g={key=me.guild,tabs={},keep={},index=0,started=clock(),waitingTabs=true}
+            local g={key=me.guild,tabs={},keep={},read={},started=clock(),waitingTabs=true}
             st.guild=g
             after(API.GUILD_TABS_WAIT,safe(function() if st.guild==g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end end,"inventory_guild"))
             return
         end
-        st.guild={key=me.guild,tabs={},keep={},index=0,started=clock(),done=true}
+        st.guild={key=me.guild,tabs={},keep={},read={},started=clock(),done=true}
         guildEmpty(n==0 and "no_tabs" or "no_viewable",n.." abas")
         return
     end
-    st.guild={key=me.guild,tabs=tabs,keep=keep,index=0,started=clock()}
-    guildNext()
+    -- Abas que o posto não vê mais saem da foto (só a lista de abas, nunca o conteúdo das que continuam).
+    photos().KeepTabs(me.guild,"guild",keep)
+    st.guild={key=me.guild,tabs=tabs,keep=keep,read={},started=clock(),done=true,queries=0}
+    API.Invalidate()
 end
 local function guildTabsArrived()
     local g=st.guild
@@ -309,17 +372,96 @@ local function guildTabsArrived()
 end
 local function guildClosed()
     st.guildOpen=false
-    if st.guild then st.guild.closed=true; st.guild=nil end
+    if st.guild then
+        local g=st.guild
+        if g.sweep then local done=g.sweep.onDone; g.sweep=nil; if done then pcall(done,false,"closed") end end
+        g.closed=true; st.guild=nil
+    end
     API.Invalidate()
 end
+-- Leitura passiva: a aba que a janela mostra, quando a resposta dela chega.
+local function guildPassive(g)
+    local tab=currentGuildTab()
+    if not tab or not g.keep[tab] or combat() then return end
+    local n,written=readGuildTab(g,tab)
+    if written then
+        API.Invalidate()
+        if n>0 then
+            photographed("guild",API.GUILD_SLOTS,clock()-g.started)
+            guildWindowCheck(g,tab,n,"open")
+        end
+    end
+end
+local sweepStep
 local function guildSlotsChanged()
     local g=st.guild
-    if not g or g.done or not g.current then return end
-    local tab=g.current
-    g.current=nil; g.token=nil
-    readGuildTab(g,tab)
-    after(.35,safe(guildNext,"inventory_guild"))
+    if not g or g.closed or g.waitingTabs then return end
+    if g.sweep then
+        local sw=g.sweep
+        if sw.tab and currentGuildTab()==sw.tab then sw.answered=true; sw.token=nil; after(API.GUILD_READ_DELAY,safe(sweepStep,"inventory_guild")) end
+        return
+    end
+    local token={}
+    g.readToken=token
+    after(API.GUILD_READ_DELAY,safe(function() if st.guild==g and g.readToken==token and not g.sweep then guildPassive(g) end end,"inventory_guild"))
 end
+-- Leitura guiada de todas as abas (só por pedido: o Organizar da guilda). onDone(ok, motivo, respondidas, total).
+sweepStep=function()
+    local g=st.guild
+    local sw=g and g.sweep
+    if not sw then return end
+    if sw.tab then
+        -- Fecha a aba anterior: lida só se o servidor respondeu.
+        if sw.answered then readGuildTab(g,sw.tab); if not sw.restoring then sw.ok=sw.ok+1 end
+        elseif not sw.restoring then sw.missed=sw.missed+1 end
+        sw.tab=nil
+        if sw.restoring then
+            local done=sw.onDone
+            g.sweep=nil
+            if sw.missed>0 and sw.ok==0 then guildEmpty("no_answer",sw.missed.." abas") end
+            API.Invalidate()
+            local read=g.read[sw.origin]
+            if read and read>0 then guildWindowCheck(g,sw.origin,read,"sweep") end
+            if done then pcall(done,sw.missed==0,sw.missed>0 and "no_answer" or nil,sw.ok,#g.tabs) end
+            return
+        end
+    end
+    -- Intervalo seguro desde a última consulta do NerdWow.
+    local wait=API.GUILD_QUERY_GAP*1000-(clock()-(st.lastGuildQuery or -1e9))
+    if wait>0 then after(wait/1000,safe(sweepStep,"inventory_guild")); return end
+    sw.index=sw.index+1
+    local tab=g.tabs[sw.index]
+    if not tab then sw.restoring=true; tab=sw.origin end
+    sw.tab=tab; sw.answered=false
+    local token={}
+    sw.token=token
+    guildQuery(g,tab)
+    after(API.GUILD_SWEEP_WAIT,safe(function() if g.sweep==sw and sw.token==token then sw.token=nil; sweepStep() end end,"inventory_guild"))
+end
+function API.GuildSweep(onDone)
+    local g=st.guild
+    if not g or g.closed or not g.done then return false,"guild_reading" end
+    if g.sweep then return false,"running" end
+    if combat() then return false,"combat" end
+    local origin=currentGuildTab()
+    if not origin or not g.keep[origin] then origin=g.tabs[1] end
+    g.sweep={index=0,ok=0,missed=0,origin=origin,onDone=onDone}
+    sweepStep()
+    return true
+end
+function API.GuildSweeping() local g=st.guild; return g~=nil and g.sweep~=nil end
+-- Para o organizador da guilda: a mesma consulta (aba atual trocada e consultada, contada) e quanto falta para o intervalo
+-- seguro desde a última consulta do NerdWow.
+function API.GuildShow(tab)
+    local g=st.guild
+    if g and not g.closed then guildQuery(g,tab); return end
+    local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
+    if set then pcall(set,tab) end
+    if query then pcall(query,tab) end
+    st.lastGuildQuery=clock()
+end
+function API.GuildQueryWait() return math.max(0,API.GUILD_QUERY_GAP*1000-(clock()-(st.lastGuildQuery or -1e9)))/1000 end
+function API.CurrentGuildTab() return currentGuildTab() end
 
 -- Dados do item (cache) ---------------------------------------------------------------------------------------------
 local function expansionOf(id)

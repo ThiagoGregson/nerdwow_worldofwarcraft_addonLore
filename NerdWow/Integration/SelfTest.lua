@@ -1489,12 +1489,24 @@ local function organizeScene(scene)
                 local plan = Org.Plan()
                 local text = {}
                 for _, line in ipairs(w.lines or {}) do text[#text + 1] = line.text end
-                for i = 1, 30 do local task = Win.Text("exec.task" .. i); if task then text[#text + 1] = task end end
                 text = table.concat(text, "\n")
                 -- 0.29.0: o que a aba não aceita sai primeiro (a pedra sem categoria vai à aba de Diversos).
                 record(id, size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil,
                     "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
-                record(id, size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
+                -- 0.34.1: a tarefa nos dados da lista e no texto desenhado e visível (rola até as tarefas e volta ao topo; com
+                -- texto grande elas ficam abaixo da área visível).
+                local inData = false
+                for _, task in ipairs(w.tasks or {}) do if task.owner == "Lunaris" and task.text:find("Lunaris: levar", 1, true) then inData = true end end
+                Win.Scroll((w.tasksY or 0) - (w.scroll or 0))
+                local shown = false
+                local ws = Win.Surface()
+                for i = 1, 30 do
+                    local fs = ws.fs["exec.task" .. i]
+                    if fs and ws.used[fs] and fs:IsShown() and (fs:GetText() or ""):find("Lunaris: levar", 1, true) then shown = true end
+                end
+                Win.Scroll(-1e6)
+                record(id, size, "organize_tasks", inData and shown,
+                    inData and "a tarefa de Lunaris não aparece na Execução" or "sem a tarefa de Lunaris nos dados da lista")
                 -- 0.34.0: o que espera a guilda é de propósito; o bloco do transporte oferece Separar nas bolsas e Só listar.
                 local head = Win.Text("exec.trh") or ""
                 record(id, size, "organize_transport", head:find("ESPERAM A GUILDA", 1, true) ~= nil and Win.Text("exec.trfree") ~= nil,
@@ -1523,6 +1535,18 @@ local function organizeScene(scene)
         measure("organizador_ordem", size, wo.root, nil, nil, wo.window)
         shot("organizador_ordem", size, wo.frame)
         Org.ResetOrder("min")
+        -- 0.34.1: a grade da categoria é uma aba do banco: 14 colunas de 7 (98 espaços), com os espaços vazios desenhados.
+        Win.SetCategoryForTest("alq"); wait(API.SETTLE)
+        local wg = Win.Surface()
+        local grid = wg.grid or {}
+        local cells, empty = 0, 0
+        for _, b in pairs(wg.objs.gcell or {}) do if wg.used[b] then cells = cells + 1; if b.empty then empty = empty + 1 end end end
+        checkTheme("organizador_grade", size, wg.theme)
+        record("organizador_grade", size, "organize_grid98", grid.total == 98 and grid.cols == 14 and grid.rows == 7 and cells == 7 * (grid.fitCols or 0) and empty > 0
+            and (Win.Text("cat.gcount") or ""):find("de 98 espaços", 1, true) ~= nil,
+            string.format("grade %s×%s de %s, %d células à vista, %d vazias", tostring(grid.cols), tostring(grid.rows), tostring(grid.total), cells, empty))
+        measure("organizador_grade", size, wg.root, nil, nil, wg.window)
+        shot("organizador_grade", size, wg.frame)
         Org.SetCarryMode("lista")
         Win.Open("exec"); wait(API.SETTLE)
         local wt = Win.Surface()

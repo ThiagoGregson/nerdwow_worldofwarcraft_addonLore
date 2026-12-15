@@ -24,7 +24,8 @@
     "organizador_previa": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('previa')", "label": "Tela 9 · Organizador dos bancos, Antes e depois" },
     "organizador_exec": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução" },
     "organizador_ordem": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias com a grade em ordem (ordem manual)" },
-    "organizador_transporte": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.state.transporte='lista'; window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução com o transporte para a guilda (Só listar)" }
+    "organizador_transporte": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.state.transporte='lista'; window.nwOrg.open('exec')", "label": "Tela 9 · Organizador dos bancos, Execução com o transporte para a guilda (Só listar)" },
+    "organizador_grade": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias com a grade de 98 espaços (14 colunas de 7, vazios à vista)" }
   },
   "withoutPair": {
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",

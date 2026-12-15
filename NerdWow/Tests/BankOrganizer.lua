@@ -2059,3 +2059,189 @@ test("organizar: faixa de expansões nas personalizadas (De ... até), gravada s
     equal(m2.custom[1].expFrom,4); equal(m2.custom[1].expTo,11)
     equal(Org.ModelSet(m2,"c1",{expFrom=false,expTo=false}).custom[1].expFrom,nil)
 end)
+
+-- 0.34.1: janela do organizador com o banco de exemplo do autoteste (como a geometria), num tamanho de tela e de texto.
+local function sampleWindow(width,height,percent)
+    local s=t.configuration.accountFixtureScene(width,height)
+    local env=s.r.env
+    t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+    t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
+    t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
+    local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
+    Org.Initialize({Settings=s.settings})
+    W.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
+    Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+    assert(s.settings.Set("textSize",percent or 100))
+    env.IsShiftKeyDown=function() return s.shift==true end
+    env.IsAltKeyDown=function() return s.alt==true end
+    s.ui.Apply()
+    assert(Org.MakePlan("warband","organize"))
+    return s,Org,W
+end
+
+-- 0.34.1: autoteste no jogo falhou em organize_tasks com texto em 130%: as tarefas ficavam no fim da página (abaixo dos 60
+-- passos em coluna única) e rolar além do fim apagava as últimas linhas virtualizadas. Agora vêm logo depois do transporte,
+-- sempre desenhadas, e a rolagem não passa do fim.
+test("organizar na tela: tarefas de outros personagens na Execução com texto em 100% e 130% (dados e texto à vista)",function()
+    for _,case in ipairs({{1280,720,100},{1280,720,130},{2560,1440,100},{2560,1440,130}}) do
+        local s,Org,W=sampleWindow(case[1],case[2],case[3])
+        local label=case[1].."x"..case[2].." "..case[3].."%"
+        assert(W.Open("exec"))
+        local su=W.Surface()
+        -- Dados da lista.
+        assert(#(su.tasks or {})>0,"sem tarefas nos dados: "..label)
+        local inData=false
+        for _,task in ipairs(su.tasks) do if task.owner=="Lunaris" and task.text:find("Lunaris: levar",1,true) then inData=true end end
+        assert(inData,"sem a tarefa de Lunaris nos dados: "..label)
+        -- Sempre desenhadas (mesmo fora da área visível), antes da lista dos passos em coluna única.
+        assert((W.Text("exec.task1") or ""):find("levar",1,true),"tarefa não desenhada: "..label)
+        -- As tarefas vêm antes de "Ficam · motivo" (até 20 linhas).
+        assert(su.fs["exec.tasksh"].ly<su.fs["exec.stayh"].ly,"tarefas depois de Ficam: "..label)
+        -- Rolar até as tarefas: a linha aparece.
+        W.Scroll((su.tasksY or 0)-(su.scroll or 0))
+        local fs=W.Surface().fs["exec.task1"]
+        assert(fs.shown,"tarefa fora da vista depois de rolar até ela: "..label)
+        -- Rolar além do fim (roda do mouse várias vezes) não apaga as linhas virtualizadas do fim.
+        W.Scroll(1e6); W.Scroll(1e6)
+        su=W.Surface()
+        equal(su.scroll,su.maxScroll)
+        if su.maxScroll>0 then
+            local any=false
+            for i=1,20 do local x=su.fs["exec.stay"..i]; if x and su.used[x] then any=true end end
+            for i=1,60 do local x=su.fs["exec.s"..i]; if x and su.used[x] then any=true end end
+            assert(any or W.Text("exec.task1"),"nada virtualizado desenhado no fim: "..label)
+        end
+        W.Scroll(-1e6)
+        equal(W.Surface().scroll,0)
+    end
+end)
+
+-- 0.34.1: a grade da categoria é uma aba do banco: 14 colunas de 7 (98 espaços), por colunas, com os espaços vazios.
+local function herbs(first,count)
+    for i=0,count-1 do LIVE[first+i]={string.format("Erva %03d",i+1),1,7,9,0,1,200} end
+end
+local function gridState(W)
+    local items,empty,used={}, {}, 0
+    local su=W.Surface()
+    for _,b in pairs(su.objs.gcell or {}) do if su.used[b] then used=used+1; if b.empty then empty[#empty+1]=b.index else items[b.index]=b.itemID end end end
+    return items,empty,used,su.grid
+end
+test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mais de 98), soltar no vazio e setas pelos espaços",function()
+    -- Vazia: os 98 espaços desenhados.
+    local s=orgScene()
+    s.setBag(6,8,{})
+    s.openBank()
+    local W=s.win
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("her")
+    local items,empty,used,g=gridState(W)
+    equal(g.items,0); equal(g.total,98); equal(g.slots,98); equal(g.cols,14); equal(g.rows,7); equal(g.pages,1); equal(g.empty,98)
+    equal(g.fitCols,14); equal(used,98); equal(#empty,98)
+    assert(W.Text("cat.gcount"):find("0 de 98 espaços",1,true),W.Text("cat.gcount"))
+    -- 8 itens: 8 ocupados e 90 vazios, por colunas de 7 (o 8º abre a segunda coluna).
+    herbs(1000,8)
+    s=orgScene()
+    local bag={}; for i=1,8 do bag[i]={1000+i-1,1} end
+    s.setBag(6,16,bag)
+    s.openBank()
+    s.r.env.IsAltKeyDown=function() return s.alt==true end
+    W=s.win
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("her")
+    items,empty,used,g=gridState(W)
+    equal(g.items,8); equal(g.empty,90); equal(used,98)
+    equal(items[1],1000); equal(items[8],1007); equal(items[9],nil)
+    assert(W.Text("cat.gcount"):find("8 de 98 espaços",1,true),W.Text("cat.gcount"))
+    local cells=W.Surface().objs.gcell
+    equal(cells["cat.g8"].ly,cells["cat.g1"].ly)   -- o 8º no alto da segunda coluna
+    -- Leitor de tela: posição com coluna e linha, também nos vazios.
+    W.FocusGridForTest(8)
+    local f=W.Surface().focusables[W.Surface().focus]
+    assert(f.label:find("posição 8 de 8, coluna 2, linha 1",1,true),f.label)
+    W.Key(nil,"DOWN")
+    f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.index,9)
+    assert(f.label:find("Espaço vazio, coluna 2, linha 2",1,true),f.label)
+    -- Alt + setas num espaço vazio não faz nada.
+    s.alt=true; W.Key(nil,"UP"); s.alt=false
+    equal(s.org.Order().her,nil)
+    -- Soltar o primeiro item num espaço vazio: vai para o fim da ordem.
+    W.DragForTest(1,50)
+    items=gridState(W)
+    equal(items[8],1000); equal(items[1],1001)
+    equal(s.org.Order().her[8],1000)
+    -- Arrastar sobre outro item continua como antes.
+    W.DragForTest(8,1)
+    items=gridState(W)
+    equal(items[1],1000)
+    -- Mais de 98: outra aba de 98, com a contagem.
+    herbs(2000,105)
+    s=orgScene()
+    local b6,b7={}, {}
+    for i=1,98 do b6[i]={2000+i-1,1} end
+    for i=99,105 do b7[i-98]={2000+i-1,1} end
+    s.setBag(6,98,b6); s.setBag(7,98,b7)
+    s.openBank()
+    W=s.win
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("her")
+    items,empty,used,g=gridState(W)
+    equal(g.items,105); equal(g.pages,2); equal(g.total,196); equal(g.page,1); equal(g.empty,0); equal(used,98); equal(#empty,0)
+    assert(W.Text("cat.gcount"):find("105 de 196 espaços (2 abas)",1,true),W.Text("cat.gcount"))
+    W.Click("cat.gp2")
+    items,empty,used,g=gridState(W)
+    equal(g.page,2); equal(g.empty,91); equal(items[99],2098); equal(items[105],2104); equal(#empty,91); equal(empty[1]>=106,true)
+    -- Seta para a esquerda na primeira coluna da aba 2: o foco volta para a aba 1.
+    W.FocusGridForTest(99)
+    W.Key(nil,"LEFT")
+    f=W.Surface().focusables[W.Surface().focus]
+    equal(f.grid.index,92); equal(W.Surface().grid.page,1)
+    -- Soltar num vazio da aba 2: o item vai para a posição 105 (fim).
+    W.Click("cat.gp2")
+    W.DragForTest(99,150)
+    equal(s.org.Order().her[105],2098)
+    for i=1000,1007 do LIVE[i]=nil end
+    for i=2000,2104 do LIVE[i]=nil end
+end)
+
+-- 0.34.1: em 1280 × 720 com texto grande as 14 colunas podem não caber: a grade anda para os lados por colunas inteiras e o
+-- foco do teclado leva junto.
+test("organizar na tela: grade de 98 espaços em 1280 × 720 com texto em 130% e em 2560 × 1440",function()
+    -- O último caso força a célula mínima maior que a largura (como numa janela mais estreita) para exercitar a rolagem.
+    for _,case in ipairs({{1280,720,130},{1280,720,100},{2560,1440,100},{2560,1440,130},{1280,720,130,4}}) do
+        local s,Org,W=sampleWindow(case[1],case[2],case[3])
+        local label=case[1].."x"..case[2].." "..case[3].."%"
+        local minCell=W.GRID.minCell
+        if case[4] then W.GRID.minCell=case[4] end
+        assert(W.Open("categorias"))
+        W.SetCategoryForTest("min")
+        local su=W.Surface()
+        local g=su.grid
+        equal(g.total,98)
+        local view=su.view
+        -- Só colunas inteiras e dentro da largura visível.
+        local _,_,used=gridState(W)
+        equal(used,7*g.fitCols)
+        for _,b in pairs(su.objs.gcell) do
+            if su.used[b] then
+                local col=math.floor(((b.index-1)%98)/7)
+                assert(col>=g.firstCol and col<g.firstCol+g.fitCols,label)
+            end
+        end
+        if g.fitCols<14 then
+            assert(W.Text("cat.gcols"),"sem a indicação das colunas: "..label)
+            W.Click("cat.gright")
+            equal(W.Surface().grid.firstCol,1)
+            -- Shift + roda do mouse.
+            s.shift=true; view:GetScript("OnMouseWheel")(view,1); s.shift=false
+            equal(W.Surface().grid.firstCol,0)
+            -- O foco do teclado anda até a última coluna e a grade acompanha.
+            W.FocusGridForTest(1)
+            for _=1,13 do W.Key(nil,"RIGHT") end
+            local f=W.Surface().focusables[W.Surface().focus]
+            equal(f.grid.index,92)
+            equal(W.Surface().grid.firstCol,14-W.Surface().grid.fitCols)
+        end
+        if case[4] then assert(g.fitCols<14,"a rolagem lateral não foi exercitada") end
+        W.GRID.minCell=minCell
+    end
+end)

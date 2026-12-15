@@ -77,13 +77,19 @@
       "scene": "organizador_ordem",
       "theme": "nerdistorias",
       "since": "0.34.0",
-      "motivo": "A grade de 7 linhas por coluna, o selo \"ordem manual\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia."
+      "motivo": "A grade de 98 espaços (14 colunas de 7, com os vazios), o selo \"ordem manual\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia."
     },
     {
       "scene": "organizador_transporte",
       "theme": "nerdistorias",
       "since": "0.34.0",
       "motivo": "O bloco \"N pilhas esperam a guilda\" com Separar nas bolsas e Só listar segue o renderExec (transp); os dados são o banco de exemplo do autoteste (o minério que espera a guilda de exemplo), e a lista traz o item, a origem e a aba da guilda."
+    },
+    {
+      "scene": "organizador_grade",
+      "theme": "nerdistorias",
+      "since": "0.34.1",
+      "motivo": "A grade de 98 espaços segue o itemsGrid corrigido (14 colunas de 7, por colunas, vazios desenhados e a contagem \"N de M espaços\"); os itens são os da conta de exemplo do autoteste (categoria Alquimia), e o mockup abre a sua categoria fictícia. Com mais de 98 itens o addon mostra outras abas de 98 por um seletor (\"Aba 1\", \"Aba 2\"), em vez de pôr as abas lado a lado."
     }
   ]
 }

@@ -409,9 +409,24 @@ scenes[#scenes+1]={id="itens_conta_bolsas",open=organizeOpen("bags"),check=items
 -- seção Editar a aba com o nome personalizado (o seletor de ícones aberto) e Categorias com uma categoria personalizada
 -- aberta: os desenhos mais cheios. Além das regras gerais: a janela cabe na tela; as pílulas do conteúdo ficam dentro da
 -- largura visível; as abas da janela e o rodapé não se sobrepõem; conteúdo maior que a área visível tem rolagem.
+-- 0.34.1: ervas a mais na conta de exemplo (grade da categoria com 8 itens e com mais de 98).
+local function extraHerbs(s,count)
+    local store=s.n.SelfTestFixtures.InventoryStore(1800000000)
+    local data=s.n.SelfTestFixtures.Inventory()
+    store.SetCharacter("Player-0000-GRADE",{name="Grade",realm="Exemplo",level=80},1)
+    local list={}
+    for i=1,count do
+        local key=tostring(910000+i)
+        data.info[key]={itemID=910000+i,name=string.format("Erva de exemplo %03d",i),quality=1,classID=7,subclassID=9,className="Material",subclassName="Erva",expansion=i%12,icon=132889}
+        list[#list+1]={item=key,count=1}
+    end
+    store.SetTab("Player-0000-GRADE","bags",1,list,1)
+    s.inv.UseStoreForTest(store,data.info)
+end
 local function organizerOpen(section)
     return function(width,height,percent,theme)
         local s=t.configuration.accountFixtureScene(width,height)
+        if section=="grade8" then extraHerbs(s,6) elseif section=="grade99" then extraHerbs(s,110) end
         local env=s.r.env
         t.loadModule("Integration/BankOrganizer.lua",s.n,env)
         t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
@@ -432,11 +447,22 @@ local function organizerOpen(section)
         Org.SetModel(m)
         -- 0.34.0: "ordem" = Categorias com a grade de uma categoria do jogo em ordem manual; "transporte" = Execução com a lista
         -- do que levar para a guilda.
-        local open=section=="ordem" and "categorias" or section=="transporte" and "exec" or section
+        local open=(section=="ordem" or section:find("^grade")) and "categorias" or section=="transporte" and "exec" or section
         if section=="transporte" then Org.SetCarryMode("lista") end
         assert(W.Open(open))
         W.SetTabForTest(first)
         if section=="categorias" then W.SetCategoryForTest(id) end
+        -- 0.34.1: grade de 98 espaços vazia (categoria sua sem itens), com 8 itens e com mais de 98 (duas abas).
+        if section=="grade0" then
+            local m2,empty=s.n.BankOrganizer.ModelNew(Org.Model())
+            Org.SetModel(m2)
+            W.SetCategoryForTest(empty)
+        elseif section=="grade8" or section=="grade99" then W.SetCategoryForTest("her") end
+        if section:find("^grade") then
+            local g=W.Surface().grid
+            local want=section=="grade0" and {0,1} or section=="grade8" and {8,1} or {112,2}
+            assert(g and g.items==want[1] and g.pages==want[2],string.format("%s: %s itens em %s abas",section,tostring(g and g.items),tostring(g and g.pages)))
+        end
         if section=="ordem" then
             W.SetCategoryForTest("min")
             local ids={}
@@ -480,10 +506,17 @@ local function organizerCheck(s,width,height,rect)
         end
     end
     if (surface.contentH or 0)>(surface.viewH or 0)+.5 and (surface.maxScroll or 0)<=0 then problems[#problems+1]="conteúdo maior que a área sem rolagem" end
+    -- 0.34.1: a grade é uma aba de 98 espaços (colunas inteiras de 7 à vista).
+    local g=surface.grid
+    if surface.section=="categorias" and g then
+        local used=0
+        for _,b in pairs(surface.objs.gcell or {}) do if surface.used[b] then used=used+1 end end
+        if g.total%98~=0 or used~=7*g.fitCols then problems[#problems+1]=string.format("grade com %d células à vista (%d colunas) e %d espaços",used,g.fitCols,g.total) end
+    end
     return problems
 end
 local ORGANIZER_SCREENS={{1280,720},{2560,1440}}
-for _,section in ipairs({"mapa","aba","categorias","previa","exec","ordem","transporte"}) do
+for _,section in ipairs({"mapa","aba","categorias","previa","exec","ordem","transporte","grade0","grade8","grade99"}) do
     scenes[#scenes+1]={id="organizador_"..section,open=organizerOpen(section),check=organizerCheck,checkName="organizer_place",region="organizador",screens=ORGANIZER_SCREENS}
 end
 

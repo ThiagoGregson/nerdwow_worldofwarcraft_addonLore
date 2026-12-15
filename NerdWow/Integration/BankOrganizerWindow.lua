@@ -313,6 +313,11 @@ local function grid(key,kind,cells,slots,x,y,width,maxH)
     return rows*cell,cols*cell
 end
 
+-- Grade dos itens da categoria (0.34.1): uma aba do banco, 14 colunas de 7 = 98 espaços; célula mínima em u (abaixo disso a
+-- grade anda para os lados).
+local GRID={cols=14,rows=7,slots=98,minCell=1.5}
+W.GRID=GRID
+
 -- Dados ---------------------------------------------------------------------------------------------------------------
 local function catalog() return org().Catalog() end
 local function visitOf(kind) return kind=="guild" and "guild" or "bank" end
@@ -362,8 +367,10 @@ local function tabStatus(plan,key)
     return all[ci] or {ci=ci,wrong=0,moves=0,waits=0}
 end
 -- Linha do conteúdo à vista? (0.34.0: listas longas só desenham o que aparece; o resto só soma a altura.)
+-- 0.34.1: o deslocamento é limitado ao máximo do último desenho (rolar além do fim apagava as últimas linhas, onde ficam as
+-- tarefas para outros personagens).
 local function inView(y,h)
-    local off=st.scroll[st.section] or 0
+    local off=math.min(st.scroll[st.section] or 0,(st.maxScrollOf or {})[st.section] or 1e9)
     local viewH=st.viewH or 1e9
     return y+(h or 0)>=off-1 and y<=off+viewH+1
 end
@@ -924,62 +931,115 @@ function S.categorias(w)
     y=y+headH+.2*e
     y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item, ou selecione e use Alt + setas, para pôr na posição que quiser; a ordem manual vale em todas as abas que usam a categoria.",
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    local shown=math.min(#items,st.allItems and 400 or 140)
+    -- 0.34.1: a grade é uma aba do banco: 14 colunas de 7 (98 espaços), por colunas de cima para baixo, com os espaços vazios
+    -- desenhados. Mais de 98 itens: outras abas de 98 (seletor "Aba N"). Sem largura para as 14 colunas (tela pequena com texto
+    -- grande), a grade anda para os lados por colunas inteiras ("Colunas anteriores", "Próximas colunas", Shift + roda do
+    -- mouse e o foco do teclado).
+    local n=#items
     local ids={}
-    for i=1,#items do ids[i]=items[i].item.itemID end
+    for i=1,n do ids[i]=items[i].item.itemID end
     st.gridIDs,st.gridCat=ids,c.id
-    local cell=math.floor(math.max(1.6*e,math.min(2.3*e,dw/math.max(4,math.ceil(shown/7)))))
-    local colsFit=math.max(1,math.floor(dw/cell))
-    local band=7*colsFit
-    local bands=math.max(1,math.ceil(shown/band))
-    local sel
-    for i=1,shown do
-        local it=items[i].item
-        local k=i-1
-        local bi=math.floor(k/band); local within=k%band
-        local cx=dx+math.floor(within/7)*cell
-        local cy=y+bi*(7*cell+.4*e)+(within%7)*cell
-        local pin=O.ManualIndex(catalog(),c.id,it,items[i].base)~=nil
-        local b=obj("gcell","cat.g"..i,function()
-            local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
-            f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
-            f.num=Kit.label(f,"OVERLAY"); f.num:SetWordWrap(false); f.pin=Kit.texture(f,"OVERLAY",1)
-            if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
-            f:SetScript("OnClick",function(self) safe(function() st.selItem=self.itemID; relayout() end,"organizer_grid")() end)
-            f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
-            f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
-            f:SetScript("OnDragStart",function(self) st.dragID=self.itemID end)
-            f:SetScript("OnDragStop",function(self) safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
-            return f end)
-        b.itemID,b.index=it.itemID,i
-        Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
-        mark(b,ui.content,cy,cell)
-        local isSel=st.selItem==it.itemID
-        if isSel then sel=items[i]; st.selIndex=i end
-        b.paint=function()
-            b.bg.Place(0,0,cell-2,cell-2,.25*e); b.bg.Color(isSel and fx(t,"fx1") or "000000",isSel and .45 or (b.hover and .5 or .38))
-            b.edge.Place(0,0,cell-2,cell-2,.25*e,st.L.px)
-            if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(Q.Color(it.quality or 1),pin and .95 or .7) end
+    local SL,RW,CL=GRID.slots,GRID.rows,GRID.cols
+    local pages=math.max(1,math.ceil(n/SL))
+    st.gridPage=st.gridPage or {}; st.gridColOf=st.gridColOf or {}
+    local page=math.min(pages,math.max(1,st.gridPage[c.id] or 1))
+    local cell=math.floor(math.min(2.3*e,dw/CL))
+    local minCell=math.ceil(GRID.minCell*e)
+    local fitCols=CL
+    if cell<minCell then cell=minCell; fitCols=math.max(1,math.floor(dw/cell)) end
+    local firstCol=math.max(0,math.min(st.gridColOf[c.id] or 0,CL-fitCols))
+    local want=st.gridWant
+    if st.gridWantID then for i,id in ipairs(ids) do if id==st.gridWantID then want=i end end end
+    st.gridWant,st.gridWantID=nil,nil
+    if want and want>=1 and want<=pages*SL then
+        page=math.ceil(want/SL)
+        local col=math.floor(((want-1)%SL)/RW)
+        if col<firstCol then firstCol=col elseif col>=firstCol+fitCols then firstCol=col-fitCols+1 end
+    end
+    st.gridPage[c.id],st.gridColOf[c.id]=page,firstCol
+    local sel,selIndex
+    for i=1,n do if items[i].item.itemID==st.selItem then sel,selIndex=items[i],i end end
+    st.selIndex=selIndex
+    -- Seletor de abas da grade.
+    if pages>1 then
+        local specs={}
+        for pg=1,pages do
+            local a,b=(pg-1)*SL+1,math.min(n,pg*SL)
+            specs[#specs+1]={"cat.gp"..pg,"Aba "..pg,{selected=pg==page,group="cat.gpage",count=b-a+1,tip={"Aba "..pg.." da grade","Itens "..a.." a "..b.." de "..n.."."},
+                onClick=function() st.gridPage[c.id]=pg; relayout() end}}
         end
-        b.paint()
-        Kit.anchor(b.icon,b,2,2,cell-6,cell-6); b.icon:SetTexture(it.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
-        local nw=st.ts.line(b.num,tostring(i),"winBadge",t.ink)
-        Kit.anchor(b.num,b,cell-4-nw,cell-3-st.sizes.winBadge*LINE); b.num:Show()
-        if pin then Kit.anchor(b.pin,b,2,2,math.max(3,cell*.18),math.max(3,cell*.18)); Kit.tint(b.pin,fx(t,"fx1"),1); b.pin:Show() else b.pin:Hide() end
-        local skill=O.Skill(it)
-        local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
-        b.tip={tostring(it.name or it.itemID),(exp and exp.short or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)..
-            " · posição "..i.." de "..#items..(pin and " · ordem manual" or "")}
-        focusable(b,{activate=function() st.selItem=it.itemID; relayout() end,group="cat.grid",grid={index=i,count=shown,id=it.itemID},
-            label=tostring(it.name or it.itemID)..", posição "..i.." de "..#items..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
+        y=y+pills(specs,dx,y,dw)+.25*e
     end
-    st.gridCells=shown
-    if shown==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
-    else y=y+bands*(7*cell+.4*e) end
-    if #items>shown then
-        local _,h=pill("cat.more",string.format("Mostrar mais %d",#items-shown),{x=dx,y=y,tip={"Mostrar todos os itens"},onClick=function() st.allItems=true; relayout() end})
-        y=y+h+.3*e
+    -- Espaços da aba mostrada (por colunas de 7, como a aba do banco).
+    local empties=0
+    for k=1,SL do
+        local col=math.floor((k-1)/RW)
+        local row=(k-1)%RW
+        local index=(page-1)*SL+k
+        local entry=items[index]
+        if not entry then empties=empties+1 end
+        if col>=firstCol and col<firstCol+fitCols then
+            local cx=dx+(col-firstCol)*cell
+            local cy=y+row*cell
+            local it=entry and entry.item
+            local pin=it and O.ManualIndex(catalog(),c.id,it,entry.base)~=nil
+            local b=obj("gcell","cat.g"..k,function()
+                local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
+                f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
+                f.num=Kit.label(f,"OVERLAY"); f.num:SetWordWrap(false); f.pin=Kit.texture(f,"OVERLAY",1)
+                if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
+                f:SetScript("OnClick",function(self) safe(function() if self.itemID then st.selItem=self.itemID; relayout() end end,"organizer_grid")() end)
+                f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
+                f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
+                f:SetScript("OnDragStart",function(self) st.dragID=self.itemID end)
+                f:SetScript("OnDragStop",function(self) safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
+                return f end)
+            b.itemID,b.index,b.empty=it and it.itemID or nil,index,it==nil
+            Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
+            mark(b,ui.content,cy,cell)
+            local isSel=it and st.selItem==it.itemID
+            local where=string.format("coluna %d, linha %d%s",col+1,row+1,pages>1 and string.format(", aba %d de %d",page,pages) or "")
+            b.paint=function()
+                b.bg.Place(0,0,cell-2,cell-2,.25*e)
+                if it then b.bg.Color(isSel and fx(t,"fx1") or "000000",isSel and .45 or (b.hover and .5 or .38))
+                else b.bg.Color("000000",b.hover and .32 or .22) end
+                b.edge.Place(0,0,cell-2,cell-2,.25*e,st.L.px)
+                if b.focused then b.edge.Color(t.ink,1)
+                elseif it then b.edge.Color(Q.Color(it.quality or 1),pin and .95 or .7)
+                else b.edge.Color(t.metal,b.hover and .45 or .18) end
+            end
+            b.paint()
+            if it then
+                Kit.anchor(b.icon,b,2,2,cell-6,cell-6); b.icon:SetTexture(it.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
+                local nw=st.ts.line(b.num,tostring(index),"winBadge",t.ink)
+                Kit.anchor(b.num,b,cell-4-nw,cell-3-st.sizes.winBadge*LINE); b.num:Show()
+                if pin then Kit.anchor(b.pin,b,2,2,math.max(3,cell*.18),math.max(3,cell*.18)); Kit.tint(b.pin,fx(t,"fx1"),1); b.pin:Show() else b.pin:Hide() end
+                local skill=O.Skill(it)
+                local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
+                b.tip={tostring(it.name or it.itemID),(exp and exp.short or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)..
+                    " · posição "..index.." de "..n.." · "..where..(pin and " · ordem manual" or "")}
+                focusable(b,{activate=function() st.selItem=it.itemID; relayout() end,group="cat.grid",grid={index=index,total=pages*SL,id=it.itemID},
+                    label=tostring(it.name or it.itemID)..", posição "..index.." de "..n..", "..where..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
+            else
+                b.icon:Hide(); b.num:Hide(); b.pin:Hide()
+                b.tip={"Espaço vazio",where..". Soltar um item aqui o põe no fim da ordem."}
+                focusable(b,{activate=function() end,group="cat.grid",grid={index=index,total=pages*SL},
+                    label="Espaço vazio, "..where..". Soltar um item aqui o põe no fim da ordem.",y=cy,h=cell,content=true})
+            end
+        end
     end
+    y=y+RW*cell+.3*e
+    -- Rolagem para os lados (só quando as 14 colunas não cabem).
+    if fitCols<CL then
+        local h=pills({{"cat.gleft","Colunas anteriores",{disabled=firstCol==0,group="cat.gscroll",tip={"Colunas anteriores","Também com Shift + roda do mouse sobre a janela."},onClick=function() W.GridScroll(-1) end}},
+            {"cat.gright","Próximas colunas",{disabled=firstCol+fitCols>=CL,group="cat.gscroll",tip={"Próximas colunas","Também com Shift + roda do mouse sobre a janela."},onClick=function() W.GridScroll(1) end}}},dx,y,dw)
+        y=y+h+.2*e
+        y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
+    end
+    y=y+text("cat.gcount",string.format("%d de %d espaços%s. Soltar num espaço vazio põe o item no fim da ordem.",n,pages*SL,pages>1 and (" ("..pages.." abas)") or ""),
+        "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
+    st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties}
+    if n==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
     -- Item escolhido: expansão, perícia, nível e posição; tirar da categoria e "fica comigo".
     if sel then
         local it=sel.item
@@ -995,7 +1055,7 @@ function S.categorias(w)
                 onClick=function() st.selItem=nil; setModel(O.ModelTake(model(),c.id,it.itemID)) end}},
             {"cat.selkeep",keep[it.itemID] and "Fica comigo: sim" or "Fica comigo",{selected=keep[it.itemID],
                 tip={"Fica comigo","O banco do personagem guarda este item mesmo com aba compartilhada que o aceite."},onClick=function() setModel(O.ModelKeep(model(),it.itemID,not keep[it.itemID])) end}}},dx,y,dw)+.4*e
-    elseif shown>0 then
+    elseif n>0 then
         y=y+text("cat.selnone","Selecione um item para ver os detalhes ou tirá-lo da categoria.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
     end
     -- Pôr item (busca nos itens da conta).
@@ -1055,18 +1115,30 @@ function W.MoveGridItem(itemID,to)
     if not ids or not st.gridCat then return false end
     local ok=org().Reorder(st.gridCat,ids,itemID,to)
     st.selItem=itemID
+    st.gridWantID=itemID
     relayout()
     return ok
 end
 function W.CellUnderMouse()
     for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] and b:IsShown() and b.IsMouseOver and b:IsMouseOver() then return b end end
 end
--- Soltar o item arrastado sobre outro: ele fica na posição do outro.
+-- Soltar o item arrastado sobre outro: ele fica na posição do outro. 0.34.1: num espaço vazio, vai para o fim da ordem.
 function W.DropOn(target)
     local id=st.dragID
     st.dragID=nil
     if not id or not target or target.itemID==id then return false end
+    if target.empty then return W.MoveGridItem(id,#(st.gridIDs or {})) end
     return W.MoveGridItem(id,target.index)
+end
+-- Rolagem da grade para os lados, por colunas (só quando as 14 colunas não cabem).
+function W.GridScroll(delta)
+    local g=st.gridInfo
+    if not g or g.fitCols>=g.cols or not st.gridCat then return false end
+    local col=math.max(0,math.min(g.cols-g.fitCols,g.firstCol+delta))
+    if col==g.firstCol then return false end
+    st.gridColOf[st.gridCat]=col
+    relayout()
+    return true
 end
 function W.DragForTest(fromIndex,toIndex)
     local from,to
@@ -1339,7 +1411,59 @@ function S.exec(w)
     local ax=two and sw+e or 0
     local aw=two and w-sw-e or w
     local top=y+.3*e
-    local sy=top
+    local rowH=st.sizes.winRowNote*LINE
+    -- Lateral: transporte para a guilda, tarefas de outros personagens, sem destino e ficam. 0.34.1: as tarefas vêm logo
+    -- depois do transporte, sempre desenhadas (no máximo 30, com quebra de linha: a lateral estreita não corta o texto); em
+    -- coluna única (tela pequena ou texto grande) a lateral vem antes da lista dos passos, que pode ter 60 linhas.
+    local function side(ay)
+        if not running then ay=transport(plan,run,ax,ay,aw) end
+        local tasks=(plan and plan.tasks) or st.tasks
+        local list={}
+        ay=ay+text("exec.tasksh","TAREFAS PARA OUTROS PERSONAGENS","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
+        st.tasksY=ay
+        ay=ay+text("exec.tasksn","Itens em bolsas e bancos de outros personagens não podem ser movidos daqui. A tarefa se risca sozinha quando o NerdWow vê o item no lugar.","winRowNote",t.inkSoft,ax,ay,aw,true)+.2*e
+        if not tasks or #tasks==0 then ay=ay+text("exec.tasks0","Nenhuma tarefa.","winRowNote",t.inkSoft,ax,ay,aw)+.1*e end
+        for i,task in ipairs(tasks or {}) do
+            if i>30 then ay=ay+text("exec.taskmore","+ "..(#tasks-30).." tarefas","winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
+            local value=(task.done and "feita · " or "")..string.format("%s: levar %d %s para o %s, %s",task.ownerName or "?",task.count,task.name or "item",task.place or "banco",task.label or "aba")
+            list[#list+1]={owner=task.ownerName,text=value,done=task.done==true}
+            ay=ay+text("exec.task"..i,value,"winRowNote",task.done and t.inkSoft or t.ink,ax,ay,aw,true)+.1*e
+        end
+        st.execTasks=list
+        ay=ay+.3*e
+        if plan and #(plan.stranded or {})>0 then
+            ay=ay+text("exec.homeh","SEM DESTINO · FICAM ONDE ESTÃO","winNavGroup","ffcf6a",ax,ay,aw)+.2*e
+            local a=inv()
+            for i,sd in ipairs(plan.stranded) do
+                if i>20 then ay=ay+text("exec.homemore","+ "..(#plan.stranded-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
+                if inView(ay,rowH) then
+                    local sk=sd.stack
+                    local it=sk.item or (a and a.Info(sk.key)) or {}
+                    text("exec.home"..i,(it.name or "item").." ×"..sk.count.." · "..table.concat(sd.reasons,", "),"winRowNote","ffcf6a",ax,ay,aw)
+                end
+                ay=ay+rowH+.1*e
+            end
+            ay=ay+.3*e
+        end
+        if plan and #(plan.stays or {})>0 then
+            ay=ay+text("exec.stayh","FICAM · MOTIVO","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
+            local a=inv()
+            for i,sy_ in ipairs(plan.stays) do
+                if i>20 then ay=ay+text("exec.staymore","+ "..(#plan.stays-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
+                if inView(ay,rowH) then
+                    local sk=sy_.stack
+                    local it=sk.item or (a and a.Info(sk.key)) or {}
+                    text("exec.stay"..i,(it.name or "item").." ×"..sk.count.." · "..sy_.reason,"winRowNote",sy_.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,ax,ay,aw)
+                end
+                ay=ay+rowH+.1*e
+            end
+            ay=ay+.3*e
+        end
+        return ay
+    end
+    local ay=top
+    if not two then ay=side(top) end
+    local sy=two and top or ay+.2*e
     -- Passos: só os que aparecem são desenhados (linha de altura fixa).
     local steps=(run and run.steps) or (plan and plan.steps) or {}
     if run and run.g then steps=run.plan and run.plan.steps or steps end
@@ -1350,7 +1474,6 @@ function S.exec(w)
         sy=sy+text("exec.stepsh","PASSOS","winNavGroup",t.inkSoft,0,sy,sw)+.2*e
         local first=math.max(1,(at or 1)-3)
         local last=math.min(#steps,first+59)
-        local rowH=st.sizes.winRowNote*LINE
         st.stepFirst,st.stepLast,st.stepTop,st.stepW=first,last,sy,sw
         for i=first,last do
             if inView(sy,rowH) then
@@ -1362,51 +1485,7 @@ function S.exec(w)
         end
         if last<#steps then sy=sy+text("exec.smore","+ "..(#steps-last).." passos","winRowNote",t.inkSoft,0,sy,sw)+.1*e end
     end
-    -- Transporte para a guilda, sem destino e ficam.
-    local ay=two and top or sy+.5*e
-    if not running then ay=transport(plan,run,ax,ay,aw) end
-    local rowH=st.sizes.winRowNote*LINE
-    if plan and #(plan.stranded or {})>0 then
-        ay=ay+text("exec.homeh","SEM DESTINO · FICAM ONDE ESTÃO","winNavGroup","ffcf6a",ax,ay,aw)+.2*e
-        local a=inv()
-        for i,sd in ipairs(plan.stranded) do
-            if i>20 then ay=ay+text("exec.homemore","+ "..(#plan.stranded-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
-            if inView(ay,rowH) then
-                local sk=sd.stack
-                local it=sk.item or (a and a.Info(sk.key)) or {}
-                text("exec.home"..i,(it.name or "item").." ×"..sk.count.." · "..table.concat(sd.reasons,", "),"winRowNote","ffcf6a",ax,ay,aw)
-            end
-            ay=ay+rowH+.1*e
-        end
-        ay=ay+.3*e
-    end
-    if plan and #(plan.stays or {})>0 then
-        ay=ay+text("exec.stayh","FICAM · MOTIVO","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
-        local a=inv()
-        for i,sy_ in ipairs(plan.stays) do
-            if i>20 then ay=ay+text("exec.staymore","+ "..(#plan.stays-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
-            if inView(ay,rowH) then
-                local sk=sy_.stack
-                local it=sk.item or (a and a.Info(sk.key)) or {}
-                text("exec.stay"..i,(it.name or "item").." ×"..sk.count.." · "..sy_.reason,"winRowNote",sy_.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,ax,ay,aw)
-            end
-            ay=ay+rowH+.1*e
-        end
-        ay=ay+.3*e
-    end
-    -- Tarefas de outros personagens.
-    local tasks=(plan and plan.tasks) or st.tasks
-    ay=ay+text("exec.tasksh","TAREFAS PARA OUTROS PERSONAGENS","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
-    ay=ay+text("exec.tasksn","Itens em bolsas e bancos de outros personagens não podem ser movidos daqui. A tarefa se risca sozinha quando o NerdWow vê o item no lugar.","winRowNote",t.inkSoft,ax,ay,aw,true)+.2*e
-    if not tasks or #tasks==0 then ay=ay+text("exec.tasks0","Nenhuma tarefa.","winRowNote",t.inkSoft,ax,ay,aw)+.1*e end
-    for i,task in ipairs(tasks or {}) do
-        if i>30 then break end
-        if inView(ay,rowH) then
-            text("exec.task"..i,(task.done and "feita · " or "")..string.format("%s: levar %d %s para o %s, %s",task.ownerName or "?",task.count,task.name or "item",task.place or "banco",task.label or "aba"),
-                "winRowNote",task.done and t.inkSoft or t.ink,ax,ay,aw)
-        end
-        ay=ay+rowH+.1*e
-    end
+    if two then ay=side(top) end
     st.execShape=execShape(run)
     st.execRun=run
     return math.max(sy,ay)
@@ -1431,7 +1510,10 @@ local function build()
     ui.win=addon.Window.New(root,{Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
     ui.total=Kit.label(ui.win.slot,"OVERLAY"); ui.totalLabel=Kit.label(ui.win.slot,"OVERLAY")
     local view=CreateFrame("Frame",nil,ui.win.body); view:SetClipsChildren(true); view:EnableMouseWheel(true)
-    view:SetScript("OnMouseWheel",function(_,delta) safe(function() W.Scroll(-delta*3*(st.e or 12)) end,"organizer_wheel")() end)
+    view:SetScript("OnMouseWheel",function(_,delta) safe(function()
+        -- 0.34.1: Shift + roda anda a grade da categoria para os lados quando ela não cabe.
+        if st.section=="categorias" and G("IsShiftKeyDown") and IsShiftKeyDown() and W.GridScroll(delta>0 and -1 or 1) then return end
+        W.Scroll(-delta*3*(st.e or 12)) end,"organizer_wheel")() end)
     ui.view=view
     ui.content=CreateFrame("Frame",nil,view)
     ui.tabs={}
@@ -1439,7 +1521,7 @@ local function build()
     return root
 end
 function W.Scroll(delta)
-    st.scroll[st.section]=math.max(0,(st.scroll[st.section] or 0)+delta)
+    st.scroll[st.section]=math.max(0,math.min((st.scroll[st.section] or 0)+delta,(st.maxScrollOf or {})[st.section] or 1e9))
     relayout()
 end
 function W.SetSection(key)
@@ -1544,7 +1626,18 @@ function W.Layout()
     local sectionFocusStart=#st.focusables
     local contentH=S[st.section](inner) or 0
     local maxScroll=math.max(0,contentH-viewH)
+    local drawnAt=math.min(st.scroll[st.section] or 0,(st.maxScrollOf or {})[st.section] or 1e9)
+    st.maxScrollOf=st.maxScrollOf or {}
+    st.maxScrollOf[st.section]=maxScroll
     st.scroll[st.section]=math.max(0,math.min(st.scroll[st.section] or 0,maxScroll))
+    -- 0.34.1: o conteúdo encolheu e a rolagem voltou: as linhas virtualizadas foram escolhidas para um deslocamento que não
+    -- existe mais; desenha de novo, uma vez, com o deslocamento certo.
+    if math.abs(drawnAt-st.scroll[st.section])>.5 and not st.redrawing then
+        st.redrawing=true
+        W.Layout()
+        st.redrawing=false
+        return
+    end
     Kit.anchor(ui.content,ui.view,0,-(st.scroll[st.section] or 0),inner,math.max(contentH,viewH)); ui.content:Show()
     st.contentH,st.maxScroll=contentH,maxScroll
     -- Barra de rolagem.
@@ -1656,15 +1749,26 @@ function W.Key(self,key)
     if gridArrow then
         -- Grade de itens da categoria (0.34.0): setas andam (cima e baixo na coluna de 7, esquerda e direita entre colunas);
         -- Alt + setas levam o item escolhido junto (ordem manual).
-        local d=({UP=-1,DOWN=1,LEFT=-7,RIGHT=7})[key]
+        -- 0.34.1: o foco anda também pelos espaços vazios e passa para a coluna escondida (a grade anda para os lados) ou para
+        -- a outra aba da grade.
+        local d=({UP=-1,DOWN=1,LEFT=-GRID.rows,RIGHT=GRID.rows})[key]
         local alt=G("IsAltKeyDown") and IsAltKeyDown()
         local id=f0.grid.id
         if alt then
-            W.MoveGridItem(id,f0.grid.index+d)
-            for i,x in ipairs(st.focusables) do if x.grid and x.grid.id==id then st.focus=i end end
+            if id then
+                W.MoveGridItem(id,math.max(1,math.min(#(st.gridIDs or {}),f0.grid.index+d)))
+                for i,x in ipairs(st.focusables) do if x.grid and x.grid.id==id then st.focus=i end end
+            end
         else
             local target=f0.grid.index+d
-            for i,x in ipairs(st.focusables) do if x.grid and x.grid.index==target then st.focus=i end end
+            if target>=1 and target<=(f0.grid.total or 0) then
+                local found
+                for i,x in ipairs(st.focusables) do if x.grid and x.grid.index==target then st.focus=i; found=true end end
+                if not found then
+                    st.gridWant=target; relayout()
+                    for i,x in ipairs(st.focusables) do if x.grid and x.grid.index==target then st.focus=i end end
+                end
+            end
         end
         paintFocus(); announce()
     elseif key=="TAB" and ctrl then
@@ -1782,7 +1886,8 @@ function W.Surface()
     return {root=ui.root,frame=ui.win and ui.win.Parts().frame,window=ui.win,shown=W.Shown(),section=st.section,tab=st.tab,cat=st.cat,
         focusables=st.focusables,focus=st.focus,objs=ui.objs,used=ui.used,pill=ui.objs.pill or {},fs=ui.objs.fs or {},edit=ui.objs.edit or {},
         scroll=st.scroll[st.section] or 0,maxScroll=st.maxScroll,contentH=st.contentH,viewH=st.viewH,view=ui.view,content=ui.content,
-        message=st.message,spoken=st.spoken,lines=st.execLines,theme=st.theme and st.theme.key,progressAt=st.progressAt}
+        message=st.message,spoken=st.spoken,lines=st.execLines,theme=st.theme and st.theme.key,progressAt=st.progressAt,
+        tasks=st.execTasks,tasksY=st.tasksY,grid=st.gridInfo}
 end
 function W.Text(key) local fs=ui.objs.fs and ui.objs.fs[key]; return fs and ui.used[fs] and fs:GetText() or nil end
 function W.Click(key,button)

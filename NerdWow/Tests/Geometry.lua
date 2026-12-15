@@ -387,8 +387,10 @@ local function organizeOpen(tab)
         local env=s.r.env
         t.loadModule("Integration/BankOrganizer.lua",s.n,env)
         t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
+        t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
         local Org,View=s.n.BankOrganizerAPI,s.n.BankOrganizerUI
         Org.Initialize({Settings=s.settings})
+        s.n.BankOrganizerWindow.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
         Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
         assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
         assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
@@ -396,44 +398,74 @@ local function organizeOpen(tab)
         for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
         assert(s.items.Toggle(true))
         View.SetKind("warband")
-        if tab=="bags" then s.items.SetTab("bags"); View.SetPlaceForTest("warband","warband",1)
-        else s.items.SetTab("organize"); assert(Org.MakePlan("warband","organize")) end
-        -- 0.31.0: a aba 1 em edição (lista ordenada de categorias à esquerda).
-        if tab=="organize_tab" then View.EditTabForTest(Org.Tabs("warband")[1]) end
+        s.items.SetTab("bags"); View.SetPlaceForTest("warband","warband",1)
         s.nui.Layout(); s.items.Layout()
         local surface=s.items.Surface()
         return s,surface.root,nil,surface.theme,surface.window.Parts()
     end
 end
 scenes[#scenes+1]={id="itens_conta_bolsas",open=organizeOpen("bags"),check=itemsCheck,checkName="items_place",region="itens"}
-scenes[#scenes+1]={id="itens_conta_organizar",open=organizeOpen("organize"),check=itemsCheck,checkName="items_place",region="itens"}
--- 0.31.0: aba em edição. Além do lugar da janela: as linhas das categorias e os botões da lista (anterior, acrescentar, próximo,
--- Diversos e Pronto) ficam dentro da coluna da esquerda e não se sobrepõem.
-local function organizeTabCheck(s,width,height,rect)
-    local problems=itemsCheck(s,width,height,rect)
-    local view=s.n.BankOrganizerUI.Surface()
-    if not view.editTab then problems[#problems+1]="aba sem edição"; return problems end
-    local column
-    local list={}
-    for _,r in ipairs(view.groupRows) do if r.shown then local b=rect(r); column=column or b; list[#list+1]={"linha",b} end end
-    if not column then problems[#problems+1]="lista da aba vazia"; return problems end
-    for _,key in ipairs({"catPrev","catAdd","catNext","catMisc","catDone"}) do
-        local b=view.actions[key]
-        if not (b and b.shown) then problems[#problems+1]="botão "..key.." ausente" else list[#list+1]={key,rect(b)} end
+-- 0.33.0: janela do organizador (Tela 9), uma cena por seção, em 1280 × 720 e 2560 × 1440 com os três tamanhos de texto. A
+-- seção Editar a aba com o nome personalizado (o seletor de ícones aberto) e Categorias com uma categoria personalizada
+-- aberta: os desenhos mais cheios. Além das regras gerais: a janela cabe na tela; as pílulas do conteúdo ficam dentro da
+-- largura visível; as abas da janela e o rodapé não se sobrepõem; conteúdo maior que a área visível tem rolagem.
+local function organizerOpen(section)
+    return function(width,height,percent,theme)
+        local s=t.configuration.accountFixtureScene(width,height)
+        local env=s.r.env
+        t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+        t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
+        t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
+        local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
+        Org.Initialize({Settings=s.settings})
+        W.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
+        Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
+        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
+        s.ui.Apply(); s.mm.Apply()
+        for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
+        assert(Org.MakePlan("warband","organize"))
+        local first=Org.Tabs("warband")[1].key
+        Org.SetTabName(first,"pers","Forja da Casa","INV_Hammer_09")
+        local m,id=s.n.BankOrganizer.ModelNew(Org.Model())
+        m=s.n.BankOrganizer.ModelInclude(m,id,"min")
+        Org.SetModel(m)
+        assert(W.Open(section))
+        W.SetTabForTest(first)
+        if section=="categorias" then W.SetCategoryForTest(id) end
+        s.nui.Layout()
+        local surface=W.Surface()
+        return s,surface.root,nil,surface.theme,surface.window.Parts()
     end
-    local right=column.left+column.width+.5
-    for _,e in ipairs(list) do
-        if e[2].left<column.left-.5 or e[2].left+e[2].width>right then problems[#problems+1]=e[1].." fora da coluna" end
+end
+local function organizerCheck(s,width,height,rect)
+    local problems={}
+    local W=s.n.BankOrganizerWindow
+    local surface=W.Surface()
+    local box=rect(surface.frame)
+    if box.left<-.5 or box.bottom<-.5 or box.left+box.width>width+.5 or box.bottom+box.height>height+.5 then problems[#problems+1]="janela fora da tela" end
+    local view=rect(surface.view)
+    for key,b in pairs(surface.pill) do
+        if surface.used[b] and b.shown then
+            local r=rect(b)
+            if b:GetParent()==surface.content and (r.left<view.left-.5 or r.left+r.width>view.left+view.width+.5) then problems[#problems+1]="pílula "..key.." fora da largura visível" end
+        end
     end
-    for i=1,#list do for j=i+1,#list do
-        local a,b=list[i][2],list[j][2]
+    local fixed={}
+    for key,b in pairs(surface.pill) do if surface.used[b] and b.shown and b:GetParent()~=surface.content then fixed[#fixed+1]={key,rect(b)} end end
+    for i=1,#fixed do for j=i+1,#fixed do
+        local a,b=fixed[i][2],fixed[j][2]
         if a.left<b.left+b.width-.5 and b.left<a.left+a.width-.5 and a.bottom<b.bottom+b.height-.5 and b.bottom<a.bottom+a.height-.5 then
-            problems[#problems+1]=list[i][1].." sobre "..list[j][1]
+            problems[#problems+1]=fixed[i][1].." sobre "..fixed[j][1]
         end
     end end
+    if (surface.contentH or 0)>(surface.viewH or 0)+.5 and (surface.maxScroll or 0)<=0 then problems[#problems+1]="conteúdo maior que a área sem rolagem" end
     return problems
 end
-scenes[#scenes+1]={id="itens_conta_organizar_aba",open=organizeOpen("organize_tab"),check=organizeTabCheck,checkName="items_place",region="itens"}
+local ORGANIZER_SCREENS={{1280,720},{2560,1440}}
+for _,section in ipairs({"mapa","aba","categorias","previa","exec"}) do
+    scenes[#scenes+1]={id="organizador_"..section,open=organizerOpen(section),check=organizerCheck,checkName="organizer_place",region="organizador",screens=ORGANIZER_SCREENS}
+end
 
 local lines,failures,known,combinations,hit,themesSeen={},0,0,0,{},{}
 -- 0.22.0: proporção dos controles deslizantes da Tela 2 em todos os tamanhos de texto. A trilha nunca fica abaixo
@@ -461,7 +493,7 @@ for _,scene in ipairs(scenes) do
     test("geometria offline de "..scene.id.." em três telas e três tamanhos de texto",function()
         local unexpected={}
         local turn=0
-        for _,screen in ipairs(SCREENS) do
+        for _,screen in ipairs(scene.screens or SCREENS) do
             for _,percent in ipairs(PERCENTS) do
               turn=turn+1
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do

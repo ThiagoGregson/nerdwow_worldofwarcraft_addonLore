@@ -436,6 +436,18 @@ function API.GuildWindow(summary)
             n(summary.read), n(summary.shown)),
         string.format("consultas do NerdWow desde a abertura: %d; respostas vazias que não apagaram a foto: %d", n(summary.queries), n(summary.suspect)) })
 end
+-- 0.33.0: tabela de coleta aprendida no saque depois de uma magia de coleta reconhecida pelo nome. Grava o ID e o nome da
+-- magia do jogo (nunca item nem jogador) e quantos itens entraram; a primeira por versão.
+function API.GatherLearned(spellID, spellName, count)
+    if not enabled() or type(spellID) ~= "number" then return end
+    local store = deps and deps.Store()
+    if not store then return end
+    local previous = store.Cases().org_gather
+    if previous and previous.last and previous.last.version == deps.Version() then return end
+    record("org_gather", true, "inventario", {
+        string.format("magia de coleta reconhecida: %d (%s)", spellID, type(spellName) == "string" and spellName:sub(1, 40) or "?"),
+        string.format("%d itens novos na tabela de coleta", type(count) == "number" and count or 0) })
+end
 -- 0.28.0: primeira execução real da organização por tipo de banco (bank, warband, guild) por versão. summary = { moves,
 -- failed, blocked, ms, stopped, codes }. Reprova com falha, bloqueio, ação bloqueada ou erro de Lua do NerdWow na janela.
 -- 0.29.0: codes = { [código] = vezes } das falhas da guilda (só códigos da lista; nunca nome de item, aba ou jogador).
@@ -465,7 +477,9 @@ function API.OrganizeRun(place, summary)
                 n(summary.failed), n(summary.blocked), n(summary.ms), type(summary.stopped) == "string" and (" (parou: " .. summary.stopped .. ")") or ""),
             -- 0.30.0: ritmo: planos refeitos, respiro médio entre itens e o quadro mais caro do NerdWow na execução.
             string.format("plano refeito %d vezes; respiro médio %.2f s; quadro mais caro %.1f ms; fatia mais cara do preparo %.1f ms", n(summary.replans), n(summary.interval),
-                n(summary.maxFrame), n(summary.planSlice)),
+                n(summary.maxFrame), n(summary.planSlice))
+                -- 0.33.0: a etapa que causou o quadro mais caro (nome da etapa do NerdWow; nunca item ou jogador).
+                ..(type(summary.stage) == "string" and ("; etapa do quadro mais caro: " .. summary.stage:sub(1, 40)) or ""),
             (function()
                 local list = {}
                 for code, times in pairs(type(summary.codes) == "table" and summary.codes or {}) do

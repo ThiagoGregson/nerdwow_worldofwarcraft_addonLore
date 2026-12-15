@@ -55,6 +55,8 @@ Sentinel.CASES = {
     { id = "org_tablook", title = "Organizar os bancos: nome e ícone do grupo aplicados às abas da Blizzard" },
     -- 0.32.0: a janela do banco da guilda da Blizzard mostra os itens que o NerdWow leu na aba dela (nenhuma consulta do
     -- NerdWow deixa a janela vazia).
+    -- 0.33.0: tabela de coleta aprendida só depois de uma magia de coleta (prova da regra pelo nome da magia).
+    { id = "org_gather", title = "Organizar os bancos: tabela de coleta aprendida depois de uma magia de coleta" },
     { id = "guild_window", title = "Banco da guilda: a janela da Blizzard mostra os itens depois das leituras do NerdWow" },
 }
 local KNOWN = {}

@@ -169,7 +169,8 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     equal(s.case("org_warband").evidence[2],"plano refeito 2 vezes; respiro médio 0.42 s; quadro mais caro 1.5 ms; fatia mais cara do preparo 6.8 ms")
     -- 0.31.0: as contas das categorias exclusivas (só números): ficam, sobras e esperam a guilda.
     local fresh=scene()
-    fresh.api.OrganizeRun("warband",{moves=4,failed=0,blocked=0,ms=2000,kept=11,leftovers=1,guild=1}); fresh.flush()
+    fresh.api.OrganizeRun("warband",{moves=4,failed=0,blocked=0,ms=2000,kept=11,leftovers=1,guild=1,maxFrame=6.5,stage="plano refeito (fatia)"}); fresh.flush()
+    equal(fresh.case("org_warband").evidence[2],"plano refeito 0 vezes; respiro médio 0.00 s; quadro mais caro 6.5 ms; fatia mais cara do preparo 0.0 ms; etapa do quadro mais caro: plano refeito (fatia)")
     equal(fresh.case("org_warband").status,"passed")
     equal(fresh.case("org_warband").evidence[6],"pilhas que ficam por já estar numa aba que aceita: 11; para as sobras: 1; esperam a guilda: 1")
     equal(fresh.case("org_warband").evidence[5],"nenhum erro de Lua do NerdWow")
@@ -300,7 +301,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.32.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.33.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

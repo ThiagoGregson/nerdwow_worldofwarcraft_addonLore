@@ -56,10 +56,14 @@ addon.InventoryOptions={Register=function(r)
     -- 0.29.0: nome e ícone do grupo nas abas da Blizzard (desligado; some sozinho se o jogo bloquear na primeira aplicação).
     s.Register("orgTabLook",{type="boolean",default=false,profile=true})
     s.Register("orgTabLookBlocked",{type="string",default="",maxLength=120})
-    r.RegisterOption("bag",{id="orgTabLook",field="orgTabLook",kind="switch",order=32,group=org,title="Nome e ícone do grupo nas abas",
+    r.RegisterOption("bag",{id="orgTabLook",field="orgTabLook",kind="switch",order=32,group=org,title="Nome e ícone das abas no jogo",
         availableKey="inventory.tabLookAvailable",
-        description="Desligado. Ligado, o botão Aplicar nas abas da aba Organizar dá às abas do banco o nome e o ícone do grupo. Se o jogo bloquear na primeira vez, a opção fica indisponível."})
+        description="Desligado. Ligado, \"Aplicar no jogo\" (Editar a aba) e \"Renomear N no jogo\" (Mapa) dão às abas o nome e o ícone escolhidos, recomendado ou personalizado. Se o jogo bloquear na primeira vez, a opção fica indisponível."})
+    -- 0.33.0: o rótulo do controle em foco na janela do organizador, lido na voz do jogo (C_VoiceChat.SpeakText).
+    s.Register("orgSpeak",{type="boolean",default=false,profile=true})
+    r.RegisterOption("bag",{id="orgSpeak",field="orgSpeak",kind="switch",order=32.5,group=org,title="Ler o foco em voz alta",
+        description="Na janela do organizador, lê com a voz do jogo o controle escolhido pelo teclado (o rótulo também aparece na dica)."})
     r.RegisterAction("inventory.organize",function(services) return services.Inventory("organize") end)
-    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=33,group=org,title="Categorias e abas",button="Abrir",
+    r.RegisterOption("bag",{id="orgOpen",kind="action",action="inventory.organize",order=33,group=org,title="Organizador dos bancos",button="Abrir",
         description="Cada aba de banco recebe uma lista ordenada de categorias (a ordem é a prioridade) e a direção da ordem."})
 end}

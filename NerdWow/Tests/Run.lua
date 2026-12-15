@@ -689,9 +689,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.32.0")
+    equal(metadata.Version, "0.33.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 90) -- 0.28.0: Inventory/BankOrganizer, Integration/BankOrganizer e Integration/BankOrganizerView; 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
+    equal(#order, 91) -- 0.33.0: Integration/BankOrganizerWindow; 0.28.0: Inventory/BankOrganizer, Integration/BankOrganizer e Integration/BankOrganizerView; 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -726,7 +726,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.32.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.33.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -891,8 +891,11 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local xml = assert(sources["Bindings.xml"], "Bindings.xml ausente")
     local bindings = {}
     for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
-    -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão.
-    equal(#bindings, 2)
+    -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão. 0.33.0: o terceiro, o organizador dos bancos.
+    equal(#bindings, 3)
+    local organizer = bindings[3]
+    equal(organizer.attributes:match('name="([^"]+)"'), "NERDWOW_BANK_ORGANIZER")
+    equal(organizer.attributes:find("default", 1, true), nil)
     local binding = bindings[1]
     local items = bindings[2]
     equal(items.attributes:match('name="([^"]+)"'), "NERDWOW_ACCOUNT_ITEMS")
@@ -920,6 +923,11 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     c.namespace.AccountItemsUI.Toggle = function() toggles = toggles + 1; return true end
     local runItems = assert(loadstring(items.body, "Bindings.xml")); setfenv(runItems, c.env)
     runItems(); equal(toggles, 1)
+    equal(c.env.BINDING_NAME_NERDWOW_BANK_ORGANIZER, "Abrir o organizador dos bancos")
+    local opened = 0
+    c.namespace.BankOrganizerWindow.Toggle = function() opened = opened + 1; return true end
+    local runOrganizer = assert(loadstring(organizer.body, "Bindings.xml")); setfenv(runOrganizer, c.env)
+    runOrganizer(); equal(opened, 1)
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1079,7 +1087,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         -- 0.27.0: itens da conta (Configuration/InventoryOptions.lua).
         invTooltip=true,invTipLines=6,invSort="name",invFilters="",
         -- 0.28.0: organizar os bancos (grupos prontos quando orgGroups é vazio).
-        orgGroups="",orgTabs="",orgCats="",orgGather="",orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
+        orgGroups="",orgTabs="",orgCats="",orgGather="",orgSpeak=false,orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
         extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
@@ -1338,7 +1346,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.32.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.33.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1481,6 +1489,7 @@ if accountFixtures.accountPerf then
         p.items,p.openMs,p.scrollMs,p.frames,p.queryMs)
 end
 if organizerFixtures.orgBench then report=report.."\n"..organizerFixtures.orgBench end
+if organizerFixtures.orgGuildBench then report=report.."\n"..organizerFixtures.orgGuildBench end
 if inventoryFixtures.inventorySize then
     local z=inventoryFixtures.inventorySize
     report=report..string.format("\nInventário da conta: %d espaços (10 personagens com bolsas, 6 abas de banco e equipado; 5 abas do Bando de Guerra; guilda com 8 abas) = %.1f KiB serializados; %d posses lidas em %.1f ms (LuaJIT, fora do cliente).",

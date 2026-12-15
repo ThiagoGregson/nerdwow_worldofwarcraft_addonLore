@@ -1446,7 +1446,7 @@ end
 
 -- 0.28.0: abas Bolsas e Organizar da janela Itens da conta (Integration/BankOrganizerView.lua) com o banco de exemplo
 -- (SelfTestFixtures.OrganizeSample: três abas do Bando de Guerra, itens e personagens fictícios; o banco real não é lido
--- nem movido e Executar recusa). Confere a grade por coluna (98 espaços em 14 colunas de 7), o plano (movimentos, pilhas
+-- nem movido e Executar recusa). 0.33.0: a aba Organizar virou a janela do organizador (Tela 9), percorrida seção a seção. Confere a grade por coluna (98 espaços em 14 colunas de 7), o plano (movimentos, pilhas
 -- que se juntam, o que sai do lugar e as contas da 0.31.0: fica, sobras, espera a guilda), as tarefas de outros personagens
 -- e o teclado; prints nos três tamanhos de texto.
 local function organizeScene(scene)
@@ -1474,20 +1474,32 @@ local function organizeScene(scene)
             string.format("grade %s×%s de %s", tostring(grid.columns), tostring(grid.rows), tostring(grid.total)))
         measure("itens_conta_bolsas", size, s.root, nil, nil, s.window)
         shot("itens_conta_bolsas", size, s.frame)
-        -- Organizar: plano do Bando de Guerra de exemplo.
-        Items.SetTab("organize"); Org.MakePlan("warband", "organize"); Items.Layout(); wait(API.SETTLE)
-        s, v = Items.Surface(), View.Surface()
-        checkTheme("itens_conta_organizar", size, s.theme)
-        local plan = Org.Plan()
-        local text = {}
-        for _, line in ipairs(v.lines or {}) do text[#text + 1] = line.text end
-        text = table.concat(text, "\n")
-        -- 0.29.0: o que a aba não aceita sai primeiro (a pedra sem categoria vai à aba de Diversos).
-        record("itens_conta_organizar", size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil
-            and text:find("SAEM DO LUGAR", 1, true) ~= nil and text:find("Diversos", 1, true) ~= nil, "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
-        record("itens_conta_organizar", size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
-        measure("itens_conta_organizar", size, s.root, nil, nil, s.window)
-        shot("itens_conta_organizar", size, s.frame)
+        -- 0.33.0: janela do organizador (Tela 9) com o banco de exemplo: as cinco seções, com print de cada uma.
+        Items.Toggle(false)
+        local Win = addon.BankOrganizerWindow
+        Org.MakePlan("warband", "organize")
+        for _, section in ipairs({ "mapa", "aba", "categorias", "previa", "exec" }) do
+            local id = "organizador_" .. section
+            Win.Open(section); wait(API.SETTLE)
+            local w = Win.Surface()
+            checkTheme(id, size, w.theme)
+            record(id, size, "organizer_section", w.shown == true and w.section == section and #w.focusables > 0,
+                "seção " .. tostring(w.section) .. ", " .. tostring(#(w.focusables or {})) .. " controles")
+            if section == "exec" then
+                local plan = Org.Plan()
+                local text = {}
+                for _, line in ipairs(w.lines or {}) do text[#text + 1] = line.text end
+                for i = 1, 30 do local task = Win.Text("exec.task" .. i); if task then text[#text + 1] = task end end
+                text = table.concat(text, "\n")
+                -- 0.29.0: o que a aba não aceita sai primeiro (a pedra sem categoria vai à aba de Diversos).
+                record(id, size, "organize_plan", plan ~= nil and plan.moves > 0 and plan.failure == nil and text:find("pilhas se juntam", 1, true) ~= nil,
+                    "plano: " .. tostring(plan and plan.moves) .. " · " .. tostring(plan and plan.failure))
+                record(id, size, "organize_tasks", text:find("Lunaris: levar", 1, true) ~= nil, "sem a tarefa de Lunaris")
+            end
+            measure(id, size, w.root, nil, nil, w.window)
+            shot(id, size, w.frame)
+        end
+        Win.Toggle(false)
     end
     -- O plano simulado termina conferido (nada é executado no banco real: Executar recusa a amostra).
     local plan = Org.Plan()

@@ -32,6 +32,7 @@ API.PACE_GROW,API.PACE_CALM,API.CALM_STEPS=1.5,.8,4
 API.SLOW_CONFIRM_MS=1500
 API.FRAME_BUDGET_MS=8
 API.PLAN_BUDGET_MS=6       -- plano preparado em fatias deste tamanho, uma por quadro
+API.RUN_BUDGET_MS=4        -- 0.33.0: durante a execução (plano refeito, releitura, conferência), fatias menores: nenhum quadro acima de 8 ms
 API.UI_PROGRESS_MS=250     -- a barra e as linhas do progresso: no máximo 4 vezes por segundo
 API.UI_FULL_MS=500         -- redesenho completo durante a execução: no máximo 2 vezes por segundo
 API.GUILD_SLOTS=98
@@ -57,7 +58,11 @@ local function inv() return addon.AccountInventoryAPI end
 -- o redesenho completo no máximo a cada API.UI_FULL_MS, com um aviso final atrasado para não perder o último estado.
 local function notifyNow(kind)
     st.uiMs=st.uiMs or 0
+    -- 0.33.0: o redesenho dentro do quadro de um tique conta como a etapa "janela".
+    local run=st.run
+    local f=G("debugprofilestop"); local t0=f and f() or 0
     for _,fn in pairs(st.listeners) do pcall(fn,kind) end
+    if run and run.parts and f then run.parts["janela"]=(run.parts["janela"] or 0)+(f()-t0) end
 end
 local function notify(kind)
     local running=st.run and not st.run.finished
@@ -128,8 +133,8 @@ function API.GuildCats(rules,guildKey)
     end
     return any and set or nil
 end
--- Nome da aba de banco: o do jogo (C_Bank.FetchPurchasedBankTabData) quando há, senão "Aba N".
-local tabNames={}
+-- Nome e ícone da aba de banco: os do jogo (C_Bank.FetchPurchasedBankTabData, GetGuildBankTabInfo) quando há, senão "Aba N".
+local tabNames,tabIcons={},{}
 
 -- Abas conhecidas de cada banco ------------------------------------------------------------------------------------------
 -- { key, kind, tab (1..), id (BagIndex ou aba da guilda), label, live, seen }. Banco do personagem: só o atual.
@@ -137,7 +142,10 @@ function API.Tabs(kind)
     if st.sample then
         local list={}
         if kind==st.sample.kind then
-            for _,c in ipairs(st.sample.containers) do list[#list+1]={key=c.key,kind=kind,tab=c.tab,id=c.id,label=c.label,live=true} end
+            for _,c in ipairs(st.sample.containers) do
+                local n=0; for _ in pairs(c.items) do n=n+1 end
+                list[#list+1]={key=c.key,kind=kind,tab=c.tab,id=c.id,label=c.label,live=true,gameName=c.label,gameIcon=c.icon,count=n,slots=c.slots}
+            end
         end
         return list
     end
@@ -176,7 +184,35 @@ function API.Tabs(kind)
         end
     end
     local live=API.IsOpen(kind)
-    for _,t in ipairs(list) do t.live=live end
+    -- 0.33.0: com o banco aberto, o nome e o ícone atuais vêm do jogo.
+    if live then
+        if kind=="guild" then
+            for tab=1,math.min(call(G("GetNumGuildBankTabs")) or 0,Acc.MAX_TABS) do
+                local name,icon=call(G("GetGuildBankTabInfo"),tab)
+                if type(name)=="string" and name~="" then tabNames["g"..tab]=name; tabIcons["g"..tab]=icon end
+            end
+        else
+            local bank=G("C_Bank")
+            local bankType=enum("BankType",kind=="bank" and "Character" or "Account",kind=="bank" and 0 or 2)
+            for _,d in ipairs(bank and call(bank.FetchPurchasedBankTabData,bankType) or {}) do
+                if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name; tabIcons[d.ID]=plain(d.icon) end
+            end
+        end
+    end
+    for _,t in ipairs(list) do
+        t.live=live
+        -- 0.33.0: nome e ícone do jogo (para "Agora" e o original) e quantas pilhas a foto guardou.
+        local k=kind=="guild" and ("g"..t.tab) or t.id
+        t.gameName,t.gameIcon=tabNames[k] or t.label,tabIcons[k]
+        if store then
+            local photo
+            if kind=="bank" then local c=store.Character(me.guid); photo=c and c.places and c.places.bank
+            elseif kind=="warband" then photo=store.Root().warband
+            else local gg=store.Root().guilds and store.Root().guilds[me and me.guild]; photo=gg and gg.place end
+            local text=photo and photo.tabs[t.tab]
+            t.count=type(text)=="string" and #Acc.Decode(text) or 0
+        end
+    end
     return list
 end
 function API.IsOpen(kind)
@@ -189,11 +225,13 @@ end
 
 -- Leitura ao vivo ---------------------------------------------------------------------------------------------------------
 local function itemOf(link) return type(link)=="string" and Acc.ItemString(link) or nil end
-local function bagContainer(id,key,label,extra)
+local function bagContainer(id,key,label,extra,yield)
     local C=G("C_Container")
     local slots=call(C and C.GetContainerNumSlots,id) or 0
     local items,locked={},false
     for slot=1,slots do
+        -- 0.33.0: pausa por espaço dentro da corrotina (a leitura de um banco cheio passava do orçamento num quadro só).
+        if yield then yield() end
         local i=call(C.GetContainerItemInfo,id,slot)
         if type(i)=="table" and type(i.hyperlink)=="string" then
             local item=itemOf(i.hyperlink)
@@ -237,7 +275,7 @@ function API.Scope(kind,mode,yield)
             if bank and bank.CanViewBank and call(bank.CanViewBank,bankType)==false then return false end
             local ids=bank and call(bank.FetchPurchasedBankTabIDs,bankType) or {}
             for _,d in ipairs(bank and call(bank.FetchPurchasedBankTabData,bankType) or {}) do
-                if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name end
+                if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name; tabIcons[d.ID]=plain(d.icon) end
             end
             for _,id in ipairs(type(ids)=="table" and ids or {}) do
                 local first=which=="bank" and Acc.BANK_FIRST or Acc.WARBAND_FIRST
@@ -245,7 +283,7 @@ function API.Scope(kind,mode,yield)
                 local key=O.TabKey(which,me.guid,id)
                 local name=tabNames[id] or ("Aba "..tab)
                 local label=which==kind and name or ((which=="bank" and "Banco" or "Bando de Guerra").." · "..name)
-                containers[#containers+1]=bagContainer(id,key,label,{tab=tab,rowMajor=rowMajor,rule=O.TabRule(rules,key),bank=which})
+                containers[#containers+1]=bagContainer(id,key,label,{tab=tab,rowMajor=rowMajor,rule=O.TabRule(rules,key),bank=which},yield)
                 yield()
             end
             return true
@@ -258,13 +296,14 @@ function API.Scope(kind,mode,yield)
         if not me.guild then return nil,"no_guild" end
         local n=call(G("GetNumGuildBankTabs")) or 0
         for tab=1,math.min(n,Acc.MAX_TABS) do
-            local name,_,viewable,canDeposit,numWithdrawals,remaining=call(G("GetGuildBankTabInfo"),tab)
+            local name,tabIcon,viewable,canDeposit,numWithdrawals,remaining=call(G("GetGuildBankTabInfo"),tab)
             if viewable then
-                if type(name)=="string" and name~="" then tabNames["g"..tab]=name end
+                if type(name)=="string" and name~="" then tabNames["g"..tab]=name; tabIcons["g"..tab]=tabIcon end
                 local withdraw=type(remaining)=="number" and remaining or (type(numWithdrawals)=="number" and numWithdrawals or 0)
                 if numWithdrawals==-1 then withdraw=-1 end
                 local items,locked={},false
                 for slot=1,API.GUILD_SLOTS do
+                    yield()
                     local link=call(G("GetGuildBankItemLink"),tab,slot)
                     if type(link)=="string" then
                         local _,count,isLocked=call(G("GetGuildBankItemInfo"),tab,slot)
@@ -281,7 +320,7 @@ function API.Scope(kind,mode,yield)
     else return nil,"unknown_kind" end
     -- Bolsas: sempre no escopo, como último destino (regra dos itens fora do lugar); no "stow" também como origem.
     for bag=0,5 do
-        containers[#containers+1]=bagContainer(bag,"bags:"..bag,bag==5 and "Bolsa de reagentes" or ("Bolsa "..(bag+1)),{bag=true,tab=bag==5 and 2 or 1,reagent=bag==5})
+        containers[#containers+1]=bagContainer(bag,"bags:"..bag,bag==5 and "Bolsa de reagentes" or ("Bolsa "..(bag+1)),{bag=true,tab=bag==5 and 2 or 1,reagent=bag==5},yield)
     end
     -- O destino aceita o item? Bando de Guerra: o jogo diz (C_Bank.IsItemAllowedInBankType pela posição de origem); guilda: nada
     -- vinculado; bolsas e banco do personagem: tudo.
@@ -313,12 +352,13 @@ end
 -- corrotina, em fatias de API.PLAN_BUDGET_MS por quadro; a primeira fatia roda na hora e, se o plano couber nela (bancos
 -- pequenos), ele já volta. Senão, a tela mostra "Preparando o plano…" e o plano chega por Listen.
 -- work(yield) roda dentro da corrotina e devolve o plano; scope = escopo pronto (atalho para só planejar).
-local function planJob(work,onDone)
+local function planJob(work,onDone,onSlice,budget)
     if type(work)=="table" then local scope=work; work=function(yield) scope.yield=yield; local plan=O.Plan(scope); scope.yield=nil; return plan end end
     local co=G("coroutine")
     if not co or not co.create then onDone(work(function() end)); return end
     local sliceStart=0
-    local yield=function() if clock()-sliceStart>API.PLAN_BUDGET_MS then co.yield() end end
+    local limit=budget or API.PLAN_BUDGET_MS
+    local yield=function() if clock()-sliceStart>limit then co.yield() end end
     local thread=co.create(function() return work(yield) end)
     local slices,maxSlice=0,0
     local sliceList={}
@@ -329,6 +369,7 @@ local function planJob(work,onDone)
         local spent=clock()-sliceStart
         sliceList[slices]=spent
         if spent>maxSlice then maxSlice=spent end
+        if onSlice then pcall(onSlice,spent) end
         if not ok then
             addon.DiagnosticAPI.Record("interface","organize_failed",{message=tostring(result)},{stage="organize_plan"})
             onDone(nil,"plan_failed")
@@ -484,17 +525,6 @@ local function finish(run,reason)
     if cursorBusy() and run.mine then clearCursor() end
     run.mine=false
     run.ms=clock()-run.started
-    -- Conferência: lê o banco de novo e compara com o plano.
-    local scope=API.IsOpen(run.kind) and API.Scope(run.kind,run.plan.mode)
-    if scope then
-        local state=stateOf(scope)
-        -- Mesmos contêineres (pela chave) na mesma ordem do plano.
-        local byKey={}
-        for ci,c in ipairs(scope.containers) do byKey[c.key]=ci end
-        local mapped={}
-        for ci,c in ipairs(run.scope.containers) do mapped[ci]=state[byKey[c.key]] or {} end
-        run.wrong=O.Verify(run.plan,mapped)
-    else run.wrong=nil end
     local a=inv()
     if a and a.Hold then a.Hold("bank",false); a.Hold("bags",false) end
     if a and a.Mark then a.Mark("bank") end
@@ -506,12 +536,36 @@ local function finish(run,reason)
         after(queryWait(),function() if API.IsOpen("guild") then guildShow(origin); run.restored=origin; notify() end end)
     end
     st.lastResult=run
-    local sentinel=addon.SentinelAPI
-    if sentinel and sentinel.OrganizeRun and run.done>0 then
-        pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
-            replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice,
-            kept=run.counts and run.counts.kept,leftovers=run.counts and run.counts.leftovers,guild=run.counts and run.counts.guild})
+    local function report()
+        local sentinel=addon.SentinelAPI
+        if sentinel and sentinel.OrganizeRun and run.done>0 then
+            pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
+                replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice,
+                kept=run.counts and run.counts.kept,leftovers=run.counts and run.counts.leftovers,guild=run.counts and run.counts.guild,
+                stage=run.maxFrameStage})
+        end
     end
+    -- Conferência: lê o banco de novo e compara com o plano. 0.33.0: em fatias (a leitura dos bancos cheios num quadro só
+    -- passava do orçamento); o resultado chega por Listen e o sentinela recebe depois dela, com o quadro mais caro completo.
+    if API.IsOpen(run.kind) then
+        run.verifying=true
+        planJob(function(yield)
+            local scope=API.Scope(run.kind,run.plan.mode,yield)
+            if not scope then return {} end
+            local state=stateOf(scope)
+            -- Mesmos contêineres (pela chave) na mesma ordem do plano.
+            local byKey={}
+            for ci,c in ipairs(scope.containers) do byKey[c.key]=ci end
+            local mapped={}
+            for ci,c in ipairs(run.scope.containers) do mapped[ci]=state[byKey[c.key]] or {} end
+            return {wrong=O.Verify(run.plan,mapped)}
+        end,function(result)
+            run.verifying=false
+            run.wrong=result and result.wrong or nil
+            report()
+            notifyNow()
+        end,function(ms) API.FrameNote(run,ms,"conferência final") end,API.RUN_BUDGET_MS)
+    else run.wrong=nil; report() end
     notifyNow()
 end
 API.Finish=finish
@@ -585,6 +639,28 @@ local function matches(real,want)
     return real~=nil and real.item==want.item and real.count==want.count
 end
 local tick
+-- 0.33.0: etapa do quadro mais caro. Cada quadro da execução anota quanto gastou em cada etapa (API.Part); o quadro mais caro
+-- fica com a etapa que mais pesou nele (ou a fase do tique, se nenhuma etapa foi anotada). As fatias do plano refeito e da
+-- conferência final entram com a própria etapa (API.FrameNote).
+local PHASE_NAMES={ready="próximo passo",confirm="confirmação do servidor",rest="respiro",replan="plano refeito",refresh="releitura das abas",
+    switch="troca de aba",carry="levar o item a outra aba"}
+function API.FrameNote(run,spent,stage)
+    if type(stage)=="table" then
+        local best,bestMs
+        for name,ms in pairs(stage) do if not bestMs or ms>bestMs then best,bestMs=name,ms end end
+        local phase=(run.g and run.g.phase) or (run.b and run.b.phase)
+        stage=best or ((run.g and "guilda: " or "banco: ")..(PHASE_NAMES[phase] or tostring(phase)))
+    end
+    if spent>(run.maxFrame or 0) then run.maxFrame=spent; run.maxFrameStage=stage end
+    if spent>API.FRAME_BUDGET_MS then run.frameOver=true end
+end
+-- Mede uma etapa dentro do quadro do tique.
+function API.Part(run,name,fn,...)
+    local t0=clock()
+    local r={fn(...)}
+    if run and run.parts then run.parts[name]=(run.parts[name] or 0)+(clock()-t0) end
+    return unpack(r)
+end
 -- Um só tique pendente por vez: o mais novo vale (eventos em rajada não empilham tiques).
 local function schedule(run,delay)
     local token=run.token
@@ -593,10 +669,11 @@ local function schedule(run,delay)
     after(delay or API.TICK,function()
         if st.run==run and run.token==token and run.tickToken==own then
             local t0=clock()
+            run.parts={}
             safe(tick,"organize_tick")(run)
             local spent=clock()-t0
-            if spent>(run.maxFrame or 0) then run.maxFrame=spent end
-            if spent>API.FRAME_BUDGET_MS then run.frameOver=true end
+            API.FrameNote(run,spent,run.parts)
+            run.parts=nil
         end
     end)
 end
@@ -636,6 +713,7 @@ local function guildPlace(run)
 end
 local function guildTick(run)
     local g=run.g
+    if g.phase=="replan" then return end
     local waited=function(limit) return g.signal or clock()-(g.since or 0)>limit*1000 end
     if g.phase=="refresh" then
         if not g.queue then
@@ -659,25 +737,39 @@ local function guildTick(run)
             return stop(run,g.retried and "guild_failed" or "guild_no_answer")
         end
         g.unanswered=0
-        local scope=API.Scope("guild",run.plan.mode)
-        if not scope then return stop(run,"closed") end
-        for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
         if g.final then return finish(run,"done") end
-        -- Item ainda travado depois de reler todas as abas: um movimento anterior não foi confirmado pelo servidor; não se
-        -- começa outro por cima.
-        for _,c in ipairs(scope.containers) do
-            if c.guild and c.locked then g.phase="ready"; return guildFail(run,"locked") end
-        end
-        local plan=O.Plan(scope)
-        plan.scope=scope; plan.tasks=st.plan and st.plan.tasks
-        run.plan,run.scope=plan,scope
-        run.model=O.CopyState(scope)
-        run.total=run.done+plan.moves
-        run.replans=run.replans+1
-        st.plan,st.scope=plan,scope
-        g.phase="ready"
-        notify()
-        return schedule(run,.05)
+        -- 0.33.0: causa do congelamento de 1,6 s (sentinela org_guild da 0.32.0): a leitura das abas e o plano inteiro (com a
+        -- simulação de todos os passos) rodavam num quadro só. Agora em fatias de API.PLAN_BUDGET_MS, como o plano do banco.
+        g.phase="replan"
+        planJob(function(yield)
+            local scope=API.Scope("guild",run.plan.mode,yield)
+            if not scope then return {closed=true} end
+            for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+            -- Item ainda travado depois de reler todas as abas: um movimento anterior não foi confirmado pelo servidor; não se
+            -- começa outro por cima.
+            for _,c in ipairs(scope.containers) do if c.guild and c.locked then return {locked=true} end end
+            scope.yield=yield
+            local plan=O.Plan(scope)
+            scope.yield=nil
+            plan.scope=scope
+            return plan
+        end,function(plan)
+            if run.finished or st.run~=run then return end
+            if not plan or plan.closed then return stop(run,"closed") end
+            if plan.locked then g.phase="ready"; return guildFail(run,"locked") end
+            plan.tasks=st.plan and st.plan.tasks
+            run.plan,run.scope=plan,plan.scope
+            run.model=O.CopyState(plan.scope)
+            run.total=run.done+plan.moves
+            run.replans=run.replans+1
+            run.planSlice=math.max(run.planSlice or 0,plan.maxSliceMs or 0)
+            st.plan,st.scope=plan,plan.scope
+            g.si=1
+            g.phase="ready"
+            notify()
+            schedule(run,.05)
+        end,function(ms) API.FrameNote(run,ms,"plano refeito (fatia)") end,API.RUN_BUDGET_MS)
+        return
     end
     if g.phase=="switch" then
         if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
@@ -701,7 +793,7 @@ local function guildTick(run)
         end
         if ok then
             run.model=g.expect; g.expect=nil
-            run.done=run.done+1; g.retried=false; g.phase="ready"
+            run.done=run.done+1; g.retried=false; g.phase="ready"; g.si=(g.si or 1)+1
             notify("progress")
             return schedule(run,pace(run,clock()-g.since))
         end
@@ -710,10 +802,13 @@ local function guildTick(run)
     end
     -- Pronto para o próximo passo.
     if cursorBusy() then return stop(run,"cursor") end
-    local step,why=O.NextStep(run.scope,run.plan,run.model)
+    -- 0.33.0: os passos que a simulação do plano já calculou (como no banco desde a 0.30.0), em vez de O.NextStep a cada tique
+    -- (a busca da origem percorria as 7 abas num quadro só). O modelo é o estado do plano aplicado passo a passo; a origem
+    -- confere com ele antes de pegar ("stale" se divergir).
+    local step=run.plan.steps and run.plan.steps[g.si or 1]
     if not step then
-        if why=="done" then g.final=true; g.phase="refresh"; g.queue=nil; return schedule(run,.05) end
-        return guildFail(run,why=="no_space" and "no_space" or "no_source")
+        if run.plan.failure then return guildFail(run,run.plan.failure=="no_space" and "no_space" or "no_source") end
+        g.final=true; g.phase="refresh"; g.queue=nil; return schedule(run,.05)
     end
     run.next=step
     run.nextText=describe(run,step)
@@ -793,11 +888,12 @@ local function bankReplan(run,reason)
         run.steps=plan.steps; b.si=1
         run.total=run.done+plan.moves
         run.replans=run.replans+1
+        run.planSlice=math.max(run.planSlice or 0,plan.maxSliceMs or 0)
         st.plan,st.scope=plan,scope
         b.phase="ready"
         notify()
         schedule(run,API.TICK)
-    end)
+    end,function(ms) API.FrameNote(run,ms,"plano refeito (fatia)") end,API.RUN_BUDGET_MS)
 end
 local function bankDiverge(run,reason)
     local b=run.b
@@ -977,6 +1073,8 @@ function API.Listen(key,fn) st.listeners[key]=fn end
 API.TABLOOK_WATCH=3
 API.TABLOOK_NAME=16
 local function iconFileID(name)
+    if type(name)=="number" then return name end
+    if type(name)=="string" and name:match("^%d+$") then return tonumber(name) end
     if type(name)~="string" or name=="" then name="INV_Misc_QuestionMark" end
     local path=name:find("\\",1,true) and name or ("Interface\\Icons\\"..name)
     local f=G("GetFileIDFromPath")
@@ -996,51 +1094,110 @@ function API.CanApplyTabLook(kind)
     elseif not (G("C_Bank") and G("C_Bank").UpdateBankTabSettings) then return false,"no_api" end
     return true
 end
--- Aplica nas abas do banco (só as com grupo). Devolve quantas abas e a lista do que mudou.
-function API.ApplyTabLook(kind)
+-- 0.33.0 (Tela 9): nome e ícone recomendado ou personalizado por aba. O que o NerdWow quer (O.WantedLook) aparece sempre nas
+-- janelas dele; no jogo só muda por clique ("Aplicar no jogo" na aba, "Renomear N no jogo" no Mapa), com o banco aberto. Na
+-- primeira troca guarda o nome e o ícone que a aba tinha (origName e origIcon da regra, no perfil), para "Voltar ao
+-- original". Limite do nome: 16 letras (o campo IconSelectorEditBox da Blizzard, letters="16", SharedUIPanelTemplates.xml
+-- da 12.1.7); ícone por fileID (GetFileIDFromPath), como o seletor de ícones da Blizzard entrega.
+local function tabInfoOf(key)
+    local kind,owner,n=O.ParseTabKey(key)
+    if not kind then return nil end
+    for _,t in ipairs(API.Tabs(kind)) do if t.key==key then return t end end
+    return {key=key,kind=kind,tab=n,id=n,gameName="Aba "..tostring(n)}
+end
+API.TabInfo=tabInfoOf
+local function sameIcon(a,b)
+    if a==nil or b==nil then return a==b end
+    if type(a)=="string" and not a:match("^%d+$") then a=iconFileID(a) end
+    if type(b)=="string" and not b:match("^%d+$") then b=iconFileID(b) end
+    return tostring(a)==tostring(b)
+end
+-- { game = {name, icon}, wanted = {name, icon}, pending, orig = {name, icon} ou nil, rule }.
+function API.TabLook(key)
+    local rule=O.TabRule(API.Rules(),key)
+    local t=tabInfoOf(key) or {}
+    local game={name=t.gameName or t.label,icon=t.gameIcon}
+    local wanted=O.WantedLook(rule,API.Catalog(),game)
+    local pending=wanted.name~=nil and (wanted.name~=game.name or not sameIcon(wanted.icon,game.icon))
+    return {game=game,wanted=wanted,pending=pending==true,orig=rule.origName and {name=rule.origName,icon=rule.origIcon} or nil,rule=rule,kind=t.kind}
+end
+-- Escolha do nome: mode "rec" | "pers" | "game"; pName e pIcon no personalizado.
+function API.SetTabName(key,mode,pName,pIcon)
+    local r={name=mode}
+    if mode=="pers" then r.pName=pName or false; r.pIcon=pIcon or false end
+    return API.SetRule(key,r)
+end
+local function applyOne(kind,t,name,icon,me)
+    name=O.CleanTabName(name) or ("Aba "..tostring(t.tab))
+    if kind=="guild" then
+        pcall(G("SetGuildBankTabInfo"),t.tab,name,iconFileID(icon))
+        return true
+    end
+    local bankType=enum("BankType",kind=="bank" and "Character" or "Account",kind=="bank" and 0 or 2)
+    -- Os filtros de depósito atuais da aba vão junto (BankPanelTabSettingsMenuMixin:UpdateBankTabSettings), para não mudar o
+    -- que a aba aceita.
+    local flags=0
+    for _,d in ipairs(call(G("C_Bank").FetchPurchasedBankTabData,bankType) or {}) do
+        if type(d)=="table" and d.ID==t.id then flags=d.depositFlags or 0 end
+    end
+    pcall(G("C_Bank").UpdateBankTabSettings,bankType,t.id,name,iconFileID(icon),flags)
+    return true
+end
+-- Aplica o nome e o ícone escolhidos: na aba onlyKey ou em todas as abas pendentes do banco aberto (kind "bank" = banco do
+-- personagem e Bando de Guerra; "guild"). Devolve quantas abas e a lista das chaves.
+function API.ApplyTabLook(kind,onlyKey)
     local ok,why=API.CanApplyTabLook(kind)
     if not ok then return nil,why end
     local a=inv(); local me=a and a.Me()
     if not me then return nil,"no_character" end
-    local rules=API.Rules()
     local changed={}
-    -- 0.31.0: a primeira categoria da lista da aba (o recomendado e o personalizado são da entrega seguinte, Roadmap 3.25).
-    local catalog=API.Catalog()
-    local function look(key)
-        local rule=O.TabRule(rules,key)
-        if rule.misc then return O.MISC_NAME,"INV_Misc_Bag_10" end
-        local c=rule.accept[1] and catalog.byID[rule.accept[1]]
-        if not c then return nil end
-        return c.name,c.icon
-    end
     st.tabLookWatch={until_=clock()+API.TABLOOK_WATCH*1000,kind=kind}
-    if kind=="guild" then
-        for tab=1,math.min(call(G("GetNumGuildBankTabs")) or 0,Acc.MAX_TABS) do
-            local name,icon=look(O.TabKey("guild",me.guild,tab))
-            if name then
-                name=name:gsub("\"",""):sub(1,API.TABLOOK_NAME)
-                pcall(G("SetGuildBankTabInfo"),tab,name,iconFileID(icon))
-                changed[#changed+1]=tab
-            end
-        end
-    else
-        for _,which in ipairs({"bank","warband"}) do
-            local bankType=enum("BankType",which=="bank" and "Character" or "Account",which=="bank" and 0 or 2)
-            for _,d in ipairs(call(G("C_Bank").FetchPurchasedBankTabData,bankType) or {}) do
-                if type(d)=="table" and type(d.ID)=="number" then
-                    local name,icon=look(O.TabKey(which,me.guid,d.ID))
-                    if name then
-                        pcall(G("C_Bank").UpdateBankTabSettings,bankType,d.ID,name:sub(1,API.TABLOOK_NAME),iconFileID(icon),d.depositFlags or 0)
-                        changed[#changed+1]=d.ID
+    local kinds=kind=="guild" and {"guild"} or {"bank","warband"}
+    for _,k in ipairs(kinds) do
+        for _,t in ipairs(API.Tabs(k)) do
+            if not onlyKey or onlyKey==t.key then
+                local look=API.TabLook(t.key)
+                if look.pending then
+                    -- Original guardado na primeira troca.
+                    if not look.orig and look.game.name then
+                        API.SetRule(t.key,{origName=look.game.name,origIcon=look.game.icon and tostring(look.game.icon) or false})
                     end
+                    applyOne(k,t,look.wanted.name,look.wanted.icon,me)
+                    if k=="guild" then tabNames["g"..t.tab]=O.CleanTabName(look.wanted.name); tabIcons["g"..t.tab]=iconFileID(look.wanted.icon)
+                    else tabNames[t.id]=O.CleanTabName(look.wanted.name); tabIcons[t.id]=iconFileID(look.wanted.icon) end
+                    changed[#changed+1]=t.key
                 end
             end
         end
     end
     local sentinel=addon.SentinelAPI
-    if sentinel and sentinel.TabLookApplied then pcall(sentinel.TabLookApplied,kind,#changed) end
+    if sentinel and sentinel.TabLookApplied and #changed>0 then pcall(sentinel.TabLookApplied,kind,#changed) end
     notify()
     return #changed,changed
+end
+-- Volta a aba ao nome e ao ícone que ela tinha antes da primeira troca; depois o NerdWow deixa o do jogo ("game").
+function API.RestoreTabLook(key)
+    local look=API.TabLook(key)
+    if not look.orig then return nil,"no_orig" end
+    local kind=look.kind=="guild" and "guild" or "bank"
+    local ok,why=API.CanApplyTabLook(kind)
+    if not ok then return nil,why end
+    local t=tabInfoOf(key)
+    st.tabLookWatch={until_=clock()+API.TABLOOK_WATCH*1000,kind=kind}
+    applyOne(look.kind,t,look.orig.name,tonumber(look.orig.icon) or look.orig.icon,inv() and inv().Me())
+    if look.kind=="guild" then tabNames["g"..t.tab]=look.orig.name; tabIcons["g"..t.tab]=tonumber(look.orig.icon) or look.orig.icon
+    else tabNames[t.id]=look.orig.name; tabIcons[t.id]=tonumber(look.orig.icon) or look.orig.icon end
+    API.SetRule(key,{name="game",origName=false,origIcon=false})
+    notify()
+    return true
+end
+-- Abas do banco aberto com nome ou ícone diferente do escolhido (o "Renomear N no jogo" do Mapa).
+function API.PendingTabLooks(kind)
+    local list={}
+    for _,k in ipairs(kind=="guild" and {"guild"} or {"bank","warband"}) do
+        for _,t in ipairs(API.Tabs(k)) do if API.TabLook(t.key).pending then list[#list+1]=t.key end end
+    end
+    return list
 end
 -- Bloqueio observado na janela da aplicação: a opção some sozinha (de vez, para a conta) e o motivo vai ao diagnóstico.
 function API.BlockTabLook(reason)
@@ -1057,10 +1214,11 @@ end
 -- UNIT_SPELLCAST_SUCCEEDED (UnitDocumentation; carga secreta só em contexto restrito) e C_Item.GetItemInfoInstant
 -- (ItemDocumentation). GetLootSourceInfo (GUID de quem deu o saque) é global antiga, fora da documentação gerada e do código
 -- da Blizzard: sem ela, nada é aprendido (o autoteste registra).
--- Saque de coleta = a janela de saque abre até API.GATHER_CAST_MS depois de uma magia concluída pelo próprio jogador (coletar e
--- esfolar são magias; saquear um corpo não), sem vir de um item nem da pesca, e a origem é um objeto do mundo (GameObject:
--- veio, planta) ou, no esfolamento, uma criatura. Do objeto entram Metal e Pedra, Erva e Couro; da criatura, só Couro. Só o
--- itemID é gravado (orgGather, da conta).
+-- Saque de coleta = a janela de saque abre até API.GATHER_CAST_MS depois de uma MAGIA DE COLETA concluída pelo próprio
+-- jogador (0.33.0: O.IsGatherCast pelo nome da magia, C_Spell.GetSpellName, e das profissões de coleta do personagem;
+-- "Abrir" de baús nunca vale), sem vir de um item nem da pesca, e a origem é um objeto do mundo (GameObject: veio, planta)
+-- ou, no esfolamento, uma criatura. Do objeto entram Metal e Pedra, Erva e Couro; da criatura, só Couro. Só o itemID é
+-- gravado (orgGather, da conta).
 API.GATHER_CAST_MS=3000
 function API.LearnFromLoot(isFromItem)
     if isFromItem or not st.settings then return 0,"skip" end
@@ -1087,11 +1245,39 @@ function API.LearnFromLoot(isFromItem)
             end
         end
     end
+    local cast=st.lastCastSpell
     st.lastCast=nil
-    if added>0 then st.settings.Set("orgGather",O.EncodeGather(learned)); st.catalog=nil end
+    if added>0 then
+        st.settings.Set("orgGather",O.EncodeGather(learned)); st.catalog=nil
+        -- Prova no jogo: a magia de coleta reconhecida (ID e nome da magia do jogo; nunca item nem jogador).
+        local sentinel=addon.SentinelAPI
+        if sentinel and sentinel.GatherLearned and cast then pcall(sentinel.GatherLearned,cast.id,cast.name,added) end
+    end
     return added
 end
 function API.GatherApi() return st.gatherApi,type(G("GetLootSourceInfo"))=="function" end
+-- Nomes das profissões de coleta do personagem (GetProfessions e GetProfessionInfo: nome e linha da profissão).
+local function gatherProfessions()
+    local names={}
+    local profs={call(G("GetProfessions"))}
+    for i=1,2 do
+        local index=profs[i]
+        if type(index)=="number" then
+            local name,_,_,_,_,_,skillLine=call(G("GetProfessionInfo"),index)
+            if type(name)=="string" and O.GATHER_SKILLLINES[skillLine] then names[#names+1]=name end
+        end
+    end
+    return names
+end
+-- Magia concluída pelo jogador: só a de coleta abre a janela do aprendizado.
+function API.SpellCast(spellID)
+    if type(spellID)~="number" then return false end
+    local S=G("C_Spell")
+    local name=S and S.GetSpellName and call(S.GetSpellName,spellID)
+    if not O.IsGatherCast(name,gatherProfessions()) then st.lastCast=nil; return false end
+    st.lastCast=clock(); st.lastCastSpell={id=spellID,name=name}
+    return true
+end
 
 -- Botão no banco aberto da Blizzard ---------------------------------------------------------------------------------------
 -- Quadro próprio (Button comum, filho do UIParent), ancorado ao BankFrame ou ao GuildBankFrame: não é filho deles, não muda
@@ -1165,9 +1351,9 @@ function API.Initialize(options)
     pcall(events.RegisterEvent,events,"LOOT_OPENED")
     if not pcall(events.RegisterUnitEvent,events,"UNIT_SPELLCAST_SUCCEEDED","player") then pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED") end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
-    events:SetScript("OnEvent",function(_,event,a1,a2)
+    events:SetScript("OnEvent",function(_,event,a1,a2,a3)
         safe(function()
-            if event=="UNIT_SPELLCAST_SUCCEEDED" then if plain(a1)=="player" then st.lastCast=clock() end; return end
+            if event=="UNIT_SPELLCAST_SUCCEEDED" then if plain(a1)=="player" then API.SpellCast(plain(a3)) end; return end
             if event=="LOOT_OPENED" then API.LearnFromLoot(plain(a2)==true); return end
             local run=st.run
             if event=="PLAYER_REGEN_DISABLED" then

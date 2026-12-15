@@ -8,4 +8,8 @@
 	<Binding name="NERDWOW_ACCOUNT_ITEMS" category="BINDING_HEADER_NERDWOW">
 		NerdWow_ToggleAccountItems()
 	</Binding>
+	<!-- 0.33.0: "Abrir o organizador dos bancos", sem tecla padrão. Nome em Integration/BankOrganizerWindow.lua. -->
+	<Binding name="NERDWOW_BANK_ORGANIZER" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleBankOrganizer()
+	</Binding>
 </Bindings>

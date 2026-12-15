@@ -42,6 +42,36 @@
       "theme": "nerdistorias",
       "since": "0.21.0",
       "motivo": "O mockup tem perfis por especialização, a simulação de troca e o aviso no chat; o addon tem os perfis prontos em cartões, renomear e apagar, sem troca por especialização. O código do layout segue o mockup."
+    },
+    {
+      "scene": "organizador_mapa",
+      "theme": "nerdistorias",
+      "since": "0.33.0",
+      "motivo": "Os dados são o banco de exemplo do autoteste (quatro abas do Bando de Guerra e uma aba de Mineração da guilda), não os três bancos fictícios do mockup; sem banco do personagem nem guilda abertos, essas colunas aparecem apagadas com a última foto. A janela do jogo usa a moldura reutilizável das outras janelas (aro, cabeçalho com o total no plano e o rodapé com Ver antes e depois e Organizar), em vez da moldura .orgwin desenhada só para o mockup; cartões, categorias em ordem, ocupação e situação seguem o renderMapa."
+    },
+    {
+      "scene": "organizador_aba",
+      "theme": "nerdistorias",
+      "since": "0.33.0",
+      "motivo": "A lista ordenada, Diversos, a direção, as regras, o nome e ícone e a prévia seguem o renderAba e o nameBlock; a escolha da aba e da categoria a acrescentar é por pílulas com < e > (teclado com setas) no lugar das listas suspensas do HTML, e o modo de nome ganhou \"Do jogo\" (deixar o nome que a aba já tem). Os dados são o banco de exemplo do autoteste, com a primeira aba em nome personalizado para mostrar o seletor de ícones."
+    },
+    {
+      "scene": "organizador_categorias",
+      "theme": "nerdistorias",
+      "since": "0.33.0",
+      "motivo": "Os itens listados são os da conta de exemplo do autoteste (o mockup lista um catálogo fictício); a categoria aberta é uma personalizada de exemplo, com nome, busca, cor, ícone, incluídas e Apagar com confirmação. Ganhou a ordem dos bancos compartilhados por categoria e o \"fica comigo\" por item, que o mockup não tem. O que o NerdWow guarda fica num botão que abre o texto, no lugar do details do HTML."
+    },
+    {
+      "scene": "organizador_previa",
+      "theme": "nerdistorias",
+      "since": "0.33.0",
+      "motivo": "As grades de agora e de depois, o resumo (Saem, Entram, Mudam de lugar, Ficam) e as listas seguem o renderPrevia; os dados são o plano do banco de exemplo do autoteste, e a escolha da aba é por pílulas com < e >."
+    },
+    {
+      "scene": "organizador_exec",
+      "theme": "nerdistorias",
+      "since": "0.33.0",
+      "motivo": "Progresso, ritmo, botões, passos, tarefas de outros personagens e itens sem destino seguem o renderExec; os botões são os do jogo (Organizar, Ver o plano, Guardar das bolsas e Descartar o plano; Pausar, Continuar e Cancelar durante a execução), as contas do plano e os motivos de quem fica entram na lista, e as tarefas são as da conta de exemplo (personagens fictícios do autoteste)."
     }
   ]
 }

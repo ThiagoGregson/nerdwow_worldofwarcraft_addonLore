@@ -1,0 +1,1443 @@
+local _,addon=...
+-- Janela do organizador dos bancos (0.33.0; Tela 9, Identidade/tela-9-organizador.html e .js; Roadmap 3.25;
+-- Dev/Organização-dos-bancos.md). Substitui a aba Organizar mínima da 0.31.0 na janela Itens da conta.
+-- Moldura reutilizável da Identidade (Integration/Window.lua) e peça própria ("bankOrganizer": escala e posição por perfil,
+-- como as outras peças). Cinco seções, como no mockup (renderMapa, renderAba e nameBlock, renderCategorias e storeText,
+-- renderPrevia, renderExec): Mapa dos bancos, Editar a aba, Categorias, Antes e depois, Execução.
+-- Dados: Integration/BankOrganizer.lua (modelo, regras, plano, execução, nome e ícone) e Integration/AccountInventory.lua.
+-- Regras: só frames comuns do NerdWow (nada seguro); teclado completo fora de combate (Tab, Shift+Tab, setas, Home, End,
+-- Page Up, Page Down, Enter, Espaço, Esc, Ctrl+Tab); cada controle tem um rótulo falado (o WoW não lê quadros de addon:
+-- o rótulo aparece na dica do foco e, com a opção "Ler o foco em voz alta", na voz do jogo, C_VoiceChat.SpeakText).
+-- Durante a execução só a barra, a linha da situação e o passo atual mudam (W.Progress), sem redesenhar a janela.
+local W={}
+addon.BankOrganizerWindow=W
+local Kit=addon.Window.Kit
+local Q=addon.ItemQuality
+local O=addon.BankOrganizer
+local Acc=addon.AccountInventory
+W.ROOT="NerdWowBankOrganizer"
+local LINE=1.42
+local st={settings=nil,pieces=nil,section="mapa",tab=nil,cat="min",scroll={},focus=0,focusables={},keyboard=false,icq="",itq="",
+    confirm=nil,showStore=false,baTab=nil,pick=1,editIcon=false}
+local ui={objs={},used={}}
+W.SECTIONS={{key="mapa",name="Mapa dos bancos"},{key="aba",name="Editar a aba"},{key="categorias",name="Categorias"},
+    {key="previa",name="Antes e depois"},{key="exec",name="Execução"}}
+W.BANKS={{kind="bank",name="Banco do personagem",icon="INV_Misc_Bag_10",visit="bank"},
+    {kind="warband",name="Bando de Guerra",icon="UI_MajorFactions_Flame",visit="bank"},
+    {kind="guild",name="Banco da guilda",icon="INV_Shirt_GuildTabard_01",visit="guild"}}
+-- Cores de marcação (o mockup: sai, entra, muda de lugar, fica).
+local MARK={out="ff8a8a",["in"]="7be0a1",move="f2c94c",stay="9aa3b5"}
+local COLORS={"d9a35b","6fd08c","5aa2ff","b6a2ff","ff7a8f","f2c94c","56e0cf","ff9ad5"}
+
+local function G(name) return rawget(_G,name) end
+local function org() return addon.BankOrganizerAPI end
+local function inv() return addon.AccountInventoryAPI end
+local function D() return addon.AccountItemsUI.Draw end
+local function read(key) return st.settings and st.settings.Read(key) end
+local function combat() local f=G("InCombatLockdown"); return f and f()==true or false end
+local function fx(t,name) return t[name] or t.glow end
+local ICON_DIR="Interface\\Icons\\"
+local function iconPath(name)
+    if type(name)=="number" then return name end
+    if type(name)~="string" or name=="" then return ICON_DIR.."INV_Misc_QuestionMark" end
+    if name:match("^%d+$") then return tonumber(name) end
+    if name:find("\\",1,true) then return name end
+    return ICON_DIR..name
+end
+local function safe(fn,stage)
+    return function(...)
+        local ok,fault=addon.DiagnosticAPI.Try(fn,...)
+        if not ok then
+            local pending=type(fault)=="table" and fault.message=="font_pending" or fault=="font_pending"
+            if pending then st.fontRetry=true; return false end
+            addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage})
+        end
+        return ok
+    end
+end
+local function relayout() if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")() end end
+local function units(width,height) return math.min(width,height*3440/1440)/100 end
+local function viewport() local d=addon.DiagnosticAPI.Dimensions(UIParent); return d.viewportWidth,d.viewportHeight end
+
+-- Peça ------------------------------------------------------------------------------------------------------------
+-- Lugar do mockup (.orgwin): 68u × 28,3u de conteúdo, a 20,6u da esquerda e 1,2u do alto; com moldura e abas, 68u × 31u.
+-- Em tela pequena encolhe até caber (a escala da peça e a rolagem das seções fazem o resto).
+W.SIZE={width=68,height=31,left=20.6,top=1.2}
+local function bounds(width,height)
+    local u=units(width,height)
+    local w=math.min(W.SIZE.width*u,width-2*u)
+    local h=math.min(W.SIZE.height*u,height-2*u)
+    local left=math.min(W.SIZE.left*u,math.max(u,(width-w)/2))
+    return {left=left,top=math.min(W.SIZE.top*u,height-h-u),width=w,height=h}
+end
+local function area(width,height) local u=units(width,height); return {left=u*.5,top=u*.5,right=width-u*.5,bottom=height-u*.5} end
+addon.Pieces.Register({id="bankOrganizer",title="Organizar os bancos",chapter="bag",anchor="TOPLEFT",bounds=bounds,area=area})
+W.Bounds,W.Area=bounds,area
+
+-- Elementos reaproveitados (um por chave; o que não foi usado no desenho some) -----------------------------------------
+local function obj(kind,key,make)
+    local list=ui.objs[kind]
+    if not list then list={}; ui.objs[kind]=list end
+    local o=list[key]
+    if not o then o=make(); list[key]=o end
+    ui.used[o]=true
+    return o
+end
+-- Posição vertical no conteúdo (para esconder o que não está inteiro na área visível; a rolagem traz de volta).
+local function mark(o,parent,y,h) if parent==ui.content then o.ly,o.lh,o.inContent=y,h,true else o.inContent=false end end
+local function hideUnused()
+    for _,list in pairs(ui.objs) do
+        for _,o in pairs(list) do if not ui.used[o] then if o.SetShown then o:SetShown(false) elseif o.Hide then o:Hide() end end end
+    end
+end
+-- Rótulo falado: na dica do foco e, com a opção ligada, na voz do jogo.
+local function speak(text)
+    if read("orgSpeak")~=true or type(text)~="string" or text=="" then return end
+    local V=G("C_VoiceChat")
+    if not (V and V.SpeakText and V.GetTtsVoices) then return end
+    local ok,voices=pcall(V.GetTtsVoices)
+    local voice=ok and type(voices)=="table" and voices[1] and voices[1].voiceID
+    if voice then pcall(V.SpeakText,voice,text,0,100,false) end
+end
+W.Speak=speak
+local function focusable(frame,spec)
+    spec.frame=frame
+    st.focusables[#st.focusables+1]=spec
+    frame.focusIndex=#st.focusables
+end
+local function showTip(owner,tip)
+    if not GameTooltip or not GameTooltip.SetOwner or not tip then return end
+    GameTooltip:SetOwner(owner,"ANCHOR_TOP")
+    GameTooltip:AddLine(tip[1],1,1,1)
+    if tip[2] then GameTooltip:AddLine(tip[2],.85,.85,.85,true) end
+    GameTooltip:Show()
+end
+local function hideTip(owner) if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end end
+
+-- Texto: uma linha ajustada à largura (…) ou com quebra (wrap). Devolve altura e largura.
+local function text(key,value,role,hex,x,y,w,wrap,parent)
+    parent=parent or ui.content
+    local fs=obj("fs",key,function() local l=Kit.label(parent,"OVERLAY"); return l end)
+    if wrap then
+        local h,nat=st.ts.text(fs,value,role,w)
+        Kit.ink(fs,hex); Kit.anchor(fs,parent,x,y); fs:Show()
+        mark(fs,parent,y,h)
+        return h,nat
+    end
+    fs:SetWordWrap(false)
+    local lw,h=D().fit(st.ts,fs,value,role,hex,w or 1e9)
+    Kit.anchor(fs,parent,x,y); fs:Show()
+    mark(fs,parent,y,h)
+    return h,lw
+end
+local function tex(key,path,x,y,w,h,parent)
+    parent=parent or ui.content
+    local t=obj("tex",key,function() return Kit.texture(parent,"ARTWORK",1) end)
+    t:SetTexture(iconPath(path)); t:SetTexCoord(.08,.92,.08,.92)
+    Kit.anchor(t,parent,x,y,w,h); t:SetVertexColor(1,1,1,1); t:Show()
+    mark(t,parent,y,h)
+    return t
+end
+local function rect(key,x,y,w,h,hex,alpha,radius,parent)
+    parent=parent or ui.content
+    local r=obj("rect",key,function() local o=Kit.roundRect(parent,"BACKGROUND",1,1); local f={o=o}; function f.SetShown(_,v) o.SetShown(v) end; return f end)
+    r.o.Place(x,y,w,h,radius or .35*st.e); r.o.Color(hex,alpha); r.o.SetShown(true)
+    mark(r,parent,y,h)
+    return r
+end
+local function bar(key,x,y,w,h,p,hex)
+    local b=obj("bar",key,function()
+        local f={bg=Kit.texture(ui.content,"BORDER",0),fill=Kit.texture(ui.content,"ARTWORK",0)}
+        function f.SetShown(_,v) f.bg:SetShown(v); f.fill:SetShown(v) end
+        return f end)
+    Kit.anchor(b.bg,ui.content,x,y,w,h); Kit.tint(b.bg,"ffffff",.08); b.bg:Show()
+    Kit.anchor(b.fill,ui.content,x,y,math.max(1,w*math.max(0,math.min(1,p))),h); Kit.tint(b.fill,hex or fx(st.theme,"fx1"),.85); b.fill:Show()
+    b.geom={x=x,y=y,w=w,h=h}
+    mark(b,ui.content,y,h)
+    return b
+end
+-- Pílula (botão). o = { x, y, max, selected, primary, disabled, tip = {título, texto}, speak, onClick(botão), cycle(passo),
+-- group, count, art ("arrowUp" | "arrowDown"), parent }. Devolve largura e altura.
+local function pillFrame(parent)
+    local b=CreateFrame("Button",nil,parent); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b.bg=Kit.roundRect(b,"BACKGROUND",0,1); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1")
+    b.label=Kit.label(b,"OVERLAY"); b.label:SetWordWrap(false)
+    b.count=Kit.label(b,"OVERLAY"); b.count:SetWordWrap(false)
+    b:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
+    b:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
+    b:SetScript("OnClick",function(self,button) safe(function()
+        if self.disabled then return end
+        if button=="RightButton" and self.cycle then self.cycle(1) elseif self.onClick then self.onClick(button) end end,"organizer_click")() end)
+    return b
+end
+local function paintPill(b,selected,primary)
+    local t,p=st.theme,b.box
+    if not (t and p) then return end
+    b.bg.Place(0,0,p.w,p.h,p.h/2)
+    if selected then b.bg.Color(fx(t,"fx1"),b.hover and .32 or .24)
+    elseif primary then b.bg.Color(fx(t,"fx2"),b.hover and .3 or .2)
+    else b.bg.Color("ffffff",b.hover and .1 or .05) end
+    b.edge.Place(0,0,p.w,p.h,p.h/2,p.px)
+    if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (b.hover and .5 or .28)) end
+    if b.disabled then b.bg.Color("ffffff",.03) end
+    b:SetAlpha(b.disabled and .5 or 1)
+end
+local function pill(key,label,o)
+    local parent=o.parent or ui.content
+    local b=obj("pill",key,function() return pillFrame(parent) end)
+    local e=st.e
+    local padX,gap=.7*e,.4*e
+    b:Show()
+    local cw=0
+    if o.count then cw=st.ts.line(b.count,tostring(o.count),"winBadge",st.theme.inkSoft); b.count:Show() else b.count:Hide() end
+    local lw=D().fit(st.ts,b.label,label,o.role or "winSegment",st.theme.ink,(o.max or 1e9)-2*padX-(o.count and cw+gap or 0))
+    local h=math.ceil(1.75*e)
+    local w=math.ceil(lw+2*padX+(o.count and cw+gap or 0))
+    if o.art then w=math.max(w,math.ceil(2.2*e)) end
+    b:SetSize(w,h)
+    Kit.anchor(b.label,b,(w-lw-(o.count and cw+gap or 0))/2,(h-e*Kit.NORMAL)/2)
+    if o.count then Kit.anchor(b.count,b,(w+lw-cw)/2+gap/2,(h-e*Kit.NORMAL)/2) end
+    if o.art then
+        if not b.art then b.art=Kit.texture(b,"OVERLAY",1,o.art) end
+        local a=h*.6
+        Kit.anchor(b.art,b,(w-a)/2,(h-a)/2,a,a); Kit.tint(b.art,st.theme.ink,o.disabled and .4 or .95); b.art:Show()
+    elseif b.art then b.art:Hide() end
+    b.box={w=w,h=h,px=st.L.px}
+    b.selected,b.disabled,b.onClick,b.cycle=o.selected,o.disabled,o.onClick,o.cycle
+    b.tip=o.tip or {label}
+    b.paint=function() paintPill(b,b.selected,o.primary) end
+    if o.x then Kit.anchor(b,parent,o.x,o.y) end
+    mark(b,parent,o.y,h)
+    b.paint()
+    local spoken=o.speak or ((o.tip and o.tip[1] or label)..(o.tip and o.tip[2] and (". "..o.tip[2]) or "")..(o.disabled and ". Indisponível" or "")..
+        (o.selected and ". Selecionado" or ""))
+    focusable(b,{activate=function() if not b.disabled and b.onClick then b.onClick("LeftButton") end end,cycle=o.cycle,group=o.group,
+        label=spoken,y=o.y,h=h,content=parent==ui.content})
+    return w,h
+end
+-- Fileira de pílulas com quebra. specs = { {key, label, o}, ... }. Devolve a altura.
+local function pills(specs,x0,y0,width,gap)
+    gap=gap or .35*st.e
+    local x,y,lineH=x0,y0,0
+    for _,s in ipairs(specs) do
+        local o=s[3]; o.x,o.y=-10000,-10000
+        local w,h=pill(s[1],s[2],o)
+        if x>x0 and x+w>x0+width then x=x0; y=y+lineH+gap; lineH=0 end
+        local b=ui.objs.pill[s[1]]
+        Kit.anchor(b,o.parent or ui.content,x,y)
+        mark(b,o.parent or ui.content,y,h)
+        st.focusables[#st.focusables].y=y
+        x=x+w+gap; lineH=math.max(lineH,h)
+    end
+    return #specs>0 and (y-y0+lineH) or 0
+end
+-- Campo de texto. o = { hint, max, onText(texto), onEnter, speak }.
+local function edit(key,value,x,y,w,o)
+    local e=st.e
+    local h=math.ceil(st.sizes.winSearch*Kit.NORMAL+.8*e)
+    local b=obj("edit",key,function()
+        local f=CreateFrame("EditBox",nil,ui.content); f:SetAutoFocus(false)
+        f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.hint=Kit.label(f,"OVERLAY")
+        f:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+        f:SetScript("OnEnterPressed",function(self) safe(function() if self.onEnter then self.onEnter(self:GetText() or "") end; self:ClearFocus() end,"organizer_edit")() end)
+        f:SetScript("OnTabPressed",function(self) self:ClearFocus(); W.Key(nil,G("IsShiftKeyDown") and IsShiftKeyDown() and "SHIFT-TAB" or "TAB") end)
+        f:SetScript("OnTextChanged",function(self,user)
+            self.hint:SetShown((self:GetText() or "")=="")
+            if user and self.onText then safe(function() self.onText(self:GetText() or "") end,"organizer_edit")() end end)
+        f:SetScript("OnEditFocusGained",function(self) self.focusedNow=true; if self.paintEdge then self.paintEdge() end end)
+        f:SetScript("OnEditFocusLost",function(self) self.focusedNow=false; if self.paintEdge then self.paintEdge() end end)
+        return f end)
+    b:SetMaxLetters(o.max or 200)
+    Kit.anchor(b,ui.content,x,y,w,h); b:Show()
+    mark(b,ui.content,y,h)
+    b.bg.Place(0,0,w,h,h/2); b.bg.Color("000000",.42)
+    b.paintEdge=function() b.edge.Place(0,0,w,h,h/2,st.L.px); b.edge.Color((b.focusedNow or b.focused) and fx(st.theme,"fx1") or st.theme.metal,(b.focusedNow or b.focused) and .9 or .35) end
+    b.paintEdge()
+    b:SetTextInsets(.6*e,.6*e,0,0); st.ts.font(b,"winSearch",st.theme.ink)
+    if not b:HasFocus() and (b:GetText() or "")~=(value or "") then b:SetText(value or "") end
+    st.ts.line(b.hint,o.hint or "","winSearch",st.theme.inkSoft,.6); Kit.anchor(b.hint,b,.6*e,(h-st.sizes.winSearch*Kit.NORMAL)/2)
+    b.hint:SetShown((b:GetText() or "")=="")
+    b.onText,b.onEnter=o.onText,o.onEnter
+    b.paint=b.paintEdge
+    focusable(b,{activate=function() b:SetFocus() end,label=o.speak or o.hint or "Campo de texto",y=y,h=h,content=true,edit=true})
+    return h
+end
+-- Grade de uma aba (posição da tela da Blizzard: por coluna). cells[espaço] = { item, count, mark, tip }.
+local function grid(key,kind,cells,slots,x,y,width,maxH)
+    local rows=O.ROWS[kind] or 7
+    local cols=math.ceil((slots or 98)/rows)
+    local cell=math.floor(math.max(6,math.min(width/cols,(maxH or 1e9)/rows)))
+    local a=inv()
+    for slot=1,slots or 98 do
+        local c,r=O.Position(kind,slot)
+        local b=obj("cell",key..":"..slot,function()
+            local f=CreateFrame("Button",nil,ui.content)
+            f.bg=Kit.texture(f,"BACKGROUND",0); f.edge=Kit.texture(f,"BORDER",0); f.icon=Kit.texture(f,"ARTWORK",0); f.mark=Kit.texture(f,"OVERLAY",0)
+            f.count=Kit.label(f,"OVERLAY"); f.count:SetWordWrap(false)
+            f:SetScript("OnEnter",function(self)
+                if not GameTooltip or not self.entry then return end
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                local link=Acc.Link(self.entry.item)
+                if not (link and GameTooltip.SetHyperlink and pcall(GameTooltip.SetHyperlink,GameTooltip,link)) then GameTooltip:AddLine(self.entry.name or "Item",1,1,1) end
+                if self.entry.tip then GameTooltip:AddLine(self.entry.tip,.85,.85,.85,true) end
+                GameTooltip:Show() end)
+            f:SetScript("OnLeave",function(self) hideTip(self) end)
+            return f end)
+        local s=cells[slot]
+        Kit.anchor(b,ui.content,x+(c-1)*cell,y+(r-1)*cell,cell-1,cell-1); b:Show()
+        mark(b,ui.content,y+(r-1)*cell,cell)
+        Kit.anchor(b.bg,b,0,0,cell-1,cell-1); Kit.tint(b.bg,"000000",.38); b.bg:Show()
+        b.entry=s or nil
+        if s then
+            local item=a and a.Info(s.item) or {}
+            s.name=item.name
+            Kit.anchor(b.edge,b,0,0,cell-1,cell-1); Kit.tint(b.edge,Q.Color(item.quality or 1),.85); b.edge:Show()
+            Kit.anchor(b.icon,b,1,1,cell-3,cell-3); b.icon:SetTexture(item.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
+            if s.mark then Kit.anchor(b.mark,b,0,cell-1-math.max(2,cell*.16),cell-1,math.max(2,cell*.16)); Kit.tint(b.mark,MARK[s.mark] or "ffffff",.95); b.mark:Show() else b.mark:Hide() end
+            local badge=st.sizes.winBadge*LINE
+            if (s.count or 1)>1 and badge<=cell-3 then
+                local cw=st.ts.line(b.count,tostring(s.count),"winBadge",st.theme.ink)
+                if cw<=cell-3 then Kit.anchor(b.count,b,cell-1-cw-1,cell-1-badge); b.count:Show() else b.count:Hide() end
+            else b.count:Hide() end
+        else b.edge:Hide(); b.icon:Hide(); b.mark:Hide(); b.count:Hide() end
+    end
+    return rows*cell,cols*cell
+end
+
+-- Dados ---------------------------------------------------------------------------------------------------------------
+local function catalog() return org().Catalog() end
+local function visitOf(kind) return kind=="guild" and "guild" or "bank" end
+local function openVisit() if org().IsOpen("bank") then return "bank" elseif org().IsOpen("guild") then return "guild" end end
+local function bankName(kind) for _,b in ipairs(W.BANKS) do if b.kind==kind then return b.name end end; return "?" end
+local function allTabs()
+    local list={}
+    for _,b in ipairs(W.BANKS) do for _,t in ipairs(org().Tabs(b.kind)) do t.kind=b.kind; list[#list+1]=t end end
+    return list
+end
+local function tabByKey(key) for _,t in ipairs(allTabs()) do if t.key==key then return t end end end
+local function currentTab()
+    local list=allTabs()
+    for _,t in ipairs(list) do if t.key==st.tab then return t,list end end
+    local visit=openVisit()
+    for _,t in ipairs(list) do if visitOf(t.kind)==visit then st.tab=t.key; return t,list end end
+    st.tab=list[1] and list[1].key
+    return list[1],list
+end
+-- Plano da visita aberta (o do banco cobre o banco do personagem e o Bando de Guerra).
+local function planFor(kind)
+    local plan=org().Plan()
+    if not plan or not plan.scope then return nil end
+    if visitOf(plan.kind)~=visitOf(kind) then return nil end
+    return plan
+end
+local function ciOf(plan,key) for ci,c in ipairs(plan.scope.containers) do if c.key==key then return ci end end end
+-- Situação de uma aba no plano: fora do lugar (saem), reordenar (passos que tocam a aba).
+local function tabStatus(plan,key)
+    local ci=plan and ciOf(plan,key)
+    if not ci then return nil end
+    local wrong,moves=0,0
+    for _,s in ipairs(plan.stackList or {}) do if s.ci==ci and (s.dest or s.toBag) and s.dest~=ci then wrong=wrong+1 end end
+    for _,step in ipairs(plan.steps or {}) do if step.from.ci==ci or step.to.ci==ci then moves=moves+1 end end
+    return {ci=ci,wrong=wrong,moves=moves}
+end
+function W.RuleText(rule)
+    if rule.misc then return O.MISC_NAME.." · só sobras" end
+    local names={}
+    for i,id in ipairs(rule.accept or {}) do local c=catalog().byID[id]; if c then names[#names+1]=i..". "..(c.short or c.name) end end
+    if #names==0 then return nil end
+    return table.concat(names,"  ")
+end
+local REASONS={off="Nome e ícone nas abas está desligado: ligue em Configurações › Bolsa › Organizar os bancos.",
+    combat="Em combate: espere o fim do combate.",closed="Abra o banco para aplicar: o jogo só aceita a troca com ele aberto.",
+    guild_rank="Seu posto na guilda não pode editar as abas: o nome vale só nas janelas do NerdWow.",sample="Banco de exemplo do autoteste: nada muda no jogo.",
+    no_api="O jogo não oferece a função nesta versão.",blocked="O jogo bloqueou a primeira troca: o nome vale só nas janelas do NerdWow.",
+    no_character="O personagem ainda não carregou."}
+local function lookReason(kind)
+    local ok,why=org().CanApplyTabLook(visitOf(kind))
+    if ok then return nil end
+    if why=="off" and not org().TabLookAvailable() then return REASONS.blocked end
+    return REASONS[why] or tostring(why)
+end
+W.LookReason=lookReason
+
+-- Seções ----------------------------------------------------------------------------------------------------------------
+local S={}
+-- Mapa dos bancos: três colunas (ou uma, em tela estreita); cada aba com as categorias em ordem, ocupação e situação.
+function S.mapa(w)
+    local e,t=st.e,st.theme
+    local y=0
+    local visit=openVisit()
+    local lead="Cada aba diz o que aceita, na ordem da prioridade. "..(visit=="bank" and "Visita atual: banco do personagem e Bando de Guerra (organizam juntos)."
+        or visit=="guild" and "Visita atual: banco da guilda." or "Nenhum banco aberto: o mapa mostra a última foto de cada aba.")
+    y=y+text("mapa.lead",lead,"winRowNote",t.inkSoft,0,y,w,true)+.4*e
+    if visit then
+        local pending=org().PendingTabLooks(visit)
+        if #pending>0 then
+            local why=lookReason(visit=="guild" and "guild" or "bank")
+            local _,h=pill("mapa.renameall",string.format("Renomear %d no jogo",#pending),{x=0,y=y,primary=true,disabled=why~=nil,
+                tip={"Renomear no jogo",why or string.format("%d abas estão com nome ou ícone diferente do escolhido.",#pending)},
+                onClick=function() local n,err=org().ApplyTabLook(visit); st.message=not n and (REASONS[err] or tostring(err)) or nil; relayout() end})
+            y=y+h+.4*e
+        end
+    end
+    local plan=org().Plan()
+    local cols=w>=3*18*e and 3 or (w>=2*18*e and 2 or 1)
+    local colW=(w-(cols-1)*.8*e)/cols
+    local colY={}
+    for i=1,cols do colY[i]=y end
+    for bi,b in ipairs(W.BANKS) do
+        local ci=((bi-1)%cols)+1
+        local x=(ci-1)*(colW+.8*e)
+        local cy=colY[ci]
+        local live=visitOf(b.kind)==visit
+        tex("mapa.bicon."..b.kind,b.icon,x,cy,1.6*e,1.6*e)
+        text("mapa.bname."..b.kind,b.name,"winRow",live and t.ink or t.inkSoft,x+2*e,cy,colW-2*e)
+        local tabs=org().Tabs(b.kind)
+        text("mapa.bsub."..b.kind,(live and "visita atual" or "outra visita").." · "..(b.kind=="guild" and "7 colunas de 14" or "14 colunas de 7"),
+            "winRowNote",t.inkSoft,x+2*e,cy+st.sizes.winRow*LINE,colW-2*e)
+        cy=cy+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.35*e
+        if #tabs==0 then
+            cy=cy+text("mapa.empty."..b.kind,b.kind=="guild" and "Abra o banco da guilda uma vez para a conta conhecer as abas." or "Abra o banco uma vez para a conta conhecer as abas.",
+                "winRowNote",t.inkSoft,x,cy,colW,true)+.4*e
+        end
+        local bp=live and planFor(b.kind) or nil
+        for _,tb in ipairs(tabs) do
+            local rule=O.TabRule(org().Rules(),tb.key)
+            local look=org().TabLook(tb.key)
+            local status=bp and tabStatus(bp,tb.key)
+            local cardH=math.ceil(st.sizes.winRow*LINE+2*st.sizes.winRowNote*LINE+.9*e)
+            local card=obj("card",tb.key,function()
+                local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
+                f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1")
+                f:SetScript("OnClick",function(self) safe(function() st.tab=self.key; W.SetSection("aba") end,"organizer_card")() end)
+                f:SetScript("OnEnter",function(self) self.hover=true; self.paint(); showTip(self,self.tip) end)
+                f:SetScript("OnLeave",function(self) self.hover=false; self.paint(); hideTip(self) end)
+                return f end)
+            card.key=tb.key
+            Kit.anchor(card,ui.content,x,cy,colW,cardH); card:Show(); card:SetAlpha(live and 1 or .55)
+            mark(card,ui.content,cy,cardH)
+            card.paint=function()
+                card.bg.Place(0,0,colW,cardH,.45*e); card.bg.Color(st.tab==tb.key and fx(t,"fx1") or "ffffff",st.tab==tb.key and .18 or (card.hover and .1 or .05))
+                card.edge.Place(0,0,colW,cardH,.45*e,st.L.px); card.edge.Color(card.focused and t.ink or t.metal,card.focused and 1 or .25)
+            end
+            card.paint()
+            local ix=.4*e
+            tex("mapa.ticon."..tb.key,look.wanted.icon or tb.gameIcon,x+ix,cy+.45*e,1.9*e,1.9*e)
+            local tx=x+ix+2.4*e
+            local nameText=look.wanted.name or tb.gameName or tb.label
+            text("mapa.tname."..tb.key,nameText..(look.pending and ("  ·  no jogo: "..tostring(look.game.name)) or ""),"winRow",t.ink,tx,cy+.3*e,colW-(tx-x)-.4*e)
+            local cats=W.RuleText(rule) or "sem regra: não é organizada"
+            text("mapa.tcats."..tb.key,cats,"winRowNote",rule.misc and fx(t,"fx2") or t.inkSoft,tx,cy+.3*e+st.sizes.winRow*LINE,colW-(tx-x)-.4*e)
+            local used=tb.count or 0
+            local slots=tb.slots or 98
+            local by=cy+.3*e+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.2*e
+            local bw=(colW-(tx-x))*.42
+            bar("mapa.fill."..tb.key,tx,by+st.sizes.winRowNote*.45,bw,math.max(3,.3*e),used/slots)
+            local stText=not live and "outra visita" or (status and (status.wrong>0 and (status.wrong.." fora do lugar") or (status.moves>0 and ("reordenar "..status.moves) or "organizada")))
+                or "veja o plano"
+            local stHex=not live and t.inkSoft or (status and (status.wrong>0 and MARK.out or (status.moves>0 and MARK.move or MARK["in"]))) or t.inkSoft
+            text("mapa.tstat."..tb.key,used.." / "..slots.."  ·  "..stText,"winRowNote",stHex,tx+bw+.5*e,by,colW-(tx-x)-bw-.9*e)
+            card.tip={nameText,(W.RuleText(rule) or "Sem regra")..". "..stText..". Clique para editar a aba."}
+            focusable(card,{activate=function() st.tab=tb.key; W.SetSection("aba") end,group="cards",
+                label=bankName(b.kind)..", aba "..nameText..". "..(W.RuleText(rule) or "sem regra")..". "..used.." de "..slots.." espaços. "..stText,y=cy,h=cardH,content=true})
+            cy=cy+cardH+.35*e
+        end
+        colY[ci]=cy+.4*e
+    end
+    local h=y
+    for i=1,cols do h=math.max(h,colY[i]) end
+    return h
+end
+
+-- Editar a aba: lista ordenada, Diversos, direção, regras, nome e ícone e a prévia da grade com legenda.
+local function setRule(key,rule) org().SetRule(key,rule); relayout() end
+local function copy(list) local out={}; for i,v in ipairs(list or {}) do out[i]=v end; return out end
+local ICONS={{"INV_Hammer_09","martelo forja"},{"INV_Pick_02","picareta mineração"},{"INV_Ore_Copper_01","minério cobre"},{"INV_Ingot_Thorium","barra lingote"},
+    {"Trade_Mining","mineração"},{"Trade_BlackSmithing","ferraria bigorna"},{"INV_Misc_Herb_01","erva planta"},{"INV_Misc_Flower_02","flor planta"},
+    {"Trade_Herbalism","herborismo"},{"INV_Misc_Pelt_Wolf_01","pele couro"},{"INV_Misc_LeatherScrap_03","couro retalho"},{"Trade_LeatherWorking","couraria"},
+    {"INV_Fabric_Linen_01","linho tecido"},{"INV_Fabric_Wool_01","lã tecido"},{"Trade_Tailoring","alfaiataria tecido"},{"INV_Enchant_EssenceEternalLarge","essência encantamento"},
+    {"INV_Misc_Dust_02","pó encantamento"},{"INV_Misc_Gem_Diamond_01","gema diamante joalheria"},{"INV_Misc_Gem_Pearl_03","pérola"},{"Trade_Alchemy","alquimia"},
+    {"INV_Potion_63","poção"},{"INV_Flask_Red","frasco"},{"INV_Misc_Food_15","comida"},{"INV_Drink_07","bebida"},{"INV_Misc_Fish_13","peixe pesca"},
+    {"Trade_Fishing","pesca"},{"Trade_Engineering","engenharia"},{"INV_Helmet_03","elmo equipamento"},{"INV_Sword_39","espada arma"},
+    {"INV_Chest_Plate06","armadura"},{"INV_Misc_Bag_10","bolsa"},{"INV_Misc_Coin_01","moeda ouro"},{"INV_Misc_Book_09","livro"},
+    {"INV_Scroll_03","pergaminho"},{"INV_Misc_Note_06","nota"},{"INV_Misc_QuestionMark","diversos interrogação"}}
+W.ICONS=ICONS
+-- Ícones para escolher: os das categorias dadas primeiro, depois a lista; filtrados pela busca (palavras e nomes de categoria).
+function W.IconChoices(catIDs,query,limit)
+    local fold=addon.ItemSearch.Fold
+    local q=fold(query or "")
+    local seen,list={},{}
+    local cat=catalog()
+    local function tags(icon)
+        local out={}
+        for _,i in ipairs(ICONS) do if i[1]:lower()==tostring(icon):lower() then out[#out+1]=i[2] end end
+        for _,c in ipairs(cat.list) do if tostring(c.icon):lower()==tostring(icon):lower() then out[#out+1]=c.name end end
+        out[#out+1]=tostring(icon)
+        return fold(table.concat(out," "))
+    end
+    local function add(icon) if icon and not seen[tostring(icon):lower()] then seen[tostring(icon):lower()]=true; if q=="" or tags(icon):find(q,1,true) then list[#list+1]=icon end end end
+    for _,id in ipairs(catIDs or {}) do local c=cat.byID[id]; if c then add(c.icon) end end
+    for _,i in ipairs(ICONS) do add(i[1]) end
+    for _,c in ipairs(cat.list) do add(c.icon) end
+    local out={}
+    for i=1,math.min(limit or 18,#list) do out[i]=list[i] end
+    return out
+end
+local function iconPicker(prefix,catIDs,selected,x0,y,w,onPick)
+    local e,t=st.e,st.theme
+    y=y+edit(prefix..".icq",st.icq,x0,y,math.min(w,22*e),{hint="Buscar ícone: martelo, poção, peixe…",max=40,speak="Buscar ícone",
+        onText=function(v) st.icq=v; relayout() end})+.3*e
+    local list=W.IconChoices(catIDs,st.icq,18)
+    if #list==0 then return y+text(prefix..".icnone","Nenhum ícone com essa palavra.","winRowNote",t.inkSoft,x0,y,w)+.3*e end
+    local size=math.ceil(2.2*e)
+    local x=x0
+    for i,icon in ipairs(list) do
+        if x+size>x0+w then x=x0; y=y+size+.25*e end
+        local b=obj("icb",prefix..i,function()
+            local f=CreateFrame("Button",nil,ui.content)
+            f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.icon=Kit.texture(f,"ARTWORK",0)
+            f:SetScript("OnClick",function(self) safe(function() self.pick(self.value) end,"organizer_icon")() end)
+            f:SetScript("OnEnter",function(self) showTip(self,{tostring(self.value)}) end)
+            f:SetScript("OnLeave",function(self) hideTip(self) end)
+            return f end)
+        b.value,b.pick=icon,onPick
+        Kit.anchor(b,ui.content,x,y,size,size); b:Show()
+        mark(b,ui.content,y,size)
+        local on=tostring(selected or ""):lower()==tostring(icon):lower()
+        b.paint=function() b.bg.Place(0,0,size,size,.3*e); b.bg.Color((on or b.focused) and fx(t,"fx1") or "ffffff",(on or b.focused) and .5 or .06) end
+        b.paint()
+        Kit.anchor(b.icon,b,3,3,size-6,size-6); b.icon:SetTexture(iconPath(icon)); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
+        focusable(b,{activate=function() onPick(icon) end,group=prefix..".icons",label="Ícone "..tostring(icon)..(on and ", escolhido" or ""),y=y,h=size,content=true})
+        x=x+size+.25*e
+    end
+    return y+size+.4*e
+end
+function S.aba(w)
+    local e,t=st.e,st.theme
+    local tb,list=currentTab()
+    local y=0
+    if not tb then
+        return text("aba.none","Nenhuma aba conhecida: abra o banco (ou o banco da guilda) uma vez neste personagem.","winRowNote",t.inkSoft,0,0,w,true)
+    end
+    local function cycleTab(step)
+        local i=1; for k,x in ipairs(list) do if x.key==tb.key then i=k end end
+        st.tab=list[((i-1+step)%#list)+1].key; relayout()
+    end
+    local look=org().TabLook(tb.key)
+    local rule=look.rule
+    local live=visitOf(tb.kind)==openVisit()
+    y=y+pills({{"aba.prev","<",{onClick=function() cycleTab(-1) end,tip={"Aba anterior"},disabled=#list<2}},
+        {"aba.sel",bankName(tb.kind).." › "..(look.wanted.name or tb.gameName or tb.label),{selected=true,cycle=cycleTab,onClick=function() cycleTab(1) end,
+            tip={"Aba em edição","Setas ou botão direito: outra aba."},max=w*.7}},
+        {"aba.next",">",{onClick=function() cycleTab(1) end,tip={"Próxima aba"},disabled=#list<2}}},0,y,w)+.5*e
+    -- Coluna das regras e coluna do nome e da prévia (uma embaixo da outra em tela estreita).
+    local two=w>=36*e
+    local lw=two and math.floor(w*.5) or w
+    local rx=two and lw+e or 0
+    local rw=two and w-lw-e or w
+    local ly=y
+    local misc=rule.misc
+    ly=ly+pills({{"aba.misc",misc and "Aba de Diversos: sim" or "Aba de Diversos: não",{selected=misc,
+        tip={"Aba de Diversos","Recebe só o que nenhuma aba aceita ou o que não coube; nunca tira de outra aba."},
+        onClick=function() setRule(tb.key,{misc=not misc}) end}}},0,ly,lw)+.4*e
+    local plan=live and planFor(tb.kind) or nil
+    local status=plan and tabStatus(plan,tb.key)
+    local counts={}
+    if status then
+        local cat=catalog()
+        for slot,tg in pairs(plan.targets[status.ci] or {}) do
+            local info=inv() and inv().Info(tg.item)
+            local base=info and O.CategoryOf(cat,info,{})
+            local idx=O.BestIndex((function() local m={} for i,id in ipairs(rule.accept) do m[id]=i end return m end)(),base and O.Members(cat,base,info,{}) or {})
+            local key=misc and (base or "?") or (idx and rule.accept[idx] or "?")
+            counts[key]=(counts[key] or 0)+1
+        end
+    end
+    if misc then
+        ly=ly+text("aba.miscnote","Itens que caem aqui ficam ordenados pela categoria (na ordem do catálogo) e pela hierarquia abaixo.","winRowNote",t.inkSoft,0,ly,lw,true)+.4*e
+    else
+        ly=ly+text("aba.acc","ACEITA, NESTA ORDEM DE PRIORIDADE","winNavGroup",t.inkSoft,0,ly,lw)+.3*e
+        if #rule.accept==0 then ly=ly+text("aba.empty","Nenhuma categoria: a aba não é organizada.","winRowNote",t.inkSoft,0,ly,lw)+.3*e end
+        local cat=catalog()
+        for i,id in ipairs(rule.accept) do
+            local c=cat.byID[id]
+            if c then
+                local rowH=math.ceil(2.2*e)
+                rect("aba.row."..i,0,ly,lw,rowH,c.color or "ffffff",.08,.4*e)
+                tex("aba.ricon."..i,c.icon,.3*e,ly+.3*e,rowH-.6*e,rowH-.6*e)
+                local bx=lw
+                local specs={{"aba.rm."..i,"×",{tip={"Tirar "..c.name.." da aba"},onClick=function() local l=copy(rule.accept); table.remove(l,i); setRule(tb.key,{accept=l}) end,group="aba.list"}},
+                    {"aba.down."..i,"   ",{art="arrowDown",disabled=i==#rule.accept,tip={"Descer "..c.name},onClick=function() local l=copy(rule.accept); l[i],l[i+1]=l[i+1],l[i]; setRule(tb.key,{accept=l}) end,group="aba.list"}},
+                    {"aba.up."..i,"   ",{art="arrowUp",disabled=i==1,tip={"Subir "..c.name,"A primeira da lista recebe antes e vem primeiro na aba."},onClick=function() local l=copy(rule.accept); l[i],l[i-1]=l[i-1],l[i]; setRule(tb.key,{accept=l}) end,group="aba.list"}}}
+                for _,sp in ipairs(specs) do
+                    local o=sp[3]; o.x,o.y=-10000,-10000
+                    local pw,ph=pill(sp[1],sp[2],o)
+                    bx=bx-pw-.2*e
+                    Kit.anchor(ui.objs.pill[sp[1]],ui.content,bx,ly+(rowH-ph)/2); mark(ui.objs.pill[sp[1]],ui.content,ly,rowH); st.focusables[#st.focusables].y=ly
+                end
+                text("aba.rname."..i,i..". "..c.name..(counts[id] and ("  ·  "..counts[id]) or ""),"winRow",t.ink,rowH+.2*e,ly+(rowH-st.sizes.winRow*LINE)/2,bx-rowH-.6*e)
+                ly=ly+rowH+.25*e
+            end
+        end
+        -- Acrescentar (escolha com < >, setas ou botão direito).
+        local avail={}
+        local inList={}; for _,id in ipairs(rule.accept) do inList[id]=true end
+        for _,c in ipairs(cat.list) do if not inList[c.id] then avail[#avail+1]=c end end
+        st.pick=math.max(1,math.min(st.pick or 1,#avail))
+        local chosen=avail[st.pick]
+        local function cyclePick(step) if #avail>0 then st.pick=((st.pick-1+step)%#avail)+1; relayout() end end
+        ly=ly+.2*e+pills({{"aba.pprev","<",{onClick=function() cyclePick(-1) end,tip={"Categoria anterior"},disabled=#avail<2}},
+            {"aba.add",chosen and ("+ "..chosen.name..(chosen.custom and " (sua)" or "")) or "Todas aceitas",{primary=true,disabled=not chosen or #rule.accept>=O.MAX_ACCEPT,cycle=cyclePick,
+                tip={"Acrescentar à aba","Setas ou botão direito: outra categoria. Enter ou clique: acrescenta no fim da lista."},
+                onClick=function() local l=copy(rule.accept); l[#l+1]=chosen.id; setRule(tb.key,{accept=l,misc=false}) end}},
+            {"aba.pnext",">",{onClick=function() cyclePick(1) end,tip={"Próxima categoria"},disabled=#avail<2}}},0,ly,lw)+.5*e
+    end
+    ly=ly+text("aba.dirh","DENTRO DE CADA CATEGORIA","winNavGroup",t.inkSoft,0,ly,lw)+.3*e
+    ly=ly+pills({{"aba.asc","Antiga » nova",{selected=rule.dir~="desc",group="aba.dir",tip={"Antiga » nova",O.DIRS[1].tip},onClick=function() setRule(tb.key,{dir="asc"}) end}},
+        {"aba.desc","Nova » antiga",{selected=rule.dir=="desc",group="aba.dir",tip={"Nova » antiga",O.DIRS[2].tip},onClick=function() setRule(tb.key,{dir="desc"}) end}}},0,ly,lw)+.3*e
+    ly=ly+text("aba.dirnote","Expansão, depois nível, qualidade e nome. Da primeira coluna, de cima para baixo, até a última. \"Sem expansão\" fica no fim.","winRowNote",t.inkSoft,0,ly,lw,true)+.4*e
+    for i,r in ipairs({"Item que já está numa aba que o aceita não sai dela.","A mesma categoria em duas abas: a segunda recebe só o que não coube na primeira.",
+        "Diversos recebe só sobras.","Guilda e Bando de Guerra recebem antes do banco do personagem."}) do
+        ly=ly+text("aba.rule"..i,"•  "..r,"winRowNote",t.ink,0,ly,lw,true)+.15*e
+    end
+    -- Nome e ícone no jogo.
+    local ry=two and y or ly+.6*e
+    ry=ry+text("aba.nameh","NOME E ÍCONE NO JOGO","winNavGroup",t.inkSoft,rx,ry,rw)+.3*e
+    local s=1.9*e
+    tex("aba.now",look.game.icon,rx,ry,s,s)
+    text("aba.nowt","Agora: "..tostring(look.game.name or "?"),"winRow",t.ink,rx+s+.4*e,ry+(s-st.sizes.winRow*LINE)/2,rw-s-.4*e)
+    ry=ry+s+.25*e
+    if look.pending then
+        tex("aba.new",look.wanted.icon,rx,ry,s,s)
+        text("aba.newt","Vai ficar: "..tostring(look.wanted.name),"winRow",fx(t,"fx1"),rx+s+.4*e,ry+(s-st.sizes.winRow*LINE)/2,rw-s-.4*e)
+        ry=ry+s+.3*e
+    else ry=ry+text("aba.same","Igual ao escolhido.","winRowNote",t.inkSoft,rx,ry,rw)+.3*e end
+    local mode=rule.name or "rec"
+    ry=ry+pills({{"aba.rec","Recomendado",{selected=mode=="rec",group="aba.nmode",tip={"Nome recomendado","Das categorias, na ordem da aba, e o ícone da primeira."},onClick=function() org().SetTabName(tb.key,"rec"); relayout() end}},
+        {"aba.pers","Personalizado",{selected=mode=="pers",group="aba.nmode",tip={"Nome personalizado","Nome e ícone escolhidos por você."},
+            onClick=function() org().SetTabName(tb.key,"pers",rule.pName or look.game.name,rule.pIcon or (look.game.icon and tostring(look.game.icon))); relayout() end}},
+        {"aba.game","Do jogo",{selected=mode=="game",group="aba.nmode",tip={"Manter o do jogo","O NerdWow não propõe troca nesta aba."},onClick=function() org().SetTabName(tb.key,"game"); relayout() end}}},rx,ry,rw)+.4*e
+    if mode=="pers" then
+        local name=rule.pName or ""
+        local fw=math.min(rw,20*e)
+        local eh=edit("aba.pname",name,rx,ry,fw,{hint=look.wanted.name or "Nome da aba",max=O.TAB_NAME_MAX,speak="Nome da aba, até "..O.TAB_NAME_MAX.." letras",
+            onText=function(v) org().SetTabName(tb.key,"pers",O.CleanTabName(v) or false,rule.pIcon) end})
+        text("aba.pcount",O.Letters(name).."/"..O.TAB_NAME_MAX,"winRowNote",t.inkSoft,rx+fw+.4*e,ry+(eh-st.sizes.winRowNote*LINE)/2,4*e)
+        ry=ry+eh+.3*e
+        ry=iconPicker("aba.ic",rule.accept,rule.pIcon,rx,ry,rw,function(icon) org().SetTabName(tb.key,"pers",rule.pName or look.game.name,tostring(icon)); relayout() end)
+    else
+        ry=ry+text("aba.recnote",rule.misc and "Aba de Diversos: \"Diversos\" com o ponto de interrogação." or
+            ("Vem das categorias, na ordem da aba, e o ícone da primeira. Passou de "..O.TAB_NAME_MAX.." letras: nomes curtos, depois a primeira e \"+N\"."),
+            "winRowNote",t.inkSoft,rx,ry,rw,true)+.4*e
+    end
+    local why=lookReason(tb.kind)
+    local acts={{"aba.apply","Aplicar no jogo",{primary=true,disabled=not look.pending or why~=nil,tip={"Aplicar no jogo",why or (look.pending and "Troca o nome e o ícone desta aba no jogo." or "Nada a trocar.")},
+        onClick=function() local n,err=org().ApplyTabLook(visitOf(tb.kind),tb.key); st.message=not n and (REASONS[err] or tostring(err)) or nil; relayout() end}}}
+    if look.orig then
+        acts[#acts+1]={"aba.restore","Voltar ao original ("..look.orig.name..")",{disabled=why~=nil,tip={"Voltar ao original",why or "Devolve o nome e o ícone que a aba tinha antes da primeira troca."},
+            onClick=function() local ok,err=org().RestoreTabLook(tb.key); st.message=not ok and (REASONS[err] or tostring(err)) or nil; relayout() end}}
+    end
+    ry=ry+pills(acts,rx,ry,rw)+.3*e
+    if why and look.pending then ry=ry+text("aba.why",why,"winRowNote","ffcf6a",rx,ry,rw,true)+.3*e end
+    -- Prévia da grade depois de organizar, com a legenda.
+    local py=math.max(ly,ry)+.6*e
+    py=py+text("aba.prevh",(look.wanted.name or tb.label).." depois de organizar · "..bankName(tb.kind),"winRow",t.ink,0,py,w)+.3*e
+    if status then
+        local cells={}
+        local before={}
+        for _,sk in pairs(plan.scope.containers[status.ci].items or {}) do before[sk.item]=true end
+        for slot,tg in pairs(plan.targets[status.ci] or {}) do cells[slot]={item=tg.item,count=tg.count,mark=not before[tg.item] and "in" or nil,tip=not before[tg.item] and "entra de outra aba" or nil} end
+        for slot,sk in pairs(plan.scope.containers[status.ci].items or {}) do if plan.fixed[status.ci] and plan.fixed[status.ci][slot] then cells[slot]={item=sk.item,count=sk.count,tip="fica onde está"} end end
+        local gh=grid("aba.grid",tb.kind=="guild" and "guild" or "bank",cells,plan.scope.containers[status.ci].slots or 98,0,py,math.min(w,40*e))
+        py=py+gh+.4*e
+        local leg={}
+        local cat=catalog()
+        for id,n in pairs(counts) do local c=cat.byID[id]; leg[#leg+1]={"aba.leg."..id,(c and c.name or "sem categoria").."  "..n,{tip={c and c.name or "Sem categoria",n.." pilhas nesta aba"}}} end
+        table.sort(leg,function(a,b) return a[2]<b[2] end)
+        leg[#leg+1]={"aba.leg.in","entra de outra aba",{tip={"Marca verde","Pilhas que entram nesta aba vindas de outra."}}}
+        py=py+pills(leg,0,py,w)+.3*e
+    else
+        py=py+text("aba.off",live and "Clique em Ver o plano (rodapé) para ver a prévia desta aba." or
+            ("Esta aba é de outra visita. Abra o "..(tb.kind=="guild" and "banco da guilda" or "banco").." para ver a prévia."),"winRowNote",t.inkSoft,0,py,w,true)+.3*e
+    end
+    return py
+end
+
+-- Categorias: do jogo e personalizadas, origem, incluídas, itens (tirar e pôr), tirados por você, usada nas abas, fica comigo,
+-- ordem guilda e Bando de Guerra, criar, renomear, ícone, cor, apagar (com confirmação) e "O que o NerdWow guarda".
+local function model() return org().Model() end
+local function setModel(m) org().SetModel(m); relayout() end
+local function baseOf(item) local cat=catalog(); return O.CategoryOf(cat,item,{}) end
+-- Itens da conta de uma categoria (membros pela base e pelas personalizadas). Devolve { item(dados), key, count }.
+local function accountItems(catID)
+    local a=inv()
+    local cat=catalog()
+    local list={}
+    for _,g in ipairs(a and a.Groups() or {}) do
+        local base=O.CategoryOf(cat,g.item,g.holders and g.holders[1])
+        if base and O.Members(cat,base,g.item,g.holders and g.holders[1])[catID] then
+            local n=0; for _,h in ipairs(g.holders or {}) do n=n+(h.count or 0) end
+            list[#list+1]={item=g.item,count=n}
+        end
+    end
+    table.sort(list,function(x,y) return (x.item.name or "")<(y.item.name or "") end)
+    return list
+end
+W.AccountItems=accountItems
+local function itemInfoByID(id)
+    local a=inv()
+    for _,g in ipairs(a and a.Groups() or {}) do if g.item.itemID==id then return g.item end end
+    return a and a.Info(tostring(id)) or {itemID=id}
+end
+-- "O que o NerdWow guarda": o texto do perfil (orgCats, orgTabs) legível; sem nomes de outros jogadores.
+function W.StoreText()
+    local m=model()
+    local cat=catalog()
+    local L={}
+    L[#L+1]="Perfil › categorias (só o que difere do padrão do jogo)"
+    for _,c in ipairs(O.CATEGORIES) do
+        local e=m.edits[c.id]
+        if e then L[#L+1]=string.format("  %s: mais {%s}, menos {%s}",c.id,table.concat(e.plus,", "),table.concat(e.minus,", ")) end
+    end
+    for _,c in ipairs(m.custom) do
+        L[#L+1]=string.format("  %s = \"%s\", ícone %s, inclui {%s}, mais {%s}, menos {%s}%s",c.id,c.name,c.icon or "-",table.concat(c.include,", "),
+            table.concat(c.plus,", "),table.concat(c.minus,", "),c.query and (", busca \""..c.query.."\"") or "")
+    end
+    if #m.keep>0 then L[#L+1]="  fica comigo: {"..table.concat(m.keep,", ").."}" end
+    for id,v in pairs(m.order) do L[#L+1]="  "..id..": Bando de Guerra antes da guilda" end
+    if #L==1 then L[#L+1]="  nada: tudo como o padrão" end
+    L[#L+1]="Perfil › abas (chave estável por banco e aba)"
+    for _,r in ipairs(org().Rules()) do
+        L[#L+1]=string.format("  %s: %s, %s%s%s",r.key:gsub("^bank:[^:]+:","banco:"),r.misc and "Diversos" or ("aceita {"..table.concat(r.accept,", ").."}"),
+            r.dir=="desc" and "nova » antiga" or "antiga » nova",r.name=="pers" and (", nome \""..tostring(r.pName).."\"") or (r.name=="game" and ", nome do jogo" or ""),
+            r.origName and (", original \""..r.origName.."\"") or "")
+    end
+    L[#L+1]="Conta › tabela de coleta aprendida: "..#(org().Learned().min or {})+#(org().Learned().her or {})+#(org().Learned().esf or {}).." itens (só IDs)"
+    L[#L+1]="O padrão de cada categoria vem do jogo e da tabela de coleta e não é gravado; o nome recomendado também não."
+    L[#L+1]="Itens guardados por ID; nada de nomes de outros jogadores."
+    return table.concat(L,"\n")
+end
+function S.categorias(w)
+    local e,t=st.e,st.theme
+    local cat=catalog()
+    local c=cat.byID[st.cat] or cat.list[1]
+    st.cat=c.id
+    local two=w>=34*e
+    local lw=two and math.floor(w*.3) or w
+    local dx=two and lw+e or 0
+    local dw=two and w-lw-e or w
+    -- Lista.
+    local ly=0
+    local counts=st.counts
+    if not counts or st.countsFor~=cat then
+        counts={}
+        local a=inv()
+        for _,g in ipairs(a and a.Groups() or {}) do
+            local base=O.CategoryOf(cat,g.item,g.holders and g.holders[1])
+            for id in pairs(O.Members(cat,base,g.item,g.holders and g.holders[1])) do counts[id]=(counts[id] or 0)+1 end
+        end
+        st.counts,st.countsFor=counts,cat
+    end
+    local function list(head,items,prefix)
+        ly=ly+text(prefix..".h",head,"winNavGroup",t.inkSoft,0,ly,lw)+.25*e
+        for _,x in ipairs(items) do
+            local _,h=pill(prefix..x.id,x.name,{x=0,y=ly,max=lw,selected=x.id==c.id,count=counts[x.id] or 0,group="cat.list",
+                tip={x.name,(x.desc or (x.custom and "Sua categoria" or ""))..". "..(counts[x.id] or 0).." itens na conta."},onClick=function() st.cat=x.id; st.confirm=nil; st.itq=""; relayout() end})
+            ly=ly+h+.2*e
+        end
+    end
+    list("DO JOGO",cat.ready,"cat.r.")
+    list("SUAS CATEGORIAS",cat.custom,"cat.c.")
+    local _,nh=pill("cat.new","+ Criar categoria",{x=0,y=ly,primary=true,disabled=#cat.custom>=O.MAX_CUSTOM,tip={"Criar categoria","Nome, ícone, cor, categorias incluídas e itens."},
+        onClick=function() local m,id=O.ModelNew(model()); if id then st.cat=id end; setModel(m) end})
+    ly=ly+nh+.4*e
+    -- Detalhe.
+    local y=two and 0 or ly+.6*e
+    local s=2.4*e
+    rect("cat.head",dx,y,dw,s+.6*e,c.color or "ffffff",.1,.45*e)
+    tex("cat.icon",c.icon,dx+.3*e,y+.3*e,s,s)
+    text("cat.name",c.name,"winRow",t.ink,dx+s+.7*e,y+.3*e,dw-s-8*e)
+    text("cat.kind",c.custom and "personalizada" or "padrão do jogo","winRowNote",t.inkSoft,dx+dw-7*e,y+.3*e,6.6*e)
+    text("cat.desc",c.desc or (c.custom and "Categoria criada por você" or ""),"winRowNote",t.inkSoft,dx+s+.7*e,y+.3*e+st.sizes.winRow*LINE,dw-s-1*e)
+    y=y+s+1*e
+    local origin
+    if c.custom then origin="As categorias incluídas abaixo, mais os itens que você pôs, menos os que você tirou"..(c.query and (", mais o que a busca \""..c.query.."\" encontra") or "").."."
+    elseif c.gather then origin="Tabela de coleta do NerdWow: minérios e pedras conhecidos e o que você coleta de veios (só depois de uma magia de coleta). Você pode tirar itens ou pôr itens de outra categoria."
+    elseif c.query then origin="Coleção de aparências da conta (o que ainda falta coletar). Você pode tirar itens ou pôr itens de outra categoria."
+    else origin="Classe e subclasse do item no jogo"..(c.prof and (", mais receitas e ferramentas de "..c.prof) or "")..". Você pode tirar itens ou pôr itens de outra categoria." end
+    y=y+text("cat.origin","De onde vêm os itens: "..origin,"winRowNote",t.ink,dx,y,dw,true)+.4*e
+    local m=model()
+    -- Personalizada: nome, busca, cor, ícone, incluídas e apagar.
+    local custom
+    for _,x in ipairs(m.custom) do if x.id==c.id then custom=x end end
+    if custom then
+        local fw=math.min(dw,22*e)
+        text("cat.nl","Nome","winRowNote",t.inkSoft,dx,y,fw)
+        y=y+st.sizes.winRowNote*LINE
+        y=y+edit("cat.ename",custom.name,dx,y,fw,{hint="Nome da categoria",max=O.MAX_NAME,speak="Nome da categoria",
+            onEnter=function(v) v=v:match("^%s*(.-)%s*$"); if v~="" then setModel(O.ModelSet(model(),c.id,{name=v})) end end})+.3*e
+        text("cat.ql","Busca (opcional, a mesma da aba Itens)","winRowNote",t.inkSoft,dx,y,dw)
+        y=y+st.sizes.winRowNote*LINE
+        y=y+edit("cat.equery",custom.query or "",dx,y,math.min(dw,30*e),{hint="Ex.: prof:herborismo q:incomum",max=O.MAX_QUERY,speak="Busca da categoria",
+            onEnter=function(v)
+                local tree,err=addon.ItemSearch.Parse(v,inv() and inv().Vocab() or {chars={}})
+                if v~="" and not tree then st.message="Busca: "..tostring(err and err.message); relayout(); return end
+                st.message=nil; setModel(O.ModelSet(model(),c.id,{query=v})) end})+.3*e
+        local cs={}
+        for i,hex in ipairs(COLORS) do cs[#cs+1]={"cat.color"..i,"  ",{selected=(custom.color or "")==hex,group="cat.color",tip={"Cor #"..hex},onClick=function() setModel(O.ModelSet(model(),c.id,{color=hex})) end}} end
+        y=y+text("cat.cl","COR","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        y=y+pills(cs,dx,y,dw)+.3*e
+        for i,hex in ipairs(COLORS) do local b=ui.objs.pill["cat.color"..i]; if b and ui.used[b] then b.bg.Color(hex,.85) end end
+        y=y+text("cat.il","ÍCONE","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        y=iconPicker("cat.ic",custom.include,custom.icon,dx,y,dw,function(icon) setModel(O.ModelSet(model(),c.id,{icon=tostring(icon)})) end)
+        y=y+text("cat.incl","INCLUI AS CATEGORIAS","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        local inc={}
+        local set={}; for _,id in ipairs(custom.include) do set[id]=true end
+        for _,r in ipairs(cat.ready) do inc[#inc+1]={"cat.inc."..r.id,r.name,{selected=set[r.id],group="cat.inc",tip={r.name,set[r.id] and "Incluída: clique para tirar." or "Clique para incluir."},
+            onClick=function() setModel(O.ModelInclude(model(),c.id,r.id)) end}} end
+        y=y+pills(inc,dx,y,dw)+.4*e
+        if st.confirm==c.id then
+            y=y+pills({{"cat.delyes","Apagar \""..c.name.."\"",{primary=true,tip={"Confirmar","A categoria some das abas que a aceitam."},onClick=function() st.confirm=nil; setModel(O.ModelDelete(model(),c.id)); st.cat="min" end}},
+                {"cat.delno","Cancelar",{tip={"Cancelar"},onClick=function() st.confirm=nil; relayout() end}}},dx,y,dw)+.4*e
+        else
+            y=y+pills({{"cat.del","Apagar categoria",{tip={"Apagar categoria","Pede confirmação."},onClick=function() st.confirm=c.id; relayout() end}}},dx,y,dw)+.4*e
+        end
+    end
+    -- Ordem dos bancos compartilhados.
+    y=y+text("cat.orderh","BANCOS COMPARTILHADOS","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+    local warbandFirst=m.order[c.id]==O.ORDER_WARBAND
+    y=y+pills({{"cat.og","Guilda primeiro",{selected=not warbandFirst,group="cat.order",tip={"Guilda, depois Bando de Guerra","Padrão."},onClick=function() setModel(O.ModelOrder(model(),c.id,false)) end}},
+        {"cat.ow","Bando de Guerra primeiro",{selected=warbandFirst,group="cat.order",tip={"Bando de Guerra, depois guilda"},onClick=function() setModel(O.ModelOrder(model(),c.id,true)) end}}},dx,y,dw)+.4*e
+    -- Itens da conta nesta categoria.
+    local items=accountItems(c.id)
+    local keep={}; for _,id in ipairs(m.keep) do keep[id]=true end
+    local edits=custom or m.edits[c.id] or {plus={},minus={}}
+    local plusSet={}; for _,id in ipairs(edits.plus or {}) do plusSet[id]=true end
+    y=y+text("cat.itemsh","ITENS NA CONTA ("..#items..")","winNavGroup",t.inkSoft,dx,y,dw)+.25*e
+    local shown=math.min(#items,st.allItems and 400 or 40)
+    for i=1,shown do
+        local it=items[i].item
+        local rowH=math.ceil(1.9*e)
+        tex("cat.it.i"..i,it.icon,dx,y,rowH,rowH)
+        local bx=dx+dw
+        local specs={{"cat.it.x"..i,"×",{tip={"Tirar "..tostring(it.name).." de "..c.name},onClick=function() setModel(O.ModelTake(model(),c.id,it.itemID)) end,group="cat.items"}},
+            {"cat.it.k"..i,keep[it.itemID] and "Fica comigo: sim" or "Fica comigo",{selected=keep[it.itemID],group="cat.items",
+                tip={"Fica comigo","O banco do personagem guarda este item mesmo com aba compartilhada que o aceite."},onClick=function() setModel(O.ModelKeep(model(),it.itemID,not keep[it.itemID])) end}}}
+        for _,sp in ipairs(specs) do
+            local o=sp[3]; o.x,o.y=-10000,-10000
+            local pw,ph=pill(sp[1],sp[2],o)
+            bx=bx-pw-.2*e
+            Kit.anchor(ui.objs.pill[sp[1]],ui.content,bx,y+(rowH-ph)/2); mark(ui.objs.pill[sp[1]],ui.content,y,rowH); st.focusables[#st.focusables].y=y
+        end
+        text("cat.it.n"..i,tostring(it.name or it.itemID).."  ×"..items[i].count..(plusSet[it.itemID] and "  · posto por você" or ""),"winRowNote",Q.Color(it.quality or 1),dx+rowH+.3*e,y+(rowH-st.sizes.winRowNote*LINE)/2,bx-dx-rowH-.6*e)
+        y=y+rowH+.15*e
+    end
+    if #items>shown then
+        local _,h=pill("cat.more",string.format("Mostrar mais %d",#items-shown),{x=dx,y=y,tip={"Mostrar todos os itens"},onClick=function() st.allItems=true; relayout() end})
+        y=y+h+.3*e
+    end
+    -- Pôr item (busca nos itens da conta).
+    y=y+.3*e+text("cat.puth","PÔR ITEM NESTA CATEGORIA","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+    y=y+edit("cat.itq",st.itq,dx,y,math.min(dw,24*e),{hint="Nome ou ID do item",max=60,speak="Pôr item: nome ou ID",onText=function(v) st.itq=v; relayout() end})+.25*e
+    if (st.itq or "")~="" then
+        local fold=addon.ItemSearch.Fold
+        local q=fold(st.itq)
+        local members={}; for _,x in ipairs(items) do members[x.item.itemID]=true end
+        local hits={}
+        for _,g in ipairs(inv() and inv().Groups() or {}) do
+            local it=g.item
+            if it.itemID and not members[it.itemID] and (tostring(it.itemID)==st.itq or fold(it.name or ""):find(q,1,true)) then hits[#hits+1]=it end
+            if #hits>=6 then break end
+        end
+        local sug={}
+        for i,it in ipairs(hits) do
+            local b=baseOf(it)
+            local bc=b and cat.byID[b]
+            sug[#sug+1]={"cat.sug"..i,tostring(it.name).." · hoje em "..(bc and bc.name or "sem categoria"),{group="cat.sug",tip={"Pôr "..tostring(it.name).." em "..c.name},
+                onClick=function() st.itq=""; setModel(O.ModelPut(model(),c.id,it.itemID,b)) end}}
+        end
+        if #sug==0 then y=y+text("cat.nohit","Nenhum item da conta com esse nome.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
+        else y=y+pills(sug,dx,y,dw)+.3*e end
+    end
+    -- Tirados por você.
+    if #(edits.minus or {})>0 then
+        y=y+.2*e+text("cat.outh","TIRADOS POR VOCÊ","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        local outs={}
+        for i,id in ipairs(edits.minus) do
+            local it=itemInfoByID(id)
+            outs[#outs+1]={"cat.back"..i,"Devolver: "..tostring(it.name or id),{group="cat.back",tip={"Devolver "..tostring(it.name or id),c.custom and ("Não entra em "..c.name.." agora.") or "Agora sem categoria (vai para Diversos)."},
+                onClick=function() setModel(O.ModelBack(model(),c.id,id)) end,speak="Devolver "..tostring(it.name or id)}}
+        end
+        y=y+pills(outs,dx,y,dw)+.3*e
+    end
+    -- Usada nas abas.
+    local used={}
+    for _,tb in ipairs(allTabs()) do
+        local r=O.TabRule(org().Rules(),tb.key)
+        for _,id in ipairs(r.accept) do if id==c.id then used[#used+1]={"cat.used."..tb.key,bankName(tb.kind).." › "..(org().TabLook(tb.key).wanted.name or tb.label),{group="cat.used",
+            tip={"Editar a aba"},onClick=function() st.tab=tb.key; W.SetSection("aba") end}} end end
+    end
+    y=y+.2*e+text("cat.usedh",#used>0 and "USADA NAS ABAS" or "AINDA NÃO ESTÁ EM NENHUMA ABA","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+    if #used>0 then y=y+pills(used,dx,y,dw)+.3*e end
+    -- O que o NerdWow guarda.
+    local _,sh=pill("cat.store",st.showStore and "Esconder o que o NerdWow guarda" or "O que o NerdWow guarda",{x=dx,y=y+.2*e,tip={"O que o NerdWow guarda","Só as diferenças do padrão, por ID."},
+        onClick=function() st.showStore=not st.showStore; relayout() end})
+    y=y+.2*e+sh+.3*e
+    if st.showStore then y=y+text("cat.storet",W.StoreText(),"winRowNote",t.ink,dx,y,dw,true)+.4*e end
+    return math.max(y,ly)
+end
+
+-- Antes e depois: a grade de agora e a de depois, com o que sai, entra, muda de lugar e fica, mais o resumo.
+local function compare(plan,ci)
+    local c=plan.scope.containers[ci]
+    local before={}
+    for slot,e in pairs(c.items or {}) do before[slot]={item=e.item,count=e.count} end
+    local leaving,entering,moved,stay={},{},0,0
+    local stackAt={}
+    for _,s in ipairs(plan.stackList or {}) do
+        if s.ci==ci then
+            stackAt[s.slot]=s
+            if (s.dest or s.toBag) and s.dest~=ci then leaving[#leaving+1]=s; if before[s.slot] then before[s.slot].mark="out" end end
+        elseif s.dest==ci then entering[#entering+1]=s end
+    end
+    local after={}
+    for slot,tg in pairs(plan.targets[ci] or {}) do after[slot]={item=tg.item,count=tg.count} end
+    for slot,e in pairs(c.items or {}) do if plan.fixed[ci] and plan.fixed[ci][slot] then after[slot]={item=e.item,count=e.count,mark="stay"} end end
+    local incoming={}; for _,s in ipairs(entering) do incoming[s.key]=true end
+    local had={}; for _,e in pairs(c.items or {}) do had[e.item]=true end
+    for slot,a in pairs(after) do
+        if not a.mark then
+            local b=c.items and c.items[slot]
+            if b and b.item==a.item and b.count==a.count then a.mark="stay" elseif incoming[a.item] and not had[a.item] then a.mark="in" else a.mark="move" end
+        end
+    end
+    for slot,b in pairs(before) do
+        if not b.mark then
+            local a=after[slot]
+            if a and a.item==b.item and a.count==b.count then b.mark="stay"; stay=stay+1 else b.mark="move"; moved=moved+1 end
+        end
+    end
+    return before,after,leaving,entering,moved,stay
+end
+W.Compare=compare
+function S.previa(w)
+    local e,t=st.e,st.theme
+    local plan=org().Plan()
+    if not plan or not plan.scope then
+        return text("previa.none","Clique em Ver o plano (rodapé) com o banco aberto: aqui aparece a grade de agora e a de depois de cada aba.","winRowNote",t.inkSoft,0,0,w,true)
+    end
+    local tabs=plan.tabs or {}
+    if #tabs==0 then return text("previa.notabs","Nenhuma aba deste banco tem categorias ou Diversos.","winRowNote",t.inkSoft,0,0,w,true) end
+    local idx=1
+    for i,tb in ipairs(tabs) do if tb.key==(st.baTab or st.tab) then idx=i end end
+    local tb=tabs[idx]
+    st.baTab=tb.key
+    local function cycle(step) st.baTab=tabs[((idx-1+step)%#tabs)+1].key; relayout() end
+    local y=0
+    y=y+pills({{"previa.prev","<",{onClick=function() cycle(-1) end,tip={"Aba anterior"},disabled=#tabs<2}},
+        {"previa.sel",(tb.bank and bankName(tb.bank) or "").." › "..(org().TabLook(tb.key).wanted.name or tb.label or "Aba"),{selected=true,cycle=cycle,onClick=function() cycle(1) end,tip={"Aba","Setas ou botão direito: outra aba."},max=w*.7}},
+        {"previa.next",">",{onClick=function() cycle(1) end,tip={"Próxima aba"},disabled=#tabs<2}}},0,y,w)+.4*e
+    local before,after,leaving,entering,moved,stay=compare(plan,tb.ci)
+    y=y+pills({{"previa.k.out","Saem "..#leaving,{tip={"Saem desta aba",#leaving.." pilhas"}}},{"previa.k.in","Entram "..#entering,{tip={"Entram",#entering.." pilhas"}}},
+        {"previa.k.move","Mudam de lugar "..moved,{tip={"Mudam de lugar",moved.." pilhas"}}},{"previa.k.stay","Ficam "..stay,{tip={"Ficam no mesmo espaço",stay.." pilhas"}}}},0,y,w)+.3*e
+    for k,hex in pairs({["previa.k.out"]=MARK.out,["previa.k.in"]=MARK["in"],["previa.k.move"]=MARK.move,["previa.k.stay"]=MARK.stay}) do
+        local b=ui.objs.pill[k]; if b and ui.used[b] then b.edge.Color(hex,.9) end
+    end
+    local kind=tb.bank=="guild" and "guild" or "bank"
+    local slots=plan.scope.containers[tb.ci].slots or 98
+    local side=w>=30*e
+    local gw=side and (w-1.5*e)/2 or w
+    text("previa.now","Agora","winRow",t.ink,0,y,gw)
+    if side then text("previa.after","Depois","winRow",t.ink,gw+1.5*e,y,gw) end
+    y=y+st.sizes.winRow*LINE+.2*e
+    for _,cell in pairs(before) do cell.tip=({out="sai desta aba",move="muda de lugar",stay="fica"})[cell.mark] end
+    for _,cell in pairs(after) do cell.tip=({["in"]="entra de outra aba",move="muda de lugar",stay="fica"})[cell.mark] end
+    local h1=grid("previa.before",kind,before,slots,0,y,gw)
+    local h2
+    if side then h2=grid("previa.afterg",kind,after,slots,gw+1.5*e,y,gw)
+    else y=y+h1+.4*e; text("previa.after","Depois","winRow",t.ink,0,y,gw); y=y+st.sizes.winRow*LINE+.2*e; h2=grid("previa.afterg",kind,after,slots,0,y,gw); h1=0 end
+    y=y+math.max(h1,h2)+.5*e
+    local a=inv()
+    local function name(s) local it=s.item or (a and a.Info(s.key)); return it and it.name or "item" end
+    y=y+text("previa.outh","SAEM DESTA ABA","winNavGroup",t.inkSoft,0,y,w)+.2*e
+    if #leaving==0 then y=y+text("previa.out0","Nada sai.","winRowNote",t.inkSoft,0,y,w)+.2*e end
+    for i,s in ipairs(leaving) do
+        if i>40 then y=y+text("previa.outmore","+ "..(#leaving-40),"winRowNote",t.inkSoft,0,y,w)+.2*e; break end
+        local dest=s.dest and plan.scope.containers[s.dest]
+        y=y+text("previa.out"..i,name(s).." ×"..s.count.."  »  "..(dest and dest.label or "bolsas")..(#(s.reasons or {})>0 and ("  ·  "..table.concat(s.reasons,", ")) or ""),"winRowNote",MARK.out,0,y,w)+.1*e
+    end
+    y=y+.3*e+text("previa.inh","ENTRAM","winNavGroup",t.inkSoft,0,y,w)+.2*e
+    if #entering==0 then y=y+text("previa.in0","Nada entra.","winRowNote",t.inkSoft,0,y,w)+.2*e end
+    for i,s in ipairs(entering) do
+        if i>40 then y=y+text("previa.inmore","+ "..(#entering-40),"winRowNote",t.inkSoft,0,y,w)+.2*e; break end
+        local from=plan.scope.containers[s.ci]
+        y=y+text("previa.in"..i,name(s).." ×"..s.count.."  «  "..(from and from.label or "?"),"winRowNote",MARK["in"],0,y,w)+.1*e
+    end
+    return y
+end
+
+-- Execução: progresso, ritmo, Organizar, Pausar, Continuar e Cancelar, passos, tarefas de outros personagens e itens sem destino.
+function W.ProgressText(run)
+    if not run then return "Nada em andamento." end
+    if run.finished then
+        if run.stopped then return org().STOP_TEXT[run.stopped] or ("Parou: "..tostring(run.stopped)) end
+        return string.format("Concluído: %d movimentos em %.1f s",run.done,(run.ms or 0)/1000)
+    end
+    local text_=string.format("Organizando: %d de %d movimentos",run.done,run.total)
+    if run.paused then text_=text_.." · pausado" end
+    if run.interval then text_=text_..string.format(" · respiro %.1f s",run.interval) end
+    return text_
+end
+function S.exec(w)
+    local e,t=st.e,st.theme
+    local api=org()
+    local run=api.Current()
+    local running=run and not run.finished
+    local plan=api.Plan()
+    local y=0
+    local total=run and run.total or (plan and plan.moves) or 0
+    local done=run and run.done or 0
+    local b=bar("exec.bar",0,y,w,math.max(6,.55*e),total>0 and done/total or (run and run.finished and 1 or 0))
+    st.barGeom=b.geom
+    y=y+math.max(6,.55*e)+.3*e
+    local _,sh=text("exec.status",W.ProgressText(run),"winRow",run and run.stopped and "ff9a8a" or t.ink,0,y,w)
+    y=y+st.sizes.winRow*LINE+.1*e
+    local paceBank,paceGuild=tonumber(read("orgPace")) or .35,tonumber(read("orgPaceGuild")) or .8
+    local visit=openVisit()
+    text("exec.pace",running and string.format("Esperando o servidor confirmar cada item · respiro de %.1f s (cresce sozinho se o jogo demorar)",run.interval or paceBank)
+        or string.format("Ritmo: um item por vez, esperando o servidor confirmar, com respiro de %.2f s no banco e %.2f s na guilda.",paceBank,paceGuild),"winRowNote",t.inkSoft,0,y,w)
+    y=y+st.sizes.winRowNote*LINE+.4*e
+    local fight=combat()
+    local acts={}
+    if running then
+        if run.mode=="click" then acts[#acts+1]={"exec.step","Próximo passo",{primary=true,disabled=fight,tip={"Próximo passo",run.nextText or "Faz o próximo movimento."},onClick=function() api.Step(); relayout() end}} end
+        if run.paused then acts[#acts+1]={"exec.resume","Continuar",{primary=true,disabled=fight,tip={"Continuar","Segue de onde parou."},onClick=function() api.Resume(); relayout() end}}
+        elseif run.mode=="auto" then acts[#acts+1]={"exec.pause","Pausar",{tip={"Pausar","Termina o movimento atual e espera."},onClick=function() api.Pause(); relayout() end}} end
+        acts[#acts+1]={"exec.cancel","Cancelar",{tip={"Cancelar","Para agora; nada fica no cursor."},onClick=function() api.Cancel(); relayout() end}}
+    else
+        local kind=visit=="guild" and "guild" or "bank"
+        local why=not visit and "Abra o banco (ou o banco da guilda) para organizar." or (fight and "Em combate: espere o fim do combate.") or nil
+        if plan and visitOf(plan.kind)==visit and not plan.done then
+            local sample=api.Sample and api.Sample()~=nil
+            acts[#acts+1]={"exec.run","Organizar ("..plan.moves..")",{primary=true,disabled=fight or sample,tip={"Executar o plano",sample and "Banco de exemplo do autoteste: nada é movido." or (plan.moves.." movimentos; Pausar e Cancelar a qualquer momento.")},
+                onClick=function() local r,err=api.Run(); st.message=not r and W.Reason(err) or nil; relayout() end}}
+        end
+        acts[#acts+1]={"exec.plan",plan and "Refazer o plano" or "Ver o plano",{primary=not plan,disabled=why~=nil,tip={"Ver o plano",why or "Lê o banco aberto e calcula o que vai para onde, sem mexer em nada."},
+            onClick=function() local p,err=api.MakePlan(kind,"organize"); st.message=not p and err~="preparing" and W.Reason(err) or nil; relayout() end}}
+        acts[#acts+1]={"exec.stow","Guardar das bolsas",{disabled=why~=nil,tip={"Guardar das bolsas",why or "Os itens das bolsas que alguma aba aceita vão para a posição certa."},
+            onClick=function() local p,err=api.MakePlan(kind,"stow"); st.message=not p and err~="preparing" and W.Reason(err) or nil; relayout() end}}
+        if plan and not running then acts[#acts+1]={"exec.discard","Descartar o plano",{tip={"Descartar","Volta às regras sem mexer em nada."},onClick=function() api.ClearPlan(); relayout() end}} end
+    end
+    y=y+pills(acts,0,y,w)+.5*e
+    -- Linhas: situação, resultado, passos, sem destino, ficam e tarefas.
+    local lines={}
+    local function add(textValue,hex,role) lines[#lines+1]={text=textValue,hex=hex,role=role} end
+    if st.message then add(st.message,"ff9a8a") end
+    if api.ReadingGuild and api.ReadingGuild() then add("Lendo as abas da guilda, uma por vez…",t.ink,"winRow")
+    elseif api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
+    if not plan and not st.message and api.PlanError and api.PlanError() then add(W.Reason(api.PlanError()),"ff9a8a") end
+    if run and run.finished then
+        if run.verifying then add("Conferindo o banco…",t.inkSoft)
+        elseif run.wrong then
+            if #run.wrong==0 then add("Conferido: tudo no lugar do plano.",t.inkSoft)
+            else add(string.format("Não deu certo: %d espaços diferentes do plano",#run.wrong),"ffcf6a") end
+        end
+        for _,f in ipairs(run.failed) do add("Falhou: "..f,"ff9a8a") end
+    end
+    if plan then
+        local n=plan.counts or {}
+        if plan.done then add("Nada a fazer: tudo já está no lugar.",fx(t,"fx1"),"winRow")
+        else add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow") end
+        add(string.format("%d ficam (já numa aba que aceita) · %d para as sobras · %d esperam a guilda",n.kept or 0,n.leftovers or 0,n.guild or 0),t.inkSoft)
+        if plan.pending>0 then add(string.format("%d pilhas ainda carregando dados: ficam onde estão desta vez.",plan.pending),t.inkSoft) end
+        if plan.failure then add("O plano para antes do fim: "..(api.STOP_TEXT[plan.failure] or plan.failure),"ffcf6a") end
+        for _,bl in ipairs(plan.blocked or {}) do add("Bloqueado: "..bl.text,"ffcf6a") end
+    end
+    for i,l in ipairs(lines) do y=y+text("exec.l"..i,l.text,l.role or "winRowNote",l.hex or t.ink,0,y,w,true)+.15*e end
+    st.execLines=lines
+    local two=w>=34*e
+    local sw=two and math.floor(w*.58) or w
+    local ax=two and sw+e or 0
+    local aw=two and w-sw-e or w
+    local top=y+.3*e
+    local sy=top
+    -- Passos.
+    local steps=(run and run.steps) or (plan and plan.steps) or {}
+    if run and run.g then steps=run.plan and run.plan.steps or steps end
+    local at=run and ((run.b and run.b.si) or (run.g and run.g.si)) or 0
+    if #steps>0 then
+        sy=sy+text("exec.stepsh","PASSOS","winNavGroup",t.inkSoft,0,sy,sw)+.2*e
+        local first=math.max(1,(at or 1)-3)
+        local last=math.min(#steps,first+59)
+        st.stepRows={}
+        for i=first,last do
+            local step=steps[i]
+            local textValue=(run and run.scope and api.Describe(run,step)) or (plan and api.Describe({scope=plan.scope},step)) or "passo"
+            local hex=(run and i<at) and t.inkSoft or ((run and i==at and not run.finished) and fx(t,"fx1") or t.ink)
+            local h=text("exec.s"..(i-first+1),(i<at and "feito · " or "")..textValue,"winRowNote",hex,0,sy,sw)
+            st.stepRows[i]=ui.objs.fs["exec.s"..(i-first+1)]
+            sy=sy+h+.08*e
+        end
+        if last<#steps then sy=sy+text("exec.smore","+ "..(#steps-last).." passos","winRowNote",t.inkSoft,0,sy,sw)+.1*e end
+    end
+    -- Sem destino e ficam.
+    local ay=two and top or sy+.5*e
+    if plan and #(plan.stranded or {})>0 then
+        ay=ay+text("exec.homeh","SEM DESTINO · FICAM ONDE ESTÃO","winNavGroup","ffcf6a",ax,ay,aw)+.2*e
+        local a=inv()
+        for i,sd in ipairs(plan.stranded) do
+            if i>20 then ay=ay+text("exec.homemore","+ "..(#plan.stranded-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
+            local sk=sd.stack
+            local it=sk.item or (a and a.Info(sk.key)) or {}
+            ay=ay+text("exec.home"..i,(it.name or "item").." ×"..sk.count.." · "..table.concat(sd.reasons,", "),"winRowNote","ffcf6a",ax,ay,aw,true)+.1*e
+        end
+        ay=ay+.3*e
+    end
+    if plan and #(plan.stays or {})>0 then
+        ay=ay+text("exec.stayh","FICAM · MOTIVO","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
+        local a=inv()
+        for i,sy_ in ipairs(plan.stays) do
+            if i>20 then ay=ay+text("exec.staymore","+ "..(#plan.stays-20),"winRowNote",t.inkSoft,ax,ay,aw)+.1*e; break end
+            local sk=sy_.stack
+            local it=sk.item or (a and a.Info(sk.key)) or {}
+            ay=ay+text("exec.stay"..i,(it.name or "item").." ×"..sk.count.." · "..sy_.reason,"winRowNote",sy_.reason==O.REASON.guild and fx(t,"fx1") or t.inkSoft,ax,ay,aw,true)+.1*e
+        end
+        ay=ay+.3*e
+    end
+    -- Tarefas de outros personagens.
+    local tasks=(plan and plan.tasks) or st.tasks
+    ay=ay+text("exec.tasksh","TAREFAS PARA OUTROS PERSONAGENS","winNavGroup",t.inkSoft,ax,ay,aw)+.2*e
+    ay=ay+text("exec.tasksn","Itens em bolsas e bancos de outros personagens não podem ser movidos daqui. A tarefa se risca sozinha quando o NerdWow vê o item no lugar.","winRowNote",t.inkSoft,ax,ay,aw,true)+.2*e
+    if not tasks or #tasks==0 then ay=ay+text("exec.tasks0","Nenhuma tarefa.","winRowNote",t.inkSoft,ax,ay,aw)+.1*e end
+    for i,task in ipairs(tasks or {}) do
+        if i>30 then break end
+        ay=ay+text("exec.task"..i,(task.done and "feita · " or "")..string.format("%s: levar %d %s para o %s, %s",task.ownerName or "?",task.count,task.name or "item",task.place or "banco",task.label or "aba"),
+            "winRowNote",task.done and t.inkSoft or t.ink,ax,ay,aw,true)+.1*e
+    end
+    return math.max(sy,ay)
+end
+W.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em combate: espere o fim do combate.",
+    no_character="O personagem ainda não carregou.",no_guild="O personagem não está numa guilda.",guild_reading="Ainda lendo as abas da guilda: espere um instante.",
+    running="Uma organização está em andamento.",no_view="O jogo não deixa ver esse banco agora.",no_plan="Veja o plano antes.",cursor="Solte o item do cursor antes.",
+    sample="Banco de exemplo do autoteste: só o plano, nada é movido.",preparing="O plano ainda está sendo preparado.",
+    guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
+    no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido)."}
+function W.Reason(code) return W.REASONS[code] or tostring(code) end
+
+-- Janela --------------------------------------------------------------------------------------------------------------
+local function build()
+    if ui.root then return ui.root end
+    local root=CreateFrame("Frame",W.ROOT,UIParent); root:Hide(); root:SetFrameStrata("HIGH"); root:SetAllPoints(UIParent); root:EnableMouse(false)
+    if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,W.ROOT) end
+    root:SetScript("OnKeyDown",function(self,key) safe(function() W.Key(self,key) end,"organizer_key")() end)
+    ui.root=root
+    ui.win=addon.Window.New(root,{Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
+    ui.total=Kit.label(ui.win.slot,"OVERLAY"); ui.totalLabel=Kit.label(ui.win.slot,"OVERLAY")
+    local view=CreateFrame("Frame",nil,ui.win.body); view:SetClipsChildren(true); view:EnableMouseWheel(true)
+    view:SetScript("OnMouseWheel",function(_,delta) safe(function() W.Scroll(-delta*3*(st.e or 12)) end,"organizer_wheel")() end)
+    ui.view=view
+    ui.content=CreateFrame("Frame",nil,view)
+    ui.tabs={}
+    ui.foot={}
+    return root
+end
+function W.Scroll(delta)
+    st.scroll[st.section]=math.max(0,(st.scroll[st.section] or 0)+delta)
+    relayout()
+end
+function W.SetSection(key)
+    for _,s in ipairs(W.SECTIONS) do if s.key==key then st.section=key end end
+    st.message=nil; st.confirm=nil
+    relayout()
+    return true
+end
+function W.Section() return st.section end
+local function paintFocus()
+    for i,f in ipairs(st.focusables) do
+        local b=f.frame
+        b.focused=i==st.focus and st.keyboard==true
+        if b.paint then b.paint() end
+    end
+end
+-- Foco mudou pelo teclado: deixa o controle à vista (rolagem), mostra o rótulo na dica e, com a opção, fala.
+local function announce()
+    local f=st.focusables[st.focus]
+    if not f then return end
+    if f.content and f.y and st.viewH then
+        local off=st.scroll[st.section] or 0
+        if f.y<off then st.scroll[st.section]=math.max(0,f.y-.5*st.e); relayout(); f=st.focusables[st.focus]
+        elseif f.y+(f.h or 0)>off+st.viewH then st.scroll[st.section]=f.y+(f.h or 0)-st.viewH+.5*st.e; relayout(); f=st.focusables[st.focus] end
+    end
+    if not f then return end
+    if f.edit then f.frame:SetFocus() end
+    showTip(f.frame,{f.label})
+    speak(f.label)
+    st.spoken=f.label
+end
+function W.Layout()
+    if not ui.root or not ui.root:IsShown() or not st.settings then return end
+    local width,height=viewport()
+    local placed=addon.Pieces.Place("bankOrganizer",width,height,addon.FontAPI.Scale(read("textSize")),
+        st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
+    if not placed then return end
+    local k=placed.scale
+    ui.root:SetScale(k)
+    local base=addon.WindowLayout.Window(width/k,height/k)
+    local L={}; for key,value in pairs(base) do L[key]=value end
+    L.x,L.top,L.width,L.height=placed.left/k,placed.top/k,placed.width/k,placed.height/k
+    st.L=L
+    local sizes=addon.FontAPI.Scale(read("textSize"))
+    for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,sizes.body) end
+    local ts=Kit.Typesetter(function() return sizes end)
+    local theme=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))},
+        addon.DialogueThemes.Fixed(st.settings.Get()))
+    st.theme,st.ts,st.sizes=theme,ts,sizes
+    local t=theme
+    local e=sizes.winRow or sizes.body
+    st.e=e
+    ui.used={}
+    st.focusables={}
+    local api=org()
+    local plan=api.Plan()
+    local visit=openVisit()
+    local wrong=0
+    if plan then for _,s in ipairs(plan.stackList or {}) do if (s.dest or s.toBag) and s.dest~=s.ci and s.foreign then wrong=wrong+1 end end end
+    local subtitle=(visit=="bank" and "Banco do personagem e Bando de Guerra abertos" or visit=="guild" and "Banco da guilda aberto" or "Nenhum banco aberto: o mapa mostra a última foto")..
+        (plan and string.format(" · %d movimentos no plano · %d fora do lugar",plan.moves,wrong) or "")
+    local tw=ts.line(ui.total,tostring(plan and plan.moves or 0),"winStat",t.ink)
+    local lw=ts.line(ui.totalLabel,"NO PLANO","winStatNote",t.inkSoft)
+    local slotW,slotH=math.max(tw,lw)+.6*e,sizes.winStat*LINE+sizes.winStatNote*LINE
+    local g=ui.win.Render({layout=L,theme=t,sizes=sizes,type=ts,title="Organizar os bancos",subtitle=subtitle,slotWidth=slotW,slotHeight=slotH})
+    Kit.anchor(ui.totalLabel,ui.win.slot,(slotW-lw)/2,0); Kit.anchor(ui.total,ui.win.slot,(slotW-tw)/2,sizes.winStatNote*LINE)
+    ui.win.SetMotion(read("reduceMotion")~=true,read("fairyDust")~=false)
+    ui.win.body:SetAlpha(1)
+    st.geometry=g
+    local B=ui.win.body
+    local pad=L.seamInset+.4*e
+    local inner=g.innerWidth-2*pad
+    local y=.3*e
+    -- Abas da janela (setas trocam com o foco nelas; Ctrl+Tab de qualquer lugar).
+    local badges={categorias=#catalog().list,previa=plan and wrong or nil,exec=plan and plan.moves or nil}
+    local specs={}
+    for _,s in ipairs(W.SECTIONS) do
+        specs[#specs+1]={"sec."..s.key,s.name,{parent=B,selected=st.section==s.key,count=badges[s.key],group="secoes",
+            tip={s.name,"Setas trocam de seção; Ctrl+Tab também."},speak="Seção "..s.name..(st.section==s.key and ", aberta" or ""),
+            cycle=function(step) local i=1; for n,x in ipairs(W.SECTIONS) do if x.key==st.section then i=n end end; W.SetSection(W.SECTIONS[((i-1+step)%#W.SECTIONS)+1].key) end,
+            onClick=function() W.SetSection(s.key) end}}
+    end
+    local x,lineH=pad,0
+    for _,sp in ipairs(specs) do
+        local o=sp[3]; o.x,o.y=-10000,-10000
+        local w,h=pill(sp[1],sp[2],o)
+        if x>pad and x+w>pad+inner then x=pad; y=y+lineH+.3*e; lineH=0 end
+        Kit.anchor(ui.objs.pill[sp[1]],B,x,y)
+        ui.objs.pill[sp[1]].inContent=false
+        st.focusables[#st.focusables].content=false
+        x=x+w+.3*e; lineH=math.max(lineH,h)
+    end
+    y=y+lineH+.45*e
+    -- Rodapé: resumo e as duas ações do mockup.
+    local footH=math.ceil(1.75*e)+.4*e
+    local viewTop=y
+    local viewH=g.bodyHeight-viewTop-footH-.4*e
+    st.viewH=viewH
+    Kit.anchor(ui.view,B,pad,viewTop,inner,viewH); ui.view:Show()
+    -- Conteúdo da seção.
+    local sectionFocusStart=#st.focusables
+    local contentH=S[st.section](inner) or 0
+    local maxScroll=math.max(0,contentH-viewH)
+    st.scroll[st.section]=math.max(0,math.min(st.scroll[st.section] or 0,maxScroll))
+    Kit.anchor(ui.content,ui.view,0,-(st.scroll[st.section] or 0),inner,math.max(contentH,viewH)); ui.content:Show()
+    st.contentH,st.maxScroll=contentH,maxScroll
+    -- Barra de rolagem.
+    if maxScroll>0 then
+        local track=obj("scroll","track",function() return Kit.texture(B,"ARTWORK",0) end)
+        local thumb=obj("scroll","thumb",function() return Kit.texture(B,"ARTWORK",1) end)
+        local bw=math.max(3,.25*e)
+        Kit.anchor(track,B,pad+inner+.15*e,viewTop,bw,viewH); Kit.tint(track,"ffffff",.06); track:Show()
+        local th=math.max(2*e,viewH*viewH/contentH)
+        Kit.anchor(thumb,B,pad+inner+.15*e,viewTop+(viewH-th)*((st.scroll[st.section] or 0)/maxScroll),bw,th); Kit.tint(thumb,fx(t,"fx1"),.55); thumb:Show()
+    end
+    -- Rodapé.
+    local fy=g.bodyHeight-footH
+    local summary=plan and string.format("%s%d fora do lugar · %d movimentos",(#(plan.stranded or {})>0 and (#plan.stranded.." sem destino · ") or ""),wrong,plan.moves)
+        or "Sem plano: abra o banco e clique em Ver o plano."
+    local runNow=api.Current()
+    local fspecs={{"foot.previa","Ver antes e depois",{parent=B,disabled=not plan,tip={"Antes e depois","A grade de agora e a de depois de cada aba."},onClick=function() W.SetSection("previa") end}},
+        {"foot.go",plan and not plan.done and ("Organizar ("..plan.moves..")") or "Ver o plano",{parent=B,primary=true,
+            disabled=(not plan and not visit) or (runNow and not runNow.finished),tip={"Organizar","Abre a Execução: Organizar, Pausar e Cancelar."},
+            onClick=function()
+                if not plan and visit then org().MakePlan(visit=="guild" and "guild" or "bank","organize") end
+                W.SetSection("exec") end}}}
+    local fx_=pad+inner
+    for i=#fspecs,1,-1 do
+        local sp=fspecs[i]; local o=sp[3]; o.x,o.y=-10000,-10000
+        local w2,h2=pill(sp[1],sp[2],o)
+        fx_=fx_-w2
+        Kit.anchor(ui.objs.pill[sp[1]],B,fx_,fy)
+        ui.objs.pill[sp[1]].inContent=false
+        st.focusables[#st.focusables].content=false
+        fx_=fx_-.4*e
+    end
+    text("foot.sum",summary,"winRowNote",plan and #(plan.stranded or {})>0 and "ff9a8a" or t.inkSoft,pad,fy+(math.ceil(1.75*e)-sizes.winRowNote*LINE)/2,fx_-pad,false,B)
+    -- Ordem do foco: abas, conteúdo, rodapé (o rodapé foi desenhado por último).
+    hideUnused()
+    -- Só o que está inteiro na área visível aparece (como a lista virtualizada da janela Itens da conta).
+    local off=st.scroll[st.section] or 0
+    for o in pairs(ui.used) do
+        if o.inContent and o.ly then
+            if o.ly<off-1 or o.ly+(o.lh or 0)>off+viewH+1 then if o.SetShown then o:SetShown(false) elseif o.Hide then o:Hide() end end
+        end
+    end
+    if st.focus>#st.focusables then st.focus=#st.focusables end
+    paintFocus()
+    if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
+end
+-- Progresso sem redesenhar: a barra, a situação e o passo atual (a organização avisa "progress" no máximo 4 vezes por
+-- segundo). Devolve true quando deu conta.
+function W.Progress()
+    if not ui.root or not ui.root:IsShown() or st.section~="exec" or not st.ts then return false end
+    local run=org().Current()
+    if not run or run.finished then return false end
+    local b=ui.objs.bar and ui.objs.bar["exec.bar"]
+    if b and b.geom then
+        local g=b.geom
+        Kit.anchor(b.fill,ui.content,g.x,g.y,math.max(1,g.w*(run.total>0 and math.min(1,run.done/run.total) or 0)),g.h)
+    end
+    local fs=ui.objs.fs and ui.objs.fs["exec.status"]
+    if fs then local value=W.ProgressText(run); if fs:GetText()~=value then D().fit(st.ts,fs,value,"winRow",st.theme.ink,st.L and 1e9 or 1e9) end end
+    local at=(run.b and run.b.si) or (run.g and run.g.si) or 0
+    for i,row in pairs(st.stepRows or {}) do
+        if row and row.SetTextColor then Kit.ink(row,i<at and st.theme.inkSoft or (i==at and fx(st.theme,"fx1") or st.theme.ink)) end
+    end
+    st.progressAt=at
+    return true
+end
+
+-- Teclado ---------------------------------------------------------------------------------------------------------------
+function W.Key(self,key)
+    if combat() then return end
+    local handled=true
+    local ctrl=G("IsControlKeyDown") and IsControlKeyDown()
+    local shift=G("IsShiftKeyDown") and IsShiftKeyDown()
+    if key=="SHIFT-TAB" then key="TAB"; shift=true end
+    local n=#st.focusables
+    if key=="TAB" and ctrl then
+        local i=1; for k,x in ipairs(W.SECTIONS) do if x.key==st.section then i=k end end
+        W.SetSection(W.SECTIONS[((i-1+(shift and -1 or 1))%#W.SECTIONS)+1].key)
+    elseif key=="ESCAPE" then
+        if st.confirm then st.confirm=nil; relayout() else W.Toggle(false) end
+    elseif key=="TAB" then
+        if n>0 then st.keyboard=true; st.focus=((st.focus-1+(shift and -1 or 1))%n)+1; paintFocus(); announce() end
+    elseif n>0 and (key=="ENTER" or key=="SPACE") then
+        local f=st.focusables[st.focus]
+        if f then st.keyboard=true; local before=f.label; f.activate(); if st.focus<=#st.focusables then paintFocus(); local g=st.focusables[st.focus]; if g and g.label~=before then announce() end end end
+    elseif n>0 and (key=="LEFT" or key=="RIGHT") and st.focusables[st.focus] and st.focusables[st.focus].cycle then
+        local f=st.focusables[st.focus]
+        local group=f.group
+        f.cycle(key=="LEFT" and -1 or 1)
+        -- Nas abas da janela o foco fica na aba aberta.
+        if group=="secoes" then for i,x in ipairs(st.focusables) do if x.group=="secoes" and x.frame.selected then st.focus=i end end end
+        paintFocus(); announce()
+    elseif n>0 and (key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT") then
+        st.keyboard=true
+        st.focus=math.max(1,math.min(n,(st.focus>0 and st.focus or 0)+((key=="DOWN" or key=="RIGHT") and 1 or -1)))
+        paintFocus(); announce()
+    elseif key=="HOME" and n>0 then st.keyboard=true; st.focus=1; paintFocus(); announce()
+    elseif key=="END" and n>0 then st.keyboard=true; st.focus=n; paintFocus(); announce()
+    elseif key=="PAGEDOWN" or key=="PAGEUP" then W.Scroll((key=="PAGEDOWN" and 1 or -1)*(st.viewH or 200)*.8)
+    else handled=false end
+    if self and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(not handled) end
+    return handled
+end
+
+-- Abrir e fechar ----------------------------------------------------------------------------------------------------------
+function W.Toggle(force)
+    if not st.settings or not rawget(_G,"CreateFrame") then return false end
+    build()
+    local open=force
+    if open==nil then open=not ui.root:IsShown() end
+    if open then
+        W.Listen(); W.Events()
+        ui.root:Show(); ui.win.Show()
+        if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
+        st.tasks=org().Tasks and org().Tasks() or nil
+        st.counts=nil
+        local ok=safe(W.Layout,"organizer_layout")()
+        if not ok and st.fontRetry then
+            st.fontRetry=false
+            addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,"bankOrganizer"); if ui.root:IsShown() then safe(W.Layout,"organizer_layout")() end end,"bankOrganizer")
+        end
+    else
+        for _,b in pairs(ui.objs.edit or {}) do b:ClearFocus() end
+        ui.root:Hide(); ui.win.Hide(); st.keyboard=false
+        if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
+    end
+    return true
+end
+-- Abre numa seção (o botão do banco abre no Mapa; kind só escolhe a aba em edição).
+function W.Open(section,options)
+    if not W.Toggle(true) then return false end
+    if options and options.kind then
+        for _,tb in ipairs(org().Tabs(options.kind)) do st.tab=tb.key; break end
+    end
+    return W.SetSection(section or st.section or "mapa")
+end
+function W.Shown() return ui.root~=nil and ui.root:IsShown() end
+BINDING_NAME_NERDWOW_BANK_ORGANIZER="Abrir o organizador dos bancos"
+function NerdWow_ToggleBankOrganizer() return W.Toggle() end
+function W.Listen()
+    local o=org()
+    if not o or st.listening then return end
+    st.listening=true
+    o.Listen("bankOrganizerWindow",function(kind)
+        if not (ui.root and ui.root:IsShown()) then return end
+        if kind=="progress" then local ok,done=addon.DiagnosticAPI.Try(W.Progress); if ok and done then return end end
+        relayout()
+    end)
+end
+-- options = { Pieces = função da camada de posições do perfil }
+function W.Initialize(settings,options)
+    st.settings,st.pieces=settings,(options or {}).Pieces
+    W.Listen()
+    local a=inv()
+    if a then a.Listen("bankOrganizerWindow",function() st.counts=nil; if ui.root and ui.root:IsShown() then local run=org().Current(); if not (run and not run.finished) then relayout() end end end) end
+    settings.Subscribe(function(keys)
+        if not ui.root or not ui.root:IsShown() then return end
+        for _,key in ipairs(keys) do
+            if key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha" or key=="pieces" or key=="profile"
+                or key=="reduceMotion" or key=="orgTabs" or key=="orgCats" or key=="orgGather" or key=="orgTabLook" or key=="orgPace" or key=="orgPaceGuild" then
+                st.counts=nil; relayout(); return end
+        end
+    end)
+end
+-- Eventos da janela: criados na primeira abertura (combate e tamanho da tela só importam com ela aberta).
+function W.Events()
+    if ui.events or not rawget(_G,"CreateFrame") then return end
+    do
+        local events=CreateFrame("Frame")
+        for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(events.RegisterEvent,events,event) end
+        events:SetScript("OnEvent",function(_,event)
+            if event=="PLAYER_REGEN_DISABLED" then if ui.root then ui.root:EnableKeyboard(false) end; return end
+            if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end; return end
+            relayout()
+        end)
+        ui.events=events
+    end
+end
+
+-- Inspeção e testes --------------------------------------------------------------------------------------------------------
+function W.Surface()
+    return {root=ui.root,frame=ui.win and ui.win.Parts().frame,window=ui.win,shown=W.Shown(),section=st.section,tab=st.tab,cat=st.cat,
+        focusables=st.focusables,focus=st.focus,objs=ui.objs,used=ui.used,pill=ui.objs.pill or {},fs=ui.objs.fs or {},edit=ui.objs.edit or {},
+        scroll=st.scroll[st.section] or 0,maxScroll=st.maxScroll,contentH=st.contentH,viewH=st.viewH,view=ui.view,content=ui.content,
+        message=st.message,spoken=st.spoken,lines=st.execLines,theme=st.theme and st.theme.key,progressAt=st.progressAt}
+end
+function W.Text(key) local fs=ui.objs.fs and ui.objs.fs[key]; return fs and ui.used[fs] and fs:GetText() or nil end
+function W.Click(key,button)
+    local b=ui.objs.pill and ui.objs.pill[key]
+    if not b or not ui.used[b] then error("pílula ausente: "..tostring(key)) end
+    b:GetScript("OnClick")(b,button or "LeftButton")
+end
+function W.SetCategoryForTest(id) st.cat=id; relayout() end
+function W.SetTabForTest(key) st.tab=key; relayout() end

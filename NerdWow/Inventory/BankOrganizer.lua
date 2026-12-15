@@ -213,6 +213,26 @@ function O.GatherIndex(learned)
     for _,kind in ipairs(O.GATHER_KINDS) do for _,id in ipairs(g[kind]) do index[id]=index[id] or kind end end
     return index
 end
+-- 0.33.0: só magia de coleta. Na 0.31.0 qualquer magia do jogador antes do saque valia, e uma barra de baú ("Abrir") entrava
+-- como Mineração. Os IDs das magias de coleta não estão no código de interface da 12.1.7, e nenhuma função liga a magia
+-- lançada à profissão; por isso a regra é pelo nome: a magia é de coleta se o nome dela contém o nome de uma profissão de
+-- coleta do personagem (GetProfessionInfo: linhas 186 Mineração, 182 Herborismo, 393 Esfolamento, conferido em
+-- Blizzard_ProfessionsBook.lua) ou um nome de coleta conhecido (variantes de expansão incluídas: "Mineração de …"). "Abrir"
+-- (baús) nunca vale.
+O.GATHER_SKILLLINES={[186]="min",[182]="her",[393]="esf"}
+O.GATHER_CAST_NAMES={"mineracao","coleta de ervas","herborismo","esfolamento","mining","herb gathering","herbalism","skinning"}
+O.OPEN_CAST_NAMES={"abrir","opening","abrindo"}
+function O.IsGatherCast(spellName,professionNames)
+    local name=fold(spellName or "")
+    if name=="" then return false end
+    for _,open in ipairs(O.OPEN_CAST_NAMES) do if name==open or name:sub(1,#open+1)==open.." " then return false end end
+    for _,prof in ipairs(professionNames or {}) do
+        local p=fold(prof)
+        if p~="" and name:find(p,1,true) then return true end
+    end
+    for _,known in ipairs(O.GATHER_CAST_NAMES) do if name:find(known,1,true) then return true end end
+    return false
+end
 -- Saque de coleta (veio, planta ou esfolamento): o item entra na tabela pela subclasse de Comércio. Devolve a categoria
 -- e true quando é novo; muda learned (já limpo por O.CleanGather). Fora de Comércio > Metal e Pedra, Erva e Couro: nada.
 function O.LearnGather(learned,itemID,classID,subclassID)
@@ -308,6 +328,89 @@ function O.NewCategoryID(model)
     return "c"..n
 end
 
+-- Edições do modelo (0.33.0, tela Categorias). Todas devolvem o modelo limpo; quem chama grava (API.SetModel).
+local function without(list,id) local out={}; for _,v in ipairs(list or {}) do if v~=id then out[#out+1]=v end end; return out end
+local function has(list,id) for _,v in ipairs(list or {}) do if v==id then return true end end; return false end
+local function customIn(m,id) for _,c in ipairs(m.custom) do if c.id==id then return c end end end
+local function editOf(m,id) local e=m.edits[id]; if not e then e={plus={},minus={}}; m.edits[id]=e end; return e end
+-- Põe o item na categoria: ele sai da base dele (some do "mais" das outras) e deixa de estar tirado desta. base = a categoria
+-- base de agora (para não gravar "mais" de quem já é da categoria).
+function O.ModelPut(model,catID,itemID,base)
+    local m=O.CleanModel(model)
+    for id,e in pairs(m.edits) do e.plus=without(e.plus,itemID); if id==catID then e.minus=without(e.minus,itemID) end end
+    for _,c in ipairs(m.custom) do c.plus=without(c.plus,itemID) end
+    local c=customIn(m,catID)
+    if c then c.minus=without(c.minus,itemID); c.plus[#c.plus+1]=itemID
+    elseif READY[catID] then
+        local e=editOf(m,catID)
+        if base~=catID then e.plus[#e.plus+1]=itemID end
+        -- Tirado da base de antes (ela não o aceita mais).
+        if base and READY[base] and base~=catID then local b=editOf(m,base); if not has(b.minus,itemID) then b.minus[#b.minus+1]=itemID end end
+    end
+    return O.CleanModel(m)
+end
+-- Tira o item da categoria: posto por você, volta a não estar; senão fica nos "Tirados por você".
+function O.ModelTake(model,catID,itemID)
+    local m=O.CleanModel(model)
+    local c=customIn(m,catID)
+    local box=c or (READY[catID] and editOf(m,catID))
+    if not box then return m end
+    if has(box.plus,itemID) then box.plus=without(box.plus,itemID)
+    elseif not has(box.minus,itemID) then box.minus[#box.minus+1]=itemID end
+    return O.CleanModel(m)
+end
+-- Devolve o item tirado (↺).
+function O.ModelBack(model,catID,itemID)
+    local m=O.CleanModel(model)
+    local c=customIn(m,catID)
+    if c then c.minus=without(c.minus,itemID) elseif m.edits[catID] then m.edits[catID].minus=without(m.edits[catID].minus,itemID) end
+    return O.CleanModel(m)
+end
+function O.ModelKeep(model,itemID,on)
+    local m=O.CleanModel(model)
+    m.keep=without(m.keep,itemID)
+    if on then m.keep[#m.keep+1]=itemID end
+    return O.CleanModel(m)
+end
+function O.ModelOrder(model,catID,warbandFirst)
+    local m=O.CleanModel(model)
+    m.order[catID]=warbandFirst and O.ORDER_WARBAND or nil
+    return O.CleanModel(m)
+end
+function O.ModelInclude(model,customID,readyID)
+    local m=O.CleanModel(model)
+    local c=customIn(m,customID)
+    if c and READY[readyID] then if has(c.include,readyID) then c.include=without(c.include,readyID) else c.include[#c.include+1]=readyID end end
+    return O.CleanModel(m)
+end
+-- Nova personalizada: "Minha categoria N"; devolve o modelo e o id.
+function O.ModelNew(model)
+    local m=O.CleanModel(model)
+    if #m.custom>=O.MAX_CUSTOM then return m,nil end
+    local id=O.NewCategoryID(m)
+    m.custom[#m.custom+1]={id=id,name="Minha categoria "..(#m.custom+1),icon="INV_Misc_Note_06",color="ff9ad5",include={},plus={},minus={}}
+    return O.CleanModel(m),id
+end
+-- fields = { name, icon, color, query } (ausente mantém; query "" tira a busca).
+function O.ModelSet(model,customID,fields)
+    local m=O.CleanModel(model)
+    local c=customIn(m,customID)
+    if c then
+        if fields.name~=nil then c.name=fields.name end
+        if fields.icon~=nil then c.icon=fields.icon end
+        if fields.color~=nil then c.color=fields.color end
+        if fields.query~=nil then c.query=fields.query~="" and fields.query or nil end
+    end
+    return O.CleanModel(m)
+end
+function O.ModelDelete(model,customID)
+    local m=O.CleanModel(model)
+    local out={}
+    for _,c in ipairs(m.custom) do if c.id~=customID then out[#out+1]=c end end
+    m.custom=out; m.order[customID]=nil
+    return O.CleanModel(m)
+end
+
 -- Grupos da 0.28.0 a 0.30.0 (orgGroups): só lidos, para a migração --------------------------------------------------------
 -- Grupo = { id, name, icon, query }. Os prontos daquela versão viram as categorias prontas de mesmo id (os grupos
 -- "Poções e frascos" e "Alquimia" viram a Alquimia); os criados pelo jogador viram categorias personalizadas com a busca.
@@ -381,6 +484,28 @@ end
 O.MISC="diversos"
 O.MISC_NAME="Diversos"
 local function validKey(key) return type(key)=="string" and #key<=96 and not key:find("[%c\t]") and O.ParseTabKey(key)~=nil end
+-- 0.33.0: nome e ícone da aba no jogo. name = "rec" (recomendado, das categorias; padrão, não gravado), "pers" (pName e pIcon
+-- escolhidos) ou "game" (deixar o do jogo); orig = o nome e o ícone que a aba tinha antes da primeira troca pelo NerdWow.
+-- Ícone: nome do arquivo de Interface\Icons ou fileID (número em texto).
+O.TAB_NAME_MAX=16
+O.NAME_MODES={rec=true,pers=true,game=true}
+local function cleanIcon(value)
+    if type(value)=="number" then value=tostring(math.floor(value)) end
+    value=clean(value or "",O.MAX_ICON)
+    return value and value:match("^[%w_\\]+$") and value or nil
+end
+local function cleanTabName(value)
+    if type(value)~="string" then return nil end
+    value=value:gsub("\"",""):match("^%s*(.-)%s*$")
+    if value=="" or value:find("[%c\t]") then return nil end
+    -- Corta em caracteres (UTF-8), não em bytes.
+    local out,n={},0
+    for ch in value:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n=n+1; if n>O.TAB_NAME_MAX then break end; out[#out+1]=ch end
+    return table.concat(out)
+end
+O.CleanTabName=cleanTabName
+-- Letras (caracteres UTF-8) de um texto.
+function O.Letters(value) local n=0; for _ in tostring(value or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do n=n+1 end; return n end
 function O.CleanTabs(list)
     local out,seen={},{}
     for _,r in ipairs(type(list)=="table" and list or {}) do
@@ -393,14 +518,29 @@ function O.CleanTabs(list)
             elseif validID(r.group) then accept={O.LEGACY_MAP[r.group] or r.group} end
             if misc then accept={} end
             local dir=r.dir=="desc" and "desc" or "asc"
-            if #accept>0 or misc or dir=="desc" then seen[key]=true; out[#out+1]={key=key,accept=accept,misc=misc,dir=dir} end
+            local name=O.NAME_MODES[r.name] and r.name or "rec"
+            local pName,pIcon=cleanTabName(r.pName),cleanIcon(r.pIcon)
+            if name~="pers" then pName,pIcon=nil,nil end
+            local origName,origIcon=cleanTabName(r.origName),cleanIcon(r.origIcon)
+            if not origName then origIcon=nil end
+            if #accept>0 or misc or dir=="desc" or name~="rec" or origName then
+                seen[key]=true
+                out[#out+1]={key=key,accept=accept,misc=misc,dir=dir,name=name,pName=pName,pIcon=pIcon,origName=origName,origIcon=origIcon}
+            end
         end
     end
     return out
 end
 function O.EncodeTabs(list)
     local lines={}
-    for _,r in ipairs(O.CleanTabs(list)) do lines[#lines+1]=table.concat({r.key,table.concat(r.accept,","),r.dir,r.misc and "1" or "0"},"\t") end
+    for _,r in ipairs(O.CleanTabs(list)) do
+        local fields={r.key,table.concat(r.accept,","),r.dir,r.misc and "1" or "0"}
+        -- 0.33.0: nome e ícone só quando diferem do padrão (o registro de 4 campos continua o mesmo).
+        if r.name~="rec" or r.origName then
+            for _,v in ipairs({r.name,r.pName or "",r.pIcon or "",r.origName or "",r.origIcon or ""}) do fields[#fields+1]=v end
+        end
+        lines[#lines+1]=table.concat(fields,"\t")
+    end
     return escape(table.concat(lines,"\n"))
 end
 -- Registro de 3 campos = formato da 0.28.0 a 0.30.0 (chave, grupo, direção); de 4 = o atual.
@@ -408,7 +548,8 @@ function O.DecodeTabs(textValue)
     local list={}
     for _,f in ipairs(records(textValue)) do
         if #f==3 then list[#list+1]={key=f[1],group=f[2]~="" and f[2] or nil,dir=f[3]}
-        else list[#list+1]={key=f[1],accept=catsFrom(f[2]),dir=f[3],misc=f[4]=="1"} end
+        else list[#list+1]={key=f[1],accept=catsFrom(f[2]),dir=f[3],misc=f[4]=="1",name=f[5],pName=f[6]~="" and f[6] or nil,
+            pIcon=f[7]~="" and f[7] or nil,origName=f[8]~="" and f[8] or nil,origIcon=f[9]~="" and f[9] or nil} end
     end
     return O.CleanTabs(list)
 end
@@ -428,17 +569,23 @@ function O.ValidTabs(textValue)
 end
 function O.TabRule(list,key)
     for _,r in ipairs(list or {}) do if r.key==key then return r end end
-    return {key=key,accept={},misc=false,dir="asc"}
+    return {key=key,accept={},misc=false,dir="asc",name="rec"}
 end
 -- Troca a regra de uma aba e devolve a lista nova (aba sem categorias, sem Diversos e na direção padrão sai da lista).
 -- rule = { accept, misc, dir } (campos ausentes mantêm o atual).
 function O.SetTabRule(list,key,rule)
     local out,done={},false
     local function merged(old)
-        local r={key=key,accept=old.accept or {},misc=old.misc==true,dir=old.dir or "asc"}
+        local r={key=key,accept=old.accept or {},misc=old.misc==true,dir=old.dir or "asc",name=old.name or "rec",pName=old.pName,pIcon=old.pIcon,
+            origName=old.origName,origIcon=old.origIcon}
         if rule.accept then r.accept=rule.accept end
         if rule.misc~=nil then r.misc=rule.misc==true end
         if rule.dir then r.dir=rule.dir end
+        if rule.name then r.name=rule.name end
+        if rule.pName~=nil then r.pName=rule.pName~=false and rule.pName or nil end
+        if rule.pIcon~=nil then r.pIcon=rule.pIcon~=false and rule.pIcon or nil end
+        if rule.origName~=nil then r.origName=rule.origName~=false and rule.origName or nil end
+        if rule.origIcon~=nil then r.origIcon=rule.origIcon~=false and rule.origIcon or nil end
         if r.misc then r.accept={} end
         return r
     end
@@ -447,6 +594,35 @@ function O.SetTabRule(list,key,rule)
     end
     if not done then out[#out+1]=merged({}) end
     return O.CleanTabs(out)
+end
+
+-- Nome e ícone recomendados (0.33.0, Tela 9: recName do mockup) --------------------------------------------------------
+-- Das categorias na ordem da aba: os dois primeiros nomes ("Mineração e Ferraria") e "+N"; acima do limite, os nomes curtos;
+-- ainda acima, o curto da primeira e "+N". Ícone da primeira categoria. Diversos: "Diversos" com o ponto de interrogação. Sem
+-- categoria: o que a aba já tem no jogo.
+O.MISC_ICON="INV_Misc_QuestionMark"
+function O.RecommendedLook(rule,cat,game)
+    game=game or {}
+    if rule.misc then return {name=O.MISC_NAME,icon=O.MISC_ICON} end
+    local cs={}
+    for _,id in ipairs(rule.accept or {}) do local c=cat and cat.byID[id]; if c then cs[#cs+1]=c end end
+    if #cs==0 then return {name=game.name,icon=game.icon} end
+    local function short(c) return c.short or c.name end
+    local two={cs[1],cs[2]}
+    local extra=#cs>2 and (" +"..(#cs-2)) or ""
+    local function join(fn) local n={}; for _,c in ipairs(two) do n[#n+1]=fn(c) end; return table.concat(n," e ")..extra end
+    local tries={join(function(c) return c.name end),join(short),short(cs[1])..(#cs>1 and (" +"..(#cs-1)) or "")}
+    local name
+    for _,n in ipairs(tries) do if O.Letters(n)<=O.TAB_NAME_MAX then name=n; break end end
+    return {name=name or cleanTabName(short(cs[1])),icon=cs[1].icon}
+end
+-- O nome e o ícone que o NerdWow quer para a aba (e mostra nas janelas dele): recomendado, personalizado ou o do jogo.
+function O.WantedLook(rule,cat,game)
+    game=game or {}
+    if rule.name=="pers" then return {name=rule.pName or game.name,icon=rule.pIcon or game.icon} end
+    if rule.name=="game" then return {name=game.name,icon=game.icon} end
+    local r=O.RecommendedLook(rule,cat,game)
+    return {name=r.name or game.name,icon=r.icon or game.icon}
 end
 
 -- Classificação ---------------------------------------------------------------------------------------------------------
@@ -1001,6 +1177,9 @@ local function moving(plan,state,ci,slot)
 end
 function O.NextStep(scope,plan,state)
     local containers=scope.containers
+    -- 0.33.0: pausa por contêiner dentro do passo (no plano em fatias): a busca da origem percorre todas as abas, e um passo
+    -- só já passava do orçamento de um quadro na guilda cheia.
+    local yield=scope.yield or function() end
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
     -- Itens que algum alvo pede (só esses se juntam e se movem), por item e vínculo. Os alvos não mudam durante o plano: a
     -- tabela é feita uma vez (0.30.0; antes era refeita a cada passo, lixo para o coletor do Lua).
@@ -1013,6 +1192,7 @@ function O.NextStep(scope,plan,state)
     -- 1) Juntar pilhas incompletas do mesmo item (a menor vai para a maior; empate: a de lugar posterior vai para a anterior).
     local partial={}
     for ci,c in ipairs(containers) do
+        yield()
         for slot=1,c.slots or 0 do
             local e=state[ci][slot]
             local k=e and stackKey(e.item,e.bound)
@@ -1051,6 +1231,7 @@ function O.NextStep(scope,plan,state)
     end
     -- 2) Alvos na ordem das abas e, dentro da aba, por coluna.
     for ci,c in ipairs(containers) do
+        yield()
         local targets=plan.targets[ci]
         for _,slot in ipairs(O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)) do
             local t=targets[slot]
@@ -1060,6 +1241,7 @@ function O.NextStep(scope,plan,state)
                     -- Origem: a mesma pilha (item e quantidade) fora de um alvo já certo. Prefere quem não está em alvo.
                     local best,bestScore
                     for sci,sc in ipairs(containers) do
+                        yield()
                         for sslot=1,sc.slots or 0 do
                             local e=state[sci][sslot]
                             if e and e.item==t.item and (t.bound==nil or (e.bound==true)==(t.bound==true)) and not (sci==ci and sslot==slot) and moving(plan,state,sci,sslot) then

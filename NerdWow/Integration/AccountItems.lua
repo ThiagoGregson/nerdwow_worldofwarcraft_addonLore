@@ -284,28 +284,29 @@ function UI.PanelPick(kind,token)
     UI.SetQuery(query)
 end
 
--- 0.28.0: abas. Itens é a janela de antes; Bolsas e Organizar são de Integration/BankOrganizerView.lua.
+-- 0.28.0: abas. Itens é a janela de antes; Bolsas é de Integration/BankOrganizerView.lua. 0.33.0: a aba Organizar virou a
+-- janela própria do organizador (Integration/BankOrganizerWindow.lua, Tela 9); "organize" abre aquela janela.
 UI.TABS={{key="items",name="Itens",tip="Quem tem cada item, com busca e filtros."},
-    {key="bags",name="Bolsas",tip="A grade de cada lugar, com a aba de banco e o grupo de cada uma."},
-    {key="organize",name="Organizar",tip="Grupos, regras por aba, plano e execução."}}
+    {key="bags",name="Bolsas",tip="A grade de cada lugar, com a aba de banco e as categorias de cada uma."}}
 local function hideItems()
     for _,f in ipairs({ui.search,ui.sort,ui.filters,ui.save,ui.status,ui.name,ui.list,ui.detail,ui.track,ui.thumb,ui.panel,ui.sug}) do if f then f:Hide() end end
     for _,list in ipairs({ui.who,ui.saved}) do for _,b in pairs(list or {}) do b:Hide() end end
     if ui.search then ui.search:ClearFocus() end
 end
 function UI.SetTab(key)
+    if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa") end
     local valid=false
     for _,spec in ipairs(UI.TABS) do if spec.key==key then valid=true end end
     if not valid then return false end
     st.tab=key
     if key~="items" then st.focus=nil; if ui.search then ui.search:ClearFocus() end end
-    if key=="organize" and addon.BankOrganizerUI then addon.BankOrganizerUI.RefreshTasks() end
     UI.Layout()
     return true
 end
 function UI.Tab() return st.tab end
 -- Abre a janela numa aba (botão "Organizar com o NerdWow" do banco, Configurações). options.kind: banco da aba Organizar.
 function UI.OpenTab(key,options)
+    if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa",options) end
     if not UI.Toggle(true) then return false end
     if options and options.kind and addon.BankOrganizerUI then addon.BankOrganizerUI.SetKind(options.kind) end
     return UI.SetTab(key)
@@ -933,12 +934,8 @@ function UI.ListenOrganizer()
     st.orgListening=true
     -- 0.30.0: "progress" atualiza só a barra e as linhas do progresso (sem redesenhar a janela).
     o.Listen("accountItems",function(kind)
-        if not (ui.root and ui.root:IsShown() and st.tab~="items") then return end
-        local view=addon.BankOrganizerUI
-        if kind=="progress" and view and view.Progress then
-            local ok,done=addon.DiagnosticAPI.Try(view.Progress)
-            if ok and done then return end
-        end
+        -- 0.33.0: o progresso é da janela do organizador; a aba Bolsas só redesenha nas mudanças de fase.
+        if kind=="progress" or not (ui.root and ui.root:IsShown() and st.tab~="items") then return end
         safe(UI.Layout,"account_items_organize")()
     end)
 end

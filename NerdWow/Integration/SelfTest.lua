@@ -1632,6 +1632,9 @@ local function organizeScene(scene)
     local state = plan and addon.BankOrganizer.CopyState(plan.scope)
     if state then for _, step in ipairs(plan.steps) do addon.BankOrganizer.Apply(state, step, plan.scope) end end
     record("itens_conta_organizar", nil, "organize_verify", state ~= nil and #addon.BankOrganizer.Verify(plan, state) == 0, "o plano não chega ao alvo")
+    record("itens_conta_organizar", nil, "organize_stack_merges",
+        state ~= nil and addon.BankOrganizer.IncompletePairs(plan.scope,state)==0,
+        "a amostra terminou com duas pilhas incompletas do mesmo item na mesma aba")
     local refused, why = Org.Run()
     record("itens_conta_organizar", nil, "organize_sample_refused", refused == nil and why == "sample", "a amostra não pode ser executada")
     -- 0.31.0: categorias exclusivas. Na amostra: 11 pilhas já numa aba que aceita ficam, a pedra sem categoria vai para as

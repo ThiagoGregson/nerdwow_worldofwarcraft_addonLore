@@ -396,6 +396,23 @@ local function guildPassive(g,tab,received)
         end
     end
 end
+-- Na etapa Guardar, os eventos ainda confirmam movimentos e trocas de aba.
+-- A foto da aba ativa é atualizada ao fim; as demais voltam a ser lidas
+-- passivamente ao serem exibidas.
+function API.HoldGuildDepositPhotos(on)
+    local g=st.guild
+    if not g or g.closed then return end
+    g.holdDepositPhotos=on or nil
+    if on then return end
+    local tab=currentGuildTab()
+    local received=g.depositPhoto and g.depositPhoto[tab]
+    g.depositPhoto=nil
+    if received then
+        after(API.GUILD_READ_DELAY,safe(function()
+            if st.guild==g and not g.holdDepositPhotos and not g.sweep then guildPassive(g,tab,received) end
+        end,"inventory_guild"))
+    end
+end
 local sweepStep
 local function guildSlotsChanged()
     local g=st.guild
@@ -409,6 +426,11 @@ local function guildSlotsChanged()
     local token={}
     local received=clock()
     g.readToken=token
+    if g.holdDepositPhotos and tab then
+        g.depositPhoto=g.depositPhoto or {}
+        g.depositPhoto[tab]=received
+        return
+    end
     after(API.GUILD_READ_DELAY,safe(function()
         if st.guild==g and g.readToken==token and not g.sweep then guildPassive(g,tab,received) end
     end,"inventory_guild"))

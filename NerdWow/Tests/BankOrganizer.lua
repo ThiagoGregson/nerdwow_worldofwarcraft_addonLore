@@ -24,11 +24,12 @@ local ITEMS={
     ["2770"]={itemID=2770,name="Minério de Cobre",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=1,stack=200},
     ["2835"]={itemID=2835,name="Pedra Bruta",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=1,stack=200},
     ["3575"]={itemID=3575,name="Barra de Ferro",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=25,stack=200},
+    ["3577"]={itemID=3577,name="Barra de Ouro",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=30,stack=1000},
     ["12359"]={itemID=12359,name="Barra de Tório",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=0,baseLevel=50,stack=200},
     ["250000"]={itemID=250000,name="Minério Novo",quality=1,classID=7,subclassID=7,subclassName="Metal e Pedra",expansion=11,baseLevel=80,stack=200},
     ["2589"]={itemID=2589,name="Tecido de Linho Grosso",quality=1,classID=7,subclassID=5,subclassName="Tecido",expansion=0,baseLevel=5,stack=200},
 }
-local function info(key) return ITEMS[key] or {pending=true} end
+local function info(key) return ITEMS[key] or ITEMS[type(key)=="string" and key:match("^%d+")] or {pending=true} end
 local function O() return t.core().BankOrganizer end
 -- 0.31.0: catálogo de categorias (as prontas mais o modelo do jogador).
 local function catalog(model) return O().Catalog(model,{chars={}}) end
@@ -56,6 +57,56 @@ local function names(state,ci,slots)
     for s=1,slots do local e=state[ci][s]; out[#out+1]=e and (ITEMS[e.item].name.."×"..e.count) or "-" end
     return table.concat(out,", ")
 end
+
+test("organizar junções: Barra de Ouro, vínculo, variante e retiradas da guilda",function()
+    local Org=O()
+    for _,kind in ipairs({"bank","warband","guild"}) do
+        local scope={kind=kind,info=info,catalog=catalog(),containers={
+            tab(1,6,"fer","asc",{{item="3577",count=7},{item="3577",count=32},
+                {item="3577",count=5,bound=true},{item="3577:9",count=11}},
+                {bank=kind,guild=kind=="guild",perm=kind=="guild" and {deposit=true,withdraw=0} or nil})}}
+        local plan=Org.Plan(scope)
+        local result=run(scope,plan)
+        equal(plan.merges,1); equal(#Org.Verify(plan,result),0); equal(Org.IncompletePairs(scope,result),0)
+        local found
+        for _,e in pairs(result[1]) do
+            if e.item=="3577" and not e.bound then found=e.count end
+        end
+        equal(found,39)
+        equal(next(plan.withdrawals or {}),nil)
+    end
+    local scope={kind="guild",info=info,catalog=catalog(),containers={
+        tab(1,5,"fer","asc",{{item="3577",count=7}},{guild=true,perm={deposit=true,withdraw=0}}),
+        tab(2,5,"her","asc",{{item="3577",count=32}},{guild=true,perm={deposit=true,withdraw=1}})}}
+    local plan=Org.Plan(scope)
+    equal(plan.steps[1].type,"merge"); equal(plan.withdrawals[2],1)
+    equal(run(scope,plan)[1][1].count,39)
+    scope.containers[2].perm.withdraw=0
+    plan=Org.Plan(scope)
+    equal(plan.merges,0); equal(run(scope,plan)[2][1].count,32)
+end)
+
+test("organizar junções: Guardar completa antes de abrir espaço e respeita o limite do item",function()
+    local Org=O()
+    for _,kind in ipairs({"bank","warband","guild"}) do
+        local scope={kind=kind,mode="stow",guildMode=kind=="guild" and "depositar" or nil,info=info,catalog=catalog(),containers={
+            tab(1,6,"fer","asc",{[3]={item="3577",count=975}},{bank=kind,guild=kind=="guild"}),
+            {bag=true,id=0,slots=1,items={{item="3577",count=32}}}}}
+        if kind=="guild" then
+            local bagItem=scope.containers[2].items[1]
+            bagItem.carry=true; bagItem.carryCount=17
+        end
+        local plan=Org.Plan(scope)
+        local step=plan.steps[1]
+        equal(step.type,"merge"); equal(step.count,25); equal(step.split,true); equal(step.to.slot,3)
+        local state=run(scope,plan)
+        equal(Org.IncompletePairs(scope,state),0); equal(state[2][1],nil)
+        local full,rest
+        for _,e in pairs(state[1]) do if e.count==1000 then full=e else rest=e end end
+        assert(full and rest); equal(rest.count,7)
+        if kind=="guild" then equal(state[1][3].count,1000); equal(plan.freeAfter,4) end
+    end
+end)
 
 test("organizar: espaço vira coluna e linha como o código da Blizzard em cada banco",function()
     local Org=O()
@@ -610,6 +661,15 @@ local function guildNames(s,tab,n)
     for slot=1,n do local e=s.m.bags["g"..tab][slot]; out[#out+1]=e and (LIVE[e.id][1].."×"..e.count) or "-" end
     return table.concat(out,", ")
 end
+test("organizar junções: trocar para Só depositar invalida um plano que faria retiradas",function()
+    local s=guildScene()
+    local plan=guildPlan(s)
+    assert(plan.moves>0)
+    assert(s.org.SetGuildMode(nil,"depositar"))
+    local execution=assert(s.org.Run())
+    equal(execution.stopped,"guild_mode")
+    equal(#s.m.calls,0)
+end)
 test("organizar no jogo: guilda move só na aba ativa, espera a confirmação e confere o resultado",function()
     local s=guildScene()
     guildPlan(s)
@@ -1237,7 +1297,12 @@ test("organizar: plano grande preparado em vários quadros, com Preparando o pla
     assert(s.win.Open("exec",{kind="bank"}))
     local API=s.n.BankOrganizerAPI
     local budget=API.PLAN_BUDGET_MS
-    API.PLAN_BUDGET_MS=-1 -- toda pausa vira um quadro novo
+    API.PLAN_BUDGET_MS=1
+    local simulatedCost=0
+    s.r.env.debugprofilestop=function()
+        simulatedCost=simulatedCost+.02
+        return s.r.now*1000+simulatedCost
+    end
     -- 0.33.0: com a pausa por espaço há dezenas de milhares de fatias; cada uma espera 1 ms simulado (senão as de atraso 0 se
     -- encadeiam dentro de um só avanço do relógio).
     s.r.env.C_Timer={After=function(delay,callback) s.r.after(math.max(delay,.001),callback) end}
@@ -1859,7 +1924,7 @@ test("organizar no jogo: Não mexer na guilda não lê as abas, não planeja e n
     s.win.Click("mapa.gmode.tudo"); equal(s.org.GuildMode(),"tudo")
 end)
 
-test("organizar: Só depositar nunca tira nem move o que está na guilda; só os espaços vazios recebem, das bolsas, o que vai a caminho",function()
+test("organizar: Só depositar mantém as posições da guilda e recebe apenas pilhas marcadas",function()
     local Org=O()
     local function scope(mode,slots)
         return {kind="guild",guildMode=mode,info=info,catalog=catalog(),containers={
@@ -2015,7 +2080,7 @@ test("organizar transporte: Guardar ao abrir aguarda a resposta nativa e só con
     end
     local result=assert(s.serve(400),tostring(s.org.PlanError()))
     equal(result.done,1); equal(result.stopped,nil)
-    equal(s.m.bags.g2[1].id,100); equal(s.m.bags.g2[1].count,8)
+    equal(s.m.bags.g2[1].id,100); equal(s.m.bags.g2[1].count,13); equal(result.merges,1)
     equal(s.m.bags.g2[2].id,104); equal(s.m.bags[0][2].count,7)
     equal(#s.org.CarryMarks(),0)
     s.r.advance(2)
@@ -2058,12 +2123,129 @@ test("organizar transporte: foto recente confirmada dispensa uma nova consulta",
     local s=depositScene(1)
     s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
     s.r.advance(.5)
-    local result=assert(s.org.Deposit())
-    result=s.serve(400)
+    s.org.Deposit(); s.r.advance(.1)
+    local result=assert(s.serve(400))
     equal(result.done,1); equal(result.stopped,nil); equal(#s.queries,0)
     equal(s.m.bags.g1[1].id,102); equal(s.m.bags.g1[1].count,4)
     equal(s.m.bags.g1[2].id,100); equal(s.m.bags[0][2].count,7)
     assert(result.maxFrame<=8)
+end)
+
+test("organizar junções: transporte preserva a parte pessoal da pilha já nas bolsas",function()
+    local s=guildScene()
+    s.setBag(6,4,{[1]={100,32}})
+    s.setBag(0,1,{[1]={100,7}})
+    s.openBank()
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
+    equal(bankPlan(s).counts.guild,1)
+    local picked=assert(s.org.Separate({mode="auto"}))
+    picked=s.serve(400)
+    equal(picked.merges,1); equal(picked.tripDone,1)
+    local mark=s.org.CarryMarks()[1]
+    equal(mark.count,39); equal(mark.amount,32)
+    s.bankOpen=false; s.inventoryEvent("BANKFRAME_CLOSED"); s.orgEvent("BANKFRAME_CLOSED")
+    s.guildTab(1,{[3]={100,193}},{deposit=true,withdraw=0})
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    s.org.Deposit({mode="auto"})
+    s.r.advance(.2)
+    local result=assert(s.serve(500))
+    equal(result.tripDone,1); equal(result.merges,1); equal(result.done,2)
+    equal(s.m.bags.g1[3].count,200); equal(s.m.bags.g1[1].count,25)
+    equal(s.m.bags[0][1].count,7); equal(#s.org.CarryMarks(),0)
+    assert(result.plan.steps[1].split)
+    assert(s.org.Describe(result,result.plan.steps[1]):find("coluna 1, linha 3",1,true))
+    local _,after=s.win.Compare(result.plan,1)
+    equal(after[3].count,200)
+end)
+
+test("organizar junções: mede Guardar 45 pilhas antes e depois da cópia de dois espaços",function()
+    local function measure(legacy)
+        collectgarbage("collect")
+        local s=guildScene()
+        local inventory=s.n.AccountInventoryAPI
+        local Org=s.n.BankOrganizer
+        local marks={}
+        for bag=0,1 do
+            local items={}
+            for slot=1,(bag==0 and 16 or 29) do
+                items[slot]={100,1}
+                marks[#marks+1]={bag=bag,slot=slot,item="100",count=1,key="guild:Casa Nerd-Azralon:1"}
+            end
+            s.setBag(bag,#items,items)
+        end
+        inventory.Store().SetCarry(inventory.Me().guid,marks)
+        for tab=1,7 do
+            local items={[1]={100,155}}
+            for slot=2,98 do items[slot]={104,200} end
+            s.guildTab(tab,items,{deposit=true,withdraw=0})
+            setRule(s,"guild:Casa Nerd-Azralon:"..tab,"her","asc")
+        end
+        s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+        s.inventoryEvent("GUILDBANKFRAME_OPENED")
+        s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+        assert(s.win.Open("exec"))
+        local peak,peakStage=0,""
+        local function frame(fn,...)
+            local before=os.clock()
+            local a,b=fn(...)
+            local elapsed=(os.clock()-before)*1000
+            if elapsed>peak then
+                peak=elapsed
+                local source=debug.getinfo(fn,"S")
+                for i=1,10 do
+                    local name,callback=debug.getupvalue(fn,i)
+                    if name=="fn" and type(callback)=="function" then source=debug.getinfo(callback,"S"); break end
+                end
+                peakStage=source.short_src..":"..source.linedefined
+            end
+            return a,b
+        end
+        local after=s.r.after
+        s.r.after=function(delay,fn) after(delay,function() frame(fn) end) end
+        local original=Org.Expected
+        local copies=0
+        if legacy then
+            inventory.HoldGuildDepositPhotos=function() end
+            Org.Expected=function(state,step)
+                local containers={}
+                for ci,items in ipairs(state) do
+                    containers[ci]={items=items}
+                    for _ in pairs(items) do copies=copies+1 end
+                end
+                local clone=Org.CopyState({containers=containers})
+                Org.Apply(clone,step)
+                return {from=clone[step.from.ci][step.from.slot],to=clone[step.to.ci][step.to.slot]}
+            end
+        else
+            Org.Expected=function(state,step) copies=copies+2; return original(state,step) end
+        end
+        s.r.env.debugprofilestop=function() return s.r.now*1000+os.clock()*1000 end
+        frame(s.org.Deposit,{mode="auto"})
+        for _=1,3000 do
+            s.r.advance(.1)
+            if s.m.inFlight>0 then
+                frame(s.m.respond)
+                frame(s.invEvents.scripts.OnEvent,s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+            end
+            local execution=s.org.Current()
+            if execution and execution.finished and not execution.verifying then break end
+        end
+        local execution=assert(s.org.Current(),tostring(s.org.PlanError()))
+        equal(execution.tripDone,45); equal(execution.merges,45); equal(execution.stopped,nil)
+        equal(#s.org.CarryMarks(),0)
+        return peak,copies,peakStage
+    end
+    local before,oldCopies,beforeStage=measure(true)
+    local after,newCopies,afterStage=measure(false)
+    for _=2,5 do
+        if after<=8 then break end
+        local ms,n,stage=measure(false)
+        if ms<after then after,newCopies,afterStage=ms,n,stage end
+    end
+    t.orgDepositBench=string.format("Guardar 45 pilhas na guilda: cópia geral %.1f ms (%s) e %d posições copiadas; previsão local %.1f ms (%s) e %d posições copiadas (LuaJIT, simulação).",
+        before,beforeStage,oldCopies,after,afterStage,newCopies)
+    assert(oldCopies>30000); equal(newCopies,90)
+    assert(after<=8,t.orgDepositBench)
 end)
 
 test("organizar desenho: arrastar, trocar, clicar e cancelar sem pegar item do jogo",function()

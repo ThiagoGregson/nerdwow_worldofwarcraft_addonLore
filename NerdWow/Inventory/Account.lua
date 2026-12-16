@@ -132,7 +132,8 @@ function A.CleanTasks(list)
 end
 
 -- Transporte para a guilda (0.34.0): pilhas separadas nas bolsas "a caminho da guilda", por personagem do jogador.
--- carry[GUID] = { { bag (0 a 5), slot, item = itemString, count, key = aba da guilda de destino ou nil, since = hora } }.
+-- carry[GUID]: bag (0 a 5), slot, item, count total, amount transportada, key (aba de destino) e since.
+-- Sem amount, a pilha inteira está marcada (marcas das versões anteriores).
 -- Só a marca: se a pilha sair das bolsas por outro caminho (vendida, usada, movida), a marca some sem erro.
 A.MAX_CARRY=120
 function A.CleanCarry(list)
@@ -141,9 +142,10 @@ function A.CleanCarry(list)
     for _,c in ipairs(list) do
         if #out>=A.MAX_CARRY then break end
         if type(c)=="table" and count(c.bag) and c.bag<=5 and count(c.slot) and c.slot>=1 and text(c.item,160) and count(c.count) and c.count>0
+            and (c.amount==nil or count(c.amount) and c.amount>0 and c.amount<=c.count)
             and (c.key==nil or text(c.key,96)) and (c.since==nil or count(c.since)) then
             local k=c.bag..":"..c.slot
-            if not seen[k] then seen[k]=true; out[#out+1]={bag=c.bag,slot=c.slot,item=c.item,count=c.count,key=c.key,since=c.since} end
+            if not seen[k] then seen[k]=true; out[#out+1]={bag=c.bag,slot=c.slot,item=c.item,count=c.count,amount=c.amount,key=c.key,since=c.since} end
         end
     end
     return out

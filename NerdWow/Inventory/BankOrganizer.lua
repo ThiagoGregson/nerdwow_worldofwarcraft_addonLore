@@ -489,11 +489,11 @@ end
 -- Organizador da guilda por guilda (0.34.0; decisão do usuário de 15/12/2026) ---------------------------------------------
 -- "nao" (Não mexer, padrão de guilda nova): nada de leitura guiada, movimento ou troca de nome na guilda; a leitura passiva
 -- da 0.32.0 continua e o que iria para a guilda vai para o Bando de Guerra. "depositar" (Só depositar): nunca tira nem
--- move o que está na guilda; só põe itens nos espaços vazios das abas que aceitam, na ordem das abas. "tudo" (Organizar
+-- move o que está na guilda; completa pilhas compatíveis e usa vazios nas abas que aceitam. "tudo" (Organizar
 -- tudo): o comportamento da 0.32.0. Perfil (orgGuildModes): "v 1" (marca de migração feita) e "g chave modo" só para o que
 -- difere de "nao". Guilda com regras de aba gravadas antes da 0.34.0 migra para "tudo" (O.MigrateGuildModes).
 O.GUILD_MODES={{key="nao",name="Não mexer",tip="O organizador não lê, não move e não renomeia nada neste banco da guilda. O que iria para a guilda vai para o Bando de Guerra."},
-    {key="depositar",name="Só depositar",tip="Nunca tira nem move o que já está na guilda. Só põe itens nos espaços vazios das abas que aceitam, na ordem das abas."},
+    {key="depositar",name="Só depositar",tip="Completa pilhas e usa espaços livres nas abas que aceitam. Nada que já está na guilda sai do lugar."},
     {key="tudo",name="Organizar tudo",tip="Organiza as abas da guilda como as do banco: ordem, juntar pilhas e Diversos."}}
 O.GUILD_MODE_DEFAULT="nao"
 local GUILD_MODE={nao=true,depositar=true,tudo=true}
@@ -974,20 +974,35 @@ O.REASON={full="a aba de %s está cheia",fullShared="não coube no Bando de Guer
     pending="sem dados do item ainda",withdraw="sem retiradas na aba da guilda",deposit="aba sem permissão de depósito"}
 local function sameStack(a,b)
     if not (a and b and a.item==b.item and a.count==b.count) then return false end
-    return b.bound==nil or (a.bound==true)==(b.bound==true)
+    return (b.bound==nil or (a.bound==true)==(b.bound==true))
+        and (b.untilEquip==nil or (a.untilEquip==true)==(b.untilEquip==true))
 end
 O.SameStack=sameStack
 local function copyState(scope)
     local state={}
+    local yield=scope.yield or function() end
     for ci,c in ipairs(scope.containers) do
+        yield()
         state[ci]={}
-        for slot,e in pairs(c.items or {}) do state[ci][slot]={item=e.item,count=e.count,bound=e.bound==true,untilEquip=e.untilEquip} end
+        for slot,e in pairs(c.items or {}) do
+            state[ci][slot]={item=e.item,count=e.count,bound=e.bound==true,untilEquip=e.untilEquip,carryCount=e.carryCount or e.carry and e.count}
+        end
     end
     return state
 end
 O.CopyState=copyState
-local function stackKey(item,bound) return tostring(item).."#"..(bound and "1" or "0") end
+local function stackKey(item,bound,untilEquip)
+    return tostring(item).."#"..(bound and "1" or "0")..(untilEquip and "u" or "")
+end
 O.StackKey=stackKey
+local function keyOfStack(e)
+    if not e.stackKey then e.stackKey=stackKey(e.item,e.bound,e.untilEquip) end
+    return e.stackKey
+end
+local function stackLimit(item)
+    return item and type(item.stack)=="number" and item.stack>0 and item.stack or nil
+end
+O.StackLimit=stackLimit
 local NO_GUILD={alma=true,bando=true,bandoequipar=true,missao=true}
 
 -- Abas elegíveis para as pilhas marcadas, antes de ler os espaços da guilda.
@@ -1018,8 +1033,171 @@ function O.DepositTabs(scope,yield)
     return tabs
 end
 
+-- Plano aditivo: os espaços existentes nunca viram origens. Os alvos descrevem
+-- só espaços alterados; esvaziar uma origem também entra na conferência.
+local function placement(scope,mode)
+    local plan={kind=scope.kind,mode=mode,guildMode=scope.guildMode,targets={},fixed={},cleared={},steps={},tabs={},blocked={},notes={},
+        stays={},stranded={},evicted={},stackList={},counts={kept=0,leftovers=0,guild=0,carry=0,carryStay=0,held=0},
+        catalog=scope.catalog,count={merge=0,move=0,split=0},carry={},rest={}}
+    local state=copyState(scope)
+    local yield=scope.yield or function() end
+    local order={}
+    for ci,c in ipairs(scope.containers) do
+        plan.targets[ci]={}; plan.fixed[ci]={}; plan.cleared[ci]={}
+        for slot in pairs(c.items or {}) do yield(); plan.fixed[ci][slot]=true end
+        order[ci]=O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)
+    end
+    local function place(s,amount,destinations,canUse,manual)
+        local source=state[s.ci][s.slot]
+        if not source then return 0 end
+        local limit=stackLimit(s.item)
+        local key=stackKey(source.item,source.bound,source.untilEquip)
+        local left=amount
+        local function transfer(ci,slot,existing,n)
+            local step={type=existing and "merge" or "move",from={ci=s.ci,slot=s.slot},to={ci=ci,slot=slot},
+                item=source.item,name=s.item.name,count=n,split=n<source.count,carry=mode=="carry",marked=s.carry==true,guildTab=s.guildTab}
+            plan.steps[#plan.steps+1]=step
+            plan.count[step.type]=plan.count[step.type]+1
+            if step.split then plan.count.split=plan.count.split+1 end
+            O.Apply(state,step,scope)
+            local remaining=state[s.ci][s.slot]
+            plan.targets[s.ci][s.slot]=remaining and {item=remaining.item,count=remaining.count,bound=remaining.bound,untilEquip=remaining.untilEquip}
+            plan.cleared[s.ci][s.slot]=not remaining or nil
+            plan.fixed[s.ci][s.slot]=nil
+            local dest=state[ci][slot]
+            plan.targets[ci][slot]={item=dest.item,count=dest.count,bound=dest.bound,untilEquip=dest.untilEquip}
+            left=left-n
+        end
+        if limit then
+            for _,ci in ipairs(destinations) do
+                for _,slot in ipairs(order[ci]) do
+                    yield()
+                    local e=state[ci][slot]
+                    if left>0 and e and e.count<limit and stackKey(e.item,e.bound,e.untilEquip)==key and canUse(ci,slot) then
+                        transfer(ci,slot,true,math.min(left,limit-e.count))
+                    end
+                end
+            end
+        end
+        for _,ci in ipairs(destinations) do
+            local slots=order[ci]
+            local start=manual and manual(ci) or 1
+            for offset=0,#slots-1 do
+                if left==0 then break end
+                yield()
+                local slot=slots[((start-1+offset)%#slots)+1]
+                if not state[ci][slot] and canUse(ci,slot) then transfer(ci,slot,false,math.min(left,limit or left)) end
+            end
+        end
+        if left==0 and amount>0 then plan.steps[#plan.steps].tripComplete=true end
+        return amount-left
+    end
+    local function finish()
+        plan.moves=#plan.steps
+        plan.merges=plan.count.merge
+        plan.done=plan.moves==0
+        plan.freeAfter=0
+        for ci,c in ipairs(scope.containers) do
+            if (mode=="carry" and c.bag) or (mode~="carry" and c.guild) then
+                for slot=1,c.slots or 0 do
+                    yield()
+                    if not state[ci][slot] then plan.freeAfter=plan.freeAfter+1 end
+                end
+            end
+        end
+        return plan
+    end
+    return plan,place,finish
+end
+
+local function depositPlan(scope)
+    local plan,place,finish=placement(scope,scope.mode)
+    local cat=scope.catalog or O.Catalog()
+    plan.catalog=cat
+    local yield=scope.yield or function() end
+    local sources={}
+    for ci,c in ipairs(scope.containers) do
+        if c.bag then
+            for slot,e in pairs(c.items or {}) do
+                yield()
+                if e.carry or scope.mode=="stow" then
+                    local item=scope.info and scope.info(e.item) or {pending=true}
+                    local holder={kind="char",place="bags",tab=c.tab,bound=e.bound,untilEquip=e.untilEquip,slot=slot}
+                    local base,why=O.CategoryOf(cat,item,holder)
+                    local members=why~="pending" and not item.pending and O.Members(cat,base,item,holder) or {}
+                    local count=scope.mode~="stow" and e.carry and (e.carryCount or e.count) or e.count
+                    local s={ci=ci,slot=slot,key=e.item,item=item,count=count,
+                        carry=e.carry,base=base,targets={},ranks={},categories={}}
+                    for to,d in ipairs(scope.containers) do
+                        local rule=d.rule or {}
+                        if (d.guild or d.bank=="guild") and (not d.perm or d.perm.deposit~=false) and not rule.misc
+                            and (not scope.allowed or scope.allowed(item,holder,c,d)) then
+                            for rank,id in ipairs(rule.accept or {}) do
+                                if members[id] then
+                                    s.targets[#s.targets+1]=to; s.ranks[to]=rank; s.categories[to]=id
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    sources[#sources+1]=s
+                end
+            end
+        elseif c.guild or c.bank=="guild" then
+            local occupied=0
+            for _ in pairs(c.items or {}) do yield(); occupied=occupied+1 end
+            plan.counts.held=plan.counts.held+occupied
+            plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,bank="guild",slots=c.slots,stacks=occupied,accept={}}
+        end
+    end
+    table.sort(sources,function(a,b)
+        local ac,bc=a.targets[1] or math.huge,b.targets[1] or math.huge
+        if ac~=bc then return ac<bc end
+        local ar,br=a.ranks[ac] or 0,b.ranks[bc] or 0
+        if ar~=br then return ar<br end
+        local ap=O.ManualIndex(cat,a.categories[ac],a.item,a.base) or math.huge
+        local bp=O.ManualIndex(cat,b.categories[bc],b.item,b.base) or math.huge
+        if ap~=bp then return ap<bp end
+        local dir=(scope.containers[ac] and scope.containers[ac].rule or {}).dir
+        if O.Before(a,b,dir) then return true end
+        if O.Before(b,a,dir) then return false end
+        if a.ci~=b.ci then return a.ci<b.ci end
+        return a.slot<b.slot
+    end)
+    for _,s in ipairs(sources) do
+        yield()
+        local first=#plan.steps+1
+        local moved=place(s,s.count,s.targets,function() return true end,function(ci)
+            local pinned=O.ManualIndex(cat,s.categories[ci],s.item,s.base)
+            if pinned then return pinned end
+            local last=0
+            for _,index in pairs(cat.manual[s.categories[ci]] or cat.manual[s.base] or {}) do last=math.max(last,index) end
+            local slots=scope.containers[ci].slots or 0
+            return last<slots and last+1 or 1
+        end)
+        local byTab={}
+        for i=first,#plan.steps do
+            local step=plan.steps[i]
+            local ci=step.to.ci
+            if not byTab[ci] then
+                local entry={ci=s.ci,slot=s.slot,key=s.key,item=s.item,dest=ci,count=0}
+                byTab[ci]=entry
+                plan.stackList[#plan.stackList+1]=entry
+            end
+            byTab[ci].count=byTab[ci].count+step.count
+        end
+        if s.carry then
+            local name=moved==s.count and "carry" or "carryStay"
+            plan.counts[name]=plan.counts[name]+1
+            if moved<s.count then plan.stays[#plan.stays+1]={stack=s,reason=O.REASON.carryStay} end
+        end
+    end
+    return finish()
+end
+
 function O.Plan(scope)
-    local plan={noMerge=scope.mode=="deposit",kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
+    if scope.mode=="deposit" or scope.guildMode=="depositar" then return depositPlan(scope) end
+    local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
         pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0,carry=0,carryStay=0,held=0},guildMode=scope.guildMode}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
@@ -1073,11 +1251,13 @@ function O.Plan(scope)
                 place=c.bag and "bags" or bank,tab=c.tab or 1,bound=e.bound,untilEquip=e.untilEquip,slot=slot}
             local base,why=O.CategoryOf(cat,item,holder)
             if why=="pending" then item={pending=true,itemID=item.itemID,name=item.name} end
-            local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,base=base,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
+            local count=e.count or 1
+            if c.bag and e.carry and scope.kind=="guild" and scope.mode~="stow" then count=e.carryCount or count end
+            local s={ci=ci,slot=slot,key=e.item,count=count,item=item,base=base,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
             -- 0.34.0: levada nas bolsas para a guilda (só na visita à guilda) e, em "Só depositar", o que já está na guilda.
             s.carry=c.bag and e.carry==true and scope.kind=="guild" or nil
             s.held=(scope.mode=="deposit" or scope.guildMode=="depositar") and not c.bag and bank=="guild" or nil
-            s.skey=stackKey(s.key,s.bound)
+            s.skey=stackKey(s.key,s.bound,holder.untilEquip)
             s.cats=item.pending and {} or O.Members(cat,base,item,holder)
             s.keep=item.itemID~=nil and cat.keep[item.itemID]==true
             plan.stacks=plan.stacks+1
@@ -1121,10 +1301,7 @@ function O.Plan(scope)
         end
     end
     -- Desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da aba.
-    local function maxOf(item)
-        if scope.mode=="deposit" then return nil end
-        return (type(item.stack)=="number" and item.stack>0) and item.stack or nil
-    end
+    local maxOf=stackLimit
     local function desired(list,dir,keyOf)
         local totals,order={},{}
         for _,s in ipairs(list) do
@@ -1198,7 +1375,7 @@ function O.Plan(scope)
                 -- 0.34.0: levada nas bolsas para a guilda: vai para a aba que aceita, já em ordem; sem espaço, fica nas bolsas.
                 if #s.cands>0 then hard[#hard+1]=s else s.fixed=true; stay(s,O.REASON.carryStay) end
             elseif c.bag and plan.mode~="stow" then s.fixed=true
-            elseif c.perm and c.perm.withdraw==0 then
+            elseif c.perm and c.perm.withdraw==0 and not s.here and not isMisc[s.ci] then
                 s.fixed=true; s.noWithdraw=true
                 if s.foreign then s.reasons={O.REASON.withdraw}; s.stranded=true end
             elseif s.held then s.fixed=true
@@ -1292,11 +1469,18 @@ function O.Plan(scope)
             end
         end
         -- Bolsas: espaços vazios (a de reagentes só para reagentes); sem espaço: fica, com o motivo.
-        local bagLeft={}
+        local bagLeft,bagRoom={},{}
         for _,ci in ipairs(bags) do
             local c=containers[ci]
             for slot=1,c.slots or 0 do
-                if not (c.items and c.items[slot]) then bagLeft[#bagLeft+1]={ci=ci,slot=slot,reagent=c.reagent==true or c.id==5} end
+                local e=c.items and c.items[slot]
+                if not e then bagLeft[#bagLeft+1]={ci=ci,slot=slot,reagent=c.reagent==true or c.id==5}
+                else
+                    local key=stackKey(e.item,e.bound,e.untilEquip)
+                    bagRoom[key]=bagRoom[key] or {}
+                    local partial={ci=ci,slot=slot,item=e.item,count=e.count,bound=e.bound,untilEquip=e.untilEquip}
+                    bagRoom[key][#bagRoom[key]+1]=partial
+                end
             end
         end
         local toBags={}
@@ -1304,11 +1488,24 @@ function O.Plan(scope)
         bagTargets={}
         for _,d in ipairs(desired(toBags,"asc",function() return 0 end)) do
             local reagent=d.item.reagent==true or d.item.classID==7
+            local left=d.count
+            local limit=maxOf(d.item)
+            for _,target in ipairs(bagRoom[d.skey] or {}) do
+                if limit and target.count<limit and left>0 then
+                    local amount=math.min(left,limit-target.count)
+                    if not target.changed then bagTargets[#bagTargets+1]=target; target.changed=true end
+                    target.count=target.count+amount
+                    left=left-amount
+                end
+            end
             local pick
             for i,b in ipairs(bagLeft) do if not pick and (not b.reagent or reagent) then pick=i end end
-            if pick then
+            if pick and left>0 then
                 local b=table.remove(bagLeft,pick)
-                bagTargets[#bagTargets+1]={ci=b.ci,slot=b.slot,item=d.key,count=d.count,bound=d.bound}
+                bagTargets[#bagTargets+1]={ci=b.ci,slot=b.slot,item=d.key,count=left,bound=d.bound,untilEquip=d.sample.holder.untilEquip}
+                left=0
+            end
+            if left==0 then
                 for _,s in ipairs(toBags) do if s.skey==d.skey then s.toBag=true end end
             else
                 for _,s in ipairs(toBags) do if s.skey==d.skey and not s.stranded then s.reasons[#s.reasons+1]=O.REASON.bagsfull; s.stranded=true end end
@@ -1347,7 +1544,7 @@ function O.Plan(scope)
                 local k=((target>#slots and 1 or target)-1+offset)%#slots+1
                 local slot=slots[k]
                 if not plan.fixed[ci][slot] and not used[slot] then
-                    used[slot]={item=want.key,count=want.count,bound=want.bound}
+                    used[slot]={item=want.key,count=want.count,bound=want.bound,untilEquip=want.sample.holder.untilEquip==true}
                     cursor=k+1
                     break
                 end
@@ -1369,7 +1566,7 @@ function O.Plan(scope)
             plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,accept=accept,misc=isMisc[ci]==true,dir=dir,stacks=n,slots=c.slots or 0,bank=bankOf(ci)}
         end
     end
-    for _,t in ipairs(bagTargets or {}) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound} end
+    for _,t in ipairs(bagTargets or {}) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound,untilEquip=t.untilEquip} end
     -- Contas e listas para a tela, o autoteste e o sentinela.
     for _,s in ipairs(stacks) do
         yield()
@@ -1397,13 +1594,19 @@ function O.Plan(scope)
     local state=copyState(scope)
     local steps={}
     local failure
+    plan.plannedWithdrawals,plan.withdrawDenied={},{}
     for _=1,O.MAX_STEPS do
         yield()
         local step,why=O.NextStep(scope,plan,state)
         if not step then failure=why; break end
         steps[#steps+1]=step
         O.Apply(state,step,scope)
+        local source=containers[step.from.ci]
+        if source.perm and step.from.ci~=step.to.ci then
+            plan.plannedWithdrawals[step.from.ci]=(plan.plannedWithdrawals[step.from.ci] or 0)+1
+        end
     end
+    plan.plannedWithdrawals=nil
     plan.steps=steps
     plan.failure=failure~="done" and failure or nil
     plan.moves=#steps
@@ -1420,6 +1623,11 @@ function O.Plan(scope)
             if not a.bag and st.from.ci~=st.to.ci then need[st.from.ci]=(need[st.from.ci] or 0)+1 end
             if st.type=="swap" and not b.bag and st.from.ci~=st.to.ci then need[st.to.ci]=(need[st.to.ci] or 0)+1 end
         end
+        if plan.failure then
+            for ci in pairs(plan.withdrawDenied) do
+                need[ci]=math.max(need[ci] or 0,containers[ci].perm.withdraw+1)
+            end
+        end
         for ci,n in pairs(need) do
             local left=containers[ci].perm and containers[ci].perm.withdraw
             if type(left)=="number" and left>=0 and n>left then
@@ -1429,6 +1637,8 @@ function O.Plan(scope)
         end
         plan.withdrawals=need
     end
+    plan.withdrawDenied=nil
+    plan.stackLimits=nil
     plan.done=#steps==0 and not plan.failure
     return plan
 end
@@ -1442,7 +1652,7 @@ end
 --   park   tira do alvo uma pilha que não é dele para um espaço vazio que não é alvo de ninguém (antes de trazer das bolsas).
 -- Devolve o passo, ou nil e "done" (tudo no lugar) ou o motivo da parada ("no_space", "no_source").
 local function isTarget(plan,ci,slot) return plan.targets[ci] and plan.targets[ci][slot]~=nil end
-local function maxOf(scope,key) local it=scope.info and scope.info(key); return it and type(it.stack)=="number" and it.stack>0 and it.stack or nil end
+local function maxOf(scope,key) return stackLimit(scope.info and scope.info(key)) end
 -- A pilha pode ir de uma aba para outra? Na guilda, aba sem permissão de depósito não recebe de fora.
 local function accepts(containers,fromCi,toCi)
     if fromCi==toCi then return true end
@@ -1460,56 +1670,108 @@ function O.NextStep(scope,plan,state)
     -- só já passava do orçamento de um quadro na guilda cheia.
     local yield=scope.yield or function() end
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
+    local function mayMove(ci,to)
+        if not accepts(containers,ci,to) then return false end
+        if ci==to then return true end
+        local perm=containers[ci].perm
+        return not perm or perm.withdraw~=0
+    end
+    local function mayMerge(ci,to)
+        if ci==to then return true end
+        local perm=containers[ci].perm
+        local limit=perm and perm.withdraw
+        local spent=plan.plannedWithdrawals and plan.plannedWithdrawals[ci] or 0
+        if not mayMove(ci,to) then return false end
+        if limit and limit>=0 and spent>=limit then
+            if plan.withdrawDenied then plan.withdrawDenied[ci]=true end
+            return false
+        end
+        return true
+    end
     -- Itens que algum alvo pede (só esses se juntam e se movem), por item e vínculo. Os alvos não mudam durante o plano: a
     -- tabela é feita uma vez (0.30.0; antes era refeita a cada passo, lixo para o coletor do Lua).
     local wanted=plan.wanted
     if not wanted then
         wanted={}
-        for _,targets in pairs(plan.targets) do for _,t in pairs(targets) do wanted[stackKey(t.item,t.bound)]=true end end
+        plan.demand={}
+        for ci,targets in pairs(plan.targets) do
+            yield()
+            local demand={}
+            for _,t in pairs(targets) do
+                local key=keyOfStack(t)
+                wanted[key]=true; demand[key]=(demand[key] or 0)+t.count
+            end
+            plan.demand[ci]=demand
+        end
         plan.wanted=wanted
     end
     -- 1) Juntar pilhas incompletas do mesmo item (a menor vai para a maior; empate: a de lugar posterior vai para a anterior).
-    -- 0.34.0: o transporte para a guilda (O.CarryPlan) não junta: cada pilha vai inteira para um espaço das bolsas.
-    local partial={}
-    for ci,c in ipairs(plan.noMerge and {} or containers) do
+    local partial,holdings={},{}
+    local limits=plan.stackLimits or {}
+    plan.stackLimits=limits
+    local function eligibleCount(e,ci)
+        if scope.kind=="guild" and scope.mode~="stow" and containers[ci].bag then return e.carryCount or 0 end
+        return e.count
+    end
+    for ci,c in ipairs(containers) do
         yield()
+        local held={}
+        local localPartial={}
+        holdings[ci]=held
         for slot=1,c.slots or 0 do
             local e=state[ci][slot]
-            local k=e and stackKey(e.item,e.bound)
+            local k=e and keyOfStack(e)
             if e and wanted[k] and moving(plan,state,ci,slot) then
-                local max=maxOf(scope,e.item)
-                if max and e.count<max then
-                    partial[k]=partial[k] or {}
-                    table.insert(partial[k],{ci=ci,slot=slot,count=e.count,max=max,item=e.item})
+                held[k]=(held[k] or 0)+eligibleCount(e,ci)
+                local max=limits[e.item]
+                if max==nil then max=maxOf(scope,e.item) or false; limits[e.item]=max end
+                if not c.bag and max and e.count<max then
+                    local previous=localPartial[k]
+                    if previous then
+                        local from,to=slot,previous.slot
+                        local nFrom,nTo=e.count,previous.count
+                        if nFrom>nTo then from,to=to,from; nFrom,nTo=nTo,nFrom end
+                        local amount=math.min(nFrom,max-nTo)
+                        return {type="merge",from={ci=ci,slot=from},to={ci=ci,slot=to},
+                            item=e.item,count=amount,split=amount<nFrom}
+                    end
+                    local candidate={ci=ci,slot=slot,count=e.count,max=max,item=e.item,key=k}
+                    localPartial[k]=candidate
+                    partial[#partial+1]=candidate
                 end
             end
         end
     end
-    local keys={}
-    for key in pairs(partial) do keys[#keys+1]=key end
-    table.sort(keys)
-    for _,key in ipairs(keys) do
-        local list=partial[key]
-        if #list>=2 then
-            table.sort(list,function(a,b)
-                if a.count~=b.count then return a.count>b.count end
-                if a.ci~=b.ci then return a.ci<b.ci end
-                return a.slot<b.slot end)
-            -- A menor vai para a maior que aceite: na guilda, aba sem depósito só recebe dela mesma.
-            -- Se a maior está numa aba que não aceita a menor, tenta o par ao contrário.
-            for i=#list,1,-1 do
-                local from=list[i]
-                for j=1,#list do
-                    local to=list[j]
-                    if j~=i and accepts(containers,from.ci,to.ci) and (bankOf(from.ci)==bankOf(to.ci) or containers[from.ci].bag) then
-                        local amount=math.min(from.count,to.max-to.count)
-                        return {type="merge",from={ci=from.ci,slot=from.slot},to={ci=to.ci,slot=to.slot},item=from.item,count=amount,split=amount<from.count}
+    -- Completa uma pilha no destino que precisa receber este item antes de abrir
+    -- um espaço novo. Uma aba só pode doar o excedente dos próprios alvos.
+    for i,to in ipairs(partial) do
+            if i%16==0 then yield() end
+            local itemKey=to.key
+            local deficit=(plan.demand[to.ci][itemKey] or 0)-(holdings[to.ci][itemKey] or 0)
+            if deficit>0 then
+                for ci,c in ipairs(containers) do
+                    yield()
+                    local excess=(holdings[ci][itemKey] or 0)-(plan.demand[ci][itemKey] or 0)
+                    if ci~=to.ci and excess>0 and mayMerge(ci,to.ci) then
+                        for slot=1,c.slots or 0 do
+                            local e=state[ci][slot]
+                            if e and keyOfStack(e)==itemKey and moving(plan,state,ci,slot) then
+                                local own=plan.targets[ci][slot]
+                                if not sameStack(e,own) then
+                                    local amount=math.min(eligibleCount(e,ci),excess,deficit,to.max-to.count)
+                                    if amount>0 then
+                                        return {type="merge",from={ci=ci,slot=slot},to={ci=to.ci,slot=to.slot},
+                                            item=to.item,count=amount,split=amount<e.count,marked=c.bag and e.carryCount~=nil}
+                                    end
+                                end
+                            end
+                        end
                     end
                 end
             end
-        end
     end
     -- 2) Alvos na ordem das abas e, dentro da aba, por coluna.
+    local oversized=false
     for ci,c in ipairs(containers) do
         yield()
         local targets=plan.targets[ci]
@@ -1517,32 +1779,43 @@ function O.NextStep(scope,plan,state)
             local t=targets[slot]
             if t then
                 local cur=state[ci][slot]
-                if not sameStack(cur,t) then
+                local targetKey=keyOfStack(t)
+                local compatible=cur and keyOfStack(cur)==targetKey
+                if compatible and cur.count>t.count then oversized=true
+                elseif not sameStack(cur,t) then
+                    local merge=compatible and cur.count<t.count
+                    local needed=merge and t.count-cur.count or t.count
                     -- Origem: a mesma pilha (item e quantidade) fora de um alvo já certo. Prefere quem não está em alvo.
                     local best,bestScore
                     for sci,sc in ipairs(containers) do
                         yield()
                         for sslot=1,sc.slots or 0 do
                             local e=state[sci][sslot]
-                            if e and e.item==t.item and (t.bound==nil or (e.bound==true)==(t.bound==true)) and not (sci==ci and sslot==slot) and moving(plan,state,sci,sslot) then
+                            if e and keyOfStack(e)==targetKey
+                                and not (sci==ci and sslot==slot) and moving(plan,state,sci,sslot)
+                                and (merge and mayMerge(sci,ci) or not merge and mayMove(sci,ci)) then
                                 local own=plan.targets[sci] and plan.targets[sci][sslot]
                                 local settled=own and sameStack(e,own)
-                                if not settled and e.count>=t.count then
-                                    local score=(e.count==t.count and 0 or 2)+(own and 1 or 0)
-                                    if not bestScore or score<bestScore then best,bestScore={ci=sci,slot=sslot,count=e.count},score end
+                                local reserve=own and keyOfStack(own)==targetKey and own.count or 0
+                                local available=eligibleCount(e,sci)-reserve
+                                if not cur and eligibleCount(e,sci)==needed then available=needed end
+                                if not settled and available>0 then
+                                    local score=(available==needed and 0 or available>needed and 2 or 5)+(own and 1 or 0)
+                                    if not bestScore or score<bestScore then best,bestScore={ci=sci,slot=sslot,count=e.count,available=available,marked=sc.bag and e.carryCount~=nil},score end
                                 end
                             end
                         end
                     end
                     if not best then return nil,"no_source",{ci=ci,slot=slot,item=t.item,count=t.count} end
-                    local split=best.count>t.count
-                    if not cur then
-                        return {type="move",from={ci=best.ci,slot=best.slot},to={ci=ci,slot=slot},item=t.item,count=t.count,split=split}
+                    local amount=math.min(best.available,needed)
+                    local split=best.count>amount
+                    if merge or not cur then
+                        return {type=merge and "merge" or "move",from={ci=best.ci,slot=best.slot},to={ci=ci,slot=slot},item=t.item,count=amount,split=split,marked=best.marked}
                     end
                     -- Alvo ocupado. a) A pilha que está nele tem um alvo próprio vazio: vai para lá (sem passo perdido).
                     local own
                     for pci,pc in ipairs(containers) do
-                        if not own and accepts(containers,ci,pci) then
+                        if not own and mayMove(ci,pci) then
                             for _,pslot in ipairs(O.FillOrder(scope.kind,pc.slots or 0,pc.rowMajor)) do
                                 local pt=plan.targets[pci][pslot]
                                 if pt and not state[pci][pslot] and sameStack(cur,pt) then own={ci=pci,slot=pslot}; break end
@@ -1553,7 +1826,7 @@ function O.NextStep(scope,plan,state)
                     -- b) Troca direta: pilha inteira, entre abas do banco (nunca com a bolsa); na guilda só dentro da mesma aba,
                     -- para não gastar retirada à toa.
                     local guild=scope.kind=="guild"
-                    if not split and not containers[best.ci].bag and bankOf(best.ci)==bankOf(ci) and (not guild or best.ci==ci) then
+                    if not compatible and amount==t.count and not split and not containers[best.ci].bag and bankOf(best.ci)==bankOf(ci) and (not guild or best.ci==ci) then
                         return {type="swap",from={ci=best.ci,slot=best.slot},to={ci=ci,slot=slot},item=t.item,count=t.count,
                             back=cur.item,backCount=cur.count}
                     end
@@ -1563,7 +1836,7 @@ function O.NextStep(scope,plan,state)
                     for pci in ipairs(containers) do if pci~=ci then order[#order+1]=pci end end
                     for _,pci in ipairs(order) do
                         local pc=containers[pci]
-                        if not pc.bag and not park and accepts(containers,ci,pci) and bankOf(pci)==bankOf(ci) then
+                        if not pc.bag and not park and mayMove(ci,pci) and bankOf(pci)==bankOf(ci) then
                             for pslot=1,pc.slots or 0 do
                                 if not state[pci][pslot] and not isTarget(plan,pci,pslot) then park={ci=pci,slot=pslot}; break end
                             end
@@ -1575,66 +1848,59 @@ function O.NextStep(scope,plan,state)
             end
         end
     end
-    return nil,"done"
+    return nil,oversized and "no_source" or "done"
 end
 -- Transporte para a guilda (0.34.0) ---------------------------------------------------------------------------------------
--- Na visita ao banco: as pilhas que esperam a guilda (plan.toGuild) vão, uma a uma e inteiras, para espaços vazios das
--- bolsas (a de reagentes só recebe reagentes), quantas couberem; o resto fica para a próxima viagem. Devolve um plano com
+-- Na visita ao banco: as pilhas que esperam a guilda completam as pilhas das
+-- bolsas e usam espaços livres. A bolsa de reagentes só recebe reagentes.
+-- Devolve um plano com
 -- os mesmos campos que a execução usa (targets, fixed, steps), mode = "carry", e as listas carry (o que vai) e rest (o que
 -- fica). Na guilda, essas pilhas entram no plano como origem (items[espaço].carry).
 function O.CarryPlan(scope,plan)
     local containers=scope.containers or {}
     local info=scope.info or function() return {} end
-    local out={kind=scope.kind,mode="carry",targets={},fixed={},carry={},rest={},noMerge=true,counts={guild=0},stays={},stranded={},evicted={},
-        tabs={},blocked={},notes={},catalog=plan and plan.catalog}
-    local free={}
+    local out,place,finish=placement(scope,"carry")
+    out.catalog=plan and plan.catalog or scope.catalog
+    local normal,reagents={},{}
+    local marked={}
+    local room=scope.markRoom or math.huge
+    out.free,out.fit=0,0
     for ci,c in ipairs(containers) do
-        out.targets[ci]={}; out.fixed[ci]={}
-        for slot,_ in pairs(c.items or {}) do out.fixed[ci][slot]=true end
         if c.bag then
+            local list=(c.reagent or c.id==5) and reagents or normal
+            list[#list+1]=ci
+            marked[ci]={}
             for slot=1,c.slots or 0 do
-                if not (c.items and c.items[slot]) then free[#free+1]={ci=ci,slot=slot,reagent=c.reagent==true or c.id==5} end
+                local entry=c.items and c.items[slot]
+                if not entry then out.free=out.free+1
+                elseif entry.carry then marked[ci][slot]=true end
             end
         end
     end
-    out.free=#free
+    local all={}
+    for _,ci in ipairs(reagents) do all[#all+1]=ci end
+    for _,ci in ipairs(normal) do all[#all+1]=ci end
     local list={}
     for _,s in ipairs(plan and plan.toGuild or {}) do if not containers[s.ci].bag then list[#list+1]=s end end
     table.sort(list,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
     for _,s in ipairs(list) do
         if scope.yield then scope.yield() end
-        local item=s.item or info(s.key) or {}
-        local reagent=item.reagent==true or item.classID==7
-        local pick
-        if reagent then for i,b in ipairs(free) do if b.reagent then pick=i; break end end end
-        if not pick then for i,b in ipairs(free) do if not b.reagent then pick=i; break end end end
-        if scope.markRoom and #out.carry>=scope.markRoom then pick=nil end
-        if pick then
-            local b=table.remove(free,pick)
-            out.targets[b.ci][b.slot]={item=s.key,count=s.count,bound=s.bound}
-            out.fixed[s.ci][s.slot]=nil
-            out.carry[#out.carry+1]={stack=s,to={ci=b.ci,slot=b.slot},guildTab=s.guildTab}
+        s.item=s.item or info(s.key) or {}
+        local reagent=s.item.reagent==true or s.item.classID==7
+        local first=#out.steps+1
+        local moved=place(s,s.count,reagent and all or normal,function(ci,slot)
+            if marked[ci][slot] then return true end
+            if room<=0 then return false end
+            marked[ci][slot]=true; room=room-1
+            return true
+        end)
+        if moved>0 then out.fit=out.fit+1 end
+        if moved==s.count then
+            out.carry[#out.carry+1]={stack=s,to=out.steps[first].to,guildTab=s.guildTab}
         else out.rest[#out.rest+1]={stack=s,guildTab=s.guildTab} end
     end
     out.counts.guild=#out.rest
-    local state=copyState(scope)
-    local steps={}
-    local failure
-    for _=1,O.MAX_STEPS do
-        if scope.yield then scope.yield() end
-        local step,why=O.NextStep(scope,out,state)
-        if not step then failure=why; break end
-        step.carry=true
-        steps[#steps+1]=step
-        O.Apply(state,step,scope)
-    end
-    out.steps=steps
-    out.failure=failure~="done" and failure or nil
-    out.moves=#steps
-    out.count={merge=0,move=#steps,swap=0,split=0,park=0}
-    out.merges=0
-    out.done=#steps==0 and not out.failure
-    return out
+    return finish()
 end
 -- "Só listar" (0.34.0): o que levar e para qual aba da guilda, sem ocupar as bolsas. { stack, guildTab }.
 function O.CarryList(plan)
@@ -1659,16 +1925,57 @@ function O.Apply(state,step,scope)
     elseif step.type=="swap" then
         state[to.ci][to.slot],state[from.ci][from.slot]=a,b
     end
+    if step.marked and a.carryCount then
+        local left=a.carryCount-step.count
+        a.carryCount=left>0 and left or nil
+    end
     return true
 end
 
+function O.Expected(state,step)
+    local from,to=step.from,step.to
+    local mini={[from.ci]={},[to.ci]={}}
+    local function copy(e)
+        return e and {item=e.item,count=e.count,bound=e.bound,untilEquip=e.untilEquip,carryCount=e.carryCount} or nil
+    end
+    mini[from.ci][from.slot]=copy(state[from.ci][from.slot])
+    mini[to.ci][to.slot]=copy(state[to.ci][to.slot])
+    O.Apply(mini,step)
+    return {from=mini[from.ci][from.slot],to=mini[to.ci][to.slot]}
+end
+
+function O.IncompletePairs(scope,state)
+    local duplicate=0
+    for ci,c in ipairs(scope.containers) do
+        if not c.bag then
+            local seen={}
+            for _,e in pairs(state[ci] or {}) do
+                local limit=stackLimit(scope.info(e.item))
+                if limit and e.count<limit then
+                    local key=stackKey(e.item,e.bound,e.untilEquip)
+                    if seen[key] then duplicate=duplicate+1 end
+                    seen[key]=true
+                end
+            end
+        end
+    end
+    return duplicate
+end
+
 -- Conferência no fim: espaços cujo conteúdo não é o do alvo. Devolve a lista { ci, slot, want, have }.
-function O.Verify(plan,state)
+function O.Verify(plan,state,yield)
     local wrong={}
+    yield=yield or function() end
     for ci,targets in pairs(plan.targets) do
         for slot,t in pairs(targets) do
+            yield()
             local cur=state[ci] and state[ci][slot]
             if not sameStack(cur,t) then wrong[#wrong+1]={ci=ci,slot=slot,want=t,have=cur} end
+        end
+        for slot in pairs(plan.cleared and plan.cleared[ci] or {}) do
+            yield()
+            local cur=state[ci] and state[ci][slot]
+            if cur then wrong[#wrong+1]={ci=ci,slot=slot,have=cur} end
         end
     end
     table.sort(wrong,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)

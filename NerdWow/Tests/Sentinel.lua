@@ -163,10 +163,12 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     equal(case.evidence[2],"pilhas pegas: 2; guardadas: 0; ficaram: 1")
     equal(case.evidence[3],"espaços livres nas bolsas: 2; quadro mais caro: 4.0 ms")
     equal(case.evidence[4],"motivo: concluído")
-    s.api.CarryRun(3,0,0,2,0,1,"servidor não respondeu à leitura da aba",false)
+    s.api.CarryRun(3,0,0,2,0,1,"servidor não respondeu à leitura da aba",false,2,"janela inicial")
     equal(s.case("org_carry").status,"failed")
     equal(s.case("org_carry").evidence[1],"etapa: 3 — Guardar na guilda")
     equal(s.case("org_carry").evidence[4],"motivo: servidor não respondeu à leitura da aba")
+    equal(s.case("org_carry").evidence[5],"junções confirmadas: 2")
+    equal(s.case("org_carry").evidence[6],"etapa do quadro mais caro: janela inicial")
     -- Bloqueio ou parada viram reprovação, com o motivo.
     s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=1,ms=900,stopped="blocked"}); s.flush()
     equal(s.case("org_bank").status,"failed"); assert(s.case("org_bank").evidence[1]:find("parou: blocked",1,true))
@@ -183,7 +185,7 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     fresh.api.OrganizeRun("warband",{moves=4,failed=0,blocked=0,ms=2000,kept=11,leftovers=1,guild=1,maxFrame=6.5,stage="plano refeito (fatia)"}); fresh.flush()
     equal(fresh.case("org_warband").evidence[2],"plano refeito 0 vezes; respiro médio 0.00 s; quadro mais caro 6.5 ms; fatia mais cara do preparo 0.0 ms; etapa do quadro mais caro: plano refeito (fatia)")
     equal(fresh.case("org_warband").status,"passed")
-    equal(fresh.case("org_warband").evidence[6],"pilhas que ficam por já estar numa aba que aceita: 11; para as sobras: 1; esperam a guilda: 1")
+    equal(fresh.case("org_warband").evidence[6],"pilhas que ficam por já estar numa aba que aceita: 11; para as sobras: 1; esperam a guilda: 1; junções confirmadas: 0")
     equal(fresh.case("org_warband").evidence[5],"nenhum erro de Lua do NerdWow")
     s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=0,ms=900,stopped="cancel"}); s.flush()
     equal(s.case("org_bank").status,"passed")
@@ -312,7 +314,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.36.1")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.37.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

@@ -455,13 +455,15 @@ local ORG_CODES = { stale = true, pickup = true, place = true, timeout = true, d
     no_source = true, no_space = true, switch = true, no_answer = true }
 local ORG_PLACES = { bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
 -- Contagens e motivo da execução. Os nomes do banco e dos itens ficam fora do relatório.
-function API.CarryRun(stage,picked,stored,left,free,ms,reason,done)
+function API.CarryRun(stage,picked,stored,left,free,ms,reason,done,merges,frameStage)
     if not enabled() then return end
     record("org_carry",done==true and ms<=8,"inventario",{
         "etapa: "..(stage==3 and "3 — Guardar na guilda" or "1 — Pegar no banco"),
         string.format("pilhas pegas: %d; guardadas: %d; ficaram: %d",picked,stored,left),
         string.format("espaços livres nas bolsas: %d; quadro mais caro: %.1f ms",free,ms),
         "motivo: "..reason,
+        string.format("junções confirmadas: %d",merges or 0),
+        type(frameStage)=="string" and ("etapa do quadro mais caro: "..frameStage) or nil,
     })
 end
 function API.OrganizeRun(place, summary)
@@ -497,7 +499,7 @@ function API.OrganizeRun(place, summary)
             newFaults == 0 and "nenhum erro de Lua do NerdWow" or string.format("%d erros (%s)", newFaults, tostring(lastFault)),
             -- 0.31.0: categorias exclusivas (só contas, sem nomes de itens nem de jogadores).
             string.format("pilhas que ficam por já estar numa aba que aceita: %d; para as sobras: %d; esperam a guilda: %d", n(summary.kept),
-                n(summary.leftovers), n(summary.guild)) })
+                n(summary.leftovers), n(summary.guild))..string.format("; junções confirmadas: %d",n(summary.merges)) })
     end)
 end
 -- 0.29.0: primeira aplicação real do nome e ícone do grupo às abas da Blizzard (prova de ausência de taint). Aprova sem ação

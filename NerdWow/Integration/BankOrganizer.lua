@@ -32,7 +32,7 @@ API.PACE_GROW,API.PACE_CALM,API.CALM_STEPS=1.5,.8,4
 API.SLOW_CONFIRM_MS=1500
 API.FRAME_BUDGET_MS=8
 API.PLAN_BUDGET_MS=4       -- plano preparado em fatias deste tamanho, uma por quadro
-API.RUN_BUDGET_MS=4        -- 0.33.0: durante a execução (plano refeito, releitura, conferência), fatias menores: nenhum quadro acima de 8 ms
+API.RUN_BUDGET_MS=2        -- margem para o evento do jogo, a janela e o coletor entre fatias da execução
 API.UI_PROGRESS_MS=250     -- a barra e as linhas do progresso: no máximo 4 vezes por segundo
 API.UI_FULL_MS=500         -- redesenho completo durante a execução: no máximo 2 vezes por segundo
 API.GUILD_SLOTS=98
@@ -290,6 +290,11 @@ end
 
 -- Leitura ao vivo ---------------------------------------------------------------------------------------------------------
 local function itemOf(link) return type(link)=="string" and Acc.ItemString(link) or nil end
+local function untilEquip(bag,slot)
+    local loc,item=G("ItemLocation"),G("C_Item")
+    if not (loc and loc.CreateFromBagAndSlot and item and item.IsBoundToAccountUntilEquip) then return false end
+    return call(item.IsBoundToAccountUntilEquip,loc:CreateFromBagAndSlot(bag,slot))==true
+end
 local function bagContainer(id,key,label,extra,yield)
     local C=G("C_Container")
     local slots=call(C and C.GetContainerNumSlots,id) or 0
@@ -300,7 +305,7 @@ local function bagContainer(id,key,label,extra,yield)
         local i=call(C.GetContainerItemInfo,id,slot)
         if type(i)=="table" and type(i.hyperlink)=="string" then
             local item=itemOf(i.hyperlink)
-            if item then items[slot]={item=item,count=i.stackCount or 1,bound=i.isBound==true,locked=i.isLocked==true} end
+            if item then items[slot]={item=item,count=i.stackCount or 1,bound=i.isBound==true,untilEquip=untilEquip(id,slot),locked=i.isLocked==true} end
             if i.isLocked then locked=true end
         end
     end
@@ -390,10 +395,14 @@ function API.Scope(kind,mode,yield,guildTabs)
     end
     -- 0.34.0: pilhas separadas "a caminho da guilda" (a marca vale só para o mesmo item no mesmo espaço).
     local marks={}
-    local carried=API.CarryMarks()
+    local carried=API.CarryMarks(yield)
     for _,m in ipairs(carried) do marks[m.bag..":"..m.slot]=m end
     for _,c in ipairs(containers) do
-        if c.bag then for slot,e in pairs(c.items) do local m=marks[c.id..":"..slot]; if m and m.item==e.item then e.carry=true end end end
+        if c.bag then for slot,e in pairs(c.items) do
+            yield()
+            local m=marks[c.id..":"..slot]
+            if m and m.item==e.item then e.carry=true; e.carryCount=m.amount or m.count end
+        end end
     end
     -- O destino aceita o item? Bando de Guerra: o jogo diz (C_Bank.IsItemAllowedInBankType pela posição de origem); guilda: nada
     -- vinculado; bolsas e banco do personagem: tudo.
@@ -502,6 +511,12 @@ startPlan=function(kind,mode)
         for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
         scope.yield=yield
         local plan=O.Plan(scope)
+        if not st.sample and kind~="guild" and (plan.counts.guild or 0)>0 then
+            local carry=O.CarryPlan(scope,plan)
+            plan.carryFit=carry.fit
+            plan.carryRest=#carry.rest
+            plan.carryFreeAfter=carry.freeAfter
+        end
         scope.yield=nil
         plan.scope=scope
         plan.tasks=API.Tasks(yield)
@@ -579,16 +594,22 @@ local STOP_TEXT={combat="Você entrou em combate: a organização parou com segu
     blocked="O jogo bloqueou um movimento automático: siga com um clique por passo.",no_source="Um item mudou de lugar durante a organização.",
     no_space="Faltou um espaço livre para abrir caminho.",guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda. A organização parou.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
     guild_failed="O banco da guilda não confirmou um movimento duas vezes seguidas: a organização parou (veja os códigos).",
-    cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou."}
+    cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou.",
+    guild_mode="O modo mudou para Só depositar. Faça um novo plano para continuar."}
 API.STOP_TEXT=STOP_TEXT
 -- 0.32.0: definidas na seção da guilda (usadas em finish, que vem antes).
 local guildShow,queryWait,guildCurrent
 local function containerOf(run,ci) return run.scope.containers[ci] end
 local function describe(run,step)
     local a=inv()
-    local item=a and a.Info(step.item)
-    local name=item and item.name or "item"
+    local item=not step.name and a and a.Info(step.item)
+    local name=step.name or item and item.name or "item"
     local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
+    if step.type=="merge" then
+        if to.bag then return string.format("%s ×%d: completa a pilha no espaço %d (%s)",name,step.count,step.to.slot,to.label or "?") end
+        local col,row=O.Position(to.bank or run.kind,step.to.slot,to.rowMajor)
+        return string.format("%s ×%d: completa a pilha da coluna %d, linha %d (%s)",name,step.count,col,row,to.label or "?")
+    end
     local verb=({merge="Juntar",move="Levar",swap="Trocar",park="Abrir caminho:"})[step.type] or "Mover"
     return string.format("%s %d %s de %s (espaço %d) para %s (espaço %d)",verb,step.count or 1,name,from.label or "?",step.from.slot,to.label or "?",step.to.slot)
 end
@@ -604,6 +625,7 @@ local function split(c,slot,count)
 end
 local carryReasons={done="concluído",combat="entrou em combate",closed="banco fechado",cursor="cursor ocupado",
     running="já há uma execução",preparing="já há um plano em preparo",guild_off="organizador desligado para a guilda",
+    guild_mode="modo mudou para Só depositar",
     bags_full="bolsas cheias",nothing_to_carry="nenhuma pilha para transportar",no_space="faltou espaço",no_source="pilha mudou de lugar",
     cancel="cancelado",slow="servidor demorou para confirmar o movimento",guild_failed="movimento na guilda falhou duas vezes",
     cursor_stuck="item devolvido do cursor",plan_failed="falha ao preparar o plano",readonly="base só para leitura",
@@ -614,7 +636,7 @@ local carryReasons={done="concluído",combat="entrou em combate",closed="banco f
 local function carryReport(mode,reason,total,free,run,prepareMs)
     if st.sample then return end
     local deposit=mode=="deposit"
-    local n=run and run.done or 0
+    local n=run and run.tripDone or 0
     local name=carryReasons[reason]
     if not name then
         refused("organize_carry_reason",tostring(reason))
@@ -623,7 +645,7 @@ local function carryReport(mode,reason,total,free,run,prepareMs)
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.CarryRun then
         sentinel.CarryRun(deposit and 3 or 1,deposit and 0 or n,deposit and n or 0,math.max(0,(total or 0)-n),
-            free or 0,run and run.maxFrame or prepareMs or 0,name,reason=="done")
+            free or 0,run and run.maxFrame or prepareMs or 0,name,reason=="done",run and run.merges or 0,run and run.maxFrameStage)
     end
 end
 local function finish(run,reason)
@@ -635,6 +657,7 @@ local function finish(run,reason)
     run.ms=clock()-run.started
     local a=inv()
     if a and a.Hold then a.Hold("bank",false); a.Hold("bags",false) end
+    if run.depositTabs then a.HoldGuildDepositPhotos(false) end
     if a and a.Mark then a.Mark("bank") end
     -- 0.32.0: guilda: a aba que o jogador via volta a ser a atual, com a consulta dela (a janela da Blizzard redesenha quando a
     -- resposta chega), respeitando o intervalo seguro. Vale para o fim, o cancelamento e a falha; com o banco fechado, nada.
@@ -647,19 +670,20 @@ local function finish(run,reason)
     local function report()
         local sentinel=addon.SentinelAPI
         if run.trip then
-            local why=run.stopped or (run.blocked>0 and "blocked") or (run.wrong and #run.wrong>0 and "wrong") or (run.done<run.trip.total and run.trip.mode=="deposit" and "no_space") or "done"
+            local why=run.stopped or (run.blocked>0 and "blocked") or (run.wrong and #run.wrong>0 and "wrong") or (run.tripDone<run.trip.total and run.trip.mode=="deposit" and "no_space") or "done"
             carryReport(run.trip.mode,why,run.trip.total,run.trip.free,run)
         elseif sentinel and sentinel.OrganizeRun then
             pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
                 replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice,
                 kept=run.counts and run.counts.kept,leftovers=run.counts and run.counts.leftovers,guild=run.counts and run.counts.guild,
-                stage=run.maxFrameStage})
+                stage=run.maxFrameStage,merges=run.merges})
         end
     end
     -- Conferência: lê o banco de novo e compara com o plano. 0.33.0: em fatias (a leitura dos bancos cheios num quadro só
     -- passava do orçamento); o resultado chega por Listen e o sentinela recebe depois dela, com o quadro mais caro completo.
     if API.IsOpen(run.kind) then
         run.verifying=true
+        local function verify()
         planJob(function(yield)
             local scope=API.Scope(run.kind,run.plan.mode,yield,run.depositTabs)
             if not scope then return {} end
@@ -669,13 +693,14 @@ local function finish(run,reason)
             for ci,c in ipairs(scope.containers) do byKey[c.key]=ci end
             local mapped={}
             for ci,c in ipairs(run.scope.containers) do mapped[ci]=state[byKey[c.key]] or {} end
-            return {wrong=O.Verify(run.plan,mapped)}
+            return {wrong=O.Verify(run.plan,mapped,yield)}
         end,function(result)
             run.verifying=false
             run.wrong=result and result.wrong or nil
-            report()
-            notifyNow()
+            after(0,function() report(); notifyNow() end)
         end,function(ms) API.FrameNote(run,ms,"conferência final") end,API.RUN_BUDGET_MS)
+        end
+        if run.depositTabs then after(0,verify) else verify() end
     else run.wrong=nil; report() end
     notifyNow()
 end
@@ -743,7 +768,7 @@ local function bagSlot(bag,slot)
     local C=G("C_Container")
     local i=C and call(C.GetContainerItemInfo,bag,slot)
     if type(i)~="table" or type(i.hyperlink)~="string" then return nil end
-    return {item=itemOf(i.hyperlink),count=i.stackCount or 1,locked=i.isLocked==true}
+    return {item=itemOf(i.hyperlink),count=i.stackCount or 1,locked=i.isLocked==true,bound=i.isBound==true,untilEquip=untilEquip(bag,slot)}
 end
 local function guildPerm(tab)
     local _,_,_,canDeposit,numWithdrawals,remaining=call(G("GetGuildBankTabInfo"),tab)
@@ -756,12 +781,13 @@ local function realSlot(c,slot) if c.guild then return guildSlot(c.id,slot) end;
 -- Transporte para a guilda (0.34.0) -----------------------------------------------------------------------------------------
 -- Marcas "a caminho da guilda" do personagem (base da conta). Cada leitura confere com as bolsas: marca cujo espaço não tem
 -- mais o mesmo item e a mesma quantidade perde a marca.
-function API.CarryMarks()
+function API.CarryMarks(yield)
     if st.sample then return st.sample.carry or {} end
     local a=inv(); local store=a and a.Store(); local me=a and a.Me()
     if not store or not store.Carry or not me or not me.guild then return {} end
     local list,out,changed=store.Carry(me.guid),{},false
     for _,m in ipairs(list) do
+        if yield then yield() end
         local real=bagSlot(m.bag,m.slot)
         local _,owner=O.ParseTabKey(m.key or "")
         if real and real.item==m.item and real.count==m.count and owner==me.guild then
@@ -771,19 +797,30 @@ function API.CarryMarks()
     if changed and not (store.ReadOnly and store.ReadOnly()) then store.SetCarry(me.guid,out) end
     return out
 end
-local function addCarryMark(run,step)
-    local to=containerOf(run,step.to.ci)
-    if not to.bag or st.sample then return end
+local function confirmTransport(run,step,expect)
+    if step.type=="merge" then run.merges=(run.merges or 0)+1 end
+    if run.trip and step.tripComplete then run.tripDone=run.tripDone+1 end
+    if (not step.carry and not step.marked) or st.sample then return end
     local a=inv(); local store=a and a.Store(); local me=a and a.Me()
     if not store or not store.SetCarry or not me or (store.ReadOnly and store.ReadOnly()) then return end
     local list=store.Carry(me.guid)
-    local key
-    for _,c in ipairs(run.plan.carry or {}) do
-        if c.to.ci==step.to.ci and c.to.slot==step.to.slot and c.guildTab and me.guild then key=O.TabKey("guild",me.guild,c.guildTab) end
+    local point=step.carry and step.to or step.from
+    local bag=containerOf(run,point.ci).id
+    local old
+    for i,m in ipairs(list) do
+        if m.bag==bag and m.slot==point.slot then old=table.remove(list,i); break end
     end
-    list[#list+1]={bag=to.id,slot=step.to.slot,item=step.item,count=step.count,key=key,since=now()}
+    local amount=old and (old.amount or old.count) or 0
+    local actual=step.carry and expect.to or expect.from
+    amount=step.carry and amount+step.count or amount-step.count
+    if actual and amount>0 then
+        local key=step.guildTab and O.TabKey("guild",me.guild,step.guildTab) or old and old.key
+        list[#list+1]={bag=bag,slot=point.slot,item=step.item,count=actual.count,amount=amount,key=key,since=now()}
+        actual.carryCount=amount
+    end
     store.SetCarry(me.guid,list)
-    run.carried=(run.carried or 0)+1
+    if step.carry then run.carryBags=#list end
+    if step.carry and not old then run.carried=(run.carried or 0)+1 end
 end
 API.CARRY_MODES={{key="bolsas",name="Pegar no banco"},{key="lista",name="Prefiro levar na mão (mostrar a lista)"}}
 function API.CarryMode()
@@ -828,6 +865,8 @@ end
 local function matches(real,want)
     if not want then return real==nil end
     return real~=nil and real.item==want.item and real.count==want.count
+        and (real.bound==nil or want.bound==nil or real.bound==want.bound)
+        and (real.untilEquip==nil or want.untilEquip==nil or real.untilEquip==want.untilEquip)
 end
 local tick
 -- 0.33.0: etapa do quadro mais caro. Cada quadro da execução anota quanto gastou em cada etapa (API.Part); o quadro mais caro
@@ -896,8 +935,9 @@ end
 local function guildPlace(run)
     local g=run.g
     local to=containerOf(run,g.step.to.ci)
-    if run.plan.mode=="deposit" and (not guildPerm(to.id) or realSlot(to,g.step.to.slot)) then return guildFail(run,"stale") end
-    pickup(to,g.step.to.slot)
+    local real=API.Part(run,"leitura do destino",realSlot,to,g.step.to.slot)
+    if not matches(real,run.model[g.step.to.ci][g.step.to.slot]) or (real and real.locked) then return guildFail(run,"stale") end
+    API.Part(run,"depósito no jogo",pickup,to,g.step.to.slot)
     if cursorBusy() then return guildFail(run,"place") end
     run.mine=false
     g.phase="confirm"; g.since=clock(); g.signal=false
@@ -946,6 +986,7 @@ local function guildTick(run)
             for _,c in ipairs(scope.containers) do if c.guild and c.locked then return {locked=true} end end
             scope.yield=yield
             local plan=O.Plan(scope)
+            plan.executionState=O.CopyState(scope)
             scope.yield=nil
             plan.scope=scope
             return plan
@@ -955,7 +996,8 @@ local function guildTick(run)
             if plan.locked then g.phase="ready"; return guildFail(run,"locked") end
             plan.tasks=st.plan and st.plan.tasks
             run.plan,run.scope=plan,plan.scope
-            run.model=O.CopyState(plan.scope)
+            run.model=plan.executionState
+            plan.executionState=nil
             run.total=run.done+plan.moves
             run.replans=run.replans+1
             run.planSlice=math.max(run.planSlice or 0,plan.maxSliceMs or 0)
@@ -989,16 +1031,19 @@ local function guildTick(run)
     if g.phase=="confirm" then
         local step=g.step
         local from,to=containerOf(run,step.from.ci),containerOf(run,step.to.ci)
-        local wantTo=g.expect[step.to.ci][step.to.slot]
+        local wantTo=g.expect.to
         local realTo=realSlot(to,step.to.slot)
         local ok=matches(realTo,wantTo) and not (realTo and realTo.locked)
         -- Origem: na aba ativa ou nas bolsas dá para conferir agora; noutra aba da guilda, confere na próxima vez que ela ficar ativa.
         if ok and (not from.guild or from.id==guildCurrent()) then
             local realFrom=realSlot(from,step.from.slot)
-            ok=matches(realFrom,g.expect[step.from.ci][step.from.slot]) and not (realFrom and realFrom.locked)
+            ok=matches(realFrom,g.expect.from) and not (realFrom and realFrom.locked)
         end
         if ok then
-            run.model=g.expect; g.expect=nil
+            run.model[step.from.ci][step.from.slot]=g.expect.from
+            run.model[step.to.ci][step.to.slot]=g.expect.to
+            API.Part(run,"marcas de transporte",confirmTransport,run,step,g.expect)
+            g.expect=nil
             run.done=run.done+1; g.retried=false; g.phase="ready"; g.si=(g.si or 1)+1
             notify("progress")
             return schedule(run,pace(run,clock()-g.since))
@@ -1044,7 +1089,7 @@ local function guildTick(run)
         return schedule(run)
     end
     -- A origem confere com o modelo (dado da aba ativa, atual).
-    local real=realSlot(from,step.from.slot)
+    local real=API.Part(run,"leitura da origem",realSlot,from,step.from.slot)
     if real and real.locked then
         g.lockSince=g.lockSince or clock()
         if clock()-g.lockSince>API.GUILD_TIMEOUT*1000 then return guildFail(run,"locked") end
@@ -1052,11 +1097,11 @@ local function guildTick(run)
     end
     g.lockSince=nil
     if not matches(real,run.model[step.from.ci][step.from.slot]) then return guildFail(run,"stale") end
-    g.expect=O.CopyState({containers=(function() local l={}; for ci in ipairs(run.scope.containers) do l[ci]={items=run.model[ci]} end; return l end)()})
-    O.Apply(g.expect,step,run.scope)
+    g.expect=API.Part(run,"previsão dos dois espaços",O.Expected,run.model,step)
     g.step=step
     run.mine=true
-    if step.split then split(from,step.from.slot,step.count) else pickup(from,step.from.slot) end
+    if step.split then API.Part(run,"divisão no jogo",split,from,step.from.slot,step.count)
+    else API.Part(run,"retirada no jogo",pickup,from,step.from.slot) end
     if not cursorBusy() then return guildFail(run,"pickup") end
     run.stepping=false
     -- Destino em outra aba: fica ativa com o item no cursor (GuildBankTabMixin:OnClick faz o mesmo).
@@ -1086,7 +1131,10 @@ local function bankReplan(run,reason)
         local copy={}
         for k,v in pairs(c) do copy[k]=v end
         local items={}
-        for slot,e in pairs(run.model[ci] or {}) do items[slot]={item=e.item,count=e.count,bound=e.bound,slot=slot} end
+        for slot,e in pairs(run.model[ci] or {}) do
+            items[slot]={item=e.item,count=e.count,bound=e.bound,untilEquip=e.untilEquip,
+                carry=e.carryCount~=nil,carryCount=e.carryCount,slot=slot}
+        end
         copy.items=items
         containers[ci]=copy
     end
@@ -1128,7 +1176,7 @@ local function bankDiverge(run,reason)
     -- O passo já aconteceu (o servidor confirmou depois do prazo): conta como feito.
     local mf,mt=run.model[step.from.ci][step.from.slot],run.model[step.to.ci][step.to.slot]
     if b.expect and matches(mf,b.expect.from) and matches(mt,b.expect.to) and not (mf and mf.locked) and not (mt and mt.locked) then
-        if step.carry then addCarryMark(run,step) end
+        confirmTransport(run,step,b.expect)
         b.expect=nil; b.step=nil
         run.done=run.done+1; b.si=b.si+1
         b.phase="rest"; b.restUntil=clock()+pace(run,API.SLOW_CONFIRM_MS+1)*1000
@@ -1159,7 +1207,7 @@ local function bankTick(run)
         if matches(rf,b.expect.from) and matches(rt,b.expect.to) and not (rf and rf.locked) and not (rt and rt.locked) then
             run.model[step.from.ci][step.from.slot]=b.expect.from
             run.model[step.to.ci][step.to.slot]=b.expect.to
-            if step.carry then addCarryMark(run,step) end
+            confirmTransport(run,step,b.expect)
             local confirmMs=clock()-b.since
             b.expect=nil; b.step=nil
             run.done=run.done+1; b.si=b.si+1
@@ -1190,12 +1238,7 @@ local function bankTick(run)
         return bankDiverge(run,"no_source")
     end
     -- O que se espera nos dois espaços depois do passo.
-    local mini={[step.from.ci]={},[step.to.ci]={}}
-    local function copyOf(e) return e and {item=e.item,count=e.count,bound=e.bound} or nil end
-    mini[step.from.ci][step.from.slot]=copyOf(run.model[step.from.ci][step.from.slot])
-    mini[step.to.ci][step.to.slot]=copyOf(run.model[step.to.ci][step.to.slot])
-    O.Apply(mini,step,run.scope)
-    b.expect={from=mini[step.from.ci][step.from.slot],to=mini[step.to.ci][step.to.slot]}
+    b.expect=O.Expected(run.model,step)
     b.step=step
     run.stepping=false
     local ok,err=execute(run,step)
@@ -1211,7 +1254,13 @@ tick=function(run)
     if run.finished or run.paused then return end
     if combat() then return stop(run,"combat") end
     if not API.IsOpen(run.kind) then return stop(run,"closed") end
-    if (run.g or run.trip) and not API.GuildOn() then return stop(run,"guild_off") end
+    if run.g or run.trip then
+        local mode=API.GuildMode()
+        if mode=="nao" then return stop(run,"guild_off") end
+        if run.g and mode=="depositar" and not (run.depositTabs or run.plan.guildMode=="depositar") then
+            return stop(run,"guild_mode")
+        end
+    end
     if run.g then return guildTick(run) end
     return bankTick(run)
 end
@@ -1232,11 +1281,12 @@ function API.Run(options)
     base=math.max(API.PACE_MIN,math.min(API.PACE_MAX,base))
     local run={kind=plan.kind,plan=plan,scope=plan.scope,mode=mode=="click" and "click" or "auto",done=0,total=plan.moves,failed={},blocked=0,
         started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=plan.trip and plan.maxSliceMs or 0,
-        counts=plan.counts,trip=plan.trip}
+        counts=plan.counts,trip=plan.trip,tripDone=0,merges=0,maxFrameStage=plan.trip and "preparo do plano" or nil}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
     if guild and plan.mode=="deposit" and plan.depositTabs then
         run.depositTabs=plan.depositTabs
-        run.model=O.CopyState(plan.scope)
+        run.model=plan.executionState or O.CopyState(plan.scope)
+        plan.executionState=nil
         run.g={phase="ready",codes={},origin=plan.depositOrigin or guildCurrent()}
     elseif guild then run.g={phase="refresh",codes={},origin=guildCurrent()}
     else
@@ -1247,10 +1297,21 @@ function API.Run(options)
     -- As fotos do inventário esperam o fim (uma só, em vez de uma por movimento).
     local a=inv()
     if a and a.Hold then a.Hold("bank",true); a.Hold("bags",true) end
+    if run.depositTabs then a.HoldGuildDepositPhotos(true) end
     st.run=run
     st.lastResult=nil
-    notifyNow()
-    safe(tick,"organize_tick")(run)
+    if run.depositTabs then
+        after(0,function()
+            if st.run~=run or run.finished then return end
+            local started=clock()
+            notifyNow()
+            API.FrameNote(run,clock()-started,"janela inicial")
+            schedule(run,.05)
+        end)
+    else
+        notifyNow()
+        safe(tick,"organize_tick")(run)
+    end
     return run
 end
 -- A prévia usa a mesma prioridade de bolsas do plano. Reagentes ocupam primeiro os espaços exclusivos.
@@ -1266,6 +1327,7 @@ function API.CarryFit(plan)
     local counts=plan and plan.counts or {}
     local count,reagents=counts.guild or 0,counts.reagents or 0
     local fit=math.min(count,normal+math.min(special,reagents),addon.AccountInventory.MAX_CARRY-#API.CarryMarks())
+    if plan and plan.carryFit then fit=math.max(fit,plan.carryFit) end
     return fit,count,normal+special
 end
 local function transport(mode,options)
@@ -1305,7 +1367,7 @@ local function transport(mode,options)
         failure=not plan and (err or "plan_failed") or (plan and plan.fail) or valid()
         if not failure and not deposit then
             total,free=#plan.carry+#plan.rest,plan.free
-            if #plan.carry==0 then failure=total>0 and "bags_full" or "nothing_to_carry" end
+            if plan.moves==0 then failure=total>0 and "bags_full" or "nothing_to_carry" end
         end
         if failure then
             if job.restore then job.restore() end
@@ -1328,6 +1390,7 @@ local function transport(mode,options)
             for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
             scope.yield=yield
             local plan=deposit and O.Plan(scope) or O.CarryPlan(scope,O.Plan(scope))
+            if deposit then plan.executionState=O.CopyState(scope) end
             scope.yield=nil
             plan.scope=scope
             plan.depositTabs,plan.depositOrigin=tabs,origin
@@ -1352,7 +1415,12 @@ local function transport(mode,options)
                     if st.preparing~=job then return end
                     if not ok then return guildPreparationFailed(why) end
                     job.restore=restore
-                    buildTransport(selection.tabs,original)
+                    after(0,function()
+                        if st.preparing~=job then return end
+                        local failed=valid()
+                        if failed then return guildPreparationFailed(failed) end
+                        buildTransport(selection.tabs,original)
+                    end)
                 end)
             end,noteSlice,API.RUN_BUDGET_MS)
         end)

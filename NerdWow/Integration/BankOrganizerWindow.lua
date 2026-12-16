@@ -66,7 +66,14 @@ function W.RelayoutSoon()
     if not (timer and timer.After) then relayout(); return end
     local token={}
     st.soon=token
-    timer.After(0,function() if st.soon==token then relayout(true) end end)
+    timer.After(0,function()
+        if st.soon~=token then return end
+        local run=org().Current()
+        local clock=G("debugprofilestop")
+        local started=clock and clock()
+        relayout(true)
+        if run and run.depositTabs and started then org().FrameNote(run,clock()-started,"janela da execução") end
+    end)
 end
 local function units(width,height) return math.min(width,height*3440/1440)/100 end
 local function viewport() local d=addon.DiagnosticAPI.Dimensions(UIParent); return d.viewportWidth,d.viewportHeight end
@@ -1253,7 +1260,7 @@ local function compare(plan,ci)
     end
     local after={}
     for slot,tg in pairs(plan.targets[ci] or {}) do after[slot]={item=tg.item,count=tg.count} end
-    for slot,e in pairs(c.items or {}) do if plan.fixed[ci] and plan.fixed[ci][slot] then after[slot]={item=e.item,count=e.count,mark="stay"} end end
+    for slot,e in pairs(c.items or {}) do if not after[slot] and plan.fixed[ci] and plan.fixed[ci][slot] then after[slot]={item=e.item,count=e.count,mark="stay"} end end
     local incoming={}; for _,s in ipairs(entering) do incoming[s.key]=true end
     local had={}; for _,e in pairs(c.items or {}) do had[e.item]=true end
     for slot,a in pairs(after) do
@@ -1296,17 +1303,26 @@ function S.previa(w)
     end
     local kind=tb.bank=="guild" and "guild" or "bank"
     local slots=plan.scope.containers[tb.ci].slots or 98
+    local freeBefore,freeAfter=slots,slots
+    for _ in pairs(before) do freeBefore=freeBefore-1 end
+    for _ in pairs(after) do freeAfter=freeAfter-1 end
+    local nowLabel,afterLabel="Agora · "..freeBefore.." livres","Depois · "..freeAfter.." livres"
     local side=w>=30*e
     local gw=side and (w-1.5*e)/2 or w
-    text("previa.now","Agora","winRow",t.ink,0,y,gw)
-    if side then text("previa.after","Depois","winRow",t.ink,gw+1.5*e,y,gw) end
+    text("previa.now",nowLabel,"winRow",t.ink,0,y,gw)
+    if side then text("previa.after",afterLabel,"winRow",t.ink,gw+1.5*e,y,gw) end
     y=y+st.sizes.winRow*LINE+.2*e
     for _,cell in pairs(before) do cell.tip=({out="sai desta aba",move="muda de lugar",stay="fica"})[cell.mark] end
-    for _,cell in pairs(after) do cell.tip=({["in"]="entra de outra aba",move="muda de lugar",stay="fica"})[cell.mark] end
+    for slot,cell in pairs(after) do
+        local old=before[slot]
+        if old and old.item==cell.item and old.count<cell.count then
+            cell.tip=string.format("Pilha cresce de %d para %d",old.count,cell.count)
+        else cell.tip=({["in"]="entra de outra aba",move="muda de lugar",stay="fica"})[cell.mark] end
+    end
     local h1=grid("previa.before",kind,before,slots,0,y,gw)
     local h2
     if side then h2=grid("previa.afterg",kind,after,slots,gw+1.5*e,y,gw)
-    else y=y+h1+.4*e; text("previa.after","Depois","winRow",t.ink,0,y,gw); y=y+st.sizes.winRow*LINE+.2*e; h2=grid("previa.afterg",kind,after,slots,0,y,gw); h1=0 end
+    else y=y+h1+.4*e; text("previa.after",afterLabel,"winRow",t.ink,0,y,gw); y=y+st.sizes.winRow*LINE+.2*e; h2=grid("previa.afterg",kind,after,slots,0,y,gw); h1=0 end
     y=y+math.max(h1,h2)+.5*e
     local a=inv()
     local function name(s) local it=s.item or (a and a.Info(s.key)); return it and it.name or "item" end
@@ -1341,13 +1357,14 @@ function W.ProgressText(run)
         if run.stopped then return org().STOP_TEXT[run.stopped] or ("Parou: "..tostring(run.stopped)) end
         if carry then
             local rest=#(run.plan.rest or {})
-            return org().NextVisit(run.carried or run.done)..(rest>0 and string.format(" %d ficam para a próxima viagem.",rest) or "")
+            return org().NextVisit(run.carryBags or run.tripDone or run.done)..(rest>0 and string.format(" %d ficam para a próxima viagem.",rest) or "")
         end
         local waits=waitsOf(run)
         return string.format("Pronto. %d de %d movimentos feitos",run.done,run.total)..
             (waits>0 and string.format(" · %d pilhas esperam a guilda (de propósito, não é trava).",waits) or string.format(" em %.1f s.",(run.ms or 0)/1000))
     end
-    local text_=string.format(run.plan and run.plan.mode=="deposit" and "Guardar na guilda: %d de %d pilhas" or carry and "Pegar no banco: %d de %d pilhas" or "Organizando: %d de %d movimentos",run.done,run.total)
+    local text_=string.format(run.plan and run.plan.mode=="deposit" and "Guardar na guilda: %d de %d pilhas" or carry and "Pegar no banco: %d de %d pilhas" or "Organizando: %d de %d movimentos",
+        run.trip and run.tripDone or run.done,run.trip and run.trip.total or run.total)
     local waits=not carry and waitsOf(run) or 0
     if waits>0 then text_=text_..string.format(" · %d esperam a guilda",waits) end
     if run.paused then text_=text_.." · pausado" end
@@ -1363,7 +1380,10 @@ end
 -- Linha de passo (uma linha só, para a altura ser fixa e a lista poder pular o que não aparece).
 local function stepLine(run,plan,step,i,at)
     local api=org()
-    local textValue=(run and run.scope and api.Describe(run,step)) or (plan and api.Describe({scope=plan.scope},step)) or "passo"
+    if not step.description then
+        step.description=(run and run.scope and api.Describe(run,step)) or (plan and api.Describe({scope=plan.scope},step)) or "passo"
+    end
+    local textValue=step.description
     local hex=(run and i<at) and st.theme.inkSoft or ((run and i==at and not run.finished) and fx(st.theme,"fx1") or st.theme.ink)
     return (run and i<at and "feito · " or "")..textValue,hex
 end
@@ -1397,7 +1417,7 @@ local function transport(plan,run,x,y,w)
     end
     if step==3 then
         action("deposit",api.PreparingDeposit() and "Preparando…" or marks==1 and "Guardar o item trazido" or "Guardar os "..marks.." itens trazidos",api.Deposit,true)
-        note("trn","Só os itens trazidos vão para espaços vazios. O restante da guilda fica no lugar.")
+        note("trn","Os itens trazidos completam pilhas antes de ocupar espaços livres.")
         if plan and plan.mode=="deposit" and (plan.counts.carryStay or 0)>0 then
             note("trleft",plan.counts.carryStay.." sem destino livre na guilda. Continuam nas bolsas.")
         end
@@ -1408,8 +1428,9 @@ local function transport(plan,run,x,y,w)
                 action("trgo","Pegar "..api.ItemCount(fit).." para levar à guilda",api.Separate,true)
                 note("trn","Vão para as suas bolsas. Nada é guardado na guilda ainda.")
             end
-            local left=waits-fit
-            note("trfree",(fit==0 and "Bolsas sem espaço disponível. " or free.." espaços livres. ")..
+            local left=(plan.carryFit==fit and plan.carryRest) or waits-fit
+            local slots=plan.carryFreeAfter and (plan.carryFreeAfter.." espaços livres após pegar. ") or (free.." espaços livres. ")
+            note("trfree",(fit==0 and "Bolsas sem espaço disponível. " or slots)..
                 (left>0 and left..(left==1 and " pilha fica" or " pilhas ficam").." para a próxima viagem." or ""))
             action("trlist","Prefiro levar na mão (mostrar a lista)",function() api.SetCarryMode("lista") end)
         else
@@ -1496,14 +1517,15 @@ function S.exec(w)
     if plan then
         local n=plan.counts or {}
         if plan.mode=="deposit" then
-            add("Guardar na guilda · "..(run and run.done or 0).." pilhas guardadas",t.ink,"winRow")
+            add(string.format("Guardar na guilda · %d pilhas guardadas · %d junções",run and run.tripDone or 0,run and run.merges or plan.merges or 0),t.ink,"winRow")
+            if plan.freeAfter then add(string.format("%d espaços livres nos destinos após guardar",plan.freeAfter),t.inkSoft) end
         elseif plan.mode=="carry" then
             add(string.format("%d pilhas para as bolsas, a caminho da guilda · %d ficam para a próxima viagem",#(plan.carry or {}),#(plan.rest or {})),t.ink,"winRow")
         else
             if plan.done and (n.guild or 0)==0 and (n.carryStay or 0)==0 then add("Nada a fazer: tudo já está no lugar.",fx(t,"fx1"),"winRow")
             else add(string.format("%d movimentos · %d pilhas se juntam",plan.moves,plan.merges or 0),t.ink,"winRow") end
             add(string.format("%d ficam (já numa aba que aceita) · %d para as sobras · %d esperam a guilda",n.kept or 0,n.leftovers or 0,n.guild or 0),t.inkSoft)
-            if plan.kind=="guild" and plan.guildMode=="depositar" then add(string.format("Só depositar: %d pilhas da guilda ficam onde estão; só os espaços vazios recebem.",n.held or 0),t.inkSoft) end
+            if plan.kind=="guild" and plan.guildMode=="depositar" then add(string.format("Só depositar: %d pilhas da guilda ficam no lugar e podem receber itens.",n.held or 0),t.inkSoft) end
             if plan.kind=="guild" and plan.mode~="deposit" and ((n.carry or 0)+(n.carryStay or 0))>0 then
                 add(string.format("%d pilhas a caminho, nas bolsas: entram no plano, cada uma vai para a aba da guilda que a aceita, já em ordem.",(n.carry or 0)+(n.carryStay or 0)),fx(t,"fx1"))
                 if (n.carryStay or 0)>0 then add(string.format("%d ficam nas bolsas: sem espaço na guilda.",n.carryStay),"ffcf6a") end
@@ -1580,10 +1602,11 @@ function S.exec(w)
     local at=run and ((run.b and run.b.si) or (run.g and run.g.si)) or 0
     st.stepRows={}
     st.stepFirst=nil
+    st.stepSingle=running and run.depositTabs~=nil
     if #steps>0 then
         sy=sy+text("exec.stepsh","PASSOS","winNavGroup",t.inkSoft,0,sy,sw)+.2*e
-        local first=math.max(1,(at or 1)-3)
-        local last=math.min(#steps,first+59)
+        local first=st.stepSingle and math.max(1,at) or math.max(1,(at or 1)-3)
+        local last=st.stepSingle and first or math.min(#steps,first+59)
         st.stepFirst,st.stepLast,st.stepTop,st.stepW=first,last,sy,sw
         for i=first,last do
             if inView(sy,rowH) then
@@ -1593,7 +1616,7 @@ function S.exec(w)
             end
             sy=sy+rowH+.08*e
         end
-        if last<#steps then sy=sy+text("exec.smore","+ "..(#steps-last).." passos","winRowNote",t.inkSoft,0,sy,sw)+.1*e end
+        if not st.stepSingle and last<#steps then sy=sy+text("exec.smore","+ "..(#steps-last).." passos","winRowNote",t.inkSoft,0,sy,sw)+.1*e end
     end
     if two then ay=side(top) end
     st.execShape=execShape(run)
@@ -1674,6 +1697,7 @@ local function announce()
     st.spoken=f.label
 end
 local function renderHeader(plan,visit)
+    local execution=st.section=="exec"
     local width,height=viewport()
     local placed=addon.Pieces.Place("bankOrganizer",width,height,addon.FontAPI.Scale(read("textSize")),
         st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
@@ -1698,10 +1722,14 @@ local function renderHeader(plan,visit)
     local wrong=0
     if plan then for _,s in ipairs(plan.stackList or {}) do if (s.dest or s.toBag) and s.dest~=s.ci and s.foreign then wrong=wrong+1 end end end
     local subtitle=(visit=="bank" and "Banco do personagem e Bando de Guerra abertos" or visit=="guild" and "Banco da guilda aberto" or "Nenhum banco aberto: o mapa mostra a última foto")..
-        (plan and string.format(" · %d movimentos no plano · %d fora do lugar",plan.moves,wrong) or "")
-    local tw=ts.line(ui.total,tostring(plan and plan.moves or 0),"winStat",t.ink)
-    local lw=ts.line(ui.totalLabel,"NO PLANO","winStatNote",t.inkSoft)
-    local slotW,slotH=math.max(tw,lw)+.6*e,sizes.winStat*LINE+sizes.winStatNote*LINE
+        (not execution and plan and string.format(" · %d movimentos no plano · %d fora do lugar",plan.moves,wrong) or "")
+    local tw,lw,slotW,slotH=0,0,0,0
+    if execution then ui.total:Hide(); ui.totalLabel:Hide()
+    else
+        tw=ts.line(ui.total,tostring(plan and plan.moves or 0),"winStat",t.ink)
+        lw=ts.line(ui.totalLabel,"NO PLANO","winStatNote",t.inkSoft)
+        slotW,slotH=math.max(tw,lw)+.6*e,sizes.winStat*LINE+sizes.winStatNote*LINE
+    end
     local g=ui.win.Render({layout=L,theme=t,sizes=sizes,type=ts,title="Organizar os bancos",subtitle=subtitle,slotWidth=slotW,slotHeight=slotH})
     Kit.anchor(ui.totalLabel,ui.win.slot,(slotW-lw)/2,0); Kit.anchor(ui.total,ui.win.slot,(slotW-tw)/2,sizes.winStatNote*LINE)
     ui.win.SetMotion(read("reduceMotion")~=true,read("fairyDust")~=false)
@@ -1712,7 +1740,7 @@ local function renderHeader(plan,visit)
     local inner=g.innerWidth-2*pad
     local y=.3*e
     -- Abas da janela (setas trocam com o foco nelas; Ctrl+Tab de qualquer lugar).
-    local badges={categorias=#catalog().list,previa=plan and wrong or nil,exec=plan and plan.moves or nil}
+    local badges={categorias=#catalog().list,previa=not execution and plan and wrong or nil,exec=not execution and plan and plan.moves or nil}
     local specs={}
     for _,s in ipairs(W.SECTIONS) do
         specs[#specs+1]={"sec."..s.key,s.name,{parent=B,selected=st.section==s.key,count=badges[s.key],group="secoes",
@@ -1749,10 +1777,14 @@ function W.Layout(progress)
     -- Um aviso de progresso pode trocar os controles da execução sem alterar a moldura e as abas.
     -- Mudanças de tamanho, configuração, plano ou seção continuam fazendo um desenho completo.
     local header=st.header
-    if progress and header and header.section=="exec" and st.section=="exec" and header.plan==plan and header.visit==visit then
+    if progress and header and header.section=="exec" and st.section=="exec" and header.visit==visit then
         ui.used={}
         st.focusables={}
         for i,f in ipairs(header.tabs) do st.focusables[i]=f; ui.used[f.frame]=true end
+        if header.plan~=plan then
+            header.plan=plan
+            header.wrong=#(plan and plan.evicted or {})
+        end
     else
         header=renderHeader(plan,visit)
         st.header=header
@@ -1845,8 +1877,8 @@ function W.Progress()
     local at=(run.b and run.b.si) or (run.g and run.g.si) or 0
     -- Passos à vista: a janela anda com o passo atual (mesmos objetos, só o texto e a cor).
     local steps=(run.g and run.plan and run.plan.steps) or run.steps or (run.plan and run.plan.steps) or {}
-    if st.stepFirst and (at<st.stepFirst or at>st.stepFirst+20 or steps~=st.stepList) then
-        local first=math.max(1,at-3)
+    if st.stepFirst and (at<st.stepFirst or at>st.stepFirst+(st.stepSingle and 0 or 20) or steps~=st.stepList) then
+        local first=st.stepSingle and math.max(1,at) or math.max(1,at-3)
         local rows={}
         for i,row in pairs(st.stepRows or {}) do rows[#rows+1]={i=i,row=row} end
         table.sort(rows,function(a,b) return a.i<b.i end)
@@ -1999,6 +2031,7 @@ function W.Initialize(settings,options)
     if a then a.Listen("bankOrganizerWindow",function()
         st.counts=nil
         if not ui.root or not ui.root:IsShown() then return end
+        if org().PreparingDeposit() then return end
         local run=org().Current()
         if run and not run.finished then return end
         if run and st.section=="exec" then W.RelayoutSoon() else relayout() end

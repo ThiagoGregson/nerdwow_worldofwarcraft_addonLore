@@ -986,7 +986,7 @@ function S.categorias(w)
             local b=obj("gcell","cat.g"..k,function()
                 local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
                 f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
-                f.num=Kit.label(f,"OVERLAY"); f.num:SetWordWrap(false); f.pin=Kit.texture(f,"OVERLAY",1)
+                f.categoryStripe=Kit.texture(f,"ARTWORK",1)
                 if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
                 f:SetScript("OnClick",function(self) safe(function() if self.itemID then st.selItem=self.itemID; relayout() end end,"organizer_grid")() end)
                 f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
@@ -1011,9 +1011,9 @@ function S.categorias(w)
             b.paint()
             if it then
                 Kit.anchor(b.icon,b,2,2,cell-6,cell-6); b.icon:SetTexture(it.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
-                local nw=st.ts.line(b.num,tostring(index),"winBadge",t.ink)
-                Kit.anchor(b.num,b,cell-4-nw,cell-3-st.sizes.winBadge*LINE); b.num:Show()
-                if pin then Kit.anchor(b.pin,b,2,2,math.max(3,cell*.18),math.max(3,cell*.18)); Kit.tint(b.pin,fx(t,"fx1"),1); b.pin:Show() else b.pin:Hide() end
+                local stripeHeight=math.max(st.L.px,cell*.08)
+                Kit.anchor(b.categoryStripe,b,2,cell-4-stripeHeight,cell-6,stripeHeight)
+                Kit.tint(b.categoryStripe,c.color or fx(t,"fx1"),.85); b.categoryStripe:Show()
                 local skill=O.Skill(it)
                 local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
                 b.tip={tostring(it.name or it.itemID),(exp and exp.short or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)..
@@ -1021,7 +1021,7 @@ function S.categorias(w)
                 focusable(b,{activate=function() st.selItem=it.itemID; relayout() end,group="cat.grid",grid={index=index,total=pages*SL,id=it.itemID},
                     label=tostring(it.name or it.itemID)..", posição "..index.." de "..n..", "..where..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
             else
-                b.icon:Hide(); b.num:Hide(); b.pin:Hide()
+                b.icon:Hide(); b.categoryStripe:Hide()
                 b.tip={"Espaço vazio",where..". Soltar um item aqui o põe no fim da ordem."}
                 focusable(b,{activate=function() end,group="cat.grid",grid={index=index,total=pages*SL},
                     label="Espaço vazio, "..where..". Soltar um item aqui o põe no fim da ordem.",y=cy,h=cell,content=true})
@@ -1048,9 +1048,13 @@ function S.categorias(w)
         local skill=O.Skill(it)
         local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
         text("cat.seln",tostring(it.name or it.itemID).."  ×"..sel.count,"winRow",Q.Color(it.quality or 1),dx+s_+.4*e,y,dw-s_-.4*e)
-        text("cat.seld",(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it).." · posição "..(st.selIndex or 0).." de "..#items..
-            (plusSet[it.itemID] and " · posto por você" or ""),"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e)
-        y=y+math.max(s_,st.sizes.winRow*LINE+st.sizes.winRowNote*LINE)+.3*e
+        local localSlot=(selIndex-1)%SL
+        local where=string.format("coluna %d, linha %d",math.floor(localSlot/RW)+1,localSlot%RW+1)
+        if pages>1 then where=where..string.format(", aba %d de %d",math.ceil(selIndex/SL),pages) end
+        local details=(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)
+            .." · posição "..selIndex.." de "..n.." · "..where..(plusSet[it.itemID] and " · posto por você" or "")
+        local detailHeight=text("cat.seld",details,"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e,true)
+        y=y+math.max(s_,st.sizes.winRow*LINE+detailHeight)+.3*e
         y=y+pills({{"cat.selout","Tirar de "..c.name,{tip={"Tirar de "..c.name,c.custom and ("Não entra mais em "..c.name..".") or "Fica sem categoria (vai para Diversos)."},
                 onClick=function() st.selItem=nil; setModel(O.ModelTake(model(),c.id,it.itemID)) end}},
             {"cat.selkeep",keep[it.itemID] and "Fica comigo: sim" or "Fica comigo",{selected=keep[it.itemID],
@@ -1507,7 +1511,7 @@ local function build()
     if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,W.ROOT) end
     root:SetScript("OnKeyDown",function(self,key) safe(function() W.Key(self,key) end,"organizer_key")() end)
     ui.root=root
-    ui.win=addon.Window.New(root,{Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
+    ui.win=addon.Window.New(root,{Settings=st.settings,Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
     ui.total=Kit.label(ui.win.slot,"OVERLAY"); ui.totalLabel=Kit.label(ui.win.slot,"OVERLAY")
     local view=CreateFrame("Frame",nil,ui.win.body); view:SetClipsChildren(true); view:EnableMouseWheel(true)
     view:SetScript("OnMouseWheel",function(_,delta) safe(function()
@@ -1555,7 +1559,7 @@ local function announce()
     st.spoken=f.label
 end
 function W.Layout()
-    if not ui.root or not ui.root:IsShown() or not st.settings then return end
+    if combat() or not ui.root or not ui.root:IsShown() or not st.settings then return end
     local width,height=viewport()
     local placed=addon.Pieces.Place("bankOrganizer",width,height,addon.FontAPI.Scale(read("textSize")),
         st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
@@ -1803,6 +1807,7 @@ end
 -- Abrir e fechar ----------------------------------------------------------------------------------------------------------
 function W.Toggle(force)
     if not st.settings or not rawget(_G,"CreateFrame") then return false end
+    if combat() and (force==true or not ui.root or not ui.root:IsShown()) then return false end
     build()
     local open=force
     if open==nil then open=not ui.root:IsShown() end

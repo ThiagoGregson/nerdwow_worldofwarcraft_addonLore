@@ -145,7 +145,7 @@ local function build()
     root:EnableMouse(false)
     if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,UI.ROOT) end
     ui.root=root
-    local win=addon.Window.New(root,{Close=function() UI.Toggle(false) end,Error=function(fault,stage)
+    local win=addon.Window.New(root,{Settings=st.settings,Close=function() UI.Toggle(false) end,Error=function(fault,stage)
         addon.DiagnosticAPI.Record("interface","account_items_failed",fault,{stage=stage}) end})
     ui.win=win
     local body=win.body
@@ -313,7 +313,7 @@ function UI.OpenTab(key,options)
 end
 
 function UI.Layout()
-    if not ui.root or not ui.root:IsShown() or not st.settings then return end
+    if combat() or not ui.root or not ui.root:IsShown() or not st.settings then return end
     local width,height=viewport()
     local placed=addon.Pieces.Place("accountItems",width,height,addon.FontAPI.Scale(read("textSize")),
         st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
@@ -885,6 +885,7 @@ end
 -- Abrir e fechar -----------------------------------------------------------------------------------------------------
 function UI.Toggle(force)
     if not st.settings or not rawget(_G,"CreateFrame") then return false end
+    if combat() and (force==true or not ui.root or not ui.root:IsShown()) then return false end
     build()
     local open=force
     if open==nil then open=not ui.root:IsShown() end

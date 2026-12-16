@@ -588,6 +588,22 @@ def grain(text):
     save("grain", rows, n, n, "grão do couro e do vidro, ladrilho de 220 px (branco com alfa)", "--grain (feTurbulence)")
 
 
+def glass_frost():
+    """Véu fosco do NerdWow, com névoa difusa e borda suave para o vidro da janela."""
+    w, h = 256, 128
+    rows = canvas(w, h)
+    for y, row in enumerate(rows):
+        v = (y + .5) / h
+        for x in range(w):
+            u = (x + .5) / w
+            broad = math.sin(math.tau * (1.7 * u + .8 * v)) * math.cos(math.tau * (1.1 * v - .3 * u))
+            fine = math.sin(math.tau * (5.1 * u - 2.7 * v)) * math.sin(math.tau * (3.4 * v + 2.2 * u))
+            edge = min(1, u * 36, (1 - u) * 36, v * 24, (1 - v) * 24)
+            edge = edge * edge * (3 - 2 * edge)
+            row[x] = (.56, .56, .56, edge * (.20 + .07 * broad + .025 * fine))
+    save("glassFrost", rows, w, h, "véu de vidro fosco para a moldura da Identidade", "arte procedural própria do NerdWow")
+
+
 def glow_top():
     # radial-gradient(80% 55% at 50% 0%, glow 11%, transparent 70%) sobre a área interna da janela.
     tw, th = 256, 128
@@ -766,7 +782,7 @@ def catalog():
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(OUT, "SOURCES.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("NerdWow - texturas da janela da Identidade, do livro de Configurações e do modo de edição.\n")
-        f.write("Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css).\n")
+        f.write("Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css) ou de arte procedural própria.\n")
         f.write("Branco e cinza são tingidos no jogo com os tokens do tema; as cantoneiras, a estrela e o brasão do\n")
         f.write("Nerdistórias guardam as cores do mockup. Arquivo, tamanho, uso e origem:\n\n")
         for name, w, h, _, _, use, origin, _ in entries:
@@ -802,7 +818,7 @@ def main():
     for radius, width in ((3, 1), (4, 1), (5, 1), (9, 1), (13, 1), (5, 2), (6, 2), (7, 2), (16, 2)):
         ring(radius, width)
     dash(); thumb(); knob(); stamp(); cover_shadow()
-    glow_top(); soft(); grain(text); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar(); notify_glyphs()
+    glow_top(); soft(); grain(text); glass_frost(); star(text); crest(); corners(text); icons(text); qr(); arrows(); avatar(); notify_glyphs()
     minimap_art(text)
     catalog()
     print("%d texturas em %s" % (len(entries), OUT))

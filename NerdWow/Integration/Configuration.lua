@@ -1,7 +1,7 @@
 local _,addon=...
 local UI={}
 addon.ConfigurationUI=UI
-local services,book,view,deadline,canvas
+local services,book,view,deadline,canvas,sampleProfile
 local flags,fontReport={},{}
 -- Rascunho do código de layout e o último resultado do capítulo Perfis (só nesta sessão).
 local profileState={code="",status=""}
@@ -29,16 +29,19 @@ function UI.Close() deadline=nil; if view then view.Hide() end end
 function UI.Surface() return view and view.Surface() end
 -- Inspeção do livro (autoteste e testes): peças, foco de teclado.
 function UI.View() return view end
+function UI.SetSampleProfileForTest(value) sampleProfile=value; UI.Refresh() end
 function UI.Refresh()
     if not UI.IsOpen() then return end
+    if InCombatLockdown() then view.SuspendProtected(); return end
     safe(function()
         local location,character=UI.Context()
         local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
+        flags.glass=theme.glass==true
         local snapshot=book.Snapshot()
         -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
         snapshot.selectCode=UI.TakeExport()
         -- Rodapé (perfil em uso) e preferências de movimento da janela (Animações e Pó de fada).
-        snapshot.profile=services.Profiles and services.Profiles.Active() or nil
+        snapshot.profile=sampleProfile or (services.Profiles and services.Profiles.Active())
         snapshot.motion=services.Settings.Read("reduceMotion")~=true
         snapshot.dust=services.Settings.Read("fairyDust")~=false
         local ready=view.Render(snapshot,theme)
@@ -71,11 +74,12 @@ function UI.RefreshInfo()
     UI.Refresh()
 end
 function UI.Open()
+    if InCombatLockdown() and not view then return false end
     if not services then addon.Wow.Print(addon.Text.configNotReady); return false end
     return safe(function()
-        addon.FontAPI.Retry()
+        if not InCombatLockdown() then addon.FontAPI.Retry() end
         if not view then
-            view=addon.ConfigurationView.New({Select=function(id) addon.FontAPI.Retry(); book.Select(id); UI.Refresh() end,
+            view=addon.ConfigurationView.New({Settings=services.Settings,Select=function(id) addon.FontAPI.Retry(); book.Select(id); UI.Refresh() end,
                 EditMode=function() return UI.EditMode() end,
                 Move=function(delta) addon.FontAPI.Retry(); book.Move(delta); UI.Refresh() end,
                 Write=function(id,value,chapter) return book.Write(id,value,chapter) end,
@@ -237,6 +241,7 @@ end
 function UI.Initialize(options)
     services=options
     local actions={
+        ResetGlass=function(keys) return services.Settings.Reset(keys) end,
         -- Toda operação de perfil refaz o livro: o resultado aparece no próprio capítulo.
         Profile=function(operation,argument)
             local ok,code=profileAction(operation,argument); UI.Refresh(); return ok,code

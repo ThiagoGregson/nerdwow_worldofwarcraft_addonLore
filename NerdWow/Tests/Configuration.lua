@@ -66,6 +66,30 @@ local function scene(asynchronous)
     return s
 end
 
+test("vidro valida limites e enumeração, guarda por perfil e restaura só suas duas opções",function()
+    local s=scene()
+    local h=s.settings
+    equal(h.Read("glassOpacity"),88); equal(h.Read("glassFrost"),"medium")
+    for _,bad in ipairs({-1,101,2.5,0/0,math.huge,"80"}) do equal(h.Set("glassOpacity",bad),nil) end
+    equal(h.Set("glassFrost","invalid"),nil)
+    local original=s.profiles.Active()
+    assert(h.Apply({glassOpacity=0,glassFrost="off"}))
+    assert(s.profiles.Create("Exemplo")); assert(s.profiles.Use("Exemplo"))
+    assert(h.Apply({glassOpacity=100,glassFrost="strong",fairyDust=false}))
+    s.open(); s.select("Temas")
+    assert(s.region("Opacidade do vidro")); assert(s.region("Intensidade do fosco"))
+    local restore=assert(s.button("Restaurar")); restore.scripts.OnClick(restore)
+    equal(h.Read("glassOpacity"),88); equal(h.Read("glassFrost"),"medium"); equal(h.Read("fairyDust"),false)
+    assert(s.profiles.Use(original)); equal(h.Read("glassOpacity"),0); equal(h.Read("glassFrost"),"off")
+    assert(h.Set("theme","horde")); equal(s.region("Opacidade do vidro"),nil); equal(s.region("Intensidade do fosco"),nil)
+    s.n.ConfigurationUI.Close(); s.combat=true
+    local count=#s.r.frames
+    equal(s.n.ConfigurationUI.Open(),true); equal(#s.r.frames,count)
+    local unopened=scene(); unopened.combat=true
+    local initial=#unopened.r.frames
+    equal(unopened.n.ConfigurationUI.Open(),false); equal(#unopened.r.frames,initial)
+end)
+
 test("esquema declarativo migra valores 0.7.2 sem avisar campos ausentes nem perder extras",function()
     local n=t.core(); local legacy={schemaVersion=1,minimapHidden=true,minimapAngle=358.5,dialogEnabled=false,extension={keep="sim"}}
     local h,root,repaired=n.Settings.Open(legacy)
@@ -163,7 +187,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,77) -- 0.33.0: orgSpeak; 0.30.0: orgPace e orgPaceGuild; 0.29.0: orgTabLook; 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
+    local fields=r.Fields(); equal(#fields,79) -- 0.35.0: glassOpacity e glassFrost; 0.33.0: orgSpeak; 0.30.0: orgPace e orgPaceGuild; 0.29.0: orgTabLook; 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

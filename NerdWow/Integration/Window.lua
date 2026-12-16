@@ -216,7 +216,9 @@ local function conic(theme,p)
 end
 
 -- Janela ----------------------------------------------------------------------------------------------------------
--- options: { Close = função do "×", Error = função(falha, etapa) }
+local FROST_ALPHA={off=0,light=.18,medium=.36,strong=.64}
+local function inCombat() return InCombatLockdown and InCombatLockdown()==true end
+-- options: { Settings = leitor e assinatura do perfil, Close = função do "×", Error = função(falha, etapa) }
 function Window.New(parent,options)
     options=options or {}
     local w={}
@@ -243,6 +245,7 @@ function Window.New(parent,options)
     ui.rampCorners={}; for i=1,4 do ui.rampCorners[i]=Kit.texture(frame,"BACKGROUND",-4,"disk") end
     -- Auroras do vidro, recortadas na área do couro.
     local aurora=CreateFrame("Frame",nil,frame); aurora:SetClipsChildren(true); aurora:EnableMouse(false); ui.aurora=aurora
+    ui.frost=Kit.texture(aurora,"BACKGROUND",-4,"glassFrost"); ui.frost:Hide()
     ui.auroras={}; for i=1,3 do ui.auroras[i]=Kit.texture(aurora,"BACKGROUND",-3,"soft") end
     ui.glowTop=Kit.texture(aurora,"BACKGROUND",-2,"glowTop")
     ui.grain=Kit.texture(aurora,"BACKGROUND",-1,"grain","REPEAT","REPEAT")
@@ -421,6 +424,7 @@ function Window.New(parent,options)
     end
     local function animated() return st.theme and st.theme.glass==true and st.motion end
     local function update(_,delta)
+        if inCombat() then return end
         if not animated() or not st.layout then frame:SetScript("OnUpdate",nil); return end
         delta=math.min(delta or 0,.1)
         st.clock=st.clock+delta
@@ -436,13 +440,37 @@ function Window.New(parent,options)
         if animated() and frame:IsShown() and st.layout then frame:SetScript("OnUpdate",safe(update,"window_effects"))
         else frame:SetScript("OnUpdate",nil) end
     end
-    frame:SetScript("OnShow",function() run() end)
-    frame:SetScript("OnHide",function() frame:SetScript("OnUpdate",nil); hideDust() end)
+    local settings,unsubscribe=options.Settings,nil
+    local function applyGlass()
+        local theme=st.theme
+        if not theme or not theme.glass then ui.frost:Hide(); return end
+        local opacity=(settings and settings.Read("glassOpacity") or theme.glassOpacity or 88)/100
+        local intensity=settings and settings.Read("glassFrost") or theme.glassFrost
+        local matte=(FROST_ALPHA[intensity] or 0)*opacity
+        ui.leather.Color(theme.cover1,opacity,theme.cover2,opacity)
+        Kit.tint(ui.frost,theme.fx2,matte)
+        ui.frost:SetShown(matte>0)
+    end
+    local function onShow()
+        if settings and not unsubscribe then
+            unsubscribe=settings.Subscribe(function(keys)
+                for _,key in ipairs(keys) do
+                    if key=="glassOpacity" or key=="glassFrost" then applyGlass(); return end
+                end
+            end)
+        end
+        applyGlass(); run()
+    end
+    frame:SetScript("OnShow",onShow)
+    frame:SetScript("OnHide",function()
+        if unsubscribe then unsubscribe(); unsubscribe=nil end
+        frame:SetScript("OnUpdate",nil); hideDust()
+    end)
     -- Liga ou desliga movimento (Animações) e o pó de fada; sem movimento, a borda e as estrelas ficam paradas.
     function w.SetMotion(motion,dust)
         st.motion=motion~=false; st.dustOn=dust~=false
         if not st.motion or not st.dustOn then hideDust() end
-        if st.layout and st.theme and st.theme.glass then
+        if not inCombat() and st.layout and st.theme and st.theme.glass then
             if not st.motion then st.angle=0; bandColors(); placeStars(0); placeSheen(0) end
         end
         run()
@@ -487,9 +515,7 @@ function Window.New(parent,options)
             ui.seamRing.Place(ix-seamW,iy-seamW,iw+2*seamW,ih+2*seamW,ir+seamW,seamW); ui.seamRing.Color(theme.seam,theme.seamAlpha)
         end
         ui.leather.Place(ix,iy,iw,ih,ir)
-        local midColor=Kit.mix(theme.cover1,.5,theme.cover2)
         if glass then
-            ui.leather.Stops({{0,theme.cover1,theme.cover1Alpha},{.55,midColor,(theme.cover1Alpha+theme.cover2Alpha)/2},{1,theme.cover2,theme.cover2Alpha}})
             for _,t in ipairs(ui.ramp) do t:Hide() end; for _,t in ipairs(ui.rampCorners) do t:Hide() end
         else
             ui.leather.Color(theme.cover2,1)
@@ -512,6 +538,8 @@ function Window.New(parent,options)
             end
         end
         Kit.anchor(aurora,frame,ix,iy,iw,ih)
+        if glass then Kit.anchor(ui.frost,aurora,ir,0,iw-2*ir,ih) end
+        applyGlass()
         -- Auroras (só no vidro): 70% 50% em 10% 0 (fx1 .13), 60% 55% em 95% 6% (fx2 .2), 80% 60% em 50% 115% (fx3 .1).
         local auroraSpec={{.7,.5,.1,0,theme.fx1,.13},{.6,.55,.95,.06,theme.fx2,.2},{.8,.6,.5,1.15,theme.fx3,.1}}
         for i,t in ipairs(ui.auroras) do
@@ -667,13 +695,13 @@ function Window.New(parent,options)
         frame:ClearAllPoints(); frame:SetPoint("TOPLEFT",parent,"TOPLEFT",L.x,-L.top-(dy or 0))
         frame:SetAlpha(alpha or 1); under:SetAlpha(alpha or 1); fx:SetAlpha(alpha or 1)
     end
-    function w.Show() frame:Show(); under:Show(); fx:Show(); run() end
+    function w.Show() frame:Show(); under:Show(); fx:Show(); onShow() end
     function w.Hide() frame:Hide(); under:Hide(); fx:Hide() end
     -- Inspeção (testes e autoteste).
     function w.Parts()
         return {frame=frame,content=content,head=head,body=body,foot=foot,slot=slot,close=close,title=ui.title,subtitle=ui.subtitle,
             crest=ui.crest,sheenMask=ui.sheenMask,corners=ui.corners,band=ui.band,stars=ui.stars,dust=st.dust,under=under,fx=fx,seam=seam,
-            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true}
+            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost}
     end
     w.frame,w.content,w.head,w.body,w.foot,w.slot,w.close=frame,content,head,body,foot,slot,close
     return w

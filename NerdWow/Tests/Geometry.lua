@@ -568,6 +568,15 @@ for _,scene in ipairs(scenes) do
                     records[#records+1]={name="bolsas da Blizzard",kind="control",rect=s.nativeBounds,paper=false}
                 end
                 local found=assert(Layout.Evaluate(records,{screen={left=0,bottom=0,width=screen[1],height=screen[2]},paper=paper and rect(paper),window=windowArea}))
+                if window and window.frost then
+                    local frost,frame=rect(window.frost),rect(window.frame)
+                    local fits=frost.width>0 and frost.height>0 and frost.left>=frame.left and frost.bottom>=frame.bottom
+                        and frost.left+frost.width<=frame.left+frame.width and frost.bottom+frost.height<=frame.bottom+frame.height
+                    if (theme==APPROVED and (not window.frost:IsShown() or not fits))
+                        or (theme~=APPROVED and window.frost:IsShown()) then
+                        found[#found+1]={check="glass_frost",region="vidro",detail="fosco fora da moldura ou visibilidade incorreta"}
+                    end
+                end
                 if scene.sliders then
                     for _,problem in ipairs(sliderCheck(s,scene.sliders,screen[1],screen[2],rect)) do
                         found[#found+1]={check="slider_proportion",region=problem:match("de (%S+)") or "controle",detail=problem}

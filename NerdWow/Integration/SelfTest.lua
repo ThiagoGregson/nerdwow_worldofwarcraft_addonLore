@@ -555,6 +555,7 @@ local function cleanup()
     pcall(addon.EditMode.SetCursorSource, nil)
     if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
     pcall(addon.ConfigurationUI.Close)
+    pcall(addon.ConfigurationUI.SetSampleProfileForTest, nil)
     -- Posições das peças do perfil em uso voltam como estavam.
     if run.pieces and run.deps.Profiles then pcall(run.deps.Profiles.SetPieces, run.pieces) end
     -- Configurações do usuário voltam ao valor salvo no início, chave por chave.
@@ -654,6 +655,28 @@ local function measure(scene, size, root, paper, expect, window)
     end
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
+end
+
+-- Usa as mesmas preferências da prévia ao vivo e a mesma proteção de chat, nomes e placas dos demais prints.
+local function frostShots(scene, size, root, frame, window)
+    if window and window.Parts then window=window.Parts() end
+    if size ~= 100 or not window or not window.glass then return end
+    local settings = run.deps.Settings
+    local saved = settings.Read("glassFrost")
+    for _, variant in ipairs({ {"leve", "light"}, {"forte", "strong"} }) do
+        local id = scene .. "_fosco_" .. variant[1]
+        settings.Set("glassFrost", variant[2]); wait(API.SETTLE)
+        local bounds, frost = rectOf(frame), rectOf(window.frost, frame)
+        local inside = bounds and frost and call(frame, "IsVisible") == true and call(window.frost, "IsShown") == true
+            and frost.width > 0 and frost.height > 0
+            and frost.left >= bounds.left and frost.bottom >= bounds.bottom
+            and frost.left + frost.width <= bounds.left + bounds.width and frost.bottom + frost.height <= bounds.bottom + bounds.height
+        result({ scene = id, textSize = size, check = "glass_frost", passed = inside == true,
+            detail = not inside and "textura do fosco ausente ou fora da moldura" or nil })
+        measure(id, size, root, nil, nil, window)
+        shot(id, size, frame)
+    end
+    settings.Set("glassFrost", saved)
 end
 
 -- Preferência bagEnabled da cena, trocada temporariamente pelo mesmo caminho das Configurações;
@@ -938,6 +961,13 @@ local function bookScene(scene)
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, bookWindow())
                 shot(scene.id .. "_" .. chapter, size, UI.Surface())
             end
+            if size == 100 then
+                UI.SetSampleProfileForTest("Perfil de exemplo")
+                UI.Select("general"); wait(API.SETTLE * 3)
+                local window = bookWindow()
+                if window then frostShots("livro", size, UI.Surface(), window.frame, window) end
+                UI.SetSampleProfileForTest(nil)
+            end
         end
         close(size)
     end
@@ -1185,7 +1215,9 @@ local function cornersScene(scene)
             local cols = s.aboutColumns
             record("sobre", size, "columns_aligned", cols and math.abs(cols[1] - cols[2]) < 1 or false,
                 "colunas terminam em alturas diferentes")
-            measure("sobre", size, frame, nil, nil, s.aboutWindow.Parts()); chatClear("sobre", size, frame); shot("sobre", size, frame)
+            local window = s.aboutWindow.Parts()
+            measure("sobre", size, frame, nil, nil, window); chatClear("sobre", size, frame); shot("sobre", size, frame)
+            frostShots("sobre", size, frame, frame, window)
         end
         C.ToggleAbout(false); wait(API.SETTLE)
     end
@@ -1414,6 +1446,7 @@ local function itemsScene(scene)
             record(size, "items_place", #hits == 0, "cobre " .. table.concat(hits, ", "))
             measure("itens_conta", size, s.root, nil, nil, s.window)
             shot("itens_conta", size, s.frame)
+            frostShots("itens_conta", size, s.root, s.frame, s.window)
         end
     end
     -- Erro de sintaxe: mensagem clara, sem erro de Lua.
@@ -1547,6 +1580,7 @@ local function organizeScene(scene)
             string.format("grade %s×%s de %s, %d células à vista, %d vazias", tostring(grid.cols), tostring(grid.rows), tostring(grid.total), cells, empty))
         measure("organizador_grade", size, wg.root, nil, nil, wg.window)
         shot("organizador_grade", size, wg.frame)
+        frostShots("organizador", size, wg.root, wg.frame, wg.window)
         Org.SetCarryMode("lista")
         Win.Open("exec"); wait(API.SETTLE)
         local wt = Win.Surface()
@@ -1625,6 +1659,8 @@ local function body()
     if bag and bag.shown then bag.root:Hide() end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
+    local glass = addon.DialogueThemes.Resolve(nil, nil, addon.SelfTest.THEME_APPROVED)
+    run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })
     checkBagBindings()
     for _, scene in ipairs(scenes) do
         if scene.bag then bagScene(scene)

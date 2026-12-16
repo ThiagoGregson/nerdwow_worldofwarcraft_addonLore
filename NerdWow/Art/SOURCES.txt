@@ -1,5 +1,5 @@
 NerdWow - texturas da janela da Identidade, do livro de Configurações e do modo de edição.
-Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css).
+Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css) ou de arte procedural própria.
 Branco e cinza são tingidos no jogo com os tokens do tema; as cantoneiras, a estrela e o brasão do
 Nerdistórias guardam as cores do mockup. Arquivo, tamanho, uso e origem:
 
@@ -28,6 +28,7 @@ coverShadow.tga 256x128 - sombra da janela, esticada sobre ela; cobre a caixa ma
 glowTop.tga 256x128 - brilho do alto da janela (alfa 1 → 0 a 70%; o jogo aplica a cor glow a 11%). Origem: .cw-in (radial-gradient 80% 55% at 50% 0%)
 soft.tga 64x64 - mancha radial suave: auroras do vidro e partículas do pó de fada. Origem: [data-theme="nerdistorias"] .cw-in (radial-gradient ... transparent 70%)
 grain.tga 256x256 - grão do couro e do vidro, ladrilho de 220 px (branco com alfa). Origem: --grain (feTurbulence)
+glassFrost.tga 256x128 - véu de vidro fosco para a moldura da Identidade. Origem: arte procedural própria do NerdWow
 fxStar.tga 128x128 - estrela dos cantos e do pó de fada (branca: o jogo pinta com a cor do efeito). Origem: [data-theme="nerdistorias"] --fx-star (PNG embutido)
 crestNerdistorias.tga 256x256 - brasão alado do tema Nerdistórias (arte própria da marca), 256x141 px. Origem: brasoes/nerdistorias-brasao.png
 cwCorner_neutral.tga 64x64 - cantoneira da janela no tema neutral (metal e gema do selo); 40 do viewBox mais 4 de margem. Origem: tela-2-configuracoes.html #n-corner — .cw-corner

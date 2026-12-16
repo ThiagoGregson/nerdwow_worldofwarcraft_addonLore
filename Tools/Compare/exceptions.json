@@ -2,16 +2,70 @@
   "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
   "exceptions": [
     {
+      "scene": "livro_fosco_leve",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade leve sem mudar o mockup. Linhas diferentes no capítulo Geral: o mockup tem Distância da borda inferior e Avisos no chat, que o addon ainda não implementa; o addon tem Tamanho das janelas (em breve) e o grupo Modo de edição (Mover em par, Encaixar na grade, Voltar posições). Moldura, cabeçalho, índice, grupos, controles e rodapé seguem a Tela 2."
+    },
+    {
+      "scene": "livro_fosco_forte",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade forte sem mudar o mockup. Linhas diferentes no capítulo Geral: o mockup tem Distância da borda inferior e Avisos no chat, que o addon ainda não implementa; o addon tem Tamanho das janelas (em breve) e o grupo Modo de edição (Mover em par, Encaixar na grade, Voltar posições). Moldura, cabeçalho, índice, grupos, controles e rodapé seguem a Tela 2."
+    },
+    {
+      "scene": "sobre_fosco_leve",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade leve sem mudar o mockup."
+    },
+    {
+      "scene": "sobre_fosco_forte",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade forte sem mudar o mockup."
+    },
+    {
+      "scene": "itens_conta_fosco_leve",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade leve sem mudar o mockup. A janela Itens da conta do jogo é a aba Itens da janela Bolsas e profissões do mockup, com as abas Itens, Bolsas e Organizar (0.28.0) no lugar de Bolsas, Itens e Profissões (Profissões é de outra entrega): sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+    },
+    {
+      "scene": "itens_conta_fosco_forte",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade forte sem mudar o mockup. A janela Itens da conta do jogo é a aba Itens da janela Bolsas e profissões do mockup, com as abas Itens, Bolsas e Organizar (0.28.0) no lugar de Bolsas, Itens e Profissões (Profissões é de outra entrega): sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+    },
+    {
+      "scene": "organizador_fosco_leve",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade leve sem mudar o mockup. A grade de 98 espaços segue o itemsGrid corrigido (14 colunas de 7, por colunas, vazios desenhados e a contagem \"N de M espaços\"); os itens são os da conta de exemplo do autoteste (categoria Alquimia), e o mockup abre a sua categoria fictícia. Com mais de 98 itens o addon mostra outras abas de 98 por um seletor (\"Aba 1\", \"Aba 2\"), em vez de pôr as abas lado a lado."
+    },
+    {
+      "scene": "organizador_fosco_forte",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. O par registra a intensidade forte sem mudar o mockup. A grade de 98 espaços segue o itemsGrid corrigido (14 colunas de 7, por colunas, vazios desenhados e a contagem \"N de M espaços\"); os itens são os da conta de exemplo do autoteste (categoria Alquimia), e o mockup abre a sua categoria fictícia. Com mais de 98 itens o addon mostra outras abas de 98 por um seletor (\"Aba 1\", \"Aba 2\"), em vez de pôr as abas lado a lado."
+    },
+    {
+      "scene": "sobre",
+      "theme": "nerdistorias",
+      "since": "0.35.0",
+      "motivo": "O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
+    },
+    {
       "scene": "itens_conta",
       "theme": "nerdistorias",
       "since": "0.27.0",
-      "motivo": "A janela Itens da conta do jogo é a aba Itens da janela Bolsas e profissões do mockup, com as abas Itens, Bolsas e Organizar (0.28.0) no lugar de Bolsas, Itens e Profissões (Profissões é de outra entrega): sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup."
+      "motivo": "A janela Itens da conta do jogo é a aba Itens da janela Bolsas e profissões do mockup, com as abas Itens, Bolsas e Organizar (0.28.0) no lugar de Bolsas, Itens e Profissões (Profissões é de outra entrega): sem a estrela de rastreio e a seção Reunir e guardar, com a linha de estado, os botões Ordem, Filtros e Salvar busca e o detalhe de quem tem e onde. Os dados são o inventário de exemplo do autoteste, não os itens fictícios do mockup. A lista tem um item por linha (agrupado por item, com o total da conta), sem os cabeçalhos de categoria do mockup. Moldura, cabeçalho, busca, fichas de personagem, linhas com ícone e cor da qualidade e o cartão de detalhe seguem o mockup. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "itens_conta_bolsas",
       "theme": "nerdistorias",
       "since": "0.28.0",
-      "motivo": "A aba Bolsas do jogo mostra a grade de um lugar por vez (bolsas, banco, Bando de Guerra ou guilda), aba por aba, com o grupo e a direção de cada aba de banco e a posição real da tela da Blizzard (14 colunas de 7 no banco, 7 colunas de 14 na guilda); o mockup mostra as bolsas do personagem com os modos de exibição, o filtro por expansão, os espaços de bolsa e Reunir e guardar, que são outras entregas. Os dados são o banco de exemplo do autoteste. Moldura, cabeçalho, abas, fichas de lugar e células com a cor da qualidade seguem o mockup."
+      "motivo": "A aba Bolsas do jogo mostra a grade de um lugar por vez (bolsas, banco, Bando de Guerra ou guilda), aba por aba, com o grupo e a direção de cada aba de banco e a posição real da tela da Blizzard (14 colunas de 7 no banco, 7 colunas de 14 na guilda); o mockup mostra as bolsas do personagem com os modos de exibição, o filtro por expansão, os espaços de bolsa e Reunir e guardar, que são outras entregas. Os dados são o banco de exemplo do autoteste. Moldura, cabeçalho, abas, fichas de lugar e células com a cor da qualidade seguem o mockup. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "minimapa",
@@ -23,73 +77,73 @@
       "scene": "livro_general",
       "theme": "nerdistorias",
       "since": "0.21.0",
-      "motivo": "Linhas diferentes no capítulo Geral: o mockup tem Distância da borda inferior e Avisos no chat, que o addon ainda não implementa; o addon tem Tamanho das janelas (em breve) e o grupo Modo de edição (Mover em par, Encaixar na grade, Voltar posições). Moldura, cabeçalho, índice, grupos, controles e rodapé seguem a Tela 2."
+      "motivo": "Linhas diferentes no capítulo Geral: o mockup tem Distância da borda inferior e Avisos no chat, que o addon ainda não implementa; o addon tem Tamanho das janelas (em breve) e o grupo Modo de edição (Mover em par, Encaixar na grade, Voltar posições). Moldura, cabeçalho, índice, grupos, controles e rodapé seguem a Tela 2. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "livro_cards",
       "theme": "nerdistorias",
       "since": "0.21.0",
-      "motivo": "Janelas de unidade é um capítulo em breve no addon (selo e opções inativas, sem peça de HUD nesta versão); no mockup a página está ao vivo, com as opções das janelas de unidade."
+      "motivo": "Janelas de unidade é um capítulo em breve no addon (selo e opções inativas, sem peça de HUD nesta versão); no mockup a página está ao vivo, com as opções das janelas de unidade. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "livro_themes",
       "theme": "nerdistorias",
       "since": "0.21.0",
-      "motivo": "O mockup tem Fada voando, Rastro do cursor, Reflexo no aro e Intensidade no grupo Efeito fada, e duas chaves no Automático (pela zona e pela facção do NPC); o addon tem só Pó de fada e uma chave Automático (a regra fixo > zona > facção do NPC > Neutro)."
+      "motivo": "O mockup tem Fada voando, Rastro do cursor, Reflexo no aro e Intensidade no grupo Efeito fada, e duas chaves no Automático (pela zona e pela facção do NPC); o addon tem só Pó de fada e uma chave Automático (a regra fixo > zona > facção do NPC > Neutro). O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio. A p?gina tamb?m ganhou Opacidade do vidro, Intensidade do fosco e Restaurar."
     },
     {
       "scene": "livro_profiles",
       "theme": "nerdistorias",
       "since": "0.21.0",
-      "motivo": "O mockup tem perfis por especialização, a simulação de troca e o aviso no chat; o addon tem os perfis prontos em cartões, renomear e apagar, sem troca por especialização. O código do layout segue o mockup."
+      "motivo": "O mockup tem perfis por especialização, a simulação de troca e o aviso no chat; o addon tem os perfis prontos em cartões, renomear e apagar, sem troca por especialização. O código do layout segue o mockup. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_mapa",
       "theme": "nerdistorias",
       "since": "0.33.0",
-      "motivo": "Os dados são o banco de exemplo do autoteste (quatro abas do Bando de Guerra e uma aba de Mineração da guilda), não os três bancos fictícios do mockup; sem banco do personagem nem guilda abertos, essas colunas aparecem apagadas com a última foto. A janela do jogo usa a moldura reutilizável das outras janelas (aro, cabeçalho com o total no plano e o rodapé com Ver antes e depois e Organizar), em vez da moldura .orgwin desenhada só para o mockup; cartões, categorias em ordem, ocupação e situação seguem o renderMapa."
+      "motivo": "Os dados são o banco de exemplo do autoteste (quatro abas do Bando de Guerra e uma aba de Mineração da guilda), não os três bancos fictícios do mockup; sem banco do personagem nem guilda abertos, essas colunas aparecem apagadas com a última foto. A janela do jogo usa a moldura reutilizável das outras janelas (aro, cabeçalho com o total no plano e o rodapé com Ver antes e depois e Organizar), em vez da moldura .orgwin desenhada só para o mockup; cartões, categorias em ordem, ocupação e situação seguem o renderMapa. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_aba",
       "theme": "nerdistorias",
       "since": "0.33.0",
-      "motivo": "A lista ordenada, Diversos, a direção, as regras, o nome e ícone e a prévia seguem o renderAba e o nameBlock; a escolha da aba e da categoria a acrescentar é por pílulas com < e > (teclado com setas) no lugar das listas suspensas do HTML, e o modo de nome ganhou \"Do jogo\" (deixar o nome que a aba já tem). Os dados são o banco de exemplo do autoteste, com a primeira aba em nome personalizado para mostrar o seletor de ícones."
+      "motivo": "A lista ordenada, Diversos, a direção, as regras, o nome e ícone e a prévia seguem o renderAba e o nameBlock; a escolha da aba e da categoria a acrescentar é por pílulas com < e > (teclado com setas) no lugar das listas suspensas do HTML, e o modo de nome ganhou \"Do jogo\" (deixar o nome que a aba já tem). Os dados são o banco de exemplo do autoteste, com a primeira aba em nome personalizado para mostrar o seletor de ícones. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_categorias",
       "theme": "nerdistorias",
       "since": "0.33.0",
-      "motivo": "Os itens listados são os da conta de exemplo do autoteste (o mockup lista um catálogo fictício); a categoria aberta é uma personalizada de exemplo, com nome, busca, cor, ícone, incluídas e Apagar com confirmação. Ganhou a ordem dos bancos compartilhados por categoria e o \"fica comigo\" por item, que o mockup não tem. O que o NerdWow guarda fica num botão que abre o texto, no lugar do details do HTML."
+      "motivo": "Os itens listados são os da conta de exemplo do autoteste (o mockup lista um catálogo fictício); a categoria aberta é uma personalizada de exemplo, com nome, busca, cor, ícone, incluídas e Apagar com confirmação. Ganhou a ordem dos bancos compartilhados por categoria e o \"fica comigo\" por item, que o mockup não tem. O que o NerdWow guarda fica num botão que abre o texto, no lugar do details do HTML. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_previa",
       "theme": "nerdistorias",
       "since": "0.33.0",
-      "motivo": "As grades de agora e de depois, o resumo (Saem, Entram, Mudam de lugar, Ficam) e as listas seguem o renderPrevia; os dados são o plano do banco de exemplo do autoteste, e a escolha da aba é por pílulas com < e >."
+      "motivo": "As grades de agora e de depois, o resumo (Saem, Entram, Mudam de lugar, Ficam) e as listas seguem o renderPrevia; os dados são o plano do banco de exemplo do autoteste, e a escolha da aba é por pílulas com < e >. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_exec",
       "theme": "nerdistorias",
       "since": "0.33.0",
-      "motivo": "Progresso, ritmo, botões, passos, tarefas de outros personagens e itens sem destino seguem o renderExec; os botões são os do jogo (Organizar, Ver o plano, Guardar das bolsas e Descartar o plano; Pausar, Continuar e Cancelar durante a execução), as contas do plano e os motivos de quem fica entram na lista, e as tarefas são as da conta de exemplo (personagens fictícios do autoteste)."
+      "motivo": "Progresso, ritmo, botões, passos, tarefas de outros personagens e itens sem destino seguem o renderExec; os botões são os do jogo (Organizar, Ver o plano, Guardar das bolsas e Descartar o plano; Pausar, Continuar e Cancelar durante a execução), as contas do plano e os motivos de quem fica entram na lista, e as tarefas são as da conta de exemplo (personagens fictícios do autoteste). O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_ordem",
       "theme": "nerdistorias",
       "since": "0.34.0",
-      "motivo": "A grade de 98 espaços (14 colunas de 7, com os vazios), o selo \"ordem manual\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia."
+      "motivo": "A grade de 98 espaços (14 colunas de 7, com os vazios), o selo \"ordem manual\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_transporte",
       "theme": "nerdistorias",
       "since": "0.34.0",
-      "motivo": "O bloco \"N pilhas esperam a guilda\" com Separar nas bolsas e Só listar segue o renderExec (transp); os dados são o banco de exemplo do autoteste (o minério que espera a guilda de exemplo), e a lista traz o item, a origem e a aba da guilda."
+      "motivo": "O bloco \"N pilhas esperam a guilda\" com Separar nas bolsas e Só listar segue o renderExec (transp); os dados são o banco de exemplo do autoteste (o minério que espera a guilda de exemplo), e a lista traz o item, a origem e a aba da guilda. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_grade",
       "theme": "nerdistorias",
       "since": "0.34.1",
-      "motivo": "A grade de 98 espaços segue o itemsGrid corrigido (14 colunas de 7, por colunas, vazios desenhados e a contagem \"N de M espaços\"); os itens são os da conta de exemplo do autoteste (categoria Alquimia), e o mockup abre a sua categoria fictícia. Com mais de 98 itens o addon mostra outras abas de 98 por um seletor (\"Aba 1\", \"Aba 2\"), em vez de pôr as abas lado a lado."
+      "motivo": "A grade de 98 espaços segue o itemsGrid corrigido (14 colunas de 7, por colunas, vazios desenhados e a contagem \"N de M espaços\"); os itens são os da conta de exemplo do autoteste (categoria Alquimia), e o mockup abre a sua categoria fictícia. Com mais de 98 itens o addon mostra outras abas de 98 por um seletor (\"Aba 1\", \"Aba 2\"), em vez de pôr as abas lado a lado. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     }
   ]
 }

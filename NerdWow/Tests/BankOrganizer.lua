@@ -724,6 +724,13 @@ test("organizar na tela: janela do organizador com as cinco seções, teclado, l
     -- A pedra fica (sem destino: não sai); nada entra; as Micoflores se juntam e mudam de lugar.
     equal(pillText(s,"previa.k.out"),"Saem 0"); equal(pillText(s,"previa.k.in"),"Entram 0")
     assert(W.Surface().objs.cell["previa.before:1"] and W.Surface().objs.cell["previa.afterg:1"],"grades de antes e depois ausentes")
+    for _,prefix in ipairs({"previa.before:","previa.afterg:"}) do
+        local hasStack=false
+        for key,cell in pairs(W.Surface().objs.cell) do
+            if key:sub(1,#prefix)==prefix and W.Surface().used[cell] and cell.count:IsShown() then hasStack=true end
+        end
+        assert(hasStack,"quantidade de estoque ausente em "..prefix)
+    end
     equal(#s.m.calls,0)
     -- Executar na Execução e conferir; o progresso atualiza sem redesenhar.
     W.SetSection("exec")
@@ -2154,6 +2161,11 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     assert(W.Text("cat.gcount"):find("8 de 98 espaços",1,true),W.Text("cat.gcount"))
     local cells=W.Surface().objs.gcell
     equal(cells["cat.g8"].ly,cells["cat.g1"].ly)   -- o 8º no alto da segunda coluna
+    equal(cells["cat.g8"].num,nil); equal(cells["cat.g8"].count,nil)
+    equal(cells["cat.g8"].categoryStripe:IsShown(),true)
+    equal(cells["cat.g9"].categoryStripe:IsShown(),false)
+    cells["cat.g8"].scripts.OnClick(cells["cat.g8"])
+    assert(W.Text("cat.seld"):find("coluna 2, linha 1",1,true),W.Text("cat.seld"))
     -- Leitor de tela: posição com coluna e linha, também nos vazios.
     W.FocusGridForTest(8)
     local f=W.Surface().focusables[W.Surface().focus]

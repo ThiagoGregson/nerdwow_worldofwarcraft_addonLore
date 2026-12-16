@@ -26,13 +26,43 @@ local function frameScene(theme,width,height)
     for _,role in ipairs(n.FontAPI.Roles()) do n.FontAPI.Prepare(role,sizes.body) end
     local root=s.r.env.CreateFrame("Frame",nil,s.r.env.UIParent); root:SetAllPoints(s.r.env.UIParent); root:Show()
     local closed=0
-    local w=n.Window.New(root,{Close=function() closed=closed+1 end,Error=function(fault) error(fault) end})
+    local w=n.Window.New(root,{Settings=s.settings,Close=function() closed=closed+1 end,Error=function(fault) error(fault) end})
     local L=n.WindowLayout.Window(width or 1920,height or 1080)
     local resolved=n.DialogueThemes.Resolve(nil,nil,theme)
     local geometry=w.Render({layout=L,theme=resolved,sizes=sizes,type=n.Window.Kit.Typesetter(function() return sizes end),
         title="NerdWow",subtitle="Configurações",slotWidth=L.search,slotHeight=40,footHeight=60})
     return s,w,geometry,function() return closed end,L
 end
+
+test("fosco acompanha o perfil ao vivo e mantém a geometria e o aro em todas as proporções",function()
+    for _,size in ipairs({{1280,720},{1920,1080},{3440,1440}}) do
+        local s,w,g,_,L=frameScene("nerdistorias",size[1],size[2])
+        w.Show()
+        local p=w.Parts()
+        local frost=p.frost
+        local width,height=frost:GetWidth(),frost:GetHeight()
+        local point=frost.points[1]
+        near(width,g.innerWidth-2*L.innerRadius); near(height,g.innerHeight)
+        equal(frost.texture,s.n.BookArt.glassFrost.path)
+        assert(s.settings.Set("glassFrost","light")); local light=frost.tint[4]
+        assert(s.settings.Set("glassFrost","strong")); assert(frost.tint[4]>light and light>0)
+        equal(p.band[1]:IsShown(),true)
+        assert(s.settings.Set("glassOpacity",0)); equal(frost:IsShown(),false)
+        assert(s.settings.Set("glassOpacity",100)); equal(frost:IsShown(),true)
+        assert(s.settings.Set("glassFrost","off")); equal(frost:IsShown(),false)
+        equal(frost.points[1],point); near(frost:GetWidth(),width); near(frost:GetHeight(),height)
+        s.combat=true
+        local clock=p.stars[1][1]:GetWidth()
+        p.frame.scripts.OnUpdate(p.frame,.1)
+        near(p.stars[1][1]:GetWidth(),clock)
+    end
+    for _,key in ipairs(t.core().DialogueThemes.ORDER) do
+        if key~="nerdistorias" then
+            local s,w=frameScene(key); w.Show()
+            assert(s.settings.Set("glassFrost","strong")); equal(w.Parts().frost:IsShown(),false)
+        end
+    end
+end)
 
 test("moldura entrega cabeçalho corpo e rodapé encaixados e o × fecha",function()
     for _,theme in ipairs(t.core().DialogueThemes.ORDER) do

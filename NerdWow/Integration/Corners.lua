@@ -822,7 +822,7 @@ local function buildAbout()
     if ui.about then return ui.about end
     local root=CreateFrame("Frame","NerdWowAbout",UIParent); root:Hide(); root:SetFrameStrata("DIALOG"); root:SetAllPoints(UIParent)
     table.insert(UISpecialFrames,"NerdWowAbout")
-    local win=addon.Window.New(root,{Close=function() UI.ToggleAbout(false,true) end,Error=function(fault,stage)
+    local win=addon.Window.New(root,{Settings=st.settings,Close=function() UI.ToggleAbout(false,true) end,Error=function(fault,stage)
         addon.DiagnosticAPI.Record("interface","about_failed",fault,{stage=stage}) end})
     local a={root=root,win=win,texts={},chips={},skills={},links={}}
     local body=win.body
@@ -884,7 +884,7 @@ end
 -- Leiaute da Sobre (.about-in): colunas 1,04fr e 1fr com espaço .55cu × .7cu; colunas com espaço .5cu.
 function UI.LayoutAbout()
     local a=ui.about
-    if not a then return end
+    if not a or combat() then return end
     local width,height=viewport()
     local t=st.theme
     local base=addon.WindowLayout.Window(width,height)
@@ -1136,6 +1136,7 @@ function UI.Preload(extra)
     return f
 end
 function UI.ToggleAbout(force,returnFocus)
+    if combat() and (force==true or not ui.about or not ui.about.root:IsShown()) then return false end
     local a=buildAbout()
     local open=force
     if open==nil then open=not a.root:IsShown() end

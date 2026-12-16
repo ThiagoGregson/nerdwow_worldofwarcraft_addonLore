@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.34.1")
+    equal(run.version,"0.35.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -629,7 +629,12 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
         state.chapter=chapter
         state.visits[#state.visits+1]=c.settings().theme.."/"..chapter.."/"..c.settings().textSize
     end
-    UI.View=function() return {Parts=function() return {theme=c.settings().theme,window={glass=c.settings().theme=="nerdistorias"}} end} end
+    local frost={GetRect=function() return 120,120,760,460 end,IsShown=function() return c.settings().glassFrost~="off" end}
+    UI.View=function() return {Parts=function() return {theme=c.settings().theme,
+        window={frame=surface,frost=frost,glass=c.settings().theme=="nerdistorias"}} end} end
+    local samples,activeSample=0,nil
+    UI.SetSampleProfileForTest=function(value) activeSample=value; if value then samples=samples+1 end end
+    c.settings().glassFrost="off"
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
     local shots={}
@@ -642,6 +647,8 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
     for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles"}) do
         for _,size in ipairs({85,100,130}) do assert(shots[scene.."/"..size],"sem print: "..scene.." "..size) end
     end
+    equal(shots["livro_fosco_leve/100"],true); equal(shots["livro_fosco_forte/100"],true)
+    equal(samples,1); equal(activeSample,nil); equal(c.settings().glassFrost,"off")
     -- Geometria dos seis: um capítulo cada, em rodízio de capítulo e tamanho, numa abertura só.
     local pending={}
     for _,visit in ipairs(state.visits) do
@@ -655,7 +662,7 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
     for _,key in ipairs(run.themes) do themes[key]=true end
     for _,key in ipairs(c.namespace.DialogueThemes.ORDER) do assert(themes[key],"tema sem geometria: "..key) end
     for _,failure in ipairs(run.failures) do
-        if failure.check=="theme" then error("tema aplicado diferente: "..tostring(failure.detail)) end
+        if failure.check=="theme" or failure.check=="glass_frost" then error(tostring(failure.detail)) end
     end
     equal(state.shown,false)
 end)

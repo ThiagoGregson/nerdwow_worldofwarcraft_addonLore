@@ -39,7 +39,7 @@ function View.New(callbacks)
             return a,b
         end
     end
-    local win=addon.Window.New(root,{Close=function() callbacks.Close() end,Error=function(fault,stage) callbacks.Error(fault,stage) end})
+    local win=addon.Window.New(root,{Settings=callbacks.Settings,Close=function() callbacks.Close() end,Error=function(fault,stage) callbacks.Error(fault,stage) end})
     ui.win=win
     local content,body,foot,slot=win.content,win.body,win.foot,win.slot
     -- Busca (.cw-search): campo escuro com lupa; busca sem acento em todos os capítulos.
@@ -235,7 +235,7 @@ function View.New(callbacks)
     end
     -- Lista suspensa (.cw-pick aberto): escolhas que não cabem como seleção segmentada.
     local function openMenu(b,r)
-        if not r.spec.enabled then return end
+        if InCombatLockdown() or not r.spec.enabled then return end
         local values=r.spec.definition.values
         local L,theme=st.layout,st.theme
         local heights={}
@@ -1152,6 +1152,7 @@ function View.New(callbacks)
     end
     -- Foco de teclado: contorno de 2 px no brilho do tema, 2 px fora do controle, raio do controle + 2.
     local function paintFocus()
+        if InCombatLockdown() then return end
         ui.focusRing.SetShown(false)
         for _,ring in pairs(ui.focusRings) do ring.SetShown(false) end
         local item=st.focus and st.focusables[st.focus]
@@ -1226,6 +1227,7 @@ function View.New(callbacks)
         optionScroll:ClearAllPoints(); optionScroll:SetPoint("TOPLEFT",body,"TOPLEFT",st.geometry.pageX+shift,-st.layout.pageTop)
     end
     function v.Update(_,delta)
+        if InCombatLockdown() then return end
         delta=delta or 0
         if st.elapsed<.45 then st.elapsed=math.min(.45,st.elapsed+delta); placeOpening() end
         if st.turn<1 then st.turn=math.min(1,st.turn+delta/.35); placeTurn() end
@@ -1282,6 +1284,20 @@ function View.New(callbacks)
         return true
     end
     function v.IsOpen() return root:IsShown() end
+    function v.SuspendProtected()
+        menu:Hide()
+        for _,row in ipairs(ui.rows) do
+            if row:IsShown() and row.spec and row.spec.protected then
+                row.spec.enabled=false
+                local widget=row.widgets and row.widgets[widgetKind(row.spec)]
+                if widget then
+                    if widget.items then for _,item in ipairs(widget.items) do item:SetEnabled(false) end
+                    elseif row.spec.kind=="slider" then widget:Disable()
+                    else widget:SetEnabled(false) end
+                end
+            end
+        end
+    end
     function v.Open()
         if not root:IsShown() then st.elapsed=st.motion and 0 or .45; st.focus=nil; st.turn=1 end
         root:Show(); win.Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)

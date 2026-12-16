@@ -45,7 +45,7 @@ local definitions = {
         rw1 = "ffe6d6", rw2 = "f0b8a2", rw3 = "c690b8", rwa = .8, rc1 = "d6fff0", rc2 = "c3b4ff", rc3 = "9d82ff", rca = .75,
         -- Vidro: as camadas do couro são translúcidas; efeitos do aro (iridescente, costura de luz, estrelas, borda que
         -- gira e pó de fada) nas cores fx do mockup.
-        glass = true, fx1 = "6ee4b4", fx2 = "b69bff", fx3 = "f6a28c", fx4 = "8cead9",
+        glass = true, glassOpacity = 88, glassFrost = "medium", fx1 = "6ee4b4", fx2 = "b69bff", fx3 = "f6a28c", fx4 = "8cead9",
         paper = "ecdcb8", paperShade = "c9ae7e", rod = "4d3d80", rodDark = "1c1530",
         crestArt = "crestNerdistorias", crestWide = true },
     quelthalas = { cover1 = "5a1420", cover2 = "24080c", seal = "9e2a35", secondary = "e8c46a", accent = "e0a33f",

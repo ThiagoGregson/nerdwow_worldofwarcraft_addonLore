@@ -27,6 +27,7 @@ addon.BookArt = {
     glowTop = { path = "Interface\\AddOns\\NerdWow\\Art\\glowTop", w = 256, h = 128, u = 1.000000, v = 1.000000 },
     soft = { path = "Interface\\AddOns\\NerdWow\\Art\\soft", w = 64, h = 64, u = 1.000000, v = 1.000000 },
     grain = { path = "Interface\\AddOns\\NerdWow\\Art\\grain", w = 256, h = 256, u = 1.000000, v = 1.000000 },
+    glassFrost = { path = "Interface\\AddOns\\NerdWow\\Art\\glassFrost", w = 256, h = 128, u = 1.000000, v = 1.000000 },
     fxStar = { path = "Interface\\AddOns\\NerdWow\\Art\\fxStar", w = 128, h = 128, u = 0.750000, v = 0.750000 },
     crestNerdistorias = { path = "Interface\\AddOns\\NerdWow\\Art\\crestNerdistorias", w = 256, h = 256, u = 1.000000, v = 0.550781, ratio = 1.81818 },
     cwCorner_neutral = { path = "Interface\\AddOns\\NerdWow\\Art\\cwCorner_neutral", w = 64, h = 64, u = 1.000000, v = 1.000000, box = 40, pad = 4 },

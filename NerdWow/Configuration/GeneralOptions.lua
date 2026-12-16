@@ -20,6 +20,12 @@ addon.GeneralOptions={Register=function(r)
     -- Animações (reduzir movimento) e pó de fada do tema Nerdistórias (Componentes-visuais.md).
     s.Register("reduceMotion",{type="boolean",default=false,profile=true})
     s.Register("fairyDust",{type="boolean",default=true,profile=true})
+    local glass=addon.DialogueThemes.Resolve(nil,nil,"nerdistorias")
+    local glassFields={"glassOpacity","glassFrost"}
+    s.Register("glassOpacity",{type="number",default=glass.glassOpacity,min=0,max=100,step=1,profile=true})
+    s.Register("glassFrost",{type="string",default=glass.glassFrost,profile=true,values={
+        {value="off",text="Desligado"},{value="light",text="Leve"},{value="medium",text="Médio"},{value="strong",text="Forte"}}})
+    r.RegisterAction("glass.reset",function(services) return services.ResetGlass(glassFields) end)
     -- Peças da interface (Interface/Pieces.lua): escala e opacidade gerais, grade e par do Modo de edição.
     -- 70–130% como no mockup; Pieces.Place reduz a escala de uma peça que não caiba na área dela.
     s.Register("interfaceScale",{type="number",default=100,min=70,max=130,step=5,profile=true})
@@ -107,4 +113,10 @@ addon.GeneralOptions={Register=function(r)
         description="Brilhos sobem do aro da janela. Só no tema Nerdistórias; some com as Animações desligadas."})
     r.RegisterOption("themes",{id="themeAuto",order=3,group="Automático",kind="switch",field="themeAuto",title="Tema automático",
         description="Escolhe o tema pela zona (Quel'Thalas em Luaprata, por exemplo) e, sem tema de zona, pela facção do NPC."})
+    r.RegisterOption("themes",{id="glassOpacity",order=4,group="Vidro",kind="slider",field="glassOpacity",suffix="%",title="Opacidade do vidro",
+        visibleWhen="glass",protected=true,description="Controla a transparência do fundo das janelas de vidro."})
+    r.RegisterOption("themes",{id="glassFrost",order=5,group="Vidro",kind="select",field="glassFrost",fullWidth=true,title="Intensidade do fosco",
+        visibleWhen="glass",protected=true,description="Ajusta a textura fosca das janelas de vidro."})
+    r.RegisterOption("themes",{id="glassReset",order=6,group="Vidro",kind="action",action="glass.reset",title="Padrões do vidro",button="Restaurar",
+        visibleWhen="glass",protected=true,description="Restaura a opacidade e a intensidade do vidro no perfil em uso."})
 end}

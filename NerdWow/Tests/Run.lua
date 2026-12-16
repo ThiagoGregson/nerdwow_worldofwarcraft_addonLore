@@ -703,7 +703,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.34.1")
+    equal(metadata.Version, "0.35.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 91) -- 0.33.0: Integration/BankOrganizerWindow; 0.28.0: Inventory/BankOrganizer, Integration/BankOrganizer e Integration/BankOrganizerView; 0.27.0: Inventory/Account, Inventory/ItemSearch, Configuration/InventoryOptions, Integration/AccountInventory e Integration/AccountItems; 0.24.0: Interface/Notifications, Configuration/NotificationOptions e Integration/Notifications; 0.24.2: Integration/ShotPrivacy; 0.26.0: Interface/MinimapFrame, Configuration/MinimapOptions e Integration/MinimapFrame
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -740,7 +740,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.34.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.35.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1090,7 +1090,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
         cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",cornerRight4="achievements",cornerRight5="none",
-        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2,
+        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, glassOpacity=88, glassFrost="medium",
         -- 0.24.0: capítulo Notificações.
         ntfEnabled=true,ntfDuration=6.5,ntfMax=4,ntfTypewriter=true,ntfCombat=false,ntfSound=false,ntfTalk=true,ntfQuest=true,ntfWhisper=true,
         ntfLoot=true,ntfLootQuality="1",ntfGroup=true,ntfProf=true,ntfExplore=true,ntfLevel=true,ntfHideAchievementAlert=false,
@@ -1360,7 +1360,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.34.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.35.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

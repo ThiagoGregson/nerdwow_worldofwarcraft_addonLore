@@ -49,7 +49,7 @@ addon.InventoryOptions={Register=function(r)
     -- das categorias (lista de itemIDs das categorias reordenadas) e o jeito de levar para a guilda (bolsas ou só a lista).
     s.Register("orgGuildModes",{type="string",default="",maxLength=4000,profile=true,validate=function(value) return O.ValidGuildModes(value) end})
     s.Register("orgOrder",{type="string",default="",maxLength=30000,profile=true,validate=function(value) return O.ValidOrder(value) end})
-    s.Register("orgCarry",{type="string",default="bolsas",profile=true,values={{value="bolsas",text="Separar nas bolsas"},{value="lista",text="Só listar"}}})
+    s.Register("orgCarry",{type="string",default="bolsas",profile=true,values={{value="bolsas",text="Pegar no banco"},{value="lista",text="Prefiro levar na mão (mostrar a lista)"}}})
     s.Register("orgStepMode",{type="string",default="auto",profile=true,values={{value="auto",text="Seguido, com Pausar"},{value="click",text="Um clique por passo"}}})
     r.RegisterOption("bag",{id="orgStepMode",field="orgStepMode",kind="select",order=30,group=org,title="Execução",
         description="Seguido: os movimentos saem um depois do outro, com Pausar e Cancelar. Um clique por passo: você clica em cada movimento."})

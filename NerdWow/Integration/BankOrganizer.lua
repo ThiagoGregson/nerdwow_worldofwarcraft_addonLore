@@ -31,7 +31,7 @@ API.PACE_DEFAULT,API.PACE_GUILD_DEFAULT=.35,.8
 API.PACE_GROW,API.PACE_CALM,API.CALM_STEPS=1.5,.8,4
 API.SLOW_CONFIRM_MS=1500
 API.FRAME_BUDGET_MS=8
-API.PLAN_BUDGET_MS=6       -- plano preparado em fatias deste tamanho, uma por quadro
+API.PLAN_BUDGET_MS=4       -- plano preparado em fatias deste tamanho, uma por quadro
 API.RUN_BUDGET_MS=4        -- 0.33.0: durante a execução (plano refeito, releitura, conferência), fatias menores: nenhum quadro acima de 8 ms
 API.UI_PROGRESS_MS=250     -- a barra e as linhas do progresso: no máximo 4 vezes por segundo
 API.UI_FULL_MS=500         -- redesenho completo durante a execução: no máximo 2 vezes por segundo
@@ -390,7 +390,8 @@ function API.Scope(kind,mode,yield)
     end
     -- 0.34.0: pilhas separadas "a caminho da guilda" (a marca vale só para o mesmo item no mesmo espaço).
     local marks={}
-    for _,m in ipairs(API.CarryMarks()) do marks[m.bag..":"..m.slot]=m end
+    local carried=API.CarryMarks()
+    for _,m in ipairs(carried) do marks[m.bag..":"..m.slot]=m end
     for _,c in ipairs(containers) do
         if c.bag then for slot,e in pairs(c.items) do local m=marks[c.id..":"..slot]; if m and m.item==e.item then e.carry=true end end end
     end
@@ -409,7 +410,7 @@ function API.Scope(kind,mode,yield)
         end
         return true
     end
-    return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=a.Info,allowed=allowed,
+    return {kind=kind,mode=mode or "organize",containers=containers,markRoom=addon.AccountInventory.MAX_CARRY-#carried,catalog=API.Catalog(),info=a.Info,allowed=allowed,
         guildCats=kind~="guild" and API.GuildCats(rules,me.guild) or nil,guildMode=kind=="guild" and API.GuildMode(me.guild) or nil}
 end
 local function stateOf(scope)
@@ -430,7 +431,7 @@ local function planJob(work,onDone,onSlice,budget)
     if not co or not co.create then onDone(work(function() end)); return end
     local sliceStart=0
     local limit=budget or API.PLAN_BUDGET_MS
-    local yield=function() if clock()-sliceStart>limit then co.yield() end end
+    local yield=function() if clock()-sliceStart>=limit then co.yield() end end
     local thread=co.create(function() return work(yield) end)
     local slices,maxSlice=0,0
     local sliceList={}
@@ -455,14 +456,20 @@ end
 API.PlanJob=planJob
 -- 0.32.0: na guilda, o plano lê antes todas as abas pela leitura guiada do inventário (uma aba por vez, com intervalo, e a
 -- aba que a janela mostrava de volta no fim); aba sem resposta não vira plano ("guild_no_answer").
+local function refused(stage,reason)
+    if not st.sample then
+        addon.DiagnosticAPI.Record("interface","organize_failed",{message=reason},{stage=stage})
+    end
+    return nil,reason
+end
 local startPlan
 function API.MakePlan(kind,mode)
-    if st.run and not st.run.finished then return nil,"running" end
-    if st.preparing then return nil,"preparing" end
-    if combat() then return nil,"combat" end
-    if not API.IsOpen(kind) then return nil,"closed" end
+    if st.run and not st.run.finished then return refused("organize_plan","running") end
+    if st.preparing then return refused("organize_plan","preparing") end
+    if combat() then return refused("organize_plan","combat") end
+    if not API.IsOpen(kind) then return refused("organize_plan","closed") end
     -- 0.34.0: "Não mexer": nada de leitura guiada nem plano na guilda (a leitura passiva da 0.32.0 continua).
-    if kind=="guild" and not API.GuildOn() then st.plan,st.scope=nil,nil; st.planError="guild_off"; notify(); return nil,"guild_off" end
+    if kind=="guild" and not API.GuildOn() then st.plan,st.scope=nil,nil; st.planError="guild_off"; notify(); return refused("organize_plan","guild_off") end
     local job={kind=kind,mode=mode}
     st.plan,st.scope=nil,nil
     st.planError=nil
@@ -472,7 +479,7 @@ function API.MakePlan(kind,mode)
         local started=a.GuildSweep(function(ok,why)
             if st.preparing~=job then return end
             job.sweeping=false
-            if not ok then st.preparing=nil; st.planError=why=="no_answer" and "guild_no_answer" or why; notifyNow(); return end
+            if not ok then st.preparing=nil; st.planError=why=="no_answer" and "guild_no_answer" or why; refused("organize_plan",st.planError); notifyNow(); return end
             st.preparing=nil
             startPlan(kind,mode)
         end)
@@ -502,7 +509,7 @@ startPlan=function(kind,mode)
     end,function(plan,err)
         if st.preparing~=job then return end
         st.preparing=nil
-        if not plan then st.planError=failure or err; notifyNow(); return end
+        if not plan then st.planError=failure or err; if err~="plan_failed" then refused("organize_plan",st.planError) end; notifyNow(); return end
         plan.ms=clock()-t0
         local scope=plan.scope
         st.plan,st.scope=plan,scope
@@ -594,6 +601,18 @@ local function split(c,slot,count)
     if c.guild then local f=G("SplitGuildBankItem"); if f then f(c.id,slot,count) end; return end
     local C=G("C_Container"); C.SplitContainerItem(c.id,slot,count)
 end
+local carryReasons={done=0,combat=1,closed=2,cursor=3,running=4,preparing=5,guild_off=6,bags_full=7,nothing_to_carry=8,
+    no_space=9,no_source=10,cancel=11,slow=12,guild_failed=13,cursor_stuck=14,plan_failed=15,readonly=16,blocked=17,wrong=18}
+local function carryReport(mode,reason,total,free,run)
+    if st.sample then return end
+    local deposit=mode=="deposit"
+    local n=run and run.done or 0
+    local sentinel=addon.SentinelAPI
+    if sentinel and sentinel.CarryRun then
+        sentinel.CarryRun(deposit and 3 or 1,deposit and 0 or n,deposit and n or 0,math.max(0,(total or 0)-n),
+            free or 0,run and run.maxFrame or 0,carryReasons[reason] or 99)
+    end
+end
 local function finish(run,reason)
     if run.finished then return end
     run.finished=true
@@ -606,15 +625,18 @@ local function finish(run,reason)
     if a and a.Mark then a.Mark("bank") end
     -- 0.32.0: guilda: a aba que o jogador via volta a ser a atual, com a consulta dela (a janela da Blizzard redesenha quando a
     -- resposta chega), respeitando o intervalo seguro. Vale para o fim, o cancelamento e a falha; com o banco fechado, nada.
-    if run.g and run.g.origin and API.IsOpen("guild") then
+    if run.g and run.g.origin and API.IsOpen("guild") and API.GuildOn() then
         local origin=run.g.origin
         run.restore=origin
-        after(queryWait(),function() if API.IsOpen("guild") then guildShow(origin); run.restored=origin; notify() end end)
+        after(queryWait(),function() if API.IsOpen("guild") and API.GuildOn() then guildShow(origin); run.restored=origin; notify() end end)
     end
     st.lastResult=run
     local function report()
         local sentinel=addon.SentinelAPI
-        if sentinel and sentinel.OrganizeRun and run.done>0 then
+        if run.trip then
+            local why=run.stopped or (run.blocked>0 and "blocked") or (run.wrong and #run.wrong>0 and "wrong") or (run.done<run.trip.total and run.trip.mode=="deposit" and "no_space") or "done"
+            carryReport(run.trip.mode,why,run.trip.total,run.trip.free,run)
+        elseif sentinel and sentinel.OrganizeRun then
             pcall(sentinel.OrganizeRun,run.kind,{moves=run.done,failed=#run.failed,blocked=run.blocked,ms=run.ms,stopped=run.stopped,codes=run.g and run.g.codes,
                 replans=run.replans,interval=run.paceCount>0 and run.paceTotal/run.paceCount or nil,maxFrame=run.maxFrame,planSlice=run.planSlice,
                 kept=run.counts and run.counts.kept,leftovers=run.counts and run.counts.leftovers,guild=run.counts and run.counts.guild,
@@ -713,16 +735,16 @@ local function realSlot(c,slot) if c.guild then return guildSlot(c.id,slot) end;
 
 -- Transporte para a guilda (0.34.0) -----------------------------------------------------------------------------------------
 -- Marcas "a caminho da guilda" do personagem (base da conta). Cada leitura confere com as bolsas: marca cujo espaço não tem
--- mais o mesmo item (vendido, usado, movido por outro caminho) some sem erro; a quantidade acompanha a pilha.
+-- mais o mesmo item e a mesma quantidade perde a marca.
 function API.CarryMarks()
     if st.sample then return st.sample.carry or {} end
     local a=inv(); local store=a and a.Store(); local me=a and a.Me()
-    if not store or not store.Carry or not me then return {} end
+    if not store or not store.Carry or not me or not me.guild then return {} end
     local list,out,changed=store.Carry(me.guid),{},false
     for _,m in ipairs(list) do
         local real=bagSlot(m.bag,m.slot)
-        if real and real.item==m.item then
-            if real.count~=m.count then m.count=real.count; changed=true end
+        local _,owner=O.ParseTabKey(m.key or "")
+        if real and real.item==m.item and real.count==m.count and owner==me.guild then
             out[#out+1]=m
         else changed=true end
     end
@@ -743,7 +765,7 @@ local function addCarryMark(run,step)
     store.SetCarry(me.guid,list)
     run.carried=(run.carried or 0)+1
 end
-API.CARRY_MODES={{key="bolsas",name="Separar nas bolsas"},{key="lista",name="Só listar"}}
+API.CARRY_MODES={{key="bolsas",name="Pegar no banco"},{key="lista",name="Prefiro levar na mão (mostrar a lista)"}}
 function API.CarryMode()
     local v=st.sample and st.sample.carryMode or read("orgCarry")
     return v=="lista" and "lista" or "bolsas"
@@ -854,6 +876,7 @@ end
 local function guildPlace(run)
     local g=run.g
     local to=containerOf(run,g.step.to.ci)
+    if run.plan.mode=="deposit" and (not guildPerm(to.id) or realSlot(to,g.step.to.slot)) then return guildFail(run,"stale") end
     pickup(to,g.step.to.slot)
     if cursorBusy() then return guildFail(run,"place") end
     run.mine=false
@@ -1026,7 +1049,7 @@ local function bankReplan(run,reason)
         containers[ci]=copy
     end
     local scope={kind=run.scope.kind,mode=run.scope.mode,containers=containers,catalog=run.scope.catalog,info=run.scope.info,allowed=run.scope.allowed,
-        guildCats=run.scope.guildCats}
+        guildCats=run.scope.guildCats,markRoom=run.scope.markRoom and math.max(0,run.scope.markRoom-(run.carried or 0))}
     notify()
     -- 0.34.0: no transporte para a guilda, o plano refeito é o do transporte (o que ainda espera, para as bolsas).
     local work=scope
@@ -1146,26 +1169,28 @@ tick=function(run)
     if run.finished or run.paused then return end
     if combat() then return stop(run,"combat") end
     if not API.IsOpen(run.kind) then return stop(run,"closed") end
+    if (run.g or run.trip) and not API.GuildOn() then return stop(run,"guild_off") end
     if run.g then return guildTick(run) end
     return bankTick(run)
 end
 -- Começa a execução do plano atual. Só por um clique do jogador (a tela chama ao clicar em Executar).
 function API.Run(options)
     local plan=st.plan
-    if not plan then return nil,"no_plan" end
-    if st.sample then return nil,"sample" end
-    if st.preparing then return nil,"preparing" end
-    if st.run and not st.run.finished then return nil,"running" end
-    if combat() then return nil,"combat" end
-    if not API.IsOpen(plan.kind) then return nil,"closed" end
-    if cursorBusy() then return nil,"cursor" end
+    if not plan then return refused("organize_run","no_plan") end
+    if st.sample then return refused("organize_run","sample") end
+    if st.preparing then return refused("organize_run","preparing") end
+    if st.run and not st.run.finished then return refused("organize_run","running") end
+    if plan.kind=="guild" and not API.GuildOn() then return refused("organize_run","guild_off") end
+    if combat() then return refused("organize_run","combat") end
+    if not API.IsOpen(plan.kind) then return refused("organize_run","closed") end
+    if cursorBusy() then return refused("organize_run","cursor") end
     local mode=(options and options.mode) or read("orgStepMode") or "auto"
     local guild=plan.kind=="guild"
     local base=tonumber(read(guild and "orgPaceGuild" or "orgPace")) or (guild and API.PACE_GUILD_DEFAULT or API.PACE_DEFAULT)
     base=math.max(API.PACE_MIN,math.min(API.PACE_MAX,base))
     local run={kind=plan.kind,plan=plan,scope=plan.scope,mode=mode=="click" and "click" or "auto",done=0,total=plan.moves,failed={},blocked=0,
-        started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=0,
-        counts=plan.counts}
+        started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=plan.trip and plan.maxSliceMs or 0,
+        counts=plan.counts,trip=plan.trip}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
     if guild then run.g={phase="refresh",codes={},origin=guildCurrent()}
     else
@@ -1182,44 +1207,88 @@ function API.Run(options)
     safe(tick,"organize_tick")(run)
     return run
 end
--- "Separar nas bolsas" (0.34.0): na visita ao banco, leva as pilhas que esperam a guilda, uma por vez, para espaços livres das
--- bolsas (quantas couberem; o resto fica para a próxima viagem) e marca cada uma "a caminho da guilda" depois que o servidor
--- confirma. Plano novo do banco aberto (em fatias) e execução com o mesmo ritmo dos outros movimentos. Só pelo clique.
-function API.Separate(options)
+-- A prévia usa a mesma prioridade de bolsas do plano. Reagentes ocupam primeiro os espaços exclusivos.
+function API.CarryFit(plan)
+    local normal,special=0,0
+    local C=G("C_Container")
+    if not st.sample and C and C.GetContainerNumFreeSlots then
+        for bag=0,5 do
+            local n=call(C.GetContainerNumFreeSlots,bag) or 0
+            if bag==5 then special=n else normal=normal+n end
+        end
+    else normal,special=API.FreeBagSlots(plan) end
+    local counts=plan and plan.counts or {}
+    local count,reagents=counts.guild or 0,counts.reagents or 0
+    local fit=math.min(count,normal+math.min(special,reagents),addon.AccountInventory.MAX_CARRY-#API.CarryMarks())
+    return fit,count,normal+special
+end
+local function transport(mode,options)
+    local deposit=mode=="deposit"
+    local kind=deposit and "guild" or (st.plan and st.plan.kind~="guild" and st.plan.kind or "bank")
+    local _,total,free=API.CarryFit(st.plan)
+    if deposit then total=#API.CarryMarks() end
+    local function reject(why)
+        carryReport(mode,why,total,free)
+        st.planError=why
+        notifyNow()
+        return nil,why
+    end
     if st.sample then return nil,"sample" end
-    if st.preparing then return nil,"preparing" end
-    if st.run and not st.run.finished then return nil,"running" end
-    if combat() then return nil,"combat" end
-    local kind=st.plan and st.plan.kind or (API.IsOpen("bank") and "bank") or nil
-    if not kind or kind=="guild" then return nil,"no_plan" end
-    if not API.IsOpen(kind) then return nil,"closed" end
-    if cursorBusy() then return nil,"cursor" end
-    local job={kind=kind,mode="carry"}
+    if st.preparing then return reject("preparing") end
+    if st.run and not st.run.finished then return reject("running") end
+    if combat() then return reject("combat") end
+    if not API.IsOpen(kind) then return reject("closed") end
+    if not API.GuildOn() then return reject("guild_off") end
+    if cursorBusy() then return reject("cursor") end
+    local store=inv().Store()
+    if not store or (store.ReadOnly and store.ReadOnly()) then return reject("readonly") end
+    if deposit and total==0 then return reject("nothing_to_carry") end
+    local job={kind=kind,mode=mode}
     st.preparing=job; st.planError=nil
-    local started,result
+    local result,failure
     planJob(function(yield)
-        local scope,why=API.Scope(kind,"organize",yield)
+        local scope,why=API.Scope(kind,mode,yield)
         if not scope then return {fail=why} end
         for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
         scope.yield=yield
-        local plan=O.Plan(scope)
-        local cplan=O.CarryPlan(scope,plan)
+        -- A guilda refaz o plano após consultar cada aba ativa, antes do primeiro movimento.
+        local plan=deposit and O.Plan(scope) or O.CarryPlan(scope,O.Plan(scope))
         scope.yield=nil
-        cplan.scope=scope; cplan.parent=plan
-        return cplan
-    end,function(cplan,err)
+        plan.scope=scope
+        return plan
+    end,function(plan,err)
         if st.preparing~=job then return end
         st.preparing=nil
-        if not cplan or cplan.fail then st.planError=(cplan and cplan.fail) or err; notifyNow(); return end
-        if #cplan.carry==0 then st.planError=#(cplan.rest or {})>0 and "bags_full" or "nothing_to_carry"; notifyNow(); return end
-        cplan.tasks=st.plan and st.plan.tasks
-        cplan.ms=0
-        st.plan,st.scope=cplan,cplan.scope
-        started,result=true,API.Run(options)
-    end)
-    if started then return result end
+        failure=not plan and (err or "plan_failed") or (plan and plan.fail)
+        if not failure and not deposit then
+            total,free=#plan.carry+#plan.rest,plan.free
+            if #plan.carry==0 then failure=total>0 and "bags_full" or "nothing_to_carry" end
+        end
+        if failure then return reject(failure) end
+        if not API.GuildOn() then failure="guild_off"; return reject(failure) end
+        plan.trip={mode=mode,total=total,free=free}
+        plan.tasks=st.plan and st.plan.tasks
+        st.plan,st.scope=plan,plan.scope
+        result,failure=API.Run(options)
+        if not result then reject(failure) end
+    end,nil,API.RUN_BUDGET_MS)
+    if result or failure then return result,failure end
     notifyNow()
     return nil,"preparing"
+end
+function API.Separate(options) return transport("carry",options) end
+function API.Deposit(options) return transport("deposit",options) end
+function API.ItemCount(n) return n..(n==1 and " item" or " itens") end
+function API.Arrival(n) return "Você trouxe "..API.ItemCount(n).." para a guilda" end
+function API.NextVisit(n) return "Próximo passo: vá até o banco da guilda com "..API.ItemCount(n).." nas bolsas." end
+local function offerDeposit()
+    if st.offered or st.sample or (addon.SelfTestAPI and addon.SelfTestAPI.Running and addon.SelfTestAPI.Running()) or combat() or not API.IsOpen("guild") or not API.GuildOn() then return end
+    local n=#API.CarryMarks()
+    if n>0 and addon.NotificationsUI then
+        st.offered=true
+        addon.NotificationsUI.Notify({type="system",real=true,title=API.Arrival(n),desc="Guardar na guilda somente os itens trazidos.",
+            actions={{label="Guardar",kind="deposit",primary=true}}})
+    end
 end
 -- Um passo (modo "um clique por passo"): também só pelo clique.
 function API.Step()
@@ -1565,14 +1634,14 @@ function API.Initialize(options)
                 if run and not run.finished then stop(run,"combat") end
                 return
             end
-            if event=="PLAYER_REGEN_ENABLED" then st.combat=false; return end
+            if event=="PLAYER_REGEN_ENABLED" then st.combat=false; offerDeposit(); return end
             if event=="BANKFRAME_OPENED" then buildButton(); after(0,function() API.ShowButton("bank") end); notify(); return end
             if event=="GUILDBANKFRAME_OPENED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and plain(a1)==guildBanker) then
-                buildButton(); after(0,function() API.ShowButton("guild") end); notify(); return end
+                buildButton(); after(0,function() API.ShowButton("guild"); offerDeposit() end); notify(); return end
             if event=="BANKFRAME_CLOSED" then
                 API.HideButton(); if run and not run.finished and run.kind~="guild" then stop(run,"closed") end; notify(); return end
             if event=="GUILDBANKFRAME_CLOSED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and plain(a1)==guildBanker) then
-                API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
+                st.offered=nil; API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
             if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
                 local w=st.tabLookWatch
                 if plain(a1)=="NerdWow" and w and clock()<=w.until_ then
@@ -1588,7 +1657,7 @@ function API.Initialize(options)
                 return
             end
             -- 0.34.0: marcas "a caminho da guilda" conferidas com as bolsas quando nada está em execução.
-            if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) then API.CarryMarks() end
+            if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) then API.CarryMarks(); if st.plan and st.plan.counts and (st.plan.counts.guild or 0)>0 then notify() end end
             -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar. Na guilda, o sinal vale em qualquer
             -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
             if run and not run.finished and not run.paused then

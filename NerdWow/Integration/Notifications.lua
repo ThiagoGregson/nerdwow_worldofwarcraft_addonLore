@@ -596,6 +596,13 @@ local function lockdown()
 end
 -- Bloqueado? (e a dica do porquê). Nada protegido é acionado em combate; o convite em combate fica com a Blizzard.
 function UI.Blocked(n,kind)
+    if kind=="deposit" then
+        local api=addon.BankOrganizerAPI
+        if combat() or not api or not api.IsOpen("guild") or not api.GuildOn() or api.Preparing() or (api.Current() and not api.Current().finished) then
+            return true,"Disponível no banco da guilda, fora de combate e sem outra execução."
+        end
+        return false,nil
+    end
     if kind=="history" then return false,nil end
     if UI.SECURE_TARGETS[kind] then
         if combat() then return true,"Em combate: abra pela Blizzard ao sair do combate." end
@@ -632,6 +639,12 @@ function UI.Act(c,index)
     local spec=n and n.actions and n.actions[index]
     if not spec then return end
     if UI.Blocked(n,spec.kind) then return end
+    if spec.kind=="deposit" then
+        addon.BankOrganizerWindow.Open("exec")
+        addon.BankOrganizerAPI.Deposit()
+        UI.Dismiss(c,"act")
+        return
+    end
     if spec.kind=="reply" then c.replying=true; st.dirty=true; UI.Layout(); c.input:SetText(""); c.input:SetFocus(); return end
     if spec.kind=="history" then UI.ToggleHistory(true); UI.Dismiss(c,"act"); return end
     if spec.kind=="chat" then

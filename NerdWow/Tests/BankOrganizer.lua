@@ -64,10 +64,10 @@ test("organizar: espaço vira coluna e linha como o código da Blizzard em cada 
     c,r=Org.Position("bank",7); equal(c,1); equal(r,7)
     c,r=Org.Position("bank",8); equal(c,2); equal(r,1)
     c,r=Org.Position("warband",98); equal(c,14); equal(r,7)
-    -- Guilda: 14 por coluna, 7 colunas (GuildBankFrameMixin: column = ceil((i-.5)/14)).
-    c,r=Org.Position("guild",14); equal(c,1); equal(r,14)
-    c,r=Org.Position("guild",15); equal(c,2); equal(r,1)
-    c,r=Org.Position("guild",98); equal(c,7); equal(r,14)
+    -- Button8 inicia a segunda coluna de cada grupo.
+    c,r=Org.Position("guild",14); equal(c,2); equal(r,7)
+    c,r=Org.Position("guild",15); equal(c,3); equal(r,1)
+    c,r=Org.Position("guild",98); equal(c,14); equal(r,7)
     -- Por linhas (ShouldUsePlayerBagsInBank: 8 por linha): a ordem por coluna é convertida.
     c,r=Org.Position("bank",9,8); equal(c,1); equal(r,2)
     equal(table.concat(Org.FillOrder("bank",20,8),","),"1,9,17,2,10,18,3,11,19,4,12,20,5,13,6,14,7,15,8,16")
@@ -1921,6 +1921,92 @@ test("organizar: o que espera a guilda fica no mesmo espaço (não é reordenado
     equal(#list,3); equal(list[1].guildTab,1)
 end)
 
+test("organizar transporte: bolsas cheias, reagentes e recusa registrada",function()
+    local s=guildScene()
+    s.setBag(6,4,{[1]={100,5}})
+    s.setBag(0,1,{[1]={104,7}})
+    s.openBank()
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
+    local evidence
+    s.n.SentinelAPI={CarryRun=function(...) evidence={...} end}
+    local p=bankPlan(s)
+    equal(s.org.CarryFit(p),0)
+    assert(s.win.Open("exec"))
+    assert(s.win.Text("exec.trfree"):find("1 pilha fica",1,true))
+    assert(not pcall(s.win.Click,"exec.trgo"))
+    s.org.Separate(); s.r.advance(1)
+    equal(evidence[4],1); equal(evidence[7],7)
+    s.setBag(5,1,{})
+    p=bankPlan(s)
+    equal(s.org.CarryFit(p),1)
+    s.org.Separate(); s.r.advance(1)
+    local result=s.serve(400)
+    equal(result.done,1); equal(s.org.CarryMarks()[1].bag,5)
+    equal(evidence[2],1); equal(evidence[7],0)
+    s.org.SetGuildMode(nil,"nao")
+    local notice
+    s.n.NotificationsUI={Notify=function(n) notice=n end}
+    s.orgEvent("GUILDBANKFRAME_OPENED"); s.r.advance(.2)
+    equal(notice,nil)
+    local _,why=s.org.Deposit()
+    equal(why,"guild_off"); equal(evidence[7],6)
+end)
+
+test("organizar desenho: migração, vazios, coluna e colisão em Só depositar",function()
+    local Org=O()
+    local old="her_09102_2C100"
+    equal(Org.EncodeOrder(Org.DecodeOrder(old)),old)
+    local drawing=Org.Reorder(Org.DecodeOrder(old),"her",{102,100},102,9)
+    equal(drawing.her[1],0); equal(drawing.her[9],102)
+    local cat=Org.Catalog(nil,{chars={}},nil,Org.DecodeOrder(Org.EncodeOrder(drawing)))
+    local sc={kind="bank",info=info,catalog=cat,containers={
+        tab(1,98,{"min","her"},"asc",{[2]={item="2770",count=1},[3]={item="102",count=1},[4]={item="100",count=1},[5]={item="104",count=1}})}}
+    local p=Org.Plan(sc)
+    equal(p.targets[1][1].item,"2770")
+    equal(p.targets[1][8],nil); equal(p.targets[1][9].item,"100")
+    equal(p.targets[1][16].item,"102"); equal(p.targets[1][17].item,"104")
+    sc.kind="guild"; sc.mode="deposit"; sc.guildMode="depositar"
+    sc.containers={{id=1,slots=98,bank="guild",guild=true,rule={accept={"her"}},items={[9]={item="104",count=3}}},
+        {id=0,bag=true,slots=2,items={{item="102",count=4,carry=true},{item="102",count=4}}}}
+    p=Org.Plan(sc)
+    equal(#p.steps,1); equal(p.steps[1].from.slot,1); equal(p.steps[1].to.slot,10)
+    equal(p.fixed[1][9],true)
+end)
+
+test("organizar transporte: Pegar inicia a execução sem um segundo clique",function()
+    local s=guildScene()
+    s.setBag(6,4,{[1]={100,5}})
+    s.setBag(0,4,{})
+    s.openBank()
+    setRule(s,"bank:Player-1-AAA:6","her","asc")
+    equal(bankPlan(s).counts.guild,1)
+    assert(s.win.Open("exec"))
+    s.win.Click("exec.trlist")
+    equal(s.org.Current(),nil)
+    s.win.Click("exec.trbag")
+    s.win.Click("exec.trgo")
+    s.r.advance(1)
+    local run=s.serve(400)
+    equal(run.done,1)
+    equal(#s.org.CarryMarks(),1)
+    equal(s.m.bags[6][1],nil)
+    assert(s.win.Text("exec.trbags"):find("Próximo passo",1,true))
+    s.bankOpen=false; s.inventoryEvent("BANKFRAME_CLOSED"); s.orgEvent("BANKFRAME_CLOSED")
+    local notice
+    s.n.NotificationsUI={Notify=function(n) notice=n end}
+    s.orgEvent("GUILDBANKFRAME_OPENED"); s.r.advance(.2)
+    equal(notice.title,"Você trouxe 1 item para a guilda")
+    equal(notice.actions[1].label,"Guardar")
+    local other=guildNames(s,2,4)
+    s.win.Click("exec.deposit")
+    s.r.advance(1)
+    run=s.serve(800)
+    equal(run.done,1); equal(run.stopped,nil)
+    equal(guildNames(s,2,4),other)
+    equal(guildNames(s,1,2),"Folha de Paz×4, Micoflor×5")
+    equal(#s.org.CarryMarks(),0)
+end)
+
 test("organizar no jogo: Separar nas bolsas marca a caminho da guilda e, na guilda, a pilha levada entra na aba; marca some se a pilha sai das bolsas",function()
     local s=guildScene()
     s.setBag(6,4,{[1]={100,5},[2]={102,3}})
@@ -1935,7 +2021,7 @@ test("organizar no jogo: Separar nas bolsas marca a caminho da guilda e, na guil
     assert(run,"Separar não começou: "..tostring(s.org.PlanError()))
     run=s.serve(400)
     equal(run.stopped,nil); equal(run.done,2); equal(#run.wrong,0)
-    assert(s.win.ProgressText(run):find("Separado. 2 pilhas nas bolsas, a caminho da guilda.",1,true),s.win.ProgressText(run))
+    assert(s.win.ProgressText(run):find("Próximo passo: vá até o banco da guilda com 2 itens nas bolsas.",1,true),s.win.ProgressText(run))
     local marks=s.org.CarryMarks()
     equal(#marks,2)
     for _,m in ipairs(marks) do equal(m.bag,0); equal(m.key,"guild:Casa Nerd-Azralon:1") end
@@ -1984,9 +2070,9 @@ end)
 test("organizar: ordem manual da categoria (gravar, plano e personalizada usando a da base)",function()
     local Org=O()
     local order,changed=Org.Reorder({},"her",{102,104,100},100,1)
-    equal(changed,true); equal(table.concat(order.her,","),"100,102,104")
+    equal(changed,true); equal(table.concat(order.her,","),"100,104,102")
     local text=Org.EncodeOrder(order)
-    assert(Org.ValidOrder(text)); equal(table.concat(Org.DecodeOrder(text).her,","),"100,102,104")
+    assert(Org.ValidOrder(text)); equal(table.concat(Org.DecodeOrder(text).her,","),"100,104,102")
     equal(Org.ResetOrder(order,"her").her,nil)
     local _,same=Org.Reorder(order,"her",{100,102,104},100,1); equal(same,false)
     -- O plano segue a ordem manual na aba que usa a categoria (antes da ordem automática).
@@ -2026,17 +2112,17 @@ test("organizar na tela: grade da categoria (arrastar, setas, Alt + setas, ordem
     equal(W.Text("cat.manual"),nil)
     -- Arrastar a Micoflor sobre a Folha: a Micoflor fica na primeira posição; só a categoria reordenada é gravada.
     W.DragForTest(3,1)
-    equal(gridIDs(),"100,102,104")
-    equal(table.concat(s.org.Order().her,","),"100,102,104")
-    equal(W.Text("cat.manual"),"ordem manual")
+    equal(gridIDs(),"100,104,102")
+    equal(table.concat(s.org.Order().her,","),"100,104,102")
+    equal(W.Text("cat.manual"),"desenho seu")
     assert((s.settings.Read("orgOrder") or "")~="")
     -- Teclado: setas andam pela grade; Alt + setas levam o item escolhido.
     W.FocusGridForTest(1)
     W.Key(nil,"DOWN")
     local f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.index,2)
     s.alt=true; W.Key(nil,"UP"); s.alt=false
-    equal(gridIDs(),"102,100,104")
-    f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.id,102)
+    equal(gridIDs(),"104,100,102")
+    f=W.Surface().focusables[W.Surface().focus]; equal(f.grid.id,104)
     -- O item escolhido mostra expansão, nível e posição.
     assert(W.Text("cat.seld"):find("posição 1 de 3",1,true),W.Text("cat.seld"))
     -- Voltar à ordem automática.
@@ -2176,13 +2262,15 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     -- Alt + setas num espaço vazio não faz nada.
     s.alt=true; W.Key(nil,"UP"); s.alt=false
     equal(s.org.Order().her,nil)
-    -- Soltar o primeiro item num espaço vazio: vai para o fim da ordem.
+    -- Soltar o primeiro item num espaço vazio: fica ali.
     W.DragForTest(1,50)
     items=gridState(W)
-    equal(items[8],1000); equal(items[1],1001)
-    equal(s.org.Order().her[8],1000)
+    equal(items[50],1000); equal(items[1],nil)
+    equal(s.org.Order().her[50],1000); equal(s.org.Order().her[1],0)
+    W.FocusGridForTest(50); s.alt=true; W.Key(nil,"RIGHT"); s.alt=false
+    equal(s.org.Order().her[57],1000); equal(s.org.Order().her[50],0)
     -- Arrastar sobre outro item continua como antes.
-    W.DragForTest(8,1)
+    W.DragForTest(57,1)
     items=gridState(W)
     equal(items[1],1000)
     -- Mais de 98: outra aba de 98, com a contagem.
@@ -2207,10 +2295,10 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     W.Key(nil,"LEFT")
     f=W.Surface().focusables[W.Surface().focus]
     equal(f.grid.index,92); equal(W.Surface().grid.page,1)
-    -- Soltar num vazio da aba 2: o item vai para a posição 105 (fim).
+    -- Soltar num vazio da aba 2: o item vai para a posição 150.
     W.Click("cat.gp2")
     W.DragForTest(99,150)
-    equal(s.org.Order().her[105],2098)
+    equal(s.org.Order().her[150],2098)
     for i=1000,1007 do LIVE[i]=nil end
     for i=2000,2104 do LIVE[i]=nil end
 end)

@@ -447,7 +447,13 @@ local function organizerOpen(section)
         Org.SetModel(m)
         -- 0.34.0: "ordem" = Categorias com a grade de uma categoria do jogo em ordem manual; "transporte" = Execução com a lista
         -- do que levar para a guilda.
-        local open=(section=="ordem" or section:find("^grade")) and "categorias" or section=="transporte" and "exec" or section
+        local trip=section=="pegar" or section=="ir" or section=="guardar"
+        if section=="ir" or section=="guardar" then
+            Org.Sample().carry={{},{}}
+            Org.ClearPlan()
+            if section=="guardar" then Org.Sample().kind="guild" end
+        end
+        local open=trip and "exec" or (section=="ordem" or section=="desenho" or section:find("^grade")) and "categorias" or section=="transporte" and "exec" or section
         if section=="transporte" then Org.SetCarryMode("lista") end
         assert(W.Open(open))
         W.SetTabForTest(first)
@@ -463,14 +469,25 @@ local function organizerOpen(section)
             local want=section=="grade0" and {0,1} or section=="grade8" and {8,1} or {112,2}
             assert(g and g.items==want[1] and g.pages==want[2],string.format("%s: %s itens em %s abas",section,tostring(g and g.items),tostring(g and g.pages)))
         end
-        if section=="ordem" then
+        if section=="ordem" or section=="desenho" then
             W.SetCategoryForTest("min")
             local ids={}
             for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] then ids[b.index]=b.itemID end end
             if #ids>=2 then Org.Reorder("min",ids,ids[#ids],1) end
             W.SetCategoryForTest("min")
+            if section=="desenho" then W.DragForTest(1,17) end
             -- O primeiro item escolhido: o detalhe com expansão, perícia, nível e posição.
             for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] and b.index==1 then b:GetScript("OnClick")(b,"LeftButton") end end
+        end
+        if trip then
+            local surface=W.Surface()
+            local button=surface.objs.pill[section=="pegar" and "exec.trgo" or "exec.deposit"]
+            if section=="ir" then assert(W.Text("exec.trbags"))
+            else assert(button and surface.used[button],section) end
+            W.Scroll(surface.transportY-surface.scroll)
+        elseif section=="desenho" then
+            assert(Org.Order().min[1]==0 and Org.Order().min[17]>0)
+            W.Scroll(W.Surface().gridY-W.Surface().scroll)
         end
         s.nui.Layout()
         local surface=W.Surface()
@@ -516,7 +533,7 @@ local function organizerCheck(s,width,height,rect)
     return problems
 end
 local ORGANIZER_SCREENS={{1280,720},{2560,1440}}
-for _,section in ipairs({"mapa","aba","categorias","previa","exec","ordem","transporte","grade0","grade8","grade99"}) do
+for _,section in ipairs({"mapa","aba","categorias","previa","exec","ordem","transporte","pegar","ir","guardar","desenho","grade0","grade8","grade99"}) do
     scenes[#scenes+1]={id="organizador_"..section,open=organizerOpen(section),check=organizerCheck,checkName="organizer_place",region="organizador",screens=ORGANIZER_SCREENS}
 end
 

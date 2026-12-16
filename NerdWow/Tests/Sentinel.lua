@@ -154,8 +154,12 @@ test("sentinela: organização dos bancos grava contagens e tempo, reprova falha
     s.api.OrganizeRun("warband",{moves=34,failed=0,blocked=0,ms=4200}); s.flush()
     local case=s.case("org_warband"); equal(case.status,"passed"); equal(case.scene,"inventario")
     equal(case.evidence[1],"banco do Bando de Guerra: 34 movimentos feitos, 0 falhas, 0 bloqueios em 4200 ms")
-    -- Uma vez por versão.
-    s.api.OrganizeRun("warband",{moves=1}); equal(#s.timers,0)
+    s.api.OrganizeRun("warband",{moves=0}); s.flush()
+    assert(s.case("org_warband").evidence[1]:find("0 movimentos feitos",1,true))
+    s.api.CarryRun(1,2,0,1,2,4,0)
+    equal(s.case("org_carry").evidence[1],"1 2 0 1 2 4.0 0")
+    s.api.CarryRun(3,0,0,2,0,1,9)
+    equal(s.case("org_carry").status,"failed")
     -- Bloqueio ou parada viram reprovação, com o motivo.
     s.api.OrganizeRun("bank",{moves=3,failed=0,blocked=1,ms=900,stopped="blocked"}); s.flush()
     equal(s.case("org_bank").status,"failed"); assert(s.case("org_bank").evidence[1]:find("parou: blocked",1,true))
@@ -301,7 +305,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.35.0")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.36.0")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

@@ -48,9 +48,10 @@ Sentinel.CASES = {
     -- 0.28.0: abertura do banco da guilda sem nenhuma aba gravada (com o motivo) e primeira execução real da organização
     -- dos bancos por tipo de banco (movimentos feitos, falhas, bloqueios e tempo; sem nomes).
     { id = "inv_guild_empty", title = "Inventário da conta: banco da guilda aberto sem nenhuma aba gravada" },
-    { id = "org_bank", title = "Organizar os bancos: primeira execução real no banco do personagem" },
-    { id = "org_warband", title = "Organizar os bancos: primeira execução real no banco do Bando de Guerra" },
-    { id = "org_guild", title = "Organizar os bancos: primeira execução real no banco da guilda" },
+    { id = "org_carry", title = "Levar para a guilda: pegar e guardar" },
+    { id = "org_bank", title = "Organizar os bancos: execução real no banco do personagem" },
+    { id = "org_warband", title = "Organizar os bancos: execução real no banco do Bando de Guerra" },
+    { id = "org_guild", title = "Organizar os bancos: execução real no banco da guilda" },
     -- 0.29.0: prova da ausência de taint na primeira aplicação real do nome e do ícone do grupo às abas da Blizzard.
     { id = "org_tablook", title = "Organizar os bancos: nome e ícone do grupo aplicados às abas da Blizzard" },
     -- 0.32.0: a janela do banco da guilda da Blizzard mostra os itens que o NerdWow leu na aba dela (nenhuma consulta do

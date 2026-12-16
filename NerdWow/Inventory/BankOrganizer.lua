@@ -16,8 +16,7 @@ local _,addon=...
 --     (numRows = 7): espaço s fica na coluna ceil(s/7), linha (s-1)%7+1. A numeração já é por coluna.
 --   * Com C_Bank.ShouldUsePlayerBagsInBank() verdadeiro, o mesmo painel usa GenerateAndPlaceOnePageOfItemButtons em linhas
 --     de 8 (numColumns = 8): espaço s fica na linha ceil(s/8), coluna (s-1)%8+1. Aqui a ordem por coluna é convertida.
---   * Banco da guilda: GuildBankFrameMixin (Blizzard_GuildBankUI.lua) põe o espaço i na coluna ceil((i-.5)/14), botão
---     i%14 (14 por coluna, 7 colunas, 98 espaços): também por coluna, com 14 linhas.
+--   * GuildBankFrameColumnTemplate: 7 grupos de duas colunas. Button8 volta ao topo, à direita de Button1.
 local O={}
 addon.BankOrganizer=O
 local function S() return addon.ItemSearch end
@@ -26,7 +25,7 @@ local function fold(value) return S() and S().Fold(value) or (type(value)=="stri
 O.KINDS={{key="bank",name="Banco do personagem",short="Banco"},{key="warband",name="Bando de Guerra",short="Bando de Guerra"},
     {key="guild",name="Banco da guilda",short="Guilda"}}
 O.KIND_NAME={bank="Banco do personagem",warband="Bando de Guerra",guild="Banco da guilda"}
-O.ROWS={bank=7,warband=7,guild=14}
+O.ROWS={bank=7,warband=7,guild=7}
 O.ROW_MAJOR_COLUMNS=8
 O.DIRS={{key="asc",name="Antiga » nova",tip="Da expansão mais antiga para a mais nova; dentro dela, do nível menor para o maior."},
     {key="desc",name="Nova » antiga",tip="Da expansão mais nova para a mais antiga; dentro dela, do nível maior para o menor."}}
@@ -431,7 +430,7 @@ end
 -- Ordem manual (0.34.0, Tela 9: arrastar na grade da categoria) -----------------------------------------------------------
 -- order[catID] = { itemIDs na ordem que o jogador escolheu } (perfil, orgOrder). Vale em todas as abas que usam a categoria;
 -- a personalizada usa a dela e, sem ela, a da categoria base do item. Itens fora da lista vêm depois, na ordem automática.
-O.MAX_ORDER_CATS,O.MAX_ORDER_IDS=60,400
+O.MAX_ORDER_CATS,O.MAX_ORDER_IDS=60,490
 function O.CleanOrder(order)
     local out,n={},0
     local ids={}
@@ -439,7 +438,13 @@ function O.CleanOrder(order)
     table.sort(ids,function(a,b) return tostring(a)<tostring(b) end)
     for _,id in ipairs(ids) do
         if n>=O.MAX_ORDER_CATS then break end
-        local list=cleanIDs(order[id],O.MAX_ORDER_IDS)
+        -- Zero é vazio. As listas antigas já são desenhos densos.
+        local list,seen={},{}
+        for i,item in ipairs(type(order[id])=="table" and order[id] or {}) do
+            if i>O.MAX_ORDER_IDS then break end
+            if validItem(item) and not seen[item] then list[i]=item; seen[item]=true else list[i]=0 end
+        end
+        while list[#list]==0 do list[#list]=nil end
         if validID(id) and #list>0 then out[id]=list; n=n+1 end
     end
     return out
@@ -469,9 +474,9 @@ function O.Reorder(order,catID,list,itemID,to)
     local cur,from={},nil
     for i,id in ipairs(list or {}) do cur[i]=id; if id==itemID then from=i end end
     if not from then return out,false end
-    to=math.max(1,math.min(#cur,math.floor(tonumber(to) or from)))
-    if to==from then return out,false end
-    table.remove(cur,from); table.insert(cur,to,itemID)
+    if not validItem(itemID) or not validItem(to) or to>O.MAX_ORDER_IDS or #cur>O.MAX_ORDER_IDS or to==from then return out,false end
+    for i=#cur+1,to do cur[i]=0 end
+    cur[from],cur[to]=cur[to],itemID
     out[catID]=cur
     return O.CleanOrder(out),true
 end
@@ -791,7 +796,7 @@ function O.Catalog(model,vocab,learned,manual)
     local cat={list={},ready={},custom={},byID={},owner={},minus={},keep={},order={},gather=O.GatherIndex(learned),model=model,manual={}}
     for id,list in pairs(O.CleanOrder(manual)) do
         local index={}
-        for i,itemID in ipairs(list) do index[itemID]=i end
+        for i,itemID in ipairs(list) do if itemID~=0 then index[itemID]=i end end
         cat.manual[id]=index
     end
     for i,c in ipairs(O.CATEGORIES) do
@@ -986,7 +991,7 @@ O.StackKey=stackKey
 local NO_GUILD={alma=true,bando=true,bandoequipar=true,missao=true}
 
 function O.Plan(scope)
-    local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
+    local plan={noMerge=scope.mode=="deposit",kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
         pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0,carry=0,carryStay=0,held=0},guildMode=scope.guildMode}
     local containers=scope.containers or {}
     local info=scope.info or function() return {pending=true} end
@@ -1043,7 +1048,7 @@ function O.Plan(scope)
             local s={ci=ci,slot=slot,key=e.item,count=e.count or 1,item=item,base=base,bag=c.bag,bound=e.bound==true,holder=holder,reasons={}}
             -- 0.34.0: levada nas bolsas para a guilda (só na visita à guilda) e, em "Só depositar", o que já está na guilda.
             s.carry=c.bag and e.carry==true and scope.kind=="guild" or nil
-            s.held=scope.guildMode=="depositar" and not c.bag and bank=="guild" or nil
+            s.held=(scope.mode=="deposit" or scope.guildMode=="depositar") and not c.bag and bank=="guild" or nil
             s.skey=stackKey(s.key,s.bound)
             s.cats=item.pending and {} or O.Members(cat,base,item,holder)
             s.keep=item.itemID~=nil and cat.keep[item.itemID]==true
@@ -1088,7 +1093,10 @@ function O.Plan(scope)
         end
     end
     -- Desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da aba.
-    local function maxOf(item) return (type(item.stack)=="number" and item.stack>0) and item.stack or nil end
+    local function maxOf(item)
+        if scope.mode=="deposit" then return nil end
+        return (type(item.stack)=="number" and item.stack>0) and item.stack or nil
+    end
     local function desired(list,dir,keyOf)
         local totals,order={},{}
         for _,s in ipairs(list) do
@@ -1286,16 +1294,38 @@ function O.Plan(scope)
     for _,s in ipairs(stacks) do if s.fixed then plan.fixed[s.ci][s.slot]=true end end
     -- Alvos: em cada aba, por coluna, nos espaços que não são de pilha que fica. Ordem: a categoria (na ordem da aba; em
     -- Diversos, a do catálogo), depois expansão, nível, qualidade e nome (O.Before).
-    local function fill(ci,list)
+    local function fill(ci,list,keyOf)
         local c=containers[ci]
-        local index=1
-        for _,slot in ipairs(O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)) do
-            if not plan.fixed[ci][slot] then
-                local want=list[index]
-                if want then plan.targets[ci][slot]={item=want.key,count=want.count,bound=want.bound}; index=index+1 end
+        local slots=O.FillOrder(scope.kind,c.slots or 0,c.rowMajor)
+        local rows=c.rowMajor and math.ceil(#slots/c.rowMajor) or O.ROWS[scope.kind] or 7
+        local cursor,start,rank,last=1,1,nil,0
+        local used=plan.targets[ci]
+        for _,want in ipairs(list) do
+            yield()
+            if rank~=want.rank then
+                rank=want.rank
+                local _,cid=keyOf(want.sample)
+                local drawing=cat.manual[cid] or cat.manual[want.sample.base]
+                last=0
+                if drawing then
+                    start=math.ceil((cursor-1)/rows)*rows+1
+                    for _,pos in pairs(drawing) do last=math.max(last,pos) end
+                end
+            end
+            local target=cursor
+            if last>0 then target=math.max(cursor,start+(want.man==math.huge and last or want.man-1)) end
+            -- Se a aba acabar, aproveita os vazios anteriores sem perder pilhas que cabem.
+            for offset=0,#slots-1 do
+                local k=((target>#slots and 1 or target)-1+offset)%#slots+1
+                local slot=slots[k]
+                if not plan.fixed[ci][slot] and not used[slot] then
+                    used[slot]={item=want.key,count=want.count,bound=want.bound}
+                    cursor=k+1
+                    break
+                end
             end
         end
-        return index-1
+        return #list
     end
     local byDest={}
     for _,s in ipairs(stacks) do if s.dest then byDest[s.dest]=byDest[s.dest] or {}; table.insert(byDest[s.dest],s) end end
@@ -1305,7 +1335,7 @@ function O.Plan(scope)
             local dir=(c.rule or {}).dir or "asc"
             local keyOf=isMisc[ci] and function(s) local b=s.base and cat.byID[s.base]; return b and b.index or 999,s.base end
                 or function(s) local i=bestIndex(acceptIndex[ci],s.cats); return i or 999,i and acceptList[ci][i] end
-            local n=fill(ci,desired(byDest[ci] or {},dir,keyOf))
+            local n=fill(ci,desired(byDest[ci] or {},dir,keyOf),keyOf)
             local accept={}
             for i,id in ipairs(acceptList[ci] or {}) do accept[i]=cat.byID[id] end
             plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,accept=accept,misc=isMisc[ci]==true,dir=dir,stacks=n,slots=c.slots or 0,bank=bankOf(ci)}
@@ -1314,7 +1344,11 @@ function O.Plan(scope)
     for _,t in ipairs(bagTargets or {}) do plan.targets[t.ci][t.slot]={item=t.item,count=t.count,bound=t.bound} end
     -- Contas e listas para a tela, o autoteste e o sentinela.
     for _,s in ipairs(stacks) do
-        if s.toGuild then plan.counts.guild=plan.counts.guild+1; plan.toGuild[#plan.toGuild+1]=s
+        yield()
+        if s.toGuild then
+            plan.counts.guild=plan.counts.guild+1
+            if s.item.reagent==true or s.item.classID==7 then plan.counts.reagents=(plan.counts.reagents or 0)+1 end
+            plan.toGuild[#plan.toGuild+1]=s
         elseif s.here and s.dest==s.ci then plan.counts.kept=plan.counts.kept+1 end
         if s.carry then if s.dest then plan.counts.carry=plan.counts.carry+1 else plan.counts.carryStay=plan.counts.carryStay+1 end end
         if s.held then plan.counts.held=plan.counts.held+1 end
@@ -1330,6 +1364,7 @@ function O.Plan(scope)
         end
     end
     plan.stackList=stacks
+    if scope.mode=="carry" then return plan end -- Só a lista de espera alimenta O.CarryPlan.
     -- Simulação: os mesmos passos da execução, num estado copiado.
     local state=copyState(scope)
     local steps={}
@@ -1539,10 +1574,13 @@ function O.CarryPlan(scope,plan)
     for _,s in ipairs(plan and plan.toGuild or {}) do if not containers[s.ci].bag then list[#list+1]=s end end
     table.sort(list,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
     for _,s in ipairs(list) do
+        if scope.yield then scope.yield() end
         local item=s.item or info(s.key) or {}
         local reagent=item.reagent==true or item.classID==7
         local pick
-        for i,b in ipairs(free) do if not b.reagent or reagent then pick=i; break end end
+        if reagent then for i,b in ipairs(free) do if b.reagent then pick=i; break end end end
+        if not pick then for i,b in ipairs(free) do if not b.reagent then pick=i; break end end end
+        if scope.markRoom and #out.carry>=scope.markRoom then pick=nil end
         if pick then
             local b=table.remove(free,pick)
             out.targets[b.ci][b.slot]={item=s.key,count=s.count,bound=s.bound}
@@ -1555,6 +1593,7 @@ function O.CarryPlan(scope,plan)
     local steps={}
     local failure
     for _=1,O.MAX_STEPS do
+        if scope.yield then scope.yield() end
         local step,why=O.NextStep(scope,out,state)
         if not step then failure=why; break end
         step.carry=true

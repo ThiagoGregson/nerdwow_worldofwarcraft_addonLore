@@ -1540,9 +1540,9 @@ local function organizeScene(scene)
                 Win.Scroll(-1e6)
                 record(id, size, "organize_tasks", inData and shown,
                     inData and "a tarefa de Lunaris não aparece na Execução" or "sem a tarefa de Lunaris nos dados da lista")
-                -- 0.34.0: o que espera a guilda é de propósito; o bloco do transporte oferece Separar nas bolsas e Só listar.
+                -- O transporte começa pelo botão Pegar no banco.
                 local head = Win.Text("exec.trh") or ""
-                record(id, size, "organize_transport", head:find("ESPERAM A GUILDA", 1, true) ~= nil and Win.Text("exec.trfree") ~= nil,
+                record(id, size, "organize_transport", head:find("Levar para a guilda", 1, true) ~= nil and Win.Text("exec.trfree") ~= nil,
                     "bloco do transporte ausente: " .. head)
             end
             if section == "mapa" then
@@ -1563,10 +1563,18 @@ local function organizeScene(scene)
         Win.SetCategoryForTest("min"); wait(API.SETTLE)
         local wo = Win.Surface()
         checkTheme("organizador_ordem", size, wo.theme)
-        record("organizador_ordem", size, "organize_manual_order", #ids < 2 or (Win.Text("cat.manual") == "ordem manual" and Org.HasManualOrder("min")),
+        record("organizador_ordem", size, "organize_manual_order", #ids < 2 or (Win.Text("cat.manual") == "desenho seu" and Org.HasManualOrder("min")),
             "a grade não mostrou a ordem manual (" .. #ids .. " itens)")
         measure("organizador_ordem", size, wo.root, nil, nil, wo.window)
         shot("organizador_ordem", size, wo.frame)
+        if #ids >= 1 then Win.DragForTest(1, 17) end
+        local drawn = Win.Surface()
+        Win.Scroll((drawn.gridY or 0) - (drawn.scroll or 0)); wait(API.SETTLE)
+        local positions = Org.Order().min or {}
+        record("organizador_desenho", size, "organize_drawing", positions[1] == 0 and positions[17] == ids[#ids], "desenho sem vazio na origem ou sem item no destino")
+        measure("organizador_desenho", size, drawn.root, nil, nil, drawn.window)
+        shot("organizador_desenho", size, drawn.frame)
+        Win.Scroll(-1e6)
         Org.ResetOrder("min")
         -- 0.34.1: a grade da categoria é uma aba do banco: 14 colunas de 7 (98 espaços), com os espaços vazios desenhados.
         Win.SetCategoryForTest("alq"); wait(API.SETTLE)
@@ -1590,6 +1598,23 @@ local function organizeScene(scene)
         measure("organizador_transporte", size, wt.root, nil, nil, wt.window)
         shot("organizador_transporte", size, wt.frame)
         Org.SetCarryMode("bolsas")
+        local bankPlan = Org.Plan()
+        for step, name in ipairs({"pegar", "ir", "guardar"}) do
+            if step == 2 then sample.carry = {{item = "2770", count = 2}}; Org.ClearPlan() end
+            if step == 3 then sample.kind = "guild" end
+            Win.Open("exec"); wait(API.SETTLE)
+            local ws = Win.Surface()
+            Win.Scroll((ws.transportY or 0) - (ws.scroll or 0)); wait(API.SETTLE)
+            local id = "organizador_" .. name
+            local button = ws.objs.pill[step == 1 and "exec.trgo" or "exec.deposit"]
+            record(id, size, "organize_trip", Win.Text("exec.stage"..step) ~= nil and
+                ((step == 2 and Win.Text("exec.trbags") ~= nil) or (step ~= 2 and button and ws.used[button] == true)), "etapa ausente")
+            measure(id, size, ws.root, nil, nil, ws.window)
+            shot(id, size, ws.frame)
+        end
+        sample.kind, sample.carry = "warband", nil
+        if bankPlan then Org.SetPlanForTest(bankPlan, bankPlan.scope) end
+        Win.Scroll(-1e6)
         Win.Toggle(false)
     end
     -- O plano simulado termina conferido (nada é executado no banco real: Executar recusa a amostra).

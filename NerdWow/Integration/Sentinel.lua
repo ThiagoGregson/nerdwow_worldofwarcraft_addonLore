@@ -448,22 +448,23 @@ function API.GatherLearned(spellID, spellName, count)
         string.format("magia de coleta reconhecida: %d (%s)", spellID, type(spellName) == "string" and spellName:sub(1, 40) or "?"),
         string.format("%d itens novos na tabela de coleta", type(count) == "number" and count or 0) })
 end
--- 0.28.0: primeira execução real da organização por tipo de banco (bank, warband, guild) por versão. summary = { moves,
+-- 0.28.0: execução real da organização por tipo de banco (bank, warband, guild). summary = { moves,
 -- failed, blocked, ms, stopped, codes }. Reprova com falha, bloqueio, ação bloqueada ou erro de Lua do NerdWow na janela.
 -- 0.29.0: codes = { [código] = vezes } das falhas da guilda (só códigos da lista; nunca nome de item, aba ou jogador).
 local ORG_CODES = { stale = true, pickup = true, place = true, timeout = true, deposit = true, withdraw = true, locked = true,
     no_source = true, no_space = true, switch = true, no_answer = true }
 local ORG_PLACES = { bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
+-- Somente números, em ordem fixa: etapa, pegas, guardadas, ficaram, livres, ms, parada.
+function API.CarryRun(stage,picked,stored,left,free,ms,reason)
+    if not enabled() then return end
+    record("org_carry",reason==0 and ms<=8,"inventario",
+        {string.format("%d %d %d %d %d %.1f %d",stage,picked,stored,left,free,ms,reason)})
+end
 function API.OrganizeRun(place, summary)
     if not enabled() or not ORG_PLACES[place] or type(summary) ~= "table" then return end
     local store = deps and deps.Store()
     if not store then return end
     local id = "org_" .. place
-    local previous = store.Cases()[id]
-    -- A primeira execução por versão; depois, só as que falham (cada falha da guilda fica gravada com os códigos).
-    local failing = (type(summary.failed) == "number" and summary.failed > 0) or (type(summary.blocked) == "number" and summary.blocked > 0)
-        or type(summary.stopped) == "string"
-    if previous and previous.last and previous.last.version == deps.Version() and not failing then return end
     local mark, faultMark = #blocked, faults
     local function n(value) return type(value) == "number" and value or 0 end
     after(API.SETTLE, function()

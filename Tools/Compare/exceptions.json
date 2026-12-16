@@ -131,14 +131,18 @@
       "scene": "organizador_ordem",
       "theme": "nerdistorias",
       "since": "0.34.0",
-      "motivo": "A grade de 98 espaços (14 colunas de 7, com os vazios), o selo \"ordem manual\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
+      "motivo": "A grade de 98 espaços (14 colunas de 7, com os vazios), o selo \"desenho seu\", \"Voltar à ordem automática\" e o detalhe do item escolhido seguem o itemsGrid; os itens são os da conta de exemplo do autoteste (categoria Mineração, com o último item arrastado para a primeira posição), e o mockup abre a sua categoria fictícia. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
     },
     {
       "scene": "organizador_transporte",
       "theme": "nerdistorias",
       "since": "0.34.0",
-      "motivo": "O bloco \"N pilhas esperam a guilda\" com Separar nas bolsas e Só listar segue o renderExec (transp); os dados são o banco de exemplo do autoteste (o minério que espera a guilda de exemplo), e a lista traz o item, a origem e a aba da guilda. O addon usa uma tinta mais opaca e uma textura fosca pr?pria, pois a API de quadros do Retail n?o oferece desfoque localizado do cen?rio."
+      "motivo": "A lista de Levar para a guilda usa toda a largura para preservar a leitura dos nomes das abas e a área das tarefas. Os itens são de exemplo."
     },
+    {"scene":"organizador_pegar","theme":"nerdistorias","since":"0.36.0","motivo":"Pegar no banco. O passo a passo usa toda a largura acima das tarefas para os botões caberem com texto em 130%. As pilhas são fictícias."},
+    {"scene":"organizador_ir","theme":"nerdistorias","since":"0.36.0","motivo":"Ir ao banco da guilda. O passo a passo usa toda a largura acima das tarefas para os botões caberem com texto em 130%. As pilhas são fictícias."},
+    {"scene":"organizador_guardar","theme":"nerdistorias","since":"0.36.0","motivo":"Guardar na guilda. O passo a passo usa toda a largura acima das tarefas para os botões caberem com texto em 130%. As pilhas são fictícias."},
+    {"scene":"organizador_desenho","theme":"nerdistorias","since":"0.36.0","motivo":"Desenho com vazios. A amostra tem minérios diferentes. A grade é paginada para manter os ícones legíveis."},
     {
       "scene": "organizador_grade",
       "theme": "nerdistorias",

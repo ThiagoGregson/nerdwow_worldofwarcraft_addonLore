@@ -286,6 +286,8 @@ $sentinelCases = [ordered]@{
     inv_bank = 'Inventário da conta: foto real do banco do personagem'
     inv_warband = 'Inventário da conta: foto real do banco do Bando de Guerra'
     inv_guild = 'Inventário da conta: foto real do banco da guilda'
+    guild_read = 'Consultas da leitura guiada da guilda'
+    bank_proof = 'Autoteste dos bancos no jogo'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 # 0.26.1: caso genérico addon_blocked (todo ADDON_ACTION_BLOCKED/FORBIDDEN atribuído ao NerdWow, a qualquer momento).
@@ -364,6 +366,7 @@ if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $run
 # Autoteste ------------------------------------------------------------------------------------
 $problems = New-Object System.Collections.Generic.List[string]
 $run = $runs[0]
+foreach ($line in @(Get-List (Get-Field $run 'bankEvidence'))) { Write-Output "Banco: $line" }
 $status = [string](Get-Field $run 'status')
 $counts = Get-Field $run 'counts'
 $started = Get-Field $run 'startedAt'
@@ -447,7 +450,7 @@ if ($shots.Count -gt 0) {
                 $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
                     width = [int64](Get-Field $rect 'width'); height = [int64](Get-Field $rect 'height') }
             }
-            $pairsInput.Add($entry)
+            if ($entry.scene -ne 'autoteste_bancos') { $pairsInput.Add($entry) }
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")

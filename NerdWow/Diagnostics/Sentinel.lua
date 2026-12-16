@@ -49,6 +49,8 @@ Sentinel.CASES = {
     -- dos bancos por tipo de banco (movimentos feitos, falhas, bloqueios e tempo; sem nomes).
     { id = "inv_guild_empty", title = "Inventário da conta: banco da guilda aberto sem nenhuma aba gravada" },
     { id = "org_carry", title = "Levar para a guilda: pegar e guardar" },
+    { id = "guild_read", title = "Consultas da leitura guiada da guilda" },
+    { id = "bank_proof", title = "Autoteste dos bancos no jogo" },
     { id = "org_bank", title = "Organizar os bancos: execução real no banco do personagem" },
     { id = "org_warband", title = "Organizar os bancos: execução real no banco do Bando de Guerra" },
     { id = "org_guild", title = "Organizar os bancos: execução real no banco da guilda" },

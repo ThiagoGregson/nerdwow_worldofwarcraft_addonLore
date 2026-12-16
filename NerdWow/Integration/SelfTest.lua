@@ -363,7 +363,7 @@ local function shot(scene, size, frame)
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
-    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil })
+    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil, banks=run.deps.Banks })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
         return
@@ -570,8 +570,20 @@ local function finish(reason)
     if not run or run.done then return end
     run.done = true
     local current = run
+    if current.deps.Banks and addon.BankProof then
+        local proof=addon.BankProof.Stop(reason)
+        local issues=current.bankIssue or reason
+        local evidence={
+            string.format("movimentos tentados: %d, confirmados: %d, junções revertidas: %d",proof and proof.attempted or 0,proof and proof.moves or 0,proof and proof.merges or 0),
+            string.format("divergências observadas em espaços: %d, em contagens: %d",proof and proof.slotsChanged or 0,proof and proof.countsChanged or 0),
+            string.format("quadro medido: %.1f ms",proof and proof.maxMs or 0),
+            "motivo: "..(issues or proof and proof.moves==0 and "não havia caso" or "concluído"),
+        }
+        current.writer.BankEvidence(evidence)
+        if addon.SentinelAPI and addon.SentinelAPI.BankProof then addon.SentinelAPI.BankProof(not issues and proof and proof.moves>0,evidence) end
+    end
     pcall(restorePrivacy, current, "geral")
-    local cleaned = pcall(cleanup)
+    local cleaned = current.deps.Banks or pcall(cleanup)
     guard(false)
     local mismatched = {}
     for key, value in pairs(current.settings) do
@@ -607,7 +619,8 @@ function API.Resume(token)
     if not run or run.token ~= token then return end
     if not ok then
         addon.DiagnosticAPI.Record("interface", "self_test_failed", addon.DiagnosticAPI.Capture(fault), { stage = "self_test" })
-        result({ scene = "geral", check = "internal_error", passed = false, detail = type(fault) == "string" and fault or "erro interno" })
+        result({ scene = "geral", check = "internal_error", passed = false,
+            detail = not run.deps.Banks and type(fault) == "string" and fault or "erro interno" })
         finish("internal_error")
     elseif coroutine.status(run.co) == "dead" then
         finish(nil)
@@ -1716,6 +1729,21 @@ end
 
 -- Contrato com a composição -------------------------------------------------------------------
 -- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
+local function banksBody()
+    local native=addon.AccountInventoryAPI.GuildOpen() and global("GuildBankFrame") or global("BankFrame")
+    local reason=addon.BankProof.Run(wait,function(check,passed,detail)
+        local entry={scene="autoteste_bancos",check=check,detail=detail,passed=passed}
+        if passed==nil then run.writer.Skip(entry) else result(entry) end
+    end)
+    run.bankIssue=reason
+    result({scene="autoteste_bancos",check="estado_final",passed=reason==nil,detail=reason})
+    if not reason then
+        local tooltip=global("GameTooltip")
+        if tooltip and tooltip.Hide then tooltip:Hide() end
+        useTheme()
+        shot("autoteste_bancos",nil,native)
+    end
+end
 function API.Start(deps)
     if run then return nil, "self_test_running" end
     if reloadPending then showReload(true); return nil, "self_test_reload" end
@@ -1756,7 +1784,7 @@ function API.Start(deps)
         end
         run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0,
             pieces = deps.Profiles and deps.Profiles.Pieces() or nil }
-        run.co = coroutine.create(body)
+        run.co = coroutine.create(deps.Banks and banksBody or body)
     end)
     if not started then
         if run then finish("internal_error") else guard(false) end

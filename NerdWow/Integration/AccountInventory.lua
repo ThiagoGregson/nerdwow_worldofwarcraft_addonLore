@@ -322,6 +322,13 @@ local function guildWindowCheck(g,tab,read,source)
     end,"inventory_guild"))
 end
 API.LastGuildWindow=function() return st.lastGuildWindow end
+function API.SelectGuildTab(tab)
+    if currentGuildTab()==tab then return end
+    local set=G("SetCurrentGuildBankTab")
+    if set then pcall(set,tab) end
+    local frame=G("GuildBankFrame")
+    if frame and frame.Update and frame.mode=="bank" then pcall(frame.Update,frame) end
+end
 -- Consulta do NerdWow: troca a aba atual (como a Blizzard) e consulta, contando.
 local function guildQuery(g,tab)
     local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
@@ -377,7 +384,7 @@ local function guildClosed()
     st.guildOpen=false
     if st.guild then
         local g=st.guild
-        if g.sweep then local done=g.sweep.onDone; g.sweep=nil; if done then pcall(done,false,"closed") end end
+        if g.sweep then g.sweep.finish("closed") end
         g.closed=true; st.guild=nil
     end
     API.Invalidate()
@@ -413,15 +420,16 @@ function API.HoldGuildDepositPhotos(on)
         end,"inventory_guild"))
     end
 end
-local sweepStep
 local function guildSlotsChanged()
     local g=st.guild
     if not g or g.closed or g.waitingTabs then return end
     local tab=currentGuildTab()
     if g.sweep then
         local sw=g.sweep
-        if sw.tab and currentGuildTab()==sw.tab then sw.answered=true; sw.token=nil; after(API.GUILD_READ_DELAY,safe(sweepStep,"inventory_guild")) end
-        return
+        if sw.pending then
+            if tab==sw.pending.tab then sw.answer() end
+            return
+        end
     end
     local token={}
     local received=clock()
@@ -432,60 +440,134 @@ local function guildSlotsChanged()
         return
     end
     after(API.GUILD_READ_DELAY,safe(function()
-        if st.guild==g and g.readToken==token and not g.sweep then guildPassive(g,tab,received) end
+        if st.guild~=g or g.readToken~=token then return end
+        if g.sweep and g.sweep.pending and g.sweep.pending.attempt==0 and g.sweep.pending.tab==tab then
+            g.sweep.answer()
+        elseif not g.sweep then guildPassive(g,tab,received) end
     end,"inventory_guild"))
 end
--- Leitura guiada de todas as abas (só por pedido: o Organizar da guilda). onDone(ok, motivo, respondidas, total).
-sweepStep=function()
-    local g=st.guild
-    local sw=g and g.sweep
-    if not sw then return end
-    if sw.tab then
-        -- Fecha a aba anterior: lida só se o servidor respondeu.
-        if sw.answered then
-            local _,written=readGuildTab(g,sw.tab)
-            if written then
-                g.confirmed=g.confirmed or {}
-                g.confirmed[sw.tab]=clock()
-            end
-            if not sw.restoring then sw.ok=sw.ok+1 end
-        elseif not sw.restoring then sw.missed=sw.missed+1 end
-        sw.tab=nil
-        if sw.restoring then
-            local done=sw.onDone
-            g.sweep=nil
-            if sw.missed>0 and sw.ok==0 then guildEmpty("no_answer",sw.missed.." abas") end
-            API.Invalidate()
-            local read=g.read[sw.origin]
-            if read and read>0 then guildWindowCheck(g,sw.origin,read,"sweep") end
-            if done then pcall(done,sw.missed==0,sw.missed>0 and "no_answer" or nil,sw.ok,#g.tabs) end
-            return
-        end
-    end
-    -- Intervalo seguro desde a última consulta do NerdWow.
-    local wait=API.GUILD_QUERY_GAP*1000-(clock()-(st.lastGuildQuery or -1e9))
-    if wait>0 then after(wait/1000,safe(sweepStep,"inventory_guild")); return end
-    sw.index=sw.index+1
-    local tab=g.tabs[sw.index]
-    if not tab then sw.restoring=true; tab=sw.origin end
-    sw.tab=tab; sw.answered=false
-    local token={}
-    sw.token=token
-    guildQuery(g,tab)
-    after(API.GUILD_SWEEP_WAIT,safe(function() if g.sweep==sw and sw.token==token then sw.token=nil; sweepStep() end end,"inventory_guild"))
-end
-function API.GuildSweep(onDone)
+-- onDone(ok, motivo, respondidas, total, relatório). Somente abas confirmadas entram em relatório.read.
+function API.GuildSweep(onDone,options)
     local g=st.guild
     if not g or g.closed or not g.done then return false,"guild_reading" end
     if g.sweep then return false,"running" end
     if combat() then return false,"combat" end
     local origin=currentGuildTab()
-    if not origin or not g.keep[origin] then origin=g.tabs[1] end
-    g.sweep={index=0,ok=0,missed=0,origin=origin,onDone=onDone}
-    sweepStep()
+    if not origin or not g.keep[origin] then return false,"guild_reading" end
+    options=options or {}
+    local sw={index=0,total=#g.tabs,read={},missing={},trace={},origin=origin,activeTab=origin}
+    g.sweep=sw
+    local order={origin}
+    for _,tab in ipairs(g.tabs) do if tab~=origin then order[#order+1]=tab end end
+    local function alive() return st.guild==g and g.sweep==sw end
+    local step
+    local function defer(delay,callback)
+        after(delay,safe(function() if alive() then callback() end end,"inventory_guild"))
+    end
+    local function guard()
+        if combat() then return "combat" end
+        if currentGuildTab()~=sw.activeTab then return "tab_changed" end
+        return options.stop and options.stop()
+    end
+    local function evidence(request,answered)
+        sw.trace[#sw.trace+1]={tab=request.tab,attempt=request.attempt,ms=math.floor(clock()-request.time+.5),answered=answered and 1 or 0}
+    end
+    local function restoreVisibleTab()
+        if not st.guildOpen or currentGuildTab()==origin then return end
+        API.SelectGuildTab(origin)
+        sw.activeTab=origin
+    end
+    function sw.finish(reason)
+        if not alive() then return end
+        if sw.pending and not sw.pending.answered then evidence(sw.pending,false) end
+        sw.pending=nil
+        g.sweep=nil
+        for _,tab in ipairs(g.tabs) do if not sw.read[tab] then sw.missing[#sw.missing+1]=tab end end
+        if reason~="closed" and reason~="tab_changed" then restoreVisibleTab() end
+        local read=g.read[origin]
+        if read and read>0 and reason~="closed" then guildWindowCheck(g,origin,read,"sweep") end
+        local count=#g.tabs-#sw.missing
+        reason=reason or (#sw.missing>0 and "no_answer" or nil)
+        st.lastGuildSweep=sw
+        local sentinel=addon.SentinelAPI
+        if sentinel and sentinel.GuildRead then pcall(sentinel.GuildRead,sw.trace,count,#g.tabs,reason==nil) end
+        if count==0 and reason=="no_answer" then guildEmpty("no_answer",#sw.missing.." abas") end
+        API.Invalidate()
+        onDone(reason==nil,reason,count,#g.tabs,sw)
+    end
+    local function request(tab,attempt,restoring)
+        local reason=guard()
+        if reason then return sw.finish(reason) end
+        local wait=API.GuildQueryWait()
+        if wait>0 and attempt~=0 then return defer(math.max(.05,wait),function() request(tab,attempt,restoring) end) end
+        local q={tab=tab,attempt=attempt,time=clock()}
+        sw.pending=q
+        sw.answer=function()
+            if sw.pending~=q or q.answered then return end
+            q.answered=true
+            evidence(q,true)
+            defer(API.GUILD_READ_DELAY,function()
+                if sw.pending~=q then return end
+                sw.pending=nil
+                local interrupted=guard()
+                if interrupted then return sw.finish(interrupted) end
+                if currentGuildTab()~=tab then return sw.finish("tab_changed") end
+                local _,written=readGuildTab(g,tab)
+                if written then
+                    g.confirmed=g.confirmed or {}
+                    g.confirmed[tab]=clock()
+                    if not restoring then sw.read[tab]=true end
+                elseif not restoring and attempt<2 then
+                    return defer(API.GUILD_QUERY_GAP*(attempt+1),function() request(tab,attempt+1,false) end)
+                end
+                if restoring then
+                    if written then return sw.finish() end
+                    return sw.finish("no_answer")
+                end
+                step()
+            end)
+        end
+        if attempt~=0 then sw.activeTab=tab; guildQuery(g,tab) end
+        defer(API.GUILD_SWEEP_WAIT+math.max(0,attempt-1)*2,function()
+            if sw.pending~=q or q.answered then return end
+            local interrupted=guard()
+            if interrupted then return sw.finish(interrupted) end
+            sw.pending=nil
+            evidence(q,false)
+            if tab~=origin then restoreVisibleTab() end
+            if attempt<(restoring and 2 or tab==origin and 1 or 2) then
+                return defer(API.GUILD_QUERY_GAP*(attempt+1),function() request(tab,attempt+1,restoring) end)
+            end
+            if restoring or tab==origin then return sw.finish("no_answer") end
+            step()
+        end)
+    end
+    step=function()
+        local reason=guard()
+        if reason then return sw.finish(reason) end
+        sw.index=sw.index+1
+        local tab=order[sw.index]
+        if not tab then
+            if currentGuildTab()~=origin then return request(origin,1,true) end
+            return sw.finish()
+        end
+        if options.progress then options.progress(sw.index,#order,tab) end
+        local confirmed=g.confirmed and g.confirmed[tab]
+        if confirmed and clock()-confirmed<=API.GUILD_RECENT*1000 then
+            sw.read[tab]=true
+            return step()
+        end
+        request(tab,tab==origin and 0 or 1,false)
+    end
+    step()
     return true
 end
 function API.GuildSweeping() local g=st.guild; return g~=nil and g.sweep~=nil end
+function API.LastGuildSweep() return st.lastGuildSweep end
+function API.CancelGuildSweep(reason)
+    local g=st.guild
+    if g and g.sweep then g.sweep.finish(reason or "cancel") end
+end
 -- Para o organizador da guilda: a mesma consulta (aba atual trocada e consultada, contada) e quanto falta para o intervalo
 -- seguro desde a última consulta do NerdWow.
 function API.GuildShow(tab)

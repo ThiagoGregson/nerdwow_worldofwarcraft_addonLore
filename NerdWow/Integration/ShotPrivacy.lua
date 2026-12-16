@@ -137,6 +137,12 @@ local function targets(options)
     for _,name in ipairs(P.MESSAGES) do add(name) end
     for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
+    if options and options.banks then
+        add("NerdWowBankOrganizer")
+        add("NerdWowAccountItems")
+        add("GameTooltip")
+        add("ItemRefTooltip")
+    end
     for _,entry in ipairs(P.UNITS) do
         local frame=G(entry.frame)
         if call(frame,"IsShown")==true then

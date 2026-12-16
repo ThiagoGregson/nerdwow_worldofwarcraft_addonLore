@@ -335,13 +335,15 @@ test("banco da guilda: a abertura não consulta nada e a janela mostra os itens 
     for _=1,200 do if done then break end; s.r.advance(.1) end
     assert(done,"leitura guiada não terminou")
     equal(done.ok,true); equal(done.answered,2)
-    equal(table.concat(s.queries,","),"1,3,3")
+    equal(table.concat(s.queries,","),"3")
     equal(s.guildCur,3)
     for i=2,#times do assert(times[i]-times[i-1]>=s.inv.GUILD_QUERY_GAP-.001,"consultas sem o intervalo seguro") end
     s.r.advance(1)
     local last=s.windows[#s.windows]
     equal(last.source,"sweep"); assert(last.shown>0 and last.read==last.shown,"janela vazia depois da leitura guiada")
     -- Servidor sem resposta: nada é gravado por cima e a aba do jogador volta mesmo assim.
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.inventoryEvent("GUILDBANKFRAME_OPENED")
     s.r.env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end
     s.guildTabs[1].items={}
     done=nil

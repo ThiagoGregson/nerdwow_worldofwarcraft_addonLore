@@ -424,6 +424,12 @@ local function orgScene(options)
         else place(b,slot) end
     end
     env.C_Container={GetContainerNumSlots=function(id) return m.bags[id] and m.bags[id].n or 0 end,
+        GetContainerNumFreeSlots=function(id)
+            local b=m.bags[id]
+            local free=0
+            if b then for slot=1,b.n do if not b[slot] then free=free+1 end end end
+            return free,id==5 and 1 or 0
+        end,
         GetContainerItemInfo=function(id,slot) local e=m.bags[id] and m.bags[id][slot]; if not e then return nil end
             return {hyperlink=liveLink(e.id),stackCount=e.count,isLocked=e.locked==true,isBound=false} end,
         PickupContainerItem=function(id,slot) m.calls[#m.calls+1]="pick "..id..":"..slot; pick(bag(id),id,slot) end,
@@ -494,6 +500,7 @@ local function orgScene(options)
         end
     end
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+    t.loadModule("Integration/BankProof.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     s.org=s.n.BankOrganizerAPI
@@ -656,6 +663,182 @@ local function guildPlan(s,mode)
     end
     error("plano da guilda não ficou pronto")
 end
+
+local function prove(s,server)
+    local proof=s.n.BankProof
+    local results={}
+    local co=coroutine.create(function()
+        return proof.Run(coroutine.yield,function(check,passed,detail) results[check]={passed,detail} end)
+    end)
+    local reason
+    for _=1,800 do
+        local ok,value=coroutine.resume(co)
+        assert(ok,tostring(value))
+        if coroutine.status(co)=="dead" then reason=value; break end
+        if server and s.m.inFlight>0 then
+            server(s)
+            for _,frame in ipairs(s.r.frames) do
+                if frame.events and frame.events.BANK_TAB_SLOTS_CHANGED and frame.scripts.OnEvent then
+                    frame.scripts.OnEvent(frame,s.m.gtabs[1] and "GUILDBANKBAGSLOTS_CHANGED" or "BAG_UPDATE_DELAYED")
+                end
+            end
+        end
+        s.r.advance(math.max(.05,value or 0))
+    end
+    equal(coroutine.status(co),"dead")
+    return reason,proof.Stop(reason),results
+end
+
+test("organizar guilda: plano parcial isola a aba sem resposta e Tentar de novo recupera",function()
+    local s=guildScene()
+    local inv=s.n.AccountInventoryAPI
+    local query=s.r.env.QueryGuildBankTab
+    local ignore=true
+    s.r.env.QueryGuildBankTab=function(tab)
+        if tab==2 and ignore then s.queries[#s.queries+1]=tab; return end
+        query(tab)
+    end
+    assert(s.win.Open("exec"))
+    s.org.MakePlan("guild")
+    for _=1,300 do
+        s.r.advance(.1)
+        if s.m.inFlight>0 then
+            s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+        end
+        if s.org.Plan() then break end
+    end
+    local plan=assert(s.org.Plan(),tostring(s.org.PlanError()))
+    equal(plan.guildTabs[2],nil); equal(plan.guildTabs[1],true); equal(s.m.gcur,1)
+    local trace=inv.LastGuildSweep().trace
+    equal(trace[1].tab,2); equal(trace[1].attempt,1); equal(trace[1].answered,0)
+    equal(trace[2].tab,2); equal(trace[2].attempt,2); equal(trace[2].answered,0)
+    assert(trace[2].ms>trace[1].ms)
+    for _,c in ipairs(plan.scope.containers) do assert(not c.guild or c.tab~=2) end
+    assert(s.win.Text("exec.unread"):find("2",1,true))
+    ignore=false
+    s.win.Click("exec.retryGuild")
+    for _=1,300 do
+        s.r.advance(.1)
+        if s.m.inFlight>0 then
+            s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+        end
+        if s.org.Plan() then break end
+    end
+    equal(assert(s.org.Plan()).guildTabs[2],true)
+    equal(#s.org.GuildMissing(),0)
+end)
+
+test("organizar guilda: espera resposta nativa e mede resposta tardia sem consultar a origem",function()
+    local s=guildScene()
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.inventoryEvent("GUILDBANKFRAME_OPENED")
+    local record
+    local inv=s.n.AccountInventoryAPI
+    local query=s.r.env.QueryGuildBankTab
+    s.r.env.QueryGuildBankTab=function(tab)
+        query(tab)
+        s.r.after(.6,function()
+            s.m.respond()
+            s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+        end)
+    end
+    assert(inv.GuildSweep(function(ok,_,n) record={ok,n} end))
+    s.r.advance(1.3); equal(#s.queries,0)
+    s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+    for _=1,300 do if record then break end; s.r.advance(.1) end
+    equal(record[1],true); equal(record[2],3); equal(s.m.gcur,1)
+    equal(table.concat(s.queries,","),"2,3,1")
+    local trace=inv.LastGuildSweep().trace
+    equal(trace[1].attempt,0); equal(trace[1].answered,1); equal(trace[1].ms,1300)
+    assert(trace[2].ms>=600); equal(trace[2].answered,1)
+end)
+
+test("organizar transporte: Execução explica ausência de pilhas e modo Não mexer",function()
+    local s=guildScene()
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.setBag(6,4,{[1]={200,3}})
+    s.openBank()
+    assert(s.org.MakePlan("bank"))
+    assert(s.win.Open("exec"))
+    equal(s.win.Text("exec.trwhy"),"Nada esperando a guilda neste banco")
+    equal(s.win.Text("exec.trmarked"),"0 pilhas nas bolsas, a caminho da guilda.")
+    s.org.SetGuildMode(nil,"nao")
+    equal(s.win.Text("exec.trwhy"),"Modo da guilda: Não mexer.")
+end)
+
+test("prova dos bancos: banco e Bando fazem ida e volta sem alteração",function()
+    local s=orgScene()
+    s.setBag(0,2,{[2]={104,3}})
+    s.setBag(6,3,{[2]={100,7}})
+    s.setBag(15,3,{[3]={102,32}})
+    s.openBank()
+    local why,report,checks=prove(s,function(scene) scene.m.respond() end)
+    equal(why,nil); equal(report.moves,4); equal(report.countsChanged,0); equal(report.slotsChanged,0)
+    equal(checks.banco[1],true); equal(checks.bando[1],true)
+    equal(s.m.bags[0][1],nil); equal(s.m.bags[0][2].count,3)
+    equal(s.m.bags[6][2].count,7); equal(s.m.bags[15][3].count,32)
+end)
+
+test("prova dos bancos: guilda lê as abas, devolve a aba e reverte a junção",function()
+    local s=guildScene()
+    s.setBag(0,2,{})
+    s.guildTab(1,{[1]={100,7},[2]={100,32}},{deposit=true,withdraw=0})
+    s.r.env.GuildBankFrame={mode="bank",IsVisible=function() return true end}
+    local why,report,checks=prove(s,function(scene)
+        scene.m.respond()
+        scene.invEvents.scripts.OnEvent(scene.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+    end)
+    equal(why,nil)
+    equal(checks.leitura[1],true); equal(checks.juncao[1],true)
+    equal(report.moves,4); equal(report.merges,1); equal(s.m.gcur,1)
+    equal(s.m.bags.g1[1].count,7); equal(s.m.bags.g1[2].count,32); equal(s.m.gtabs[1].withdraw,0)
+    for _,call in ipairs(s.m.calls) do assert(call:find("g1:",1,true),call) end
+end)
+
+test("prova dos bancos: recusa combate, cursor, bolsas cheias e espaço travado",function()
+    local s=orgScene()
+    s.setBag(0,1,{[1]={104,3}})
+    s.setBag(6,3,{[2]={100,7}})
+    s.openBank()
+    s.combat=true; equal(prove(s),"combate"); s.combat=false
+    local foreign={bag=0,slot=1,count=3}
+    s.m.cursor=foreign; equal(prove(s),"cursor ocupado"); equal(s.m.cursor,foreign)
+    s.m.cursor=nil; equal(prove(s),"bolsas cheias")
+    s.setBag(0,1,{})
+    s.m.bags[6][2].locked=true; equal(prove(s),"espaço travado ou ilegível")
+    equal(#s.m.calls,0)
+end)
+
+test("prova dos bancos: falta de resposta e contagem alterada param antes da volta",function()
+    for _,lost in ipairs({true,false}) do
+        local s=orgScene()
+        s.setBag(0,2,{})
+        s.setBag(6,3,{[1]={100,7},[2]={104,4}})
+        s.openBank()
+        local respond
+        if not lost then respond=function(scene) scene.m.respond(); scene.m.bags[6][2].count=5 end end
+        local why,report=prove(s,respond)
+        assert(why)
+        equal(#s.m.calls,2); equal(s.m.cursor,nil)
+        equal(s.m.bags[0][1].count,7)
+        if lost then equal(why,"servidor sem resposta")
+        else equal(report.countsChanged,1); equal(report.slotsChanged,1) end
+    end
+end)
+
+test("prova dos bancos: recusa ao pôr devolve só o cursor que tomou",function()
+    local s=orgScene()
+    s.setBag(0,2,{})
+    s.setBag(6,3,{[1]={100,7}})
+    s.openBank()
+    local original=s.r.env.C_Container.PickupContainerItem
+    s.r.env.C_Container.PickupContainerItem=function(id,slot)
+        if id~=0 then original(id,slot) end
+    end
+    local why,report=prove(s)
+    equal(why,"jogo recusou pôr"); equal(report.moves,0); equal(s.m.cursor,nil)
+    equal(s.m.bags[6][1].count,7); equal(s.m.bags[0][1],nil); equal(#s.m.calls,1)
+end)
 local function guildNames(s,tab,n)
     local out={}
     for slot=1,n do local e=s.m.bags["g"..tab][slot]; out[#out+1]=e and (LIVE[e.id][1].."×"..e.count) or "-" end
@@ -1623,9 +1806,13 @@ test("organizar no jogo: o organizador da guilda devolve a aba que o jogador via
     equal(s.m.gcur,2); equal(lastQuery(s),2)
     -- Leitura da guilda sem resposta: nenhum plano em cima de abas vazias, e nada foi movido.
     s=guildScene()
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.inventoryEvent("GUILDBANKFRAME_OPENED")
     s.r.env.QueryGuildBankTab=function(tab) s.queries[#s.queries+1]=tab end
     local plan,why=s.org.MakePlan("guild","organize")
     equal(plan,nil); equal(why,"preparing")
+    s.r.advance(2)
+    equal(#s.queries,0)
     for _=1,400 do s.r.advance(.1); if not s.org.Preparing() then break end end
     equal(s.org.Plan(),nil); equal(s.org.PlanError(),"guild_no_answer"); equal(#s.m.calls,0)
     equal(s.m.gcur,1)

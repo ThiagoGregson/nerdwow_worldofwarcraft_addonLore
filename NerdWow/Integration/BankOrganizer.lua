@@ -473,6 +473,7 @@ local function refused(stage,reason)
 end
 local startPlan
 function API.MakePlan(kind,mode)
+    if addon.BankProof and addon.BankProof.Active() then return refused("organize_plan","running") end
     if st.run and not st.run.finished then return refused("organize_plan","running") end
     if st.preparing then return refused("organize_plan","preparing") end
     if combat() then return refused("organize_plan","combat") end
@@ -482,22 +483,38 @@ function API.MakePlan(kind,mode)
     local job={kind=kind,mode=mode}
     st.plan,st.scope=nil,nil
     st.planError=nil
+    st.guildScan=nil
+    if kind=="guild" then st.guildPlanMode=mode end
     local a=inv()
     if kind=="guild" and not st.sample and a and a.GuildSweep then
         st.preparing=job; job.sweeping=true
-        local started=a.GuildSweep(function(ok,why)
+        local started,reason=a.GuildSweep(function(ok,why,count,_,scan)
             if st.preparing~=job then return end
             job.sweeping=false
-            if not ok then st.preparing=nil; st.planError=why=="no_answer" and "guild_no_answer" or why; refused("organize_plan",st.planError); notifyNow(); return end
-            st.preparing=nil
-            startPlan(kind,mode)
-        end)
-        if not started then st.preparing=nil
+            st.guildScan=scan
+            st.guildPlanMode=mode
+            if not ok and (why~="no_answer" or count==0 or not scan or not scan.read[scan.origin]) then
+                st.preparing=nil
+                st.planError=why=="no_answer" and "guild_no_answer" or why
+                refused("organize_plan",st.planError); notifyNow(); return
+            end
+            after(0,function()
+                if st.preparing~=job then return end
+                st.preparing=nil
+                if st.guildScan==scan and API.IsOpen("guild") and API.GuildOn() and not combat() then
+                    startPlan(kind,mode,scan.read)
+                else notifyNow() end
+            end)
+        end,{progress=function(index,total) job.readIndex,job.readTotal=index,total; notify() end,
+            stop=function() if not API.GuildOn() then return "guild_off" end end})
+        if not started then
+            st.preparing=nil; st.planError=reason; notifyNow()
+            return nil,reason
         else notifyNow(); return nil,"preparing" end
     end
     return startPlan(kind,mode)
 end
-startPlan=function(kind,mode)
+startPlan=function(kind,mode,guildTabs)
     local t0=clock()
     local job={kind=kind,mode=mode}
     st.preparing=job
@@ -505,12 +522,13 @@ startPlan=function(kind,mode)
     local ready,failure
     -- Leitura, plano e tarefas dentro da corrotina, com pausas: nenhum quadro carrega o banco inteiro.
     planJob(function(yield)
-        local scope,why=API.Scope(kind,mode,yield)
+        local scope,why=API.Scope(kind,mode,yield,guildTabs)
         if not scope then failure=why; return nil end
         -- O holder de cada espaço leva o número do espaço (para IsItemAllowedInBankType).
         for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
         scope.yield=yield
         local plan=O.Plan(scope)
+        plan.guildTabs=guildTabs
         if not st.sample and kind~="guild" and (plan.counts.guild or 0)>0 then
             local carry=O.CarryPlan(scope,plan)
             plan.carryFit=carry.fit
@@ -541,6 +559,9 @@ end
 function API.Preparing() return st.preparing~=nil end
 function API.PreparingDeposit() return st.preparing~=nil and st.preparing.mode=="deposit" end
 function API.ReadingGuild() return st.preparing~=nil and st.preparing.sweeping==true end
+function API.GuildProgress() local j=st.preparing; return j and j.readIndex,j and j.readTotal end
+function API.GuildMissing() return st.guildScan and st.guildScan.missing or {} end
+function API.RetryGuildPlan() return API.MakePlan("guild",st.guildPlanMode or "organize") end
 function API.PlanError() return st.planError end
 function API.Plan() return st.plan end
 function API.ClearPlan() if st.run and not st.run.finished then return false end; st.plan,st.scope=nil,nil; notify(); return true end
@@ -664,7 +685,13 @@ local function finish(run,reason)
     if run.g and run.g.origin and API.IsOpen("guild") and API.GuildOn() and (run.plan.mode~="deposit" or guildCurrent()~=run.g.origin) then
         local origin=run.g.origin
         run.restore=origin
-        after(queryWait(),function() if API.IsOpen("guild") and API.GuildOn() then guildShow(origin); run.restored=origin; notify() end end)
+        a.SelectGuildTab(origin)
+        after(queryWait(),function()
+            if not API.IsOpen("guild") or not API.GuildOn() or guildCurrent()~=origin then return end
+            if not a.GuildSweeping() then guildShow(origin) end
+            run.restored=origin
+            notify()
+        end)
     end
     st.lastResult=run
     local function report()
@@ -685,7 +712,7 @@ local function finish(run,reason)
         run.verifying=true
         local function verify()
         planJob(function(yield)
-            local scope=API.Scope(run.kind,run.plan.mode,yield,run.depositTabs)
+            local scope=API.Scope(run.kind,run.plan.mode,yield,run.guildTabs)
             if not scope then return {} end
             local state=stateOf(scope)
             -- Mesmos contêineres (pela chave) na mesma ordem do plano.
@@ -978,7 +1005,7 @@ local function guildTick(run)
         -- simulação de todos os passos) rodavam num quadro só. Agora em fatias de API.PLAN_BUDGET_MS, como o plano do banco.
         g.phase="replan"
         planJob(function(yield)
-            local scope=API.Scope("guild",run.plan.mode,yield,run.depositTabs)
+            local scope=API.Scope("guild",run.plan.mode,yield,run.guildTabs)
             if not scope then return {closed=true} end
             for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
             -- Item ainda travado depois de reler todas as abas: um movimento anterior não foi confirmado pelo servidor; não se
@@ -987,6 +1014,7 @@ local function guildTick(run)
             scope.yield=yield
             local plan=O.Plan(scope)
             plan.executionState=O.CopyState(scope)
+            plan.guildTabs=run.guildTabs
             scope.yield=nil
             plan.scope=scope
             return plan
@@ -1266,6 +1294,7 @@ tick=function(run)
 end
 -- Começa a execução do plano atual. Só por um clique do jogador (a tela chama ao clicar em Executar).
 function API.Run(options)
+    if addon.BankProof and addon.BankProof.Active() then return refused("organize_run","running") end
     local plan=st.plan
     if not plan then return refused("organize_run","no_plan") end
     if st.sample then return refused("organize_run","sample") end
@@ -1283,6 +1312,7 @@ function API.Run(options)
         started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=plan.trip and plan.maxSliceMs or 0,
         counts=plan.counts,trip=plan.trip,tripDone=0,merges=0,maxFrameStage=plan.trip and "preparo do plano" or nil}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
+    run.guildTabs=plan.depositTabs or plan.guildTabs
     if guild and plan.mode=="deposit" and plan.depositTabs then
         run.depositTabs=plan.depositTabs
         run.model=plan.executionState or O.CopyState(plan.scope)
@@ -1331,6 +1361,7 @@ function API.CarryFit(plan)
     return fit,count,normal+special
 end
 local function transport(mode,options)
+    if addon.BankProof and addon.BankProof.Active() then return refused("organize_run","running") end
     local deposit=mode=="deposit"
     local kind=deposit and "guild" or (st.plan and st.plan.kind~="guild" and st.plan.kind or "bank")
     local _,total,free=API.CarryFit(st.plan)
@@ -1796,7 +1827,7 @@ function API.Initialize(options)
             if event=="BANKFRAME_CLOSED" then
                 API.HideButton(); if run and not run.finished and run.kind~="guild" then stop(run,"closed") end; notify(); return end
             if event=="GUILDBANKFRAME_CLOSED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and plain(a1)==guildBanker) then
-                st.offered=nil; API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
+                st.offered=nil; st.guildScan=nil; API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
             if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
                 local w=st.tabLookWatch
                 if plain(a1)=="NerdWow" and w and clock()<=w.until_ then

@@ -422,6 +422,19 @@ end
 -- (consultas do NerdWow desde a abertura), suspect (respostas vazias que não apagaram a foto) }. Reprova se o NerdWow leu
 -- itens e a janela não mostra nenhum. A primeira por versão e fonte; depois, só as que falham. Só números.
 local GUILD_SOURCES = { open = "abertura (leitura passiva)", sweep = "depois da leitura guiada (aba devolvida)" }
+function API.GuildRead(trace,read,total,passed)
+    if not enabled() and not (addon.BankProof and addon.BankProof.Active()) then return end
+    local lines={string.format("abas lidas: %d de %d",read,total),"aba/tentativa/ms/resposta (0 = sem resposta, tentativa 0 = nativa)"}
+    local row={}
+    for i,q in ipairs(trace) do
+        row[#row+1]=string.format("%d/%d/%d/%d",q.tab,q.attempt,q.ms,q.answered)
+        if i%6==0 or i==#trace then lines[#lines+1]=table.concat(row," "); row={} end
+    end
+    record("guild_read",passed,"inventario",lines)
+end
+function API.BankProof(passed,evidence)
+    record("bank_proof",passed,"autoteste_bancos",evidence)
+end
 function API.GuildWindow(summary)
     if not enabled() or type(summary) ~= "table" or not GUILD_SOURCES[summary.source] then return end
     local store = deps and deps.Store()

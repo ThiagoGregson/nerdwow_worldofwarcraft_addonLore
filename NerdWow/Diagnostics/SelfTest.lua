@@ -132,6 +132,14 @@ local function handle(root)
             else run.failuresDropped = math.min(SAFE_INTEGER, run.failuresDropped + 1) end
             return true
         end
+        function writer.BankEvidence(lines)
+            if run.status~="running" then return end
+            run.bankEvidence={}
+            for index,line in ipairs(lines) do
+                if index>12 then break end
+                run.bankEvidence[index]=text(line,SelfTest.MAX_TEXT)
+            end
+        end
         -- Verificação que não pôde ser feita neste cliente/estado: conta como ignorada, com motivo.
         function writer.Skip(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end

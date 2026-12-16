@@ -1390,12 +1390,10 @@ end
 -- A ação ocupa a largura inteira para manter o texto legível também em 130%.
 local function transport(plan,run,x,y,w)
     local e,t,api=st.e,st.theme,org()
-    if not api.GuildOn() then return y end
     local marks=#api.CarryMarks()
     local visit=openVisit()
     local fit,waits,free=0,0,0
     if visit and visit~="guild" and plan and plan.kind~="guild" and plan.mode~="carry" then fit,waits,free=api.CarryFit(plan) end
-    if waits==0 and marks==0 then return y end
     local step=marks==0 and 1 or visit=="guild" and 3 or 2
     local accent=fx(t,"fx1")
     local function note(key,label,color,role)
@@ -1410,6 +1408,21 @@ local function transport(plan,run,x,y,w)
                 fn()
             end})
         y=y+h+.25*e
+    end
+    if run and not run.finished then
+        note("trh","Levar para a guilda",accent,"winRow")
+        note("trwhy","Organização em andamento. O transporte fica disponível ao terminar.")
+        return y
+    end
+    if not api.GuildOn() or waits==0 and (visit~="guild" or marks==0) then
+        local onlyStatus=not api.GuildOn() or marks==0
+        if onlyStatus then note("trh","Levar para a guilda",accent,"winRow") end
+        local why=not api.GuildOn() and "Modo da guilda: Não mexer."
+            or (not plan and visit~="guild" and "Veja o plano para conferir o que espera a guilda.")
+            or "Nada esperando a guilda neste banco"
+        note("trwhy",why)
+        note("trmarked",string.format("%d pilhas nas bolsas, a caminho da guilda.",marks))
+        if onlyStatus then return y end
     end
     note("trh",step==3 and api.Arrival(marks) or "Levar para a guilda",accent,"winRow")
     for i,label in ipairs({"Pegar no banco","Ir ao banco da guilda","Guardar na guilda"}) do
@@ -1501,7 +1514,9 @@ function S.exec(w)
     local function add(textValue,hex,role) lines[#lines+1]={text=textValue,hex=hex,role=role} end
     if st.message then add(st.message,"ff9a8a") end
     if run and run.notice and not run.finished then add(run.notice,"ffcf6a") end
-    if api.ReadingGuild and api.ReadingGuild() then add("Lendo as abas da guilda, uma por vez…",t.ink,"winRow")
+    if api.ReadingGuild and api.ReadingGuild() then
+        local index,total=api.GuildProgress()
+        add(index and string.format("Lendo a aba %d de %d…",index,total) or "Aguardando o banco da guilda…",t.ink,"winRow")
     elseif api.Preparing and api.Preparing() then add("Preparando o plano…",t.ink,"winRow") end
     if visit=="guild" and api.GuildOn and not api.GuildOn() then
         add("O organizador não mexe neste banco da guilda. Para usar, mude em Mapa dos bancos › O organizador neste banco (ou em Configurações › Itens da conta) para \"Só depositar\" ou \"Organizar tudo\".",t.ink,"winRow")
@@ -1537,8 +1552,20 @@ function S.exec(w)
     end
     for i,l in ipairs(lines) do y=y+text("exec.l"..i,l.text,l.role or "winRowNote",l.hex or t.ink,0,y,w,true)+.15*e end
     st.execLines=lines
+    if visit=="guild" and not running and not api.Preparing() then
+        local missing=api.GuildMissing()
+        local failed=api.PlanError()
+        if #missing>0 then
+            y=y+text("exec.unread","Abas "..table.concat(missing,", ").." · não lidas. Nada será mexido nelas.",
+                "winRowNote","ffcf6a",0,y,w,true)+.2*e
+        end
+        if #missing>0 or failed=="guild_reading" or failed=="guild_no_answer" then
+            local _,height=pill("exec.retryGuild","Tentar de novo",{x=0,y=y,max=w,primary=true,onClick=api.RetryGuildPlan})
+            y=y+height+.3*e
+        end
+    end
     st.transportY=y
-    if not running then y=transport(plan,run,0,y,w) end
+    y=transport(plan,run,0,y,w)
     local two=w>=34*e
     local sw=two and math.floor(w*.58) or w
     local ax=two and sw+e or 0
@@ -1631,6 +1658,7 @@ W.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em c
     no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
     guild_off="O organizador não mexe neste banco da guilda. Para usar, mude em Mapa dos bancos › O organizador neste banco (ou em Configurações › Itens da conta) para \"Só depositar\" ou \"Organizar tudo\".",
     readonly="Não é possível gravar as marcas de transporte neste perfil.",bags_full="Libere espaço nas bolsas e tente pegar os itens novamente.",nothing_to_carry="Nada espera a guilda agora.",guild="Na guilda, as pilhas a caminho entram no plano."}
+W.REASONS.tab_changed="A aba mudou durante a leitura. Tente de novo com a aba aberta."
 function W.Reason(code) return W.REASONS[code] or tostring(code) end
 
 -- Janela --------------------------------------------------------------------------------------------------------------

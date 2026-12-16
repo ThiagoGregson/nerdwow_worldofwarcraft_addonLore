@@ -1935,21 +1935,21 @@ test("organizar transporte: bolsas cheias, reagentes e recusa registrada",functi
     assert(s.win.Text("exec.trfree"):find("1 pilha fica",1,true))
     assert(not pcall(s.win.Click,"exec.trgo"))
     s.org.Separate(); s.r.advance(1)
-    equal(evidence[4],1); equal(evidence[7],7)
+    equal(evidence[4],1); equal(evidence[7],"bolsas cheias")
     s.setBag(5,1,{})
     p=bankPlan(s)
     equal(s.org.CarryFit(p),1)
     s.org.Separate(); s.r.advance(1)
     local result=s.serve(400)
     equal(result.done,1); equal(s.org.CarryMarks()[1].bag,5)
-    equal(evidence[2],1); equal(evidence[7],0)
+    equal(evidence[2],1); equal(evidence[7],"concluído")
     s.org.SetGuildMode(nil,"nao")
     local notice
     s.n.NotificationsUI={Notify=function(n) notice=n end}
     s.orgEvent("GUILDBANKFRAME_OPENED"); s.r.advance(.2)
     equal(notice,nil)
     local _,why=s.org.Deposit()
-    equal(why,"guild_off"); equal(evidence[7],6)
+    equal(why,"guild_off"); equal(evidence[7],"organizador desligado para a guilda")
 end)
 
 test("organizar desenho: migração, vazios, coluna e colisão em Só depositar",function()
@@ -1971,6 +1971,150 @@ test("organizar desenho: migração, vazios, coluna e colisão em Só depositar"
     p=Org.Plan(sc)
     equal(#p.steps,1); equal(p.steps[1].from.slot,1); equal(p.steps[1].to.slot,10)
     equal(p.fixed[1][9],true)
+end)
+
+local function depositScene(destination)
+    local s=guildScene()
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.setBag(0,4,{[1]={100,5},[2]={104,7}})
+    setRule(s,"guild:Casa Nerd-Azralon:1",destination==1 and "her" or "min","asc")
+    if destination~=1 then setRule(s,"guild:Casa Nerd-Azralon:2","her","asc") end
+    s.org.SetGuildMode(nil,"depositar")
+    local inventory=s.n.AccountInventoryAPI
+    inventory.Store().SetCarry(inventory.Me().guid,{{bag=0,slot=1,item="100",count=5,key="guild:Casa Nerd-Azralon:"..destination}})
+    s.inventoryEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW",10)
+    return s,inventory
+end
+
+test("organizar transporte: Guardar ao abrir aguarda a resposta nativa e só consulta o destino",function()
+    local s=depositScene(2)
+    s.m.gcache[2]=nil
+    local nativePending=true
+    local query=s.r.env.QueryGuildBankTab
+    s.r.env.QueryGuildBankTab=function(tab)
+        assert(not nativePending,"consulta do NerdWow concorrente com a da janela")
+        query(tab)
+    end
+    assert(s.win.Open("exec"))
+    s.win.Click("exec.deposit")
+    equal(s.org.PreparingDeposit(),true)
+    equal(pillText(s,"exec.deposit"),"Preparando…")
+    s.r.advance(1)
+    equal(#s.queries,0); equal(#s.m.calls,0); equal(s.m.gcur,1)
+    nativePending=false
+    s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+    for _=1,20 do
+        s.r.advance(.1)
+        if #s.queries>0 then break end
+    end
+    equal(table.concat(s.queries,","),"2"); equal(#s.m.calls,0)
+    s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+    for _=1,20 do
+        if s.org.Current() then break end
+        s.r.advance(.1)
+    end
+    local result=assert(s.serve(400),tostring(s.org.PlanError()))
+    equal(result.done,1); equal(result.stopped,nil)
+    equal(s.m.bags.g2[1].id,100); equal(s.m.bags.g2[1].count,8)
+    equal(s.m.bags.g2[2].id,104); equal(s.m.bags[0][2].count,7)
+    equal(#s.org.CarryMarks(),0)
+    s.r.advance(2)
+    equal(s.m.gcur,1)
+    for _,tab in ipairs(s.queries) do assert(tab==1 or tab==2) end
+end)
+
+test("organizar transporte: sem resposta nativa e na repetição, mantém aba e diagnóstico",function()
+    local s,inventory=depositScene(2)
+    local reported
+    s.n.SentinelAPI={CarryRun=function(...) reported={...} end}
+    local saved=inventory.Store().Root().guilds["Casa Nerd-Azralon"].place.tabs[1]
+    local _,why=s.org.Deposit()
+    equal(why,"preparing")
+    s.r.advance(3.9)
+    equal(#s.queries,0); equal(s.m.gcur,1)
+    s.r.advance(1)
+    equal(#s.queries,1); equal(s.queries[1],1)
+    s.r.advance(4.5)
+    equal(s.org.Preparing(),false); equal(s.org.PlanError(),"guild_no_answer")
+    equal(#s.queries,1); equal(#s.m.calls,0); equal(s.m.gcur,1)
+    equal(inventory.Store().Root().guilds["Casa Nerd-Azralon"].place.tabs[1],saved)
+    equal(reported[1],3); equal(reported[4],1)
+    equal(reported[7],"servidor não respondeu à leitura da aba")
+    equal(reported[8],false)
+end)
+
+test("organizar transporte: destino sem resposta tenta duas vezes e devolve a aba inicial",function()
+    local s=depositScene(2)
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    s.r.advance(.3)
+    s.org.Deposit()
+    for _=1,100 do s.r.advance(.1) end
+    equal(table.concat(s.queries,","),"2,2,1")
+    equal(s.org.PlanError(),"guild_no_answer")
+    equal(s.m.gcur,1); equal(#s.m.calls,0)
+end)
+
+test("organizar transporte: foto recente confirmada dispensa uma nova consulta",function()
+    local s=depositScene(1)
+    s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+    s.r.advance(.5)
+    local result=assert(s.org.Deposit())
+    result=s.serve(400)
+    equal(result.done,1); equal(result.stopped,nil); equal(#s.queries,0)
+    equal(s.m.bags.g1[1].id,102); equal(s.m.bags.g1[1].count,4)
+    equal(s.m.bags.g1[2].id,100); equal(s.m.bags[0][2].count,7)
+    assert(result.maxFrame<=8)
+end)
+
+test("organizar desenho: arrastar, trocar, clicar e cancelar sem pegar item do jogo",function()
+    local s=orgScene()
+    s.setBag(6,4,{[1]={100,5},[2]={102,3}})
+    s.openBank()
+    local W=s.win
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("her")
+    W.Scroll(W.Surface().gridY-W.Surface().scroll)
+    local function cell(index)
+        local surface=W.Surface()
+        for _,b in pairs(surface.objs.gcell) do
+            if surface.used[b] and b.index==index then return b end
+        end
+        error("célula ausente: "..index)
+    end
+    local hover
+    W.Surface().view.IsMouseOver=function() return hover~=nil end
+    for _,b in pairs(W.Surface().objs.gcell) do b.IsMouseOver=function(self) return self.index==hover end end
+    local function release(from,to)
+        local b=cell(from)
+        b.scripts.OnDragStart(b)
+        equal(s.r.env.GetCursorInfo(),nil)
+        hover=to
+        equal(W.CellUnderMouse(),to and cell(to) or nil)
+        b.scripts.OnDragStop(b)
+    end
+    local function click(index,button)
+        local b=cell(index)
+        b.scripts.OnMouseDown(b,button or "LeftButton")
+        b.scripts.OnClick(b,button or "LeftButton")
+    end
+    local first,second=cell(1).itemID,cell(2).itemID
+    release(1,10)
+    equal(cell(1).itemID,nil); equal(cell(10).itemID,first)
+    release(10,2)
+    equal(cell(2).itemID,first); equal(cell(10).itemID,second)
+    release(10,nil)
+    equal(cell(10).itemID,second)
+    click(10); click(11)
+    equal(cell(10).itemID,nil); equal(cell(11).itemID,second)
+    click(11); W.Key(nil,"ESCAPE")
+    equal(W.Shown(),true)
+    click(12)
+    equal(cell(11).itemID,second); equal(cell(12).itemID,nil)
+    click(11); click(12,"RightButton")
+    click(12)
+    equal(cell(11).itemID,second); equal(cell(12).itemID,nil)
+    equal(s.r.env.GetCursorInfo(),nil)
+    equal(#s.m.calls,0)
 end)
 
 test("organizar transporte: Pegar inicia a execução sem um segundo clique",function()

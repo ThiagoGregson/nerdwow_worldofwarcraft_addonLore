@@ -232,6 +232,7 @@ API.GUILD_SWEEP_WAIT=4       -- espera pela resposta de uma aba na leitura guiad
 API.GUILD_CONFIRM_GAP=2      -- duas leituras vazias a esta distância confirmam a aba vazia
 API.GUILD_READ_DELAY=.2      -- eventos em rajada: uma leitura só
 API.GUILD_CHECK_DELAY=.3     -- a janela redesenha no mesmo evento; a conferência vem depois
+API.GUILD_RECENT=15            -- cache de espaços confirmado nesta visita, em segundos
 local function guildTabInfo(tab)
     local name,_,viewable=call(G("GetGuildBankTabInfo"),tab)
     return viewable==true,name
@@ -324,7 +325,9 @@ API.LastGuildWindow=function() return st.lastGuildWindow end
 -- Consulta do NerdWow: troca a aba atual (como a Blizzard) e consulta, contando.
 local function guildQuery(g,tab)
     local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
-    if set then pcall(set,tab) end
+    if set and currentGuildTab()~=tab then pcall(set,tab) end
+    if g.confirmed then g.confirmed[tab]=nil end
+    g.readToken=nil
     if query then pcall(query,tab) end
     g.queries=(g.queries or 0)+1
     st.lastGuildQuery=clock()
@@ -380,10 +383,11 @@ local function guildClosed()
     API.Invalidate()
 end
 -- Leitura passiva: a aba que a janela mostra, quando a resposta dela chega.
-local function guildPassive(g)
-    local tab=currentGuildTab()
-    if not tab or not g.keep[tab] or combat() then return end
+local function guildPassive(g,tab,received)
+    if not tab or tab~=currentGuildTab() or not g.keep[tab] or combat() then return end
     local n,written=readGuildTab(g,tab)
+    g.confirmed=g.confirmed or {}
+    g.confirmed[tab]=written and received or nil
     if written then
         API.Invalidate()
         if n>0 then
@@ -396,14 +400,18 @@ local sweepStep
 local function guildSlotsChanged()
     local g=st.guild
     if not g or g.closed or g.waitingTabs then return end
+    local tab=currentGuildTab()
     if g.sweep then
         local sw=g.sweep
         if sw.tab and currentGuildTab()==sw.tab then sw.answered=true; sw.token=nil; after(API.GUILD_READ_DELAY,safe(sweepStep,"inventory_guild")) end
         return
     end
     local token={}
+    local received=clock()
     g.readToken=token
-    after(API.GUILD_READ_DELAY,safe(function() if st.guild==g and g.readToken==token and not g.sweep then guildPassive(g) end end,"inventory_guild"))
+    after(API.GUILD_READ_DELAY,safe(function()
+        if st.guild==g and g.readToken==token and not g.sweep then guildPassive(g,tab,received) end
+    end,"inventory_guild"))
 end
 -- Leitura guiada de todas as abas (só por pedido: o Organizar da guilda). onDone(ok, motivo, respondidas, total).
 sweepStep=function()
@@ -412,7 +420,13 @@ sweepStep=function()
     if not sw then return end
     if sw.tab then
         -- Fecha a aba anterior: lida só se o servidor respondeu.
-        if sw.answered then readGuildTab(g,sw.tab); if not sw.restoring then sw.ok=sw.ok+1 end
+        if sw.answered then
+            local _,written=readGuildTab(g,sw.tab)
+            if written then
+                g.confirmed=g.confirmed or {}
+                g.confirmed[sw.tab]=clock()
+            end
+            if not sw.restoring then sw.ok=sw.ok+1 end
         elseif not sw.restoring then sw.missed=sw.missed+1 end
         sw.tab=nil
         if sw.restoring then
@@ -462,6 +476,71 @@ function API.GuildShow(tab)
 end
 function API.GuildQueryWait() return math.max(0,API.GUILD_QUERY_GAP*1000-(clock()-(st.lastGuildQuery or -1e9)))/1000 end
 function API.CurrentGuildTab() return currentGuildTab() end
+
+-- A foto persistida não tem posições. Reutilize o cache de espaços do cliente
+-- apenas quando um evento confirmou a aba nesta visita.
+function API.PrepareGuildDeposit(tabs,canContinue,onDone)
+    local visit=st.guild
+    local waitingForTabs=visit and visit.waitingTabs
+    local origin,tab,queue,index,tries,sent=nil,nil,{},0,0,nil
+    local began=clock()
+    local function restore()
+        if origin and st.guild==visit and not visit.closed and currentGuildTab()~=origin then
+            local set=G("SetCurrentGuildBankTab")
+            if set then pcall(set,origin) end
+            after(API.GuildQueryWait(),function()
+                if st.guild==visit and not combat() and not visit.sweep and currentGuildTab()==origin then guildQuery(visit,origin) end
+            end)
+        end
+    end
+    local function finish(ok,reason)
+        if not ok then restore() end
+        onDone(ok,reason,origin,restore)
+    end
+    local function step()
+        local reason=canContinue()
+        if reason then return finish(false,reason) end
+        if waitingForTabs and st.guild and st.guild~=visit and not visit.closed then
+            visit=st.guild
+            waitingForTabs=false
+        end
+        if not visit or st.guild~=visit or visit.closed then return finish(false,"closed") end
+        if visit.sweep then return finish(false,"running") end
+        if not origin then
+            local current=currentGuildTab()
+            if not (current and visit.keep[current]) then
+                if clock()-began>=API.GUILD_SWEEP_WAIT*1000 then return finish(false,"no_answer") end
+                return after(.1,step)
+            end
+            origin,tab=current,current
+            for id in pairs(tabs or {}) do
+                if not visit.keep[id] then return finish(false,"no_view") end
+            end
+            for _,id in ipairs(visit.tabs) do if tabs and tabs[id] and id~=origin then queue[#queue+1]=id end end
+        end
+        while tab do
+            local confirmed=visit.confirmed and visit.confirmed[tab]
+            local active=currentGuildTab()==tab
+            local time=clock()
+            if confirmed and time-confirmed<=API.GUILD_RECENT*1000 then
+                index=index+1
+                tab,tries,sent=queue[index],0,nil
+            else
+                local since=sent or (index==0 and began)
+                if since and time-since<API.GUILD_SWEEP_WAIT*1000 then return after(.1,step) end
+                if tries>=(index==0 and 1 or 2) then return finish(false,"no_answer") end
+                local wait=API.GuildQueryWait()
+                if wait>0 then return after(math.max(.05,wait),step) end
+                if index==0 and not active then return finish(false,"no_answer") end
+                tries,sent=tries+1,time
+                guildQuery(visit,tab)
+                return after(.1,step)
+            end
+        end
+        finish(true)
+    end
+    step()
+end
 
 -- Dados do item (cache) ---------------------------------------------------------------------------------------------
 local function expansionOf(id)

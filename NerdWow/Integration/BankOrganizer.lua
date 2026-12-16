@@ -309,7 +309,7 @@ local function bagContainer(id,key,label,extra,yield)
     return c
 end
 -- Monta o escopo do plano para um banco aberto. mode "stow" acrescenta as bolsas (0 a 5) como origem.
-function API.Scope(kind,mode,yield)
+function API.Scope(kind,mode,yield,guildTabs)
     yield=yield or function() end
     if not API.IsOpen(kind) then return nil,"closed" end
     if st.sample then
@@ -358,17 +358,17 @@ function API.Scope(kind,mode,yield)
         addBank(kind=="bank" and "warband" or "bank")
     elseif kind=="guild" then
         local g=a.GuildState and a.GuildState()
-        if g and not g.done then return nil,"guild_reading" end
+        if g and not g.done and guildTabs~=false then return nil,"guild_reading" end
         if not me.guild then return nil,"no_guild" end
         local n=call(G("GetNumGuildBankTabs")) or 0
         for tab=1,math.min(n,Acc.MAX_TABS) do
             local name,tabIcon,viewable,canDeposit,numWithdrawals,remaining=call(G("GetGuildBankTabInfo"),tab)
-            if viewable then
+            if viewable and (not guildTabs or guildTabs[tab]) then
                 if type(name)=="string" and name~="" then tabNames["g"..tab]=name; tabIcons["g"..tab]=tabIcon end
                 local withdraw=type(remaining)=="number" and remaining or (type(numWithdrawals)=="number" and numWithdrawals or 0)
                 if numWithdrawals==-1 then withdraw=-1 end
                 local items,locked={},false
-                for slot=1,API.GUILD_SLOTS do
+                for slot=1,guildTabs==false and 0 or API.GUILD_SLOTS do
                     yield()
                     local link=call(G("GetGuildBankItemLink"),tab,slot)
                     if type(link)=="string" then
@@ -524,6 +524,7 @@ startPlan=function(kind,mode)
     return nil,"preparing"
 end
 function API.Preparing() return st.preparing~=nil end
+function API.PreparingDeposit() return st.preparing~=nil and st.preparing.mode=="deposit" end
 function API.ReadingGuild() return st.preparing~=nil and st.preparing.sweeping==true end
 function API.PlanError() return st.planError end
 function API.Plan() return st.plan end
@@ -576,7 +577,7 @@ local STOP_TEXT={combat="Você entrou em combate: a organização parou com segu
     cursor="O cursor estava ocupado com outra coisa: a organização parou sem mexer nele.",slow="O servidor não respondeu a tempo: a organização parou.",
     stuck="Um movimento não aconteceu duas vezes seguidas: a organização parou.",cancel="Cancelado por você.",
     blocked="O jogo bloqueou um movimento automático: siga com um clique por passo.",no_source="Um item mudou de lugar durante a organização.",
-    no_space="Faltou um espaço livre para abrir caminho.",guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: a organização parou sem mexer em nada.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
+    no_space="Faltou um espaço livre para abrir caminho.",guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda. A organização parou.",preparing="O plano ainda está sendo preparado.",withdraw="Acabaram as retiradas de hoje nesta aba da guilda.",
     guild_failed="O banco da guilda não confirmou um movimento duas vezes seguidas: a organização parou (veja os códigos).",
     cursor_stuck="Um item ficou no cursor e voltou ao lugar: a organização parou."}
 API.STOP_TEXT=STOP_TEXT
@@ -601,16 +602,28 @@ local function split(c,slot,count)
     if c.guild then local f=G("SplitGuildBankItem"); if f then f(c.id,slot,count) end; return end
     local C=G("C_Container"); C.SplitContainerItem(c.id,slot,count)
 end
-local carryReasons={done=0,combat=1,closed=2,cursor=3,running=4,preparing=5,guild_off=6,bags_full=7,nothing_to_carry=8,
-    no_space=9,no_source=10,cancel=11,slow=12,guild_failed=13,cursor_stuck=14,plan_failed=15,readonly=16,blocked=17,wrong=18}
-local function carryReport(mode,reason,total,free,run)
+local carryReasons={done="concluído",combat="entrou em combate",closed="banco fechado",cursor="cursor ocupado",
+    running="já há uma execução",preparing="já há um plano em preparo",guild_off="organizador desligado para a guilda",
+    bags_full="bolsas cheias",nothing_to_carry="nenhuma pilha para transportar",no_space="faltou espaço",no_source="pilha mudou de lugar",
+    cancel="cancelado",slow="servidor demorou para confirmar o movimento",guild_failed="movimento na guilda falhou duas vezes",
+    cursor_stuck="item devolvido do cursor",plan_failed="falha ao preparar o plano",readonly="base só para leitura",
+    blocked="movimento bloqueado pelo jogo",wrong="conferência encontrou diferenças",guild_no_answer="servidor não respondeu à leitura da aba",
+    withdraw="limite de retiradas atingido",no_character="personagem indisponível",no_guild="guilda indisponível",
+    guild_reading="dados das abas ainda indisponíveis",no_view="sem permissão para ver o banco",unknown_kind="tipo de banco desconhecido",
+    no_plan="plano indisponível",sample="dados de exemplo",stuck="movimento falhou duas vezes"}
+local function carryReport(mode,reason,total,free,run,prepareMs)
     if st.sample then return end
     local deposit=mode=="deposit"
     local n=run and run.done or 0
+    local name=carryReasons[reason]
+    if not name then
+        refused("organize_carry_reason",tostring(reason))
+        name="motivo desconhecido"
+    end
     local sentinel=addon.SentinelAPI
     if sentinel and sentinel.CarryRun then
         sentinel.CarryRun(deposit and 3 or 1,deposit and 0 or n,deposit and n or 0,math.max(0,(total or 0)-n),
-            free or 0,run and run.maxFrame or 0,carryReasons[reason] or 99)
+            free or 0,run and run.maxFrame or prepareMs or 0,name,reason=="done")
     end
 end
 local function finish(run,reason)
@@ -625,7 +638,7 @@ local function finish(run,reason)
     if a and a.Mark then a.Mark("bank") end
     -- 0.32.0: guilda: a aba que o jogador via volta a ser a atual, com a consulta dela (a janela da Blizzard redesenha quando a
     -- resposta chega), respeitando o intervalo seguro. Vale para o fim, o cancelamento e a falha; com o banco fechado, nada.
-    if run.g and run.g.origin and API.IsOpen("guild") and API.GuildOn() then
+    if run.g and run.g.origin and API.IsOpen("guild") and API.GuildOn() and (run.plan.mode~="deposit" or guildCurrent()~=run.g.origin) then
         local origin=run.g.origin
         run.restore=origin
         after(queryWait(),function() if API.IsOpen("guild") and API.GuildOn() then guildShow(origin); run.restored=origin; notify() end end)
@@ -648,7 +661,7 @@ local function finish(run,reason)
     if API.IsOpen(run.kind) then
         run.verifying=true
         planJob(function(yield)
-            local scope=API.Scope(run.kind,run.plan.mode,yield)
+            local scope=API.Scope(run.kind,run.plan.mode,yield,run.depositTabs)
             if not scope then return {} end
             local state=stateOf(scope)
             -- Mesmos contêineres (pela chave) na mesma ordem do plano.
@@ -671,6 +684,13 @@ local function stop(run,reason,detail)
     if run.finished then return end
     if detail then run.failed[#run.failed+1]=detail end
     finish(run,reason)
+end
+function API.ClearOwnedGridCursor()
+    local run=st.run
+    if run and not run.finished and run.mine and call(G("GetCursorInfo"))=="item" then
+        stop(run,"cursor_stuck")
+        addon.DiagnosticAPI.Record("interface","organizer_grid_cursor",{message="item do organizador devolvido do cursor"},{stage="organizer_grid"})
+    end
 end
 -- Executa um passo agora. Devolve true se fez as chamadas.
 local function execute(run,step)
@@ -814,7 +834,7 @@ local tick
 -- fica com a etapa que mais pesou nele (ou a fase do tique, se nenhuma etapa foi anotada). As fatias do plano refeito e da
 -- conferência final entram com a própria etapa (API.FrameNote).
 local PHASE_NAMES={ready="próximo passo",confirm="confirmação do servidor",rest="respiro",replan="plano refeito",refresh="releitura das abas",
-    switch="troca de aba",carry="levar o item a outra aba"}
+    switch="troca de aba",deposit_tab="leitura da aba de destino",carry="levar o item a outra aba"}
 function API.FrameNote(run,spent,stage)
     if type(stage)=="table" then
         local best,bestMs
@@ -893,9 +913,13 @@ local function guildTick(run)
             for _,c in ipairs(run.scope.containers) do if c.guild then g.queue[#g.queue+1]=c.id end end
         end
         if g.waiting and not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+        if g.waiting and not g.signal and run.depositTabs and not g.tabRetried then
+            g.tabRetried=true; guildShow(g.queue[g.qi]); g.since=clock()
+            return schedule(run)
+        end
         -- 0.32.0: aba sem resposta do servidor (o prazo venceu sem sinal) não vira plano.
         if g.waiting and not g.signal then g.unanswered=(g.unanswered or 0)+1 end
-        g.waiting=false
+        g.waiting=false; g.tabRetried=nil
         -- Intervalo seguro entre as consultas do NerdWow.
         local wait=queryWait()
         if wait>0 and g.queue[g.qi+1] then return schedule(run,wait) end
@@ -906,7 +930,7 @@ local function guildTick(run)
         if (g.unanswered or 0)>0 and not g.final then
             g.codes.no_answer=(g.codes.no_answer or 0)+1
             run.failed[#run.failed+1]=string.format("%d abas sem resposta do servidor [no_answer]",g.unanswered)
-            return stop(run,g.retried and "guild_failed" or "guild_no_answer")
+            return stop(run,g.retried and not run.depositTabs and "guild_failed" or "guild_no_answer")
         end
         g.unanswered=0
         if g.final then return finish(run,"done") end
@@ -914,7 +938,7 @@ local function guildTick(run)
         -- simulação de todos os passos) rodavam num quadro só. Agora em fatias de API.PLAN_BUDGET_MS, como o plano do banco.
         g.phase="replan"
         planJob(function(yield)
-            local scope=API.Scope("guild",run.plan.mode,yield)
+            local scope=API.Scope("guild",run.plan.mode,yield,run.depositTabs)
             if not scope then return {closed=true} end
             for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
             -- Item ainda travado depois de reler todas as abas: um movimento anterior não foi confirmado pelo servidor; não se
@@ -946,6 +970,16 @@ local function guildTick(run)
     if g.phase=="switch" then
         if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
         g.phase="ready"
+    end
+    if g.phase=="deposit_tab" then
+        if guildCurrent()~=g.depositTab then return stop(run,"guild_no_answer") end
+        if not g.signal then
+            if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
+            if g.tabRetried then return stop(run,"guild_no_answer") end
+            g.tabRetried=true; guildShow(g.depositTab); g.since=clock()
+            return schedule(run)
+        end
+        g.phase="ready"; g.tabRetried=nil
     end
     if g.phase=="carry" then
         if not waited(API.GUILD_QUERY_WAIT) then return schedule(run) end
@@ -980,6 +1014,7 @@ local function guildTick(run)
     local step=run.plan.steps and run.plan.steps[g.si or 1]
     if not step then
         if run.plan.failure then return guildFail(run,run.plan.failure=="no_space" and "no_space" or "no_source") end
+        if run.plan.mode=="deposit" then return finish(run,"done") end
         g.final=true; g.phase="refresh"; g.queue=nil; return schedule(run,.05)
     end
     run.next=step
@@ -993,6 +1028,13 @@ local function guildTick(run)
     if to.guild and step.to.ci~=step.from.ci then
         local deposit=guildPerm(to.id)
         if not deposit then return guildFail(run,"deposit") end
+    end
+    if run.plan.mode=="deposit" and guildCurrent()~=to.id then
+        local wait=queryWait()
+        if wait>0 then return schedule(run,wait) end
+        g.phase="deposit_tab"; g.depositTab=to.id; g.since=clock(); g.signal=false
+        guildShow(to.id)
+        return schedule(run)
     end
     -- A aba de origem fica ativa antes de pegar (como a Blizzard), com o intervalo seguro desde a última consulta.
     if from.guild and guildCurrent()~=from.id then
@@ -1192,7 +1234,11 @@ function API.Run(options)
         started=clock(),token={},finished=false,planSlice=plan.maxSliceMs,paceBase=base,interval=base,calm=0,paceTotal=0,paceCount=0,replans=0,divergences=0,reads=0,maxFrame=plan.trip and plan.maxSliceMs or 0,
         counts=plan.counts,trip=plan.trip}
     -- Guilda: começa relendo todas as abas (o dado das abas não ativas pode ser antigo) e refazendo o plano.
-    if guild then run.g={phase="refresh",codes={},origin=guildCurrent()}
+    if guild and plan.mode=="deposit" and plan.depositTabs then
+        run.depositTabs=plan.depositTabs
+        run.model=O.CopyState(plan.scope)
+        run.g={phase="ready",codes={},origin=plan.depositOrigin or guildCurrent()}
+    elseif guild then run.g={phase="refresh",codes={},origin=guildCurrent()}
     else
         run.model=O.CopyState(plan.scope)
         run.steps=plan.steps
@@ -1227,8 +1273,9 @@ local function transport(mode,options)
     local kind=deposit and "guild" or (st.plan and st.plan.kind~="guild" and st.plan.kind or "bank")
     local _,total,free=API.CarryFit(st.plan)
     if deposit then total=#API.CarryMarks() end
+    local job={kind=kind,mode=mode,maxSlice=0}
     local function reject(why)
-        carryReport(mode,why,total,free)
+        carryReport(mode,why,total,free,nil,job.maxSlice)
         st.planError=why
         notifyNow()
         return nil,why
@@ -1243,35 +1290,75 @@ local function transport(mode,options)
     local store=inv().Store()
     if not store or (store.ReadOnly and store.ReadOnly()) then return reject("readonly") end
     if deposit and total==0 then return reject("nothing_to_carry") end
-    local job={kind=kind,mode=mode}
     st.preparing=job; st.planError=nil
     local result,failure
-    planJob(function(yield)
-        local scope,why=API.Scope(kind,mode,yield)
-        if not scope then return {fail=why} end
-        for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
-        scope.yield=yield
-        -- A guilda refaz o plano após consultar cada aba ativa, antes do primeiro movimento.
-        local plan=deposit and O.Plan(scope) or O.CarryPlan(scope,O.Plan(scope))
-        scope.yield=nil
-        plan.scope=scope
-        return plan
-    end,function(plan,err)
+    local function noteSlice(ms) job.maxSlice=math.max(job.maxSlice,ms) end
+    local function valid()
+        if combat() then return "combat" end
+        if not API.IsOpen(kind) then return "closed" end
+        if not API.GuildOn() then return "guild_off" end
+        if cursorBusy() then return "cursor" end
+    end
+    local function prepared(plan,err)
         if st.preparing~=job then return end
         st.preparing=nil
-        failure=not plan and (err or "plan_failed") or (plan and plan.fail)
+        failure=not plan and (err or "plan_failed") or (plan and plan.fail) or valid()
         if not failure and not deposit then
             total,free=#plan.carry+#plan.rest,plan.free
             if #plan.carry==0 then failure=total>0 and "bags_full" or "nothing_to_carry" end
         end
-        if failure then return reject(failure) end
-        if not API.GuildOn() then failure="guild_off"; return reject(failure) end
+        if failure then
+            if job.restore then job.restore() end
+            return reject(failure)
+        end
         plan.trip={mode=mode,total=total,free=free}
+        plan.maxSliceMs=math.max(plan.maxSliceMs or 0,job.maxSlice)
         plan.tasks=st.plan and st.plan.tasks
         st.plan,st.scope=plan,plan.scope
         result,failure=API.Run(options)
-        if not result then reject(failure) end
-    end,nil,API.RUN_BUDGET_MS)
+        if not result then
+            if job.restore then job.restore() end
+            reject(failure)
+        end
+    end
+    local function buildTransport(tabs,origin)
+        planJob(function(yield)
+            local scope,why=API.Scope(kind,mode,yield,tabs)
+            if not scope then return {fail=why} end
+            for _,c in ipairs(scope.containers) do for slot,e in pairs(c.items) do e.slot=slot end end
+            scope.yield=yield
+            local plan=deposit and O.Plan(scope) or O.CarryPlan(scope,O.Plan(scope))
+            scope.yield=nil
+            plan.scope=scope
+            plan.depositTabs,plan.depositOrigin=tabs,origin
+            return plan
+        end,prepared,noteSlice,API.RUN_BUDGET_MS)
+    end
+    local function guildPreparationFailed(why)
+        prepared(nil,why=="no_answer" and "guild_no_answer" or why)
+    end
+    if deposit then
+        inv().PrepareGuildDeposit(nil,valid,function(ready,reason,original)
+            if st.preparing~=job then return end
+            if not ready then return guildPreparationFailed(reason) end
+            planJob(function(yield)
+                local scope,why=API.Scope(kind,mode,yield,false)
+                if not scope then return {fail=why} end
+                return {tabs=O.DepositTabs(scope,yield)}
+            end,function(selection,err)
+                if st.preparing~=job then return end
+                if not selection or selection.fail then return prepared(nil,err or selection.fail) end
+                inv().PrepareGuildDeposit(selection.tabs,valid,function(ok,why,_,restore)
+                    if st.preparing~=job then return end
+                    if not ok then return guildPreparationFailed(why) end
+                    job.restore=restore
+                    buildTransport(selection.tabs,original)
+                end)
+            end,noteSlice,API.RUN_BUDGET_MS)
+        end)
+    else
+        buildTransport()
+    end
     if result or failure then return result,failure end
     notifyNow()
     return nil,"preparing"
@@ -1661,7 +1748,8 @@ function API.Initialize(options)
             -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar. Na guilda, o sinal vale em qualquer
             -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
             if run and not run.finished and not run.paused then
-                if run.g and (event=="GUILDBANKBAGSLOTS_CHANGED" or event=="GUILDBANK_ITEM_LOCK_CHANGED") then run.g.signal=true; schedule(run,.05)
+                local readDeposit=run.depositTabs and (run.g.phase=="deposit_tab" or run.g.phase=="refresh")
+                if run.g and (event=="GUILDBANKBAGSLOTS_CHANGED" or (event=="GUILDBANK_ITEM_LOCK_CHANGED" and not readDeposit)) then run.g.signal=true; schedule(run,.05)
                 elseif run.b and run.b.phase=="confirm" then schedule(run,.05) end
             end
         end,"organize_event")()

@@ -1567,10 +1567,20 @@ local function organizeScene(scene)
             "a grade não mostrou a ordem manual (" .. #ids .. " itens)")
         measure("organizador_ordem", size, wo.root, nil, nil, wo.window)
         shot("organizador_ordem", size, wo.frame)
-        if #ids >= 1 then Win.DragForTest(1, 17) end
+        local nativeCursor = rawget(_G, "GetCursorInfo")
+        local cursorEmpty = nativeCursor and nativeCursor() == nil
+        local dragIconShown
+        if #ids >= 1 and cursorEmpty then
+            Win.DragForTest(1, 17, function(shown)
+                dragIconShown = shown
+                cursorEmpty = cursorEmpty and nativeCursor() == nil
+            end)
+        end
         local drawn = Win.Surface()
         Win.Scroll((drawn.gridY or 0) - (drawn.scroll or 0)); wait(API.SETTLE)
         local positions = Org.Order().min or {}
+        record("organizador_desenho", size, "organize_drawing_cursor", dragIconShown == true and cursorEmpty and nativeCursor() == nil,
+            "o ícone do arrasto não apareceu ou o cursor do jogo ficou ocupado")
         record("organizador_desenho", size, "organize_drawing", positions[1] == 0 and positions[17] == ids[#ids], "desenho sem vazio na origem ou sem item no destino")
         measure("organizador_desenho", size, drawn.root, nil, nil, drawn.window)
         shot("organizador_desenho", size, drawn.frame)

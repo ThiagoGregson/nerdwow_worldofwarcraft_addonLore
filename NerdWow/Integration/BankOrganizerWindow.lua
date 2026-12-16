@@ -495,7 +495,7 @@ function S.mapa(w)
             local status=bp and tabStatus(bp,tb.key)
             local cardH=math.ceil(st.sizes.winRow*LINE+2*st.sizes.winRowNote*LINE+.9*e)
             local card=obj("card",tb.key,function()
-                local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
+                local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp","RightButtonUp"); f:EnableMouse(true)
                 f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1")
                 f:SetScript("OnClick",function(self) safe(function() st.tab=self.key; W.SetSection("aba") end,"organizer_card")() end)
                 f:SetScript("OnEnter",function(self) self.hover=true; self.paint(); showTip(self,self.tip) end)
@@ -964,6 +964,7 @@ function S.categorias(w)
         ids[i],layout[i]=id,entry
     end
     local extent=#ids
+    if st.gridDrag and st.gridDrag.cat~=c.id then W.CancelGridDrag() end
     st.gridIDs,st.gridCat=ids,c.id
     local SL,RW,CL=GRID.slots,GRID.rows,GRID.cols
     local pages=math.max(1,math.ceil(extent/SL))
@@ -983,8 +984,12 @@ function S.categorias(w)
         if col<firstCol then firstCol=col elseif col>=firstCol+fitCols then firstCol=col-fitCols+1 end
     end
     st.gridPage[c.id],st.gridColOf[c.id]=page,firstCol
-    local sel,selIndex
-    for i,entry in pairs(layout) do if entry.item.itemID==st.selItem then sel,selIndex=entry,i end end
+    local sel,selIndex,heldVisible
+    for i,entry in pairs(layout) do
+        if entry.item.itemID==st.selItem then sel,selIndex=entry,i end
+        if st.gridDrag and entry.item.itemID==st.gridDrag.id then heldVisible=true end
+    end
+    if st.gridDrag and not heldVisible then W.CancelGridDrag() end
     st.selIndex=selIndex
     -- Seletor de abas da grade.
     if pages>1 then
@@ -1015,13 +1020,18 @@ function S.categorias(w)
                 f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
                 f.categoryStripe=Kit.texture(f,"ARTWORK",1)
                 if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
-                f:SetScript("OnClick",function(self) safe(function() if self.itemID then st.selItem=self.itemID; relayout() end end,"organizer_grid")() end)
-                f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; showTip(self,self.tip) end)
+                f:SetScript("OnMouseDown",function(self,button) if button=="LeftButton" then self.dragged=nil end end)
+                f:SetScript("OnClick",function(self,button) safe(function() W.GridClick(self,button) end,"organizer_grid")() end)
+                f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; if not st.gridDrag then showTip(self,self.tip) end end)
                 f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
-                f:SetScript("OnDragStart",function(self) st.dragID=self.itemID end)
-                f:SetScript("OnDragStop",function(self) safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
+                f:SetScript("OnDragStart",function(self) safe(function()
+                    self.dragged=true
+                    W.PickGridItem(self)
+                end,"organizer_drag")() end)
+                f:SetScript("OnDragStop",function() safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
                 return f end)
             b.itemID,b.index,b.empty=it and it.itemID or nil,index,it==nil
+            b.itemIcon=it and (it.icon or iconPath())
             Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
             mark(b,ui.content,cy,cell)
             local isSel=it and st.selItem==it.itemID
@@ -1049,9 +1059,9 @@ function S.categorias(w)
                     label=tostring(it.name or it.itemID)..", posição "..index.." de "..extent..", "..where..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
             else
                 b.icon:Hide(); b.categoryStripe:Hide()
-                b.tip={"Espaço vazio",where..". Soltar um item aqui o põe no fim da ordem."}
+                b.tip={"Espaço vazio",where..". Soltar um item aqui o deixa neste espaço."}
                 focusable(b,{activate=function() end,group="cat.grid",grid={index=index,total=pages*SL},
-                    label="Espaço vazio, "..where..". Soltar um item aqui o põe no fim da ordem.",y=cy,h=cell,content=true})
+                    label="Espaço vazio, "..where..". Soltar um item aqui o deixa neste espaço.",y=cy,h=cell,content=true})
             end
         end
     end
@@ -1063,7 +1073,7 @@ function S.categorias(w)
         y=y+h+.2*e
         y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
     end
-    y=y+text("cat.gcount",string.format("%d de %d espaços%s. Solte no vazio para deixar o item ali ou sobre outro para trocar os dois. No banco, o desenho começa no topo de uma coluna.",n,pages*SL,pages>1 and (" ("..pages.." abas)") or ""),
+    y=y+text("cat.gcount",string.format("%d de %d espaços%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela. No banco, o desenho começa no topo de uma coluna.",n,pages*SL,pages>1 and (" ("..pages.." abas)") or ""),
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
     st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties}
     if n==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
@@ -1151,14 +1161,62 @@ function W.MoveGridItem(itemID,to)
     return ok
 end
 function W.CellUnderMouse()
+    if ui.view.IsMouseOver and not ui.view:IsMouseOver() then return nil end
     for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] and b:IsShown() and b.IsMouseOver and b:IsMouseOver() then return b end end
+end
+local function moveGridIcon(x,y)
+    if not x then
+        local cursor=G("GetCursorPosition")
+        if not cursor then return end
+        local scale=UIParent:GetEffectiveScale()
+        x,y=cursor()
+        if not x or not y then return end
+        x,y=x/scale,y/scale
+    end
+    local frame=ui.win.body
+    local left,bottom,width,height=0,0,UIParent:GetWidth(),UIParent:GetHeight()
+    if frame.GetRect then
+        local x0,y0,w,h=frame:GetRect()
+        if x0 and y0 and w and h then
+            local scale=frame:GetEffectiveScale()/UIParent:GetEffectiveScale()
+            left,bottom,width,height=x0*scale,y0*scale,w*scale,h*scale
+        end
+    end
+    x=math.max(left+14,math.min(left+width-14,x+12))
+    y=math.max(bottom+14,math.min(bottom+height-14,y-12))
+    ui.gridGhost:ClearAllPoints()
+    ui.gridGhost:SetPoint("CENTER",ui.root,"BOTTOMLEFT",x,y)
+end
+function W.CancelGridDrag()
+    local held=st.gridDrag
+    st.gridDrag=nil
+    if ui.gridGhost then ui.gridGhost:Hide() end
+    return held~=nil
+end
+function W.PickGridItem(cell)
+    W.CancelGridDrag()
+    if combat() or not cell.itemID then return false end
+    org().ClearOwnedGridCursor()
+    hideTip(cell)
+    st.gridDrag={id=cell.itemID,cat=st.gridCat}
+    st.selItem=cell.itemID
+    ui.gridGhost.icon:SetTexture(cell.itemIcon)
+    moveGridIcon()
+    ui.gridGhost:Show()
+    return true
+end
+function W.GridClick(cell,button)
+    if button=="RightButton" then return W.CancelGridDrag() end
+    if cell.dragged then cell.dragged=nil; return end
+    if st.gridDrag then return W.DropOn(cell) end
+    if W.PickGridItem(cell) then relayout() end
 end
 -- A célula de destino tem índice mesmo vazia.
 function W.DropOn(target)
-    local id=st.dragID
-    st.dragID=nil
-    if not id or not target or target.itemID==id then return false end
-    return W.MoveGridItem(id,target.index)
+    local held=st.gridDrag
+    W.CancelGridDrag()
+    if combat() or not held or not target or held.cat~=st.gridCat or target.itemID==held.id then return false end
+    return W.MoveGridItem(held.id,target.index)
 end
 -- Rolagem da grade para os lados, por colunas (só quando as 14 colunas não cabem).
 function W.GridScroll(delta)
@@ -1170,11 +1228,13 @@ function W.GridScroll(delta)
     relayout()
     return true
 end
-function W.DragForTest(fromIndex,toIndex)
+function W.DragForTest(fromIndex,toIndex,whileDragging)
     local from,to
     for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] then if b.index==fromIndex then from=b elseif b.index==toIndex then to=b end end end
-    if not from or not to then error("célula ausente na grade") end
+    if not from or (toIndex and not to) then error("célula ausente na grade") end
     from:GetScript("OnDragStart")(from)
+    if whileDragging then whileDragging(ui.gridGhost:IsShown()) end
+    if not to then from:GetScript("OnDragStop")(from); return false end
     return W.DropOn(to)
 end
 
@@ -1336,7 +1396,7 @@ local function transport(plan,run,x,y,w)
         note("stage"..i,i..". "..label,i==step and accent or t.inkSoft,i==step and "winRow" or "winRowNote")
     end
     if step==3 then
-        action("deposit",marks==1 and "Guardar o item trazido" or "Guardar os "..marks.." itens trazidos",api.Deposit,true)
+        action("deposit",api.PreparingDeposit() and "Preparando…" or marks==1 and "Guardar o item trazido" or "Guardar os "..marks.." itens trazidos",api.Deposit,true)
         note("trn","Só os itens trazidos vão para espaços vazios. O restante da guilda fica no lugar.")
         if plan and plan.mode=="deposit" and (plan.counts.carryStay or 0)>0 then
             note("trleft",plan.counts.carryStay.." sem destino livre na guilda. Continuam nas bolsas.")
@@ -1544,7 +1604,7 @@ W.REASONS={closed="O banco está fechado: abra-o neste personagem.",combat="Em c
     no_character="O personagem ainda não carregou.",no_guild="O personagem não está numa guilda.",guild_reading="Ainda lendo as abas da guilda: espere um instante.",
     running="Uma organização está em andamento.",no_view="O jogo não deixa ver esse banco agora.",no_plan="Veja o plano antes.",cursor="Solte o item do cursor antes.",
     sample="Banco de exemplo do autoteste: só o plano, nada é movido.",preparing="O plano ainda está sendo preparado.",
-    guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
+    guild_no_answer="O servidor não respondeu à leitura de uma aba da guilda. Tente de novo em alguns segundos.",
     no_answer="O servidor não respondeu à leitura de uma aba da guilda: tente de novo em alguns segundos (nada foi mexido).",
     guild_off="O organizador não mexe neste banco da guilda. Para usar, mude em Mapa dos bancos › O organizador neste banco (ou em Configurações › Itens da conta) para \"Só depositar\" ou \"Organizar tudo\".",
     readonly="Não é possível gravar as marcas de transporte neste perfil.",bags_full="Libere espaço nas bolsas e tente pegar os itens novamente.",nothing_to_carry="Nada espera a guilda agora.",guild="Na guilda, as pilhas a caminho entram no plano."}
@@ -1566,6 +1626,14 @@ local function build()
         W.Scroll(-delta*3*(st.e or 12)) end,"organizer_wheel")() end)
     ui.view=view
     ui.content=CreateFrame("Frame",nil,view)
+    local ghost=CreateFrame("Frame",nil,root)
+    ghost:SetFrameStrata("HIGH"); ghost:SetFrameLevel(100)
+    ghost:SetSize(28,28); ghost:EnableMouse(false)
+    ghost.icon=Kit.texture(ghost,"OVERLAY",0); ghost.icon:SetAllPoints(ghost)
+    ghost:SetScript("OnUpdate",function() moveGridIcon() end)
+    ghost:Hide()
+    ui.gridGhost=ghost
+    root:SetScript("OnHide",W.CancelGridDrag)
     ui.tabs={}
     ui.foot={}
     return root
@@ -1575,6 +1643,7 @@ function W.Scroll(delta)
     relayout()
 end
 function W.SetSection(key)
+    W.CancelGridDrag()
     for _,s in ipairs(W.SECTIONS) do if s.key==key then st.section=key end end
     st.message=nil; st.confirm=nil
     relayout()
@@ -1842,7 +1911,9 @@ function W.Key(self,key)
         local i=1; for k,x in ipairs(W.SECTIONS) do if x.key==st.section then i=k end end
         W.SetSection(W.SECTIONS[((i-1+(shift and -1 or 1))%#W.SECTIONS)+1].key)
     elseif key=="ESCAPE" then
-        if st.confirm then st.confirm=nil; relayout() else W.Toggle(false) end
+        if not W.CancelGridDrag() then
+            if st.confirm then st.confirm=nil; relayout() else W.Toggle(false) end
+        end
     elseif key=="TAB" then
         if n>0 then st.keyboard=true; st.focus=((st.focus-1+(shift and -1 or 1))%n)+1; paintFocus(); announce() end
     elseif n>0 and (key=="ENTER" or key=="SPACE") then
@@ -1886,6 +1957,7 @@ function W.Toggle(force)
             addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,"bankOrganizer"); if ui.root:IsShown() then safe(W.Layout,"organizer_layout")() end end,"bankOrganizer")
         end
     else
+        W.CancelGridDrag()
         for _,b in pairs(ui.objs.edit or {}) do b:ClearFocus() end
         ui.root:Hide(); ui.win.Hide(); st.keyboard=false
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
@@ -1945,9 +2017,13 @@ function W.Events()
     if ui.events or not rawget(_G,"CreateFrame") then return end
     do
         local events=CreateFrame("Frame")
-        for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(events.RegisterEvent,events,event) end
-        events:SetScript("OnEvent",function(_,event)
-            if event=="PLAYER_REGEN_DISABLED" then if ui.root then ui.root:EnableKeyboard(false) end; return end
+        for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","GLOBAL_MOUSE_UP"}) do pcall(events.RegisterEvent,events,event) end
+        events:SetScript("OnEvent",function(_,event,button)
+            if event=="GLOBAL_MOUSE_UP" then
+                if st.gridDrag and (button=="RightButton" or (button=="LeftButton" and not W.CellUnderMouse())) then W.CancelGridDrag() end
+                return
+            end
+            if event=="PLAYER_REGEN_DISABLED" then W.CancelGridDrag(); if ui.root then ui.root:EnableKeyboard(false) end; return end
             if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end; return end
             relayout()
         end)

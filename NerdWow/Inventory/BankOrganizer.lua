@@ -990,6 +990,34 @@ local function stackKey(item,bound) return tostring(item).."#"..(bound and "1" o
 O.StackKey=stackKey
 local NO_GUILD={alma=true,bando=true,bandoequipar=true,missao=true}
 
+-- Abas elegíveis para as pilhas marcadas, antes de ler os espaços da guilda.
+function O.DepositTabs(scope,yield)
+    local tabs={}
+    for _,from in ipairs(scope.containers) do
+        if from.bag then
+            for slot,e in pairs(from.items) do
+                yield()
+                if e.carry then
+                    local item=scope.info(e.item) or {pending=true}
+                    local holder={kind="char",place="bags",tab=from.tab,bound=e.bound,slot=slot}
+                    local base,why=O.CategoryOf(scope.catalog,item,holder)
+                    if why~="pending" and not item.pending then
+                        local members=O.Members(scope.catalog,base,item,holder)
+                        for _,to in ipairs(scope.containers) do
+                            if to.guild and to.perm.deposit and not to.rule.misc and scope.allowed(item,holder,from,to) then
+                                for _,id in ipairs(to.rule.accept or {}) do
+                                    if members[id] then tabs[to.id]=true; break end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return tabs
+end
+
 function O.Plan(scope)
     local plan={noMerge=scope.mode=="deposit",kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
         pending=0,stacks=0,blocked={},notes={},counts={kept=0,leftovers=0,guild=0,moved=0,carry=0,carryStay=0,held=0},guildMode=scope.guildMode}

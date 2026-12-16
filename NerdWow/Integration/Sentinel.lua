@@ -454,11 +454,15 @@ end
 local ORG_CODES = { stale = true, pickup = true, place = true, timeout = true, deposit = true, withdraw = true, locked = true,
     no_source = true, no_space = true, switch = true, no_answer = true }
 local ORG_PLACES = { bank = "banco do personagem", warband = "banco do Bando de Guerra", guild = "banco da guilda" }
--- Somente números, em ordem fixa: etapa, pegas, guardadas, ficaram, livres, ms, parada.
-function API.CarryRun(stage,picked,stored,left,free,ms,reason)
+-- Contagens e motivo da execução. Os nomes do banco e dos itens ficam fora do relatório.
+function API.CarryRun(stage,picked,stored,left,free,ms,reason,done)
     if not enabled() then return end
-    record("org_carry",reason==0 and ms<=8,"inventario",
-        {string.format("%d %d %d %d %d %.1f %d",stage,picked,stored,left,free,ms,reason)})
+    record("org_carry",done==true and ms<=8,"inventario",{
+        "etapa: "..(stage==3 and "3 — Guardar na guilda" or "1 — Pegar no banco"),
+        string.format("pilhas pegas: %d; guardadas: %d; ficaram: %d",picked,stored,left),
+        string.format("espaços livres nas bolsas: %d; quadro mais caro: %.1f ms",free,ms),
+        "motivo: "..reason,
+    })
 end
 function API.OrganizeRun(place, summary)
     if not enabled() or not ORG_PLACES[place] or type(summary) ~= "table" then return end

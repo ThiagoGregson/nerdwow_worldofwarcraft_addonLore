@@ -236,7 +236,7 @@ local function newCard()
 end
 local function card(n)
     local c=table.remove(ui.free) or newCard()
-    c.notice=n; c.y=nil; c.x=0; c.alpha=1; c.leaving=nil; c.replying=false; c.sentText=nil; c.typed=0; c.drag=nil
+    c.notice=n; c.y=nil; c.x=0; c.alpha=1; c.leaving=nil; c.replying=false; c.sentText=nil; c.typed=0; c.drag=nil; c.depositPending=nil
     c.enter=motion() and 0 or nil
     c:Show()
     return c
@@ -395,7 +395,8 @@ local function layoutCard(c,open)
         local spec=list and list[index]
         if spec then
             if index==1 then y=y+.35*e end
-            local lw,lh=ts.line(b.text,spec.label,ROLES.button,t.ink)
+            local label=spec.kind=="deposit" and c.depositPending and "Preparando…" or spec.label
+            local lw,lh=ts.line(b.text,label,ROLES.button,t.ink)
             local w,h=lw+1.4*s.winButton,lh+.44*s.winButton
             if ax>bx and ax+w>bx+bw then ax=bx; y=y+rowH+.35*e; rowH=0 end
             Kit.anchor(b,c,ax,y,w,h); b.w,b.h=w,h; b.primary=spec.primary==true; b.kind=spec.kind
@@ -598,6 +599,7 @@ end
 function UI.Blocked(n,kind)
     if kind=="deposit" then
         local api=addon.BankOrganizerAPI
+        if api and api.PreparingDeposit and api.PreparingDeposit() then return true,"Preparando…" end
         if combat() or not api or not api.IsOpen("guild") or not api.GuildOn() or api.Preparing() or (api.Current() and not api.Current().finished) then
             return true,"Disponível no banco da guilda, fora de combate e sem outra execução."
         end
@@ -641,8 +643,8 @@ function UI.Act(c,index)
     if UI.Blocked(n,spec.kind) then return end
     if spec.kind=="deposit" then
         addon.BankOrganizerWindow.Open("exec")
-        addon.BankOrganizerAPI.Deposit()
-        UI.Dismiss(c,"act")
+        local _,reason=addon.BankOrganizerAPI.Deposit()
+        if reason=="preparing" then c.depositPending=true; st.dirty=true else UI.Dismiss(c,"act") end
         return
     end
     if spec.kind=="reply" then c.replying=true; st.dirty=true; UI.Layout(); c.input:SetText(""); c.input:SetFocus(); return end
@@ -858,6 +860,10 @@ function UI.Tick(dt)
     local anim=motion()
     local changed=false
     for _,c in ipairs(ui.order) do
+        if c.depositPending and not addon.BankOrganizerAPI.PreparingDeposit() then
+            c.depositPending=nil
+            UI.Dismiss(c,"act")
+        end
         local n=c.notice
         if c.leaving then
             c.leaving.elapsed=c.leaving.elapsed+dt
@@ -873,7 +879,7 @@ function UI.Tick(dt)
         elseif n then
             -- Tempo: corre só sem pausa e fora do modo discreto.
             if n.restart then n.restart=nil; n.remaining=n.total end
-            if not st.paused and not st.quiet and not st.history and n.remaining then
+            if not c.depositPending and not st.paused and not st.quiet and not st.history and n.remaining then
                 n.remaining=n.remaining-dt
                 if n.remaining<=0 then UI.Dismiss(c,"time") end
             end

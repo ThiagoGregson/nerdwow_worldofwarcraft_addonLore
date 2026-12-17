@@ -146,6 +146,7 @@ public static class NerdWowImageCompare {
                 diff.UnlockBits(data);
                 // SSIM em janelas de 8 px com passo 4, sobre L* (0..100).
                 double c1 = Math.Pow(0.01 * 100, 2), c2 = Math.Pow(0.03 * 100, 2), total = 0; int windows = 0;
+                var score = new double[6]; var samples = new int[6];
                 int size = Math.Min(8, Math.Min(width, height));
                 for (int y = 0; y + size <= height; y += 4) {
                     for (int x = 0; x + size <= width; x += 4) {
@@ -158,7 +159,11 @@ public static class NerdWowImageCompare {
                             va += da * da; vb += db * db; cov += da * db;
                         }
                         va /= n - 1; vb /= n - 1; cov /= n - 1;
-                        total += ((2 * ma1 * mb1 + c1) * (2 * cov + c2)) / ((ma1 * ma1 + mb1 * mb1 + c1) * (va + vb + c2));
+                        double local = ((2 * ma1 * mb1 + c1) * (2 * cov + c2)) / ((ma1 * ma1 + mb1 * mb1 + c1) * (va + vb + c2));
+                        double ry = (y + size * .5) / height;
+                        int zone = ry < .15 ? 0 : ry < .24 ? 1 : ry < .32 ? 2 : ry < .41 ? 3 : x < width*.44 ? 4 : 5;
+                        score[zone] += local; samples[zone]++;
+                        total += local;
                         windows++;
                     }
                 }
@@ -167,7 +172,8 @@ public static class NerdWowImageCompare {
                 a.Save(outPrefix + "-jogo.png", ImageFormat.Png);
                 b.Save(outPrefix + "-mockup.png", ImageFormat.Png);
                 diff.Save(outPrefix + "-diferenca.png", ImageFormat.Png);
-                return new double[] { windows > 0 ? total / windows : 0, sum / de.Length, p95, (double)over / de.Length, aspect, width, height };
+                for(int i=0;i<6;i++) score[i] = samples[i]==0 ? 0 : score[i]/samples[i];
+                return new double[] { windows > 0 ? total / windows : 0, sum / de.Length, p95, (double)over / de.Length, aspect, width, height, score[0], score[1], score[2], score[3], score[4], score[5] };
             }
         }
     }
@@ -206,6 +212,8 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
     $scene = [string](Get-Prop $shot 'scene'); $theme = [string](Get-Prop $shot 'theme'); $size = Get-Prop $shot 'textSize'
     $label = "$scene · tema $theme" + $(if ($null -ne $size) { " · texto $size%" } else { '' })
     $entry = [ordered]@{ label = $label; scene = $scene; theme = $theme; verdict = ''; reason = ''; metrics = $null; prefix = $null }
+    $account = $scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_)'
+    $entry.regions = ''
     $m = $null
     $pair = $pairs.pairs.PSObject.Properties[$scene]
     $gameFile = [string](Get-Prop $shot 'file')
@@ -248,13 +256,26 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
             if ($m[1] -gt $Limits.deltaE) { $failed += "ΔE médio $(Format-Num $m[1] '0.0') > $(Format-Num $Limits.deltaE '0.0')" }
             if ($m[3] -gt $Limits.over) { $failed += "ΔE>10 em $(Format-Num ($m[3]*100) '0.0')% > $(Format-Num ($Limits.over*100) '0')%" }
             if ($m[4] -gt $Limits.aspect) { $failed += "proporção difere $(Format-Num ($m[4]*100) '0.0')%" }
+            if ($account) {
+                $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
+                $notes = foreach ($i in 0..5) {
+                    $score = $m[7+$i]
+                    if ($score -lt .85) { $failed += "$($names[$i]) abaixo de 85" }
+                    "$($names[$i]) $(Format-Num ($score*100) '0.0')"
+                }
+                $entry.regions = $notes -join ' · '
+            }
             if ($failed.Count -eq 0) { $entry.verdict = 'aprovado' }
             else {
-                $rule = Find-Exception $scene $theme
+                $rule = if ($account) { $null } else { Find-Exception $scene $theme }
                 $entry.verdict = if ($rule) { 'divergente (exceção)' } else { 'divergente' }
                 $entry.reason = ($failed -join '; ') + $(if ($rule) { ' — exceção: ' + $rule.motivo } else { '' })
             }
         }
+    }
+    if ($account -and $entry.verdict -eq 'sem par' -and ($null -eq $approved -or $approved -contains $theme)) {
+        $entry.verdict = 'divergente'
+        $entry.reason = 'Par obrigatório ausente · ' + $entry.reason
     }
     $results.Add([pscustomobject]$entry)
 }
@@ -265,14 +286,14 @@ $rows = foreach ($r in $results) {
     $class = switch -Wildcard ($r.verdict) { 'aprovado' { 'ok' } 'divergente (exceção)' { 'exc' } 'divergente' { 'bad' } default { 'none' } }
     $metrics = if ($r.metrics) { "SSIM $(Format-Num $r.metrics[0]) · ΔE médio $(Format-Num $r.metrics[1] '0.0') · ΔE p95 $(Format-Num $r.metrics[2] '0.0') · ΔE&gt;10 $(Format-Num ($r.metrics[3]*100) '0.0')% · proporção $(Format-Num ($r.metrics[4]*100) '0.0')%" } else { '' }
     $images = if ($r.prefix) { "<div class=imgs><figure><img src='$($r.prefix)-jogo.png'><figcaption>Jogo</figcaption></figure><figure><img src='$($r.prefix)-mockup.png'><figcaption>Mockup</figcaption></figure><figure><img src='$($r.prefix)-diferenca.png'><figcaption>Diferença (vermelho = ΔE alto)</figcaption></figure></div>" } else { '' }
-    "<section class='$class'><h2>$(ConvertTo-HtmlText $r.label) — <b>$(ConvertTo-HtmlText $r.verdict)</b></h2><p>$metrics</p><p>$(ConvertTo-HtmlText $r.reason)</p>$images</section>"
+    "<section class='$class'><h2>$(ConvertTo-HtmlText $r.label) — <b>$(ConvertTo-HtmlText $r.verdict)</b></h2><p>$metrics</p><p>$($r.regions)</p><p>$(ConvertTo-HtmlText $r.reason)</p>$images</section>"
 }
 $counts = $results | Group-Object verdict | ForEach-Object { "$($_.Name): $($_.Count)" }
 $html = @"
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>NerdWow · prints × mockup</title>
 <style>body{font-family:"Noto Sans",Segoe UI,sans-serif;background:#14110d;color:#eadcc0;margin:24px}h1{font-size:20px}
 section{border-left:6px solid #777;background:#1d1812;margin:14px 0;padding:10px 16px}section.ok{border-color:#4caf50}section.bad{border-color:#e53935}
-section.exc{border-color:#f0a020}h2{font-size:16px;margin:4px 0}p{margin:4px 0;font-size:13px}.imgs{display:flex;gap:10px;flex-wrap:wrap}
+section.exc{border-color:#f0a020}h2{font-size:16px;margin:4px 0}p{margin:4px 0;font-size:13px}.imgs{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
 figure{margin:0}img{max-width:560px;width:100%;border:1px solid #444}figcaption{font-size:12px;opacity:.8}</style></head><body>
 <h1>NerdWow · prints do autoteste × mockup</h1>
 <p>Limites: SSIM ≥ $(Format-Num $Limits.ssim '0.00'); ΔE médio ≤ $(Format-Num $Limits.deltaE '0.0'); pixels com ΔE &gt; 10 ≤ $(Format-Num ($Limits.over*100) '0')%; proporção ≤ $(Format-Num ($Limits.aspect*100) '0')%.
@@ -280,6 +301,7 @@ $(ConvertTo-HtmlText ([string]$pairs.notReproduced))</p><p>$(ConvertTo-HtmlText 
 $($rows -join "`n")
 </body></html>
 "@
+[IO.File]::WriteAllText((Join-Path $OutDir 'notas.json'),(ConvertTo-Json -InputObject $results.ToArray() -Depth 5),$utf8)
 $report = Join-Path $OutDir 'relatorio.html'
 [IO.File]::WriteAllText($report, $html, $utf8)
 

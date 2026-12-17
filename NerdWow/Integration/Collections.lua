@@ -77,13 +77,16 @@ local function render()
     local left=w*.42
     local x,width=left+2*p,w-left-p
     local h=r*.9
+    local tabs={0,.25,.61}
+    Kit.tab(ui.win,p+w*tabs[st.tab],0,w*({.24,.35,.39})[st.tab],h,st.theme,read("reduceMotion")~=true)
+    ui.win.Total(#st.rows.." resultados")
     button("Montarias",p,0,w*.24,h,function() UI.SetTab(1) end,st.tab==1)
     button("Transmog",p+w*.25,0,w*.35,h,function() UI.SetTab(2) end,st.tab==2)
     button("Conquistas",p+w*.61,0,w*.39,h,function() UI.SetTab(3) end,st.tab==3)
     st.typeset.font(ui.search,"winRow",st.theme.ink)
-    Kit.anchor(ui.search,ui.win.body,p*2,r,w*.56,h)
+    Kit.search(ui.search,ui.win,p*2,r,w*.56,h,st.theme)
     ui.search:Show()
-    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or st.tab==2 and "Buscar aparências  /" or "Buscar conquistas  /",p*2,r*1.16,w*.54,"winStatNote") end
+    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or st.tab==2 and "Buscar aparências  /" or "Buscar conquistas  /",p*2+h,r*1.16,w*.54-h,"winStatNote") end
     button("?",w*.6+p,r,r,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
     local orders=st.tab==3 and achSort or sorts
     button("Ordem · "..orders[st.sort],w*.7+p,r,w*.3,h,function()
@@ -93,7 +96,7 @@ local function render()
         if st.tab==3 and i==3 then title="Concluídas" end
         button(title.." "..(st.counts and st.counts[i] or ""),p+(i-1)*w/4,r*2,w/4-3,h,function()
             st.mode=i; UI.Refresh()
-        end,i==st.mode)
+        end,i==st.mode).chip=true
     end
     local y=3*r
     panel(x,y,width,g.capacity*r)
@@ -105,19 +108,23 @@ local function render()
         if m and m.achievement then
             local top=y+(i-1)*r*stride
             local desc=m.points.." pts · "..m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")
-            button((m.tracked and "[x] " or "")..m.name,p,top,left,h,function()
+            local b=button(m.name,p,top,left,h,function()
                 st.selected=n; st.help=false; st.page=0; render()
-            end,n==st.selected,m.name.." · "..desc,m.icon)
+            end,n==st.selected,m.name.." · "..desc,m.icon or "icon_i_ck_horse")
+            Kit.row(b,left,h,m.tracked,st.theme)
+            fit(b.label,m.name,"winRow",math.max(1,left-2*h),m.owned and st.theme.ink or st.theme.inkSoft)
+            b.label:SetWidth(math.max(1,left-2*h))
+            Kit.meter(b,h,h*.95,left-2*h,math.max(1,h*.05),m.fraction or (m.owned and 1 or 0),st.theme.fx2 or st.theme.glow)
             label(desc,p,top+h,left,"winStatNote")
-            local bar=object("bar")
-            Kit.anchor(bar,ui.win.body,p,top+r*1.52,math.max(1,left*m.fraction),2)
-            bar:SetColorTexture(1,1,1,1)
-            Kit.tint(bar,st.theme.fx2 or st.theme.glow,.9)
-            bar:Show()
+
         elseif m then
-            button((m.tracked and "[x] " or "")..m.name,p,y+(i-1)*r,left,h,function()
+            local b=button(m.name,p,y+(i-1)*r,left,h,function()
                 st.selected=n; st.help=false; st.page=0; render()
-            end,n==st.selected,m.name.." · "..m.source..(m.owned and " · Coletada" or " · Faltando"),m.icon)
+            end,n==st.selected,m.name.." · "..m.source..(m.owned and " · Coletada" or " · Faltando"),m.icon or "icon_i_ck_horse")
+            Kit.row(b,left,h,m.tracked,st.theme)
+            fit(b.label,m.name,"winRow",math.max(1,left-2*h),m.owned and st.theme.ink or st.theme.inkSoft)
+            b.label:SetWidth(math.max(1,left-2*h))
+            Kit.meter(b,h,h*.95,left-2*h,math.max(1,h*.05),m.fraction or (m.owned and 1 or 0),st.theme.fx2 or st.theme.glow)
         end
     end
     local m=st.rows[st.selected]
@@ -139,7 +146,7 @@ local function render()
         local faction=m.faction=="Horde" and "Horda" or m.faction=="Alliance" and "Aliança" or "Facção não informada"
         local summary=m.name.." · "..shared.." · "..faction
         button(m.description~="" and m.description or m.name,x,y,width,h,function() speak(summary.." "..m.description) end,
-            true,summary.."\n"..m.description)
+            true,summary.."\n"..m.description,m.icon or "icon_i_mm_ach").detail=true
         line(shared.." · "..faction,1)
         button("Abrir no jogo",x,y+2*r,width*.4,h,function()
             if not st.fixture then A.Open(m.achievement); UI.Toggle(false) end
@@ -173,9 +180,9 @@ local function render()
             if criterion then
                 local v=row and row.values[index]
                 local done=row and (row.done or v==1)
-                local detail=(done and "[x] " or not row and "[?] " or "[ ] ")..
+                local detail=
                     (not done and row and criterion.need>1 and ((v and v-1 or 0).."/"..criterion.need.." ") or "")..criterion.name
-                button(detail,x,y+r*(4+i),width,h,function() speak(detail) end,done)
+                button(detail,x,y+r*(4+i),width,h,function() speak(detail) end,done,detail,done and "icon_n_check" or "icon_i_mm_ach")
             end
         end
     elseif m then
@@ -187,8 +194,8 @@ local function render()
             status=status.." · "..(names[m.class] or m.class)
         end
         local itemButton=button(m.name,x,y,width,h,function() speak(m.name.." "..status.." "..m.sourceText) end,true,
-            m.name.." · "..status.."\n"..m.sourceText.."\n"..M.Rate(d)..(m.origin and "\n"..m.origin or ""),m.icon)
-        itemButton.itemLink=not st.fixture and m.link or nil
+            m.name.." · "..status.."\n"..m.sourceText.."\n"..M.Rate(d)..(m.origin and "\n"..m.origin or ""),m.icon or "icon_i_ck_horse")
+        itemButton.detail=true; itemButton.itemLink=not st.fixture and m.link or nil
         line(M.Rate(d).." · "..status,1)
         line(m.kind and m.sourceText or d and (d.name.." · "..d.place) or (m.source.." · "..m.sourceText:gsub("[\n\r]"," ")),2)
         local top=4
@@ -209,7 +216,7 @@ local function render()
             if c then
                 local t=c.mounts.tracks and c.mounts.tracks[m.id]
                 local state,reset,route=M.Status(m,c,st.now)
-                local value=(t and t.active and "[x] " or "+ ")..c.name.." · "..(state or "Rastrear")
+                local value=c.name.." · "..(state or "Rastrear")
                 if route and route.difficulty and not st.fixture then
                     local difficulty=GetDifficultyInfo and GetDifficultyInfo(route.difficulty)
                     if difficulty then value=value.." · "..difficulty end
@@ -217,7 +224,7 @@ local function render()
                 if d and not m.kind then value=value.." · "..(t and t.attempts or 0) end
                 button(value,x,y+(top-1+i)*r,width,h,function()
                     M.Track(c.mounts,m.id); UI.Refresh(true)
-                end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""))
+                end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""),"icon_i_nd_star")
             end
         end
     else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or st.tab==2 and "Nenhuma aparência" or "Nenhuma conquista"),0) end
@@ -438,7 +445,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
         st.typeset = Kit.Typesetter(function() return sizes end)
-        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE })
+        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle = PIECE=="qlog" and "Registro de todos os personagens" or "Montarias, aparências e conquistas" })
         ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
         st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
         st.cache={}

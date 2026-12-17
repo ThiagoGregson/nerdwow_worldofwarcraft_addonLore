@@ -96,6 +96,14 @@ function Window.Initialize(settings, options)
         root:SetScale(k); root:ClearAllPoints()
         root:SetPoint("TOPLEFT", UIParent, "TOPLEFT", placed.left / k, -placed.top / k)
         root:SetSize(column, available)
+        if addon.Window and addon.Window.Handle then
+            if not root.dragHeader then
+                root.dragHeader=CreateFrame("Frame",nil,root)
+                root.dragHeader:SetPoint("TOPLEFT",root,"TOPLEFT",0,0)
+                addon.Window.Handle({frame=root,parent=root},root.dragHeader,UIParent,"bag")
+            end
+            root.dragHeader:SetSize(column*.72,typography.body*2)
+        end
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         local theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(preferences))
         placePaper(column, available, scale, theme, placed.alpha); appliedTheme = theme.key

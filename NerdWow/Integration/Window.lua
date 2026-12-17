@@ -227,9 +227,217 @@ end
 local FROST_ALPHA={off=0,light=.18,medium=.36,strong=.64}
 local function inCombat() return InCombatLockdown and InCombatLockdown()==true end
 -- options: { Settings = leitor e assinatura do perfil, Close = função do "×", Error = função(falha, etapa) }
+-- Componentes da Identidade, com as mesmas máscaras, cores e tipografia da moldura.
+local emblems={qlog="icon_i_ck_scroll",mounts="icon_i_ck_horse",economy="icon_i_ck_cash",
+    accountItems="icon_i_ck_bag",bankOrganizer="icon_i_mm_guild"}
+function Kit.symbol(texture,key,color)
+    local art=ART[key]
+    if art then
+        texture:SetTexture(art.path)
+        texture:SetTexCoord(0,art.u,0,art.v)
+    else
+        texture:SetTexture(key)
+        texture:SetTexCoord(.06,.94,.06,.94)
+    end
+    Kit.tint(texture,color or "ffffff",1)
+    texture:Show()
+end
+function Kit.meter(parent,x,y,width,h,fraction,color)
+    if not parent.track then
+        parent.track=Kit.texture(parent,"ARTWORK",1)
+        parent.fill=Kit.texture(parent,"ARTWORK",2)
+    end
+    Kit.anchor(parent.track,parent,x,y,width,h)
+    Kit.anchor(parent.fill,parent,x,y,width*math.max(0,math.min(1,fraction)),h)
+    Kit.tint(parent.track,"ffffff",.16); Kit.tint(parent.fill,color,.95)
+    parent.track:Show(); parent.fill:SetShown(fraction>0)
+end
+function Kit.row(b,width,h,tracked,t)
+    b.row=true
+    if not b.star then b.star=Kit.texture(b,"OVERLAY",1,"icon_i_nd_star") end
+    Kit.anchor(b.star,b,width-h*.78,h*.19,h*.6,h*.6)
+    Kit.tint(b.star,tracked and "ffd100" or t.inkSoft,tracked and 1 or .55)
+    b.star:Show()
+    b.label:SetWidth(math.max(1,width-2*h))
+end
+function Kit.card(panel,t)
+    panel.Color("ffffff",.065,t.cover1,.22)
+end
+function Kit.chip(bg,t,active,hover)
+    bg.Color(active and (t.fx2 or t.glow) or "ffffff",active and .32 or hover and .14 or .065)
+end
+function Kit.search(edit,g,x,y,w,h,t)
+    if not edit.find then
+        edit.find=Kit.texture(edit,"ARTWORK",0,"icon_n_search")
+        edit.box=Kit.roundRect(edit,"BACKGROUND",0,1)
+    end
+    Kit.anchor(edit,g.body,x+h,y,w-h,h)
+    edit.box.Place(-h,0,w,h,h*.32); edit.box.Color("000000",.38)
+    Kit.anchor(edit.find,edit,-h*.82,h*.2,h*.6,h*.6)
+    Kit.tint(edit.find,t.inkSoft,.95)
+end
+function Kit.tab(win,x,y,w,h,t,motion)
+    if not win.ink then win.ink=CreateFrame("Frame",nil,win.body)
+        win.ink.paint=Kit.roundRect(win.ink,"BACKGROUND",0,1)
+    end
+    local a=win.ink
+    a.paint.Place(0,0,w,h,h*.31); a.paint.Color(t.fx2 or t.glow,.32,t.fx1 or t.glow,.2)
+    local from,elapsed=a.pos or x,0
+    local function move(_,dt)
+        elapsed=elapsed+dt
+        local p=motion and math.min(1,elapsed/.18) or 1
+        a.pos=from+(x-from)*(1-(1-p)^3)
+        Kit.anchor(a,win.body,a.pos,y,w,h)
+        if p==1 or from==x then a:SetScript("OnUpdate",nil) end
+    end
+    a:SetScript("OnUpdate",move); move(a,0)
+end
+local windows={}
+local function shown(o)
+    return o and (o.IsVisible and o:IsVisible() or not o.IsVisible and o.IsShown and o:IsShown())
+end
+local function painted(tex)
+    return shown(tex) and (not tex.GetTexture or tex:GetTexture()~=nil) and tex:GetWidth()>0
+end
+function Window.Audit(w)
+    if not w or not painted(w.emblem) then return false,"Emblema ausente" end
+    if w.id=="accountItems" and w.list and shown(w.list) then
+        if not painted(w.detail.icon) then return false,"Detalhe do item sem ícone" end
+        for _,row in ipairs(w.rowFrames) do
+            if shown(row) and not painted(row.icon) then return false,"Item sem ícone" end
+        end
+    end
+    if w.id=="bankOrganizer" and w.bankCards then
+        for _,card in pairs(w.bankCards) do
+            if shown(card) and (not painted(card.badge) or not card.meter or not painted(card.meter.bg)) then
+                return false,"Aba do banco sem ícone ou barra"
+            end
+        end
+    end
+    local rows,details,chips,bars,objectives=0,0,0,0,0
+    for _,b in ipairs(w.controls or {}) do
+        local text=b.label:GetText() or ""
+        if text:find("%[[xX ]%]") then return false,"Marca de texto no lugar do ícone" end
+        if b.row and w.id=="mounts" and not painted(b.star) then return false,"Estrela ausente" end
+        if b.row or b.detail or b.objective then
+            if not painted(b.icon) then return false,"Ícone ausente" end
+            if b.row then rows=rows+1 end
+            if b.detail then details=details+1 end
+            if b.objective then objectives=objectives+1 end
+            if (w.id=="qlog" or w.id=="mounts") and not b.detail then
+                if not painted(b.track) then return false,"Trilha de progresso ausente" end
+                if painted(b.fill) then bars=bars+1 end
+            end
+        end
+        if b.chip then
+            if not b.description:find("%d") then return false,"Filtro sem contagem" end
+            chips=chips+1
+        end
+    end
+    if w.id=="qlog" and not painted(w.questStar) then return false,"Rastreio ausente" end
+    if w.id=="qlog" or w.id=="mounts" then
+        if rows<1 or details<1 or chips<3 then return false,"Linhas, detalhes ou filtros incompletos" end
+        if w.id=="qlog" and (bars==0 or objectives==0) then return false,"Objetivos ou barras ausentes" end
+    end
+    return true
+end
+function Window.Alone(target)
+    for _,w in ipairs(windows) do
+        if w.frame~=target and w.parent~=target and shown(w.parent) and shown(w.frame) then return false end
+    end
+    return true
+end
+function Window.Isolate(target)
+    local current
+    if Window.bag and Window.bag~=target and shown(Window.bag) then Window.bag:Hide() end
+    for _,w in ipairs(windows) do
+        if w.frame==target or w.parent==target then current=w
+        elseif shown(w.frame) and shown(w.parent) then
+            w.parent:Hide()
+            w.Hide()
+        end
+    end
+    return current
+end
+local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow","bag"}
+function Window.Restore(id)
+    if not Window.profiles or inCombat() then return false end
+    local layout=Window.profiles.Pieces()
+    for _,key in ipairs(ids) do
+        if (not id or id==key) and layout[key] then layout[key].x,layout[key].y=nil,nil end
+    end
+    local ok=Window.profiles.SetPieces(layout)
+    if addon.ConfigurationUI and addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
+    return ok
+end
+function Window.Position(x,y,w,h,vw,vh)
+    return math.max(0,math.min(x,vw-w)),math.max(0,math.min(y,vh-h))
+end
+local function front(parent)
+    if inCombat() then return end
+    local level=1
+    for _,v in ipairs(windows) do
+        if v.parent~=parent and v.parent:IsShown() then
+            if v.parent:GetFrameLevel()~=level then v.parent:SetFrameLevel(level) end
+            level=level+80
+        end
+    end
+    if parent.GetFrameStrata and parent:GetFrameStrata()~="HIGH" then parent:SetFrameStrata("HIGH") end
+    if parent:GetFrameLevel()~=level then parent:SetFrameLevel(level) end
+end
+function Window.Handle(w,head,parent,id)
+    if not id or not head.EnableMouse then return end
+    head:EnableMouse(true)
+    if id=="bag" then Window.bag=parent end
+    local drag
+    local function place(x,y)
+        w.frame:ClearAllPoints()
+        w.frame:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+    end
+    local function move()
+        local d=drag
+        if not d or inCombat() then return end
+        local x,y=GetCursorPosition()
+        d.x,d.y=Window.Position(d.left+(x-d.cx)/d.scale,d.top-(y-d.cy)/d.scale,d.w,d.h,d.vw,d.vh)
+        place(d.x,d.y)
+    end
+    head:SetScript("OnMouseDown",function(_,key)
+        if inCombat() or not Window.profiles then return end
+        front(w.parent)
+        if key=="RightButton" then
+            if MenuUtil and MenuUtil.CreateContextMenu then
+                MenuUtil.CreateContextMenu(head,function(_,menu)
+                    menu:CreateButton("Restaurar posição",function() Window.Restore(id) end)
+                end)
+            end
+            return
+        end
+        if key~="LeftButton" then return end
+        local root=UIParent:GetEffectiveScale()
+        local scale=w.frame:GetEffectiveScale()
+        local cx,cy=GetCursorPosition()
+        local vw,vh=UIParent:GetWidth()*root/scale,UIParent:GetHeight()*root/scale
+        drag={cx=cx,cy=cy,left=w.frame:GetLeft(),top=vh-w.frame:GetTop(),scale=scale,
+            w=w.frame:GetWidth(),h=w.frame:GetHeight(),vw=vw,vh=vh,profile=Window.profiles.Active()}
+        head:SetScript("OnUpdate",move)
+    end)
+    head:SetScript("OnMouseUp",function()
+        if not drag then return end
+        local d=drag
+        move(); drag=nil; head:SetScript("OnUpdate",nil)
+        if inCombat() or not d.x or d.profile~=Window.profiles.Active() then return end
+        local layout=Window.profiles.Pieces()
+        local e=layout[id] or {}
+        local dx,dy=d.x-d.left,d.top-d.y
+        if math.abs(dx)+math.abs(dy)<1 then return end
+        e.x,e.y=(e.x or 0)+100*dx/d.vh,(e.y or 0)+100*dy/d.vh
+        layout[id]=e
+        Window.profiles.SetPieces(layout)
+    end)
+end
 function Window.New(parent,options)
     options=options or {}
-    local w={}
+    local w={parent=parent,id=options.Piece}
     local st={angle=0,clock=0,dust={},motion=true,dustOn=true,accumulator=0,sheen=0}
     local ui={}
     local base=parent:GetFrameLevel()
@@ -295,6 +503,21 @@ function Window.New(parent,options)
     for i=1,24 do
         local t=Kit.texture(fx,"OVERLAY",0,i%3==0 and "soft" or "fxStar"); t:SetBlendMode("ADD"); t:Hide()
         st.dust[i]={texture=t,orb=i%3==0,age=0,life=0}
+    end
+    Window.Handle(w,head,parent,w.id)
+    if w.id then
+        frame:SetScript("OnMouseDown",function() front(parent) end)
+        if frame.RegisterEvent and GetMouseFoci then
+            frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            frame:SetScript("OnEvent",function()
+                if not frame:IsVisible() or inCombat() then return end
+                local f=GetMouseFoci()[1]
+                while f do
+                    if f==parent then front(parent); break end
+                    f=f.GetParent and f:GetParent()
+                end
+            end)
+        end
     end
     local function safe(fn,stage)
         return function(...)
@@ -489,6 +712,17 @@ function Window.New(parent,options)
     -- cima, por cima do corpo, no papel closeRole (padrão winClose). O corpo começa no alto do couro.
     function w.Render(spec)
         local L,theme,ts=spec.layout,spec.theme,spec.type
+        if (w.id=="bookWindow" or w.id=="aboutWindow") and Window.profiles then
+            local pos=Window.profiles.Pieces()[w.id]
+            if pos then
+                local view=addon.DiagnosticAPI.Dimensions(UIParent)
+                local copy={}
+                for k,v in pairs(L) do copy[k]=v end
+                L=copy
+                local unit=view.viewportHeight/100
+                L.x,L.top=Window.Position(L.x+(pos.x or 0)*unit,L.top-(pos.y or 0)*unit,L.width,L.height,view.viewportWidth,view.viewportHeight)
+            end
+        end
         st.layout,st.theme=L,theme
         local sizes=spec.sizes
         local width,height=L.width,L.height
@@ -612,7 +846,8 @@ function Window.New(parent,options)
         local closeRole=spec.closeRole or "winClose"
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
-        local slotWidth=spec.slotWidth or 0
+        local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
+        if emblems[w.id] and not spec.slotWidth then spec.slotHeight=math.max(sizes.winRow*1.65,crestFlow) end
         local right=iw-L.headRight-closeBox-(slotWidth>0 and L.headGap or 0)-slotWidth
         local textRoom=math.max(1,right-L.headGap-textLeft)
         if spec.subtitle and spec.subtitle~="" then
@@ -663,6 +898,34 @@ function Window.New(parent,options)
         else st.sheenBox=nil end
         placeSheen(0)
         local textTop=centerY-block/2
+        if emblems[w.id] then
+            if not ui.emblem then
+                ui.emblem=Kit.texture(head,"OVERLAY",1,emblems[w.id])
+                ui.badge=Kit.roundRect(head,"BACKGROUND",1,1)
+            end
+            local size=crestHeight*.9
+            local x0=leftPad+(crestWidth-size)/2
+            ui.crest:Hide(); ui.crestShadow:Hide()
+            ui.badge.Place(x0,centerY-size/2,size,size,size*.28)
+            ui.badge.Color(theme.fx1 or theme.glow,.32,theme.cover1,.36)
+            Kit.anchor(ui.emblem,head,x0+size*.16,centerY-size*.34,size*.68,size*.68)
+            Kit.tint(ui.emblem,theme.fx2 or theme.glow,1)
+            w.emblem=ui.emblem
+            if not spec.slotWidth then
+                if not ui.total then
+                    ui.total=Kit.label(slot)
+                    ui.totalBg=Kit.roundRect(slot,"BACKGROUND",0,1)
+                end
+                local h=spec.slotHeight
+                ui.totalBg.Place(0,0,slotWidth,h,h*.24); ui.totalBg.Color("000000",.3)
+                function w.Total(value)
+                    local size=ts.line(ui.total,value,"winStatNote",theme.ink)
+                    ui.total:SetWidth(math.min(slotWidth,size))
+                    Kit.anchor(ui.total,slot,math.max(0,(slotWidth-size)/2),(h-sizes.winStatNote*1.4)/2)
+                end
+                w.Total(spec.total or "")
+            end
+        end
         Kit.anchor(ui.title,head,textLeft,textTop)
         if subtitleHeight>0 then Kit.anchor(ui.subtitle,head,textLeft,textTop+titleLine) end
         Kit.anchor(close,head,iw-L.headRight-closeBox,centerY-sizes[closeRole]*NORMAL/2-.1*L.u,closeBox,sizes[closeRole]*NORMAL+.2*L.u)
@@ -671,6 +934,11 @@ function Window.New(parent,options)
         Kit.anchor(slot,head,right,centerY-(spec.slotHeight or 0)/2,slotWidth,spec.slotHeight or 0)
         slot:SetShown(slotWidth>0)
         if spec.headless then
+            if w.id and not ui.dragArea then
+                ui.dragArea=CreateFrame("Frame",nil,content)
+                Window.Handle(w,ui.dragArea,parent,w.id)
+            end
+            if ui.dragArea then Kit.anchor(ui.dragArea,content,0,0,iw-closeBox*2,crestHeight) end
             for _,t in ipairs({ui.headFill,ui.headLine,ui.headLine2,ui.crest,ui.crestShadow,ui.crestGlow,ui.title,ui.subtitle}) do t:Hide() end
             st.sheenBox=nil; placeSheen(0); slot:Hide()
             -- O cabeçalho vira só a caixa do "×", no canto de cima à direita e acima do corpo (recebe o clique).
@@ -703,7 +971,7 @@ function Window.New(parent,options)
         frame:ClearAllPoints(); frame:SetPoint("TOPLEFT",parent,"TOPLEFT",L.x,-L.top-(dy or 0))
         frame:SetAlpha(alpha or 1); under:SetAlpha(alpha or 1); fx:SetAlpha(alpha or 1)
     end
-    function w.Show() frame:Show(); under:Show(); fx:Show(); onShow() end
+    function w.Show() if w.id then front(parent) end; frame:Show(); under:Show(); fx:Show(); onShow() end
     function w.Hide() frame:Hide(); under:Hide(); fx:Hide() end
     -- Inspeção (testes e autoteste).
     function w.Parts()
@@ -711,6 +979,7 @@ function Window.New(parent,options)
             crest=ui.crest,sheenMask=ui.sheenMask,corners=ui.corners,band=ui.band,stars=ui.stars,dust=st.dust,under=under,fx=fx,seam=seam,
             animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost}
     end
+    windows[#windows+1]=w
     w.frame,w.content,w.head,w.body,w.foot,w.slot,w.close=frame,content,head,body,foot,slot,close
     return w
 end

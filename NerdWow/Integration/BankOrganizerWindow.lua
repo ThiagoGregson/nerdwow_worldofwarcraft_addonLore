@@ -204,9 +204,8 @@ local function paintPill(b,selected,primary)
     local t,p=st.theme,b.box
     if not (t and p) then return end
     b.bg.Place(0,0,p.w,p.h,p.h/2)
-    if selected then b.bg.Color(fx(t,"fx1"),b.hover and .32 or .24)
-    elseif primary then b.bg.Color(fx(t,"fx2"),b.hover and .3 or .2)
-    else b.bg.Color("ffffff",b.hover and .1 or .05) end
+    if primary then b.bg.Color(fx(t,"fx2"),.58,fx(t,"fx1"),.32)
+    else Kit.chip(b.bg,t,selected,b.hover) end
     b.edge.Place(0,0,p.w,p.h,p.h/2,p.px)
     if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (b.hover and .5 or .28)) end
     if b.disabled then b.bg.Color("ffffff",.03) end
@@ -511,16 +510,17 @@ function S.mapa(w)
                 f:SetScript("OnEnter",function(self) self.hover=true; self.paint(); showTip(self,self.tip) end)
                 f:SetScript("OnLeave",function(self) self.hover=false; self.paint(); hideTip(self) end)
                 return f end)
+            ui.win.bankCards=ui.objs.card
             card.key=tb.key
             Kit.anchor(card,ui.content,x,cy,colW,cardH); card:Show(); card:SetAlpha((live and not guildOff) and 1 or .55)
             mark(card,ui.content,cy,cardH)
             card.paint=function()
-                card.bg.Place(0,0,colW,cardH,.45*e); card.bg.Color(st.tab==tb.key and fx(t,"fx1") or "ffffff",st.tab==tb.key and .18 or (card.hover and .1 or .05))
+                card.bg.Place(0,0,colW,cardH,.45*e); Kit.chip(card.bg,t,st.tab==tb.key,card.hover)
                 card.edge.Place(0,0,colW,cardH,.45*e,st.L.px); card.edge.Color(card.focused and t.ink or t.metal,card.focused and 1 or .25)
             end
             card.paint()
             local ix=.4*e
-            tex("mapa.ticon."..tb.key,look.wanted.icon or tb.gameIcon,x+ix,cy+.45*e,1.9*e,1.9*e)
+            card.badge=tex("mapa.ticon."..tb.key,look.wanted.icon or tb.gameIcon,x+ix,cy+.45*e,1.9*e,1.9*e)
             local tx=x+ix+2.4*e
             local nameText=look.wanted.name or tb.gameName or tb.label
             text("mapa.tname."..tb.key,nameText..(look.pending and ("  ·  no jogo: "..tostring(look.game.name)) or ""),"winRow",t.ink,tx,cy+.3*e,colW-(tx-x)-.4*e)
@@ -530,7 +530,7 @@ function S.mapa(w)
             local slots=tb.slots or 98
             local by=cy+.3*e+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.2*e
             local bw=(colW-(tx-x))*.42
-            bar("mapa.fill."..tb.key,tx,by+st.sizes.winRowNote*.45,bw,math.max(3,.3*e),used/slots)
+            card.meter=bar("mapa.fill."..tb.key,tx,by+st.sizes.winRowNote*.45,bw,math.max(3,.3*e),used/slots)
             local stText=guildOff and "o organizador não mexe" or not live and "outra visita" or (status and (status.wrong>0 and (status.wrong.." fora do lugar") or (status.moves>0 and ("reordenar "..status.moves) or "organizada"))
                 ..((status.waits or 0)>0 and (" · "..status.waits.." esperam a guilda") or ""))
                 or "veja o plano"
@@ -1873,7 +1873,7 @@ local function build()
     if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,W.ROOT) end
     root:SetScript("OnKeyDown",function(self,key) safe(function() W.Key(self,key) end,"organizer_key")() end)
     ui.root=root
-    ui.win=addon.Window.New(root,{Settings=st.settings,Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
+    ui.win=addon.Window.New(root,{Piece="bankOrganizer",Settings=st.settings,Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
     ui.total=Kit.label(ui.win.slot,"OVERLAY"); ui.totalLabel=Kit.label(ui.win.slot,"OVERLAY")
     local view=CreateFrame("Frame",nil,ui.win.body); view:SetClipsChildren(true); view:EnableMouseWheel(true)
     view:SetScript("OnMouseWheel",function(_,delta) safe(function()

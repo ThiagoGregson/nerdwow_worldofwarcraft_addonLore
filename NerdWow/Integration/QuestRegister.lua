@@ -217,7 +217,13 @@ function Q.List(fixture,query,mode,pause)
     suggest("prontas"); suggest("zona:"); suggest("tipo:")
     local match,err=Q.Filter(query,mode)
     local me=not fixture and addon.AccountInventoryAPI.Me()
+    local stats={all=0,ready=0,tracked=0,people={},names={}}
     local function add(v)
+        stats.all=stats.all+1
+        if v.ready then stats.ready=stats.ready+1 end
+        if v.tracked then stats.tracked=stats.tracked+1 end
+        if not stats.people[v.name] then stats.names[#stats.names+1]=v.name end
+        stats.people[v.name]=(stats.people[v.name] or 0)+1
         suggest("@"..v.name); suggest("zona:"..slug(v.area)); suggest("tipo:"..slug(v.type))
         if match(v) then
             local row=group[v.id]
@@ -246,7 +252,7 @@ function Q.List(fixture,query,mode,pause)
             pause()
         end
     end
-    return rows,suggestions,err
+    return rows,suggestions,err,stats
 end
 
 function Q.Initialize(inventory)

@@ -272,6 +272,7 @@ function UI.Initialize(options)
         end,
         EditMode=UI.EditMode,
         Inventory=inventoryAction,
+        ResetWindows=function() return addon.Window.Restore() end,
         ResetPieces=function()
             if not services.Profiles then return nil,"profile_unknown" end
             return services.Profiles.SetPieces({})

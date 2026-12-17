@@ -316,6 +316,10 @@ try {
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('RESULTADO: APROVADO')
     Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
+    # Um arquivo ausente não desloca os pares seguintes.
+    $adjacent=$shotsField.Replace($askedB,$savedA).Replace('livro_general','missoes_busca').Replace('edicao','missoes_registro').Replace('timeout','ok')
+    Write-Fixture $account (Saved 'passed' '' $oldError $adjacent)
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('missoes_busca .*sem arquivo',"missoes_registro .*WoWScrnShot_$savedA")
     $bankShot = ('["taintLog"] = 1, ["bankEvidence"] = {{ "movimentos confirmados: 4", "junções revertidas: 1" }}, ["shots"] = {{ {{ ["scene"] = "autoteste_bancos", ["stamp"] = "{0}", ["outcome"] = "ok" }}, }},') -f $askedA
     Write-Fixture $account (Saved 'passed' '' $oldError $bankShot)
     $bankResult = Invoke-Reader @('-RetailPath', $retail)

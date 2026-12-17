@@ -363,6 +363,11 @@ local function shot(scene, size, frame)
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
+    local current=addon.Window and addon.Window.Isolate and addon.Window.Isolate(frame)
+    if current and current.id~="aboutWindow" and current.id~="bookWindow" then
+        local ok,why=addon.Window.Audit(current)
+        result({scene=scene,textSize=size,check="window_structure",passed=ok,detail=why})
+    end
     local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil, banks=run.deps.Banks })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
@@ -375,6 +380,11 @@ local function shot(scene, size, frame)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
     if not private then restorePrivacy(run, scene, size); return end
+    if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame) then
+        result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
+        restorePrivacy(run,scene,size)
+        return
+    end
     local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
     local at = now()
     run.shotPending = true
@@ -386,8 +396,8 @@ local function shot(scene, size, frame)
     if not dated then stamp = nil end
     run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
         rect = pixelRect(frame) })
-    -- A mensagem "Captura de tela salva" do cliente some antes da próxima cena.
-    wait(API.SETTLE)
+    -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
+    wait(.85)
 end
 
 -- Proteção contra ação acidental: as telas de exemplo reaproveitam os renderizadores reais, cujos

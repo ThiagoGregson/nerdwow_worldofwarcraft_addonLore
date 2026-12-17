@@ -840,7 +840,7 @@ local function buildAbout()
     if ui.about then return ui.about end
     local root=CreateFrame("Frame","NerdWowAbout",UIParent); root:Hide(); root:SetFrameStrata("DIALOG"); root:SetAllPoints(UIParent)
     table.insert(UISpecialFrames,"NerdWowAbout")
-    local win=addon.Window.New(root,{Settings=st.settings,Close=function() UI.ToggleAbout(false,true) end,Error=function(fault,stage)
+    local win=addon.Window.New(root,{Piece="aboutWindow",Settings=st.settings,Close=function() UI.ToggleAbout(false,true) end,Error=function(fault,stage)
         addon.DiagnosticAPI.Record("interface","about_failed",fault,{stage=stage}) end})
     local a={root=root,win=win,texts={},chips={},skills={},links={}}
     local body=win.body

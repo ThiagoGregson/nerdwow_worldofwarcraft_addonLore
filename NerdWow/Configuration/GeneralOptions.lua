@@ -82,6 +82,7 @@ addon.GeneralOptions={Register=function(r)
         end
         root.themeDefaults=2
     end)
+    r.RegisterAction("windows.reset",function(services) return services.ResetWindows() end)
     r.RegisterAction("pieces.reset",function(services) return services.ResetPieces() end)
     -- Grupos, ordem e textos do mockup: página Geral da Tela 2 (tela-2-configuracoes.html,
     -- section.cw-page[data-page="geral"]: "Tamanho e posição", "Aparência" e "NerdWow no jogo").
@@ -105,6 +106,8 @@ addon.GeneralOptions={Register=function(r)
         description="As peças param alinhadas ao soltar."})
     r.RegisterOption("general",{id="resetPieces",order=10,group="Modo de edição",kind="action",action="pieces.reset",title="Posições",
         stamp="configStampPieces",button="Voltar posições",description="Devolve todas as peças ao lugar original."})
+    r.RegisterOption("general",{id="resetWindows",order=11,group="Modo de edição",kind="action",action="windows.reset",title="Janelas",
+        stamp="configStampPieces",button="Restaurar posição",description="Devolve as janelas ao lugar original sem mover os cantos e o minimapa."})
     -- Página Temas da Tela 2 (section.cw-page[data-page="temas"]): cartões dos sete temas, efeito fada e automático.
     r.RegisterChapter({id="themes",order=12.5,part="Aparência",title="Temas",description="Couro, metal e selo de cada tema, em todo o NerdWow."})
     r.RegisterOption("themes",{id="theme",order=1,group="Tema",kind="select",field="theme",turnsOff="themeAuto",swatches=true,fullWidth=true,

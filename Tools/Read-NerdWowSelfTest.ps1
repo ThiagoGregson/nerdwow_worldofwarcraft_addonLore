@@ -439,18 +439,31 @@ if ($shots.Count -gt 0) {
             }
         })
     }
+    # Uma captura atrasada nunca pode tomar o arquivo exato da cena seguinte.
+    $reserved = @{}
+    foreach ($request in $shots) {
+        $key = [string](Get-Field $request 'stamp')
+        if ($key) { $reserved[$key] = $true }
+    }
     $used = @{}
     $found = 0
     $lines = New-Object System.Collections.Generic.List[string]
     $pairsInput = New-Object System.Collections.Generic.List[object]
+    $sequence=0
     foreach ($shot in $shots) {
+        $sequence++
+        $nextStamp=if ($sequence -lt $shots.Count) { [string](Get-Field $shots[$sequence] 'stamp') } else { '' }
+        $nextTime=[datetime]::MaxValue
+        if ($nextStamp -and -not [datetime]::TryParseExact($nextStamp,'MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeLocal,[ref]$nextTime)) { $nextTime=[datetime]::MaxValue }
         $stamp = [string](Get-Field $shot 'stamp')
         $outcome = [string](Get-Field $shot 'outcome')
         $match = $null
         $asked = [datetime]::MinValue
         if ($stamp -and [datetime]::TryParseExact($stamp, 'MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture,
                 [Globalization.DateTimeStyles]::AssumeLocal, [ref]$asked)) {
-            $match = $shotFiles | Where-Object { -not $used.ContainsKey($_.File.FullName) -and ($_.Time - $asked).TotalSeconds -ge 0 -and ($_.Time - $asked).TotalSeconds -le 5 } |
+            $match = $shotFiles | Where-Object { -not $used.ContainsKey($_.File.FullName) -and ($_.Time - $asked).TotalSeconds -ge 0 -and ($_.Time - $asked).TotalSeconds -le 5 -and
+                ($_.Time -eq $asked -or ($_.Time -lt $nextTime -and -not $reserved.ContainsKey($_.Time.ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture)))) } |
                 Sort-Object { ($_.Time - $asked).TotalSeconds } | Select-Object -First 1
         }
         $size = Get-Field $shot 'textSize'
@@ -469,6 +482,9 @@ if ($shots.Count -gt 0) {
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")
+            if ((Get-Field $shot 'scene') -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_)') {
+                $problems.Add("print obrigatório ausente · $label")
+            }
         }
     }
     Write-Output ("Prints: {0} de {1} encontrados em '{2}'" -f $found, $shots.Count, $ScreenshotsPath)
@@ -503,7 +519,7 @@ if ($shots.Count -gt 0) {
         $compareCode = $LASTEXITCODE
         foreach ($line in $compareOutput) { Write-Output ([string]$line) }
         if ($compareCode -eq 1) { $problems.Add('prints divergentes do mockup fora das exceções') }
-        elseif ($compareCode -ne 0) { Write-Output '  Comparação não concluída (entrada ou navegador indisponível); o resultado do autoteste não muda.' }
+        elseif ($compareCode -ne 0) { $problems.Add('comparação visual não concluída') }
     }
 }
 

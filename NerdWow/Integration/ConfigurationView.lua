@@ -39,7 +39,7 @@ function View.New(callbacks)
             return a,b
         end
     end
-    local win=addon.Window.New(root,{Settings=callbacks.Settings,Close=function() callbacks.Close() end,Error=function(fault,stage) callbacks.Error(fault,stage) end})
+    local win=addon.Window.New(root,{Piece="bookWindow",Settings=callbacks.Settings,Close=function() callbacks.Close() end,Error=function(fault,stage) callbacks.Error(fault,stage) end})
     ui.win=win
     local content,body,foot,slot=win.content,win.body,win.foot,win.slot
     -- Busca (.cw-search): campo escuro com lupa; busca sem acento em todos os capítulos.

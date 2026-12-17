@@ -452,7 +452,7 @@ Wow.Listen(function(event, loadedName, experience, money)
         end
         -- Perfis de interface: migração aditiva das configurações atuais para o perfil Padrão.
         local profilesOK,opened=addon.DiagnosticAPI.Try(addon.Profiles.Open,settingsRoot,settings)
-        if profilesOK then profiles=opened
+        if profilesOK then profiles=opened; addon.Window.profiles=opened
         else addon.DiagnosticAPI.Record("interface","profiles_open_failed",opened,{stage="profiles_open"}) end
         addon.EditMode.Initialize({Settings=settings,Profiles=profiles})
         addon.SentinelAPI.Initialize({Store=function() return selfTest and selfTest.Sentinel() end,

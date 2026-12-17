@@ -610,6 +610,13 @@ for _,scene in ipairs(scenes) do
               turn=turn+1
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
                 local s,root,paper,applied,window=scene.open(screen[1],screen[2],percent,theme)
+                if scene.id:match("^missoes_") or scene.id:match("^colecoes_") or scene.id:match("^economia_")
+                    or scene.id:match("^itens_conta") or scene.id:match("^organizador_") then
+                    local W=s.n.Window
+                    local target=W.Isolate(window.frame)
+                    assert(W.Alone(window.frame))
+                    assert(W.Audit(target))
+                end
                 if applied==nil then
                     local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
                     applied=surface and surface.theme

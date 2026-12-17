@@ -60,7 +60,7 @@ try {
     $pairs = Join-Path $root 'pairs.json'
     [IO.File]::WriteAllText($pairs, (@{
         mockupFolder = '.'; window = 'section.cw'
-        pairs = @{ teste_igual = @{ page = 'x.html'; query = 'a' }; teste_diferente = @{ page = 'x.html'; query = 'b' }
+        pairs = @{ missoes_registro = @{ page = 'x.html' }; teste_igual = @{ page = 'x.html'; query = 'a' }; teste_diferente = @{ page = 'x.html'; query = 'b' }
             teste_excecao = @{ page = 'x.html'; query = 'c' }; teste_recorte = @{ page = 'x.html'; query = 'd' } }
         withoutPair = @{ teste_sem_par = 'Motivo registrado para a cena sem par.' }
         notReproduced = 'Tamanho do texto não reproduzível.' } | ConvertTo-Json -Depth 5), $utf8)
@@ -79,7 +79,22 @@ try {
         return Invoke-Tool @('-InputFile', $file, '-OutDir', (Join-Path $root "saida-$Name"), '-PairsFile', $pairs,
             '-ExceptionsFile', $Exceptions, '-NoCapture')
     }
+    # Alteração local que ocupa ~4% da janela. A faixa de busca deve reprovar.
+    $band = [Drawing.Bitmap]::new((Join-Path $images 'igual.png'))
+    $brush = [Drawing.Graphics]::FromImage($band)
+    $brush.FillRectangle([Drawing.Brushes]::White,0,84,300,22)
+    $brush.Dispose()
+    $band.Save((Join-Path $images 'busca.png'),[Drawing.Imaging.ImageFormat]::Png)
+    $band.Dispose()
     $before = Snapshot $images
+    $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' 'busca.png')) 'regiao'
+    Expect $result 1 @('Busca abaixo de 85')
+    $html=[IO.File]::ReadAllText((Join-Path $root 'saida-regiao\relatorio.html'),$utf8)
+    Assert ($html -match 'Cabeçalho .*Abas .*Busca .*Chips .*Linhas .*Detalhes ') 'Notas regionais ausentes'
+    $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' $null)) 'ausente'
+    Expect $result 1 @('Par obrigatório ausente')
+    $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' 'igual.png')) 'controle'
+    Expect $result 0 @('aprovado')
 
     # Par idêntico: aprovado, com o relatório HTML e as três imagens do par.
     $result = Run-Case @((Shot 'teste_igual' 'jogo.png' 'igual.png')) 'igual'
@@ -139,7 +154,7 @@ try {
         foreach ($level in 'leve', 'forte') {
             $scene = "${window}_fosco_$level"
             Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Janela com fosco sem par: $scene"
-            Assert (@($repo.exceptions | Where-Object scene -eq $scene).Count -eq 1) "Janela com fosco sem exceção única: $scene"
+            Assert (@($repo.exceptions | Where-Object scene -eq $scene).Count -eq [int]($window -in 'livro','sobre')) "Política de exceção incorreta: $scene"
         }
     }
     # 0.24.3: toda cena com print literal no autoteste tem par ou motivo; as notificações têm par (a 0.24.2 perdeu os

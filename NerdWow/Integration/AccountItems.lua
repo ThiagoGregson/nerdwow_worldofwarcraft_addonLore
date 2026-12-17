@@ -145,7 +145,7 @@ local function build()
     root:EnableMouse(false)
     if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,UI.ROOT) end
     ui.root=root
-    local win=addon.Window.New(root,{Settings=st.settings,Close=function() UI.Toggle(false) end,Error=function(fault,stage)
+    local win=addon.Window.New(root,{Piece="accountItems",Settings=st.settings,Close=function() UI.Toggle(false) end,Error=function(fault,stage)
         addon.DiagnosticAPI.Record("interface","account_items_failed",fault,{stage=stage}) end})
     ui.win=win
     local body=win.body
@@ -193,6 +193,7 @@ local function build()
     ui.track=Kit.texture(body,"BORDER",0); ui.thumb=Kit.texture(body,"ARTWORK",0)
     ui.groupHead=Kit.label(list,"OVERLAY")
     local detail=CreateFrame("Frame",nil,body); ui.detail=detail
+    ui.win.list,ui.win.rowFrames,ui.win.detail=ui.list,ui.rowFrames,detail
     detail.bg=Kit.roundRect(detail,"BACKGROUND",0,1); detail.edge=Kit.ringRect(detail,"BORDER",0,"ring9_1")
     detail.icon=Kit.texture(detail,"ARTWORK",0); detail.name=Kit.label(detail,"OVERLAY"); detail.lines={}
     -- Painel de filtros (rolagem própria).
@@ -218,9 +219,8 @@ local function paintPill(b,t,selected,primary)
     if not p then return end
     local hover=b.hover
     b.bg.Place(0,0,p.w,p.h,p.h/2)
-    if selected then b.bg.Color(fx(t,"fx1"),hover and .32 or .24)
-    elseif primary then b.bg.Color(fx(t,"fx2"),hover and .3 or .2)
-    else b.bg.Color("ffffff",hover and .1 or .05) end
+    if primary then b.bg.Color(fx(t,"fx2"),.58,fx(t,"fx1"),.32)
+    else Kit.chip(b.bg,t,selected,hover) end
     b.edge.Place(0,0,p.w,p.h,p.h/2,p.px); b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (hover and .5 or .28))
 end
 -- Pílula com rótulo (e contagem opcional), medida pelo texto.
@@ -621,7 +621,7 @@ function UI.LayoutDetail(x,y,w,h)
     local t,ts,e=st.theme,st.ts,st.e
     local d=ui.detail
     Kit.anchor(d,ui.win.body,x,y,w,h); d:Show()
-    d.bg.Place(0,0,w,h,.7*e); d.bg.Color("ffffff",.04,"000000",.18)
+    d.bg.Place(0,0,w,h,.7*e); Kit.card(d.bg,t)
     d.edge.Place(0,0,w,h,.7*e,st.L.px); d.edge.Color(t.metal,.25)
     local row=st.selIndex and st.rows[st.selIndex]
     local lines={}

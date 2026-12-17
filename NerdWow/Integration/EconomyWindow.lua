@@ -55,7 +55,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         root:SetScript("OnKeyDown", function(self, key) safe(UI.Key, self, key) end)
         if UISpecialFrames then table.insert(UISpecialFrames, UI.ROOT) end
         ui.root = root
-        ui.win = addon.Window.New(root, { Settings = st.settings, Close = function() UI.Toggle(false) end,
+        ui.win = addon.Window.New(root, { Piece=stage, Settings = st.settings, Close = function() UI.Toggle(false) end,
             Error = function(fault, stage)
                 addon.DiagnosticAPI.Record("interface", stage.."_window_failed", fault, { stage = stage })
             end })
@@ -145,13 +145,17 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     local function panel(x, y, w, h)
         local bg = object("panel")
         bg.Place(x, y, w, h, st.geometry.pad * .45)
-        bg.Color(st.theme.cover1, .48)
+        Kit.card(bg,st.theme)
         bg.SetShown(true)
     end
 
     local function button(value, x, y, w, h, action, selected, description, icon)
         local b = object("button")
-        b.itemLink=nil
+        b:Show()
+        b.objective=nil
+        b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail=nil,nil,nil,nil,nil,nil
+        if b.track then b.track:Hide(); b.fill:Hide() end
+        if b.star then b.star:Hide() end
         b.action, b.description = action, description or value
         b.index = #st.controls + 1
         st.controls[b.index] = b
@@ -163,7 +167,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         b.icon:SetShown(icon ~= nil)
         if icon then
             local size = h * .66
-            b.icon:SetTexture(icon)
+            Kit.symbol(b.icon,icon)
             Kit.anchor(b.icon, b, inset, (h - size) * .5, size, size)
             textLeft = inset * 2 + size
         end
@@ -177,10 +181,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     end
 
     local function paintFocus(announce)
+        ui.win.controls=st.controls
         st.focus = math.min(st.focus, #st.controls)
         for index, b in ipairs(st.controls) do
             local focused = index == st.focus and st.keyboard
-            b.bg.Color(st.theme.fx2 or st.theme.glow, focused and .48 or (b.selected and .32 or .13))
+            if b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
+            elseif b.chip then Kit.chip(b.bg,st.theme,b.selected,focused)
+            elseif b.flat and not focused then b.bg.Color("ffffff",.015)
+            else b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .48 or (b.selected and .2 or .045)) end
             if focused and announce then speak(b.description) end
         end
     end
@@ -278,14 +286,14 @@ local function character(data, g)
     text(4, left, "Tempo jogado · " .. duration(e.played and e.played.total))
     text(5, left, "Neste nível · " .. duration(e.played and e.played.level))
     line(6, left, function(x, y, width)
-        button("Ver todas as moedas", x, y, width, row * .75, function() native("currencies") end)
+        button("Ver todas as moedas", x, y, width, row * .75, function() native("currencies") end,false,nil,"icon_i_ck_cash")
     end)
     for i = math.max(1, st.offset - 5), math.min(#list, st.offset + g.capacity - 6) do
         local c = list[i]
         local value = currencyText(c)
         line(i + 6, left, function(x, y, width)
             button(c.name .. " · " .. value, x, y, width, row * .75,
-                function() native("currencies", c.id) end, false, c.name .. ", " .. value, c.icon)
+                function() native("currencies", c.id) end, false, c.name .. ", " .. value, c.icon or "icon_i_ck_cash")
         end)
     end
     local points, delta = Economy.History(e, Economy.Day(data.at))
@@ -298,7 +306,7 @@ local function character(data, g)
             spoken[#spoken + 1] = when .. ", " .. money(point.gold) .. (point.gold and not point.observed and ", saldo anterior" or "")
         end
         local description = table.concat(spoken, ". ")
-        button(summary, x, y, width, row * .75, function() speak(description) end, false, description)
+        button(summary, x, y, width, row * .75, function() speak(description) end, false, description,"icon_i_ck_cash")
     end)
     line(3, right, function(x, y, width) chart(points, x, y, width, row * .74) end)
     text(4, right, "Bando de Guerra · " .. money(data.warband))
@@ -307,13 +315,13 @@ local function character(data, g)
         local value = rep.label .. " · " .. math.floor(rep.progress / rep.limit * 100 + .5) .. "%"
         line(5 + i, right, function(x, y, width)
             button(rep.name .. " · " .. value, x, y, width, row * .75,
-                function() native("reputations", rep.id) end, false, rep.name .. ", " .. value)
+                function() native("reputations", rep.id) end, false, rep.name .. ", " .. value,"icon_i_mm_ach")
             bar(x, y + row * .79, width, 2, st.theme.inkSoft, .25)
             bar(x, y + row * .79, width * rep.progress / rep.limit, 2, st.theme.fx4 or st.theme.glow, .85)
         end)
     end
     line(9, right, function(x, y, width)
-        button("Ver todas as reputações", x, y, width, row * .75, function() native("reputations") end)
+        button("Ver todas as reputações", x, y, width, row * .75, function() native("reputations") end,false,nil,"icon_i_mm_ach")
     end)
     return maxOffset
 end
@@ -401,7 +409,7 @@ local function account(data, g)
             values[#values + 1] = col.name .. " " .. text .. (best and ", maior valor" or "")
         end
         button(char.name, g.pad + 2, y, nameW - 4, row * .52, function()
-            speak(table.concat(values, ". "))
+            speak(table.concat(values, ". "),"icon_n_user")
         end, char.guid == data.current, table.concat(values, ". "))
         label(detail, g.pad + 4, y + row * .52, nameW - 8, "winStatNote", st.theme.inkSoft)
         for n, value in ipairs(strings) do
@@ -425,6 +433,8 @@ local function render()
     local g = st.geometry
     local height = g.header * .72
     local tabWidth = math.min(g.w / 2, g.header * 4)
+    Kit.tab(ui.win,g.pad+(st.tab-1)*tabWidth,g.pad*.35,tabWidth-3,height,st.theme,read("reduceMotion")~=true)
+    ui.win.Total(st.tab==2 and #st.data.characters.." personagens" or st.data.me and st.data.me.name or "Personagem")
     for i, name in ipairs(TABS) do
         button(name, g.pad + (i - 1) * tabWidth, g.pad * .35, tabWidth - 3, height, function()
             UI.SetTab(i)
@@ -435,9 +445,9 @@ local function render()
         local sw = math.min(g.w * .33, g.header * 6)
         local x = g.pad + g.w - sw
         st.typeset.font(ui.search, "winRow", st.theme.ink)
-        Kit.anchor(ui.search, ui.win.body, x, g.pad * .35, sw, height)
+        Kit.search(ui.search,ui.win,x,g.pad*.35,sw,height,st.theme)
         if st.query == "" and not ui.search:HasFocus() then
-            label("Buscar personagem", x + g.pad * .6, g.pad * .45, sw - g.pad, "winStatNote", st.theme.inkSoft)
+            label("Buscar personagem", x + height, g.pad * .45, sw - height, "winStatNote", st.theme.inkSoft)
         end
     end
     st.maxOffset = (st.tab == 1 and character or account)(st.data, g) or 0
@@ -467,7 +477,7 @@ function UI.Layout()
     local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
     st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
     st.typeset = Kit.Typesetter(function() return sizes end)
-    local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE })
+    local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle="Ouro, moedas e reputação" })
     ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
     st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow, size / 100, st.tab == 2)
     st.data = st.fixture or API.Data(st.tab == 2)

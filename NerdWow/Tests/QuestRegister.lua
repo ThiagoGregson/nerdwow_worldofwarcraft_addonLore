@@ -110,3 +110,32 @@ t.test("registro: rastrear, mapa, combate e ligações de Coleções",function()
     s.n.CollectionsUI={Toggle=function() return true end,SetTab=function(t,i) tab,id=t,i end}
     for _,l in ipairs(links) do assert(Q.Open(l)); equal(tab,l.tab); equal(id,l.id) end
 end)
+
+t.test("registro: integridade do cartão e arrasto pelo cabeçalho",function()
+    local s,U,_,e=scene()
+    assert(U.Toggle(true))
+    local v,W=U.Surface(),s.n.Window
+    local current=W.Isolate(v.frame)
+    assert(W.Audit(current))
+    local row
+    for _,b in ipairs(current.controls) do if b.row then row=b; break end end
+    assert(row and row.track:IsShown())
+    row.icon:Hide(); assert(not W.Audit(current)); row.icon:Show()
+    row.label:SetText("[x]"); assert(not W.Audit(current))
+    local saved={cornerRight={x=1},qlog={scale=1}}
+    W.profiles={Active=function() return "A" end,Pieces=function() return saved end,
+        SetPieces=function(layout) saved=layout; return true end}
+    local head=v.window.head
+    local x,y=100,100
+    e.GetCursorPosition=function() return x,y end
+    e.InCombatLockdown=function() return false end
+    v.frame.GetLeft=function() return 200 end
+    v.frame.GetTop=function() return 610 end
+    head:GetScript("OnMouseDown")(head,"LeftButton")
+    x,y=-500,900
+    head:GetScript("OnMouseUp")(head,"LeftButton")
+    assert(saved.qlog.x<0 and saved.qlog.y>0)
+    assert(W.Restore("qlog")); equal(saved.qlog.x,nil); equal(saved.qlog.scale,1); equal(saved.cornerRight.x,1)
+    local a,b=W.Position(900,-5,300,400,1000,720)
+    equal(a,700); equal(b,0)
+end)

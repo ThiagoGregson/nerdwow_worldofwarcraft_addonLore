@@ -220,7 +220,11 @@ function A.Read(id,category,path,includeAll)
     local row={done=personal or (shared and done) or false,values={}}
     local text={name,m.description,path,m.reward}
     for i=1,GetAchievementNumCriteria(id) do
-        local title,_,complete,quantity,need=GetAchievementCriteriaInfo(id,i)
+        local title,kindID,complete,quantity,need,_,_,asset=GetAchievementCriteriaInfo(id,i)
+        if kindID==27 and asset then
+            m.quests=m.quests or {}
+            m.quests[asset]=true
+        end
         if title then
             text[#text+1]=title
             m.criteria[i]={name=title,need=math.max(1,need or 1)}
@@ -309,6 +313,11 @@ local function scan(pause,onlyProgress)
     characters[me.guid],account=own,shared
     table.sort(categories)
     A.rows,A.categories=rows,categories
+    A.questLinks={}
+    for _,m in ipairs(rows) do
+        if m.quests then for id in pairs(m.quests) do A.questLinks[id]=m.achievement end end
+        pause()
+    end
     if A.changed then A.changed() end
 end
 

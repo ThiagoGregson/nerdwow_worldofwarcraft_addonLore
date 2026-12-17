@@ -338,7 +338,7 @@ function UI.Refresh(keep)
                 st.cache[id]=m
             end
             index=index+1
-            if m and (not st.target or not fixture or m.id==st.target or m.item==st.target) and match(m) then
+            if m and (not st.target or m.achievement==st.target or m.id==st.target or m.item==st.target) and match(m) then
                 m.tracked=false
                 for _,c in ipairs(st.chars) do
                     local t=c.mounts.tracks and c.mounts.tracks[m.id]
@@ -390,156 +390,165 @@ function UI.Query(q,keepTarget)
     ui.search:SetText(q)
     UI.Refresh()
 end
-function UI.Accept(token)
-    UI.Query(addon.ItemSearch.Apply(st.query,token))
-    ui.search:SetFocus()
-end
-function UI.Scroll(delta)
-    if #st.rows==0 then return end
-    st.selected=math.max(1,math.min(#st.rows,st.selected+delta))
-    st.offset=math.max(st.selected-(st.visible or st.geometry.capacity),math.min(st.offset,st.selected-1))
-    render()
-    speak(st.rows[st.selected].name)
-end
-function UI.Key(self,key)
-    if combat() or ui.search:HasFocus() then return end
-    st.keyboard=true
-    local handled=true
-    if (key=="LEFT" or key=="RIGHT") and st.focus<=3 then UI.SetTab((st.tab-1+(key=="LEFT" and -1 or 1))%3+1); st.focus=st.tab; paintFocus(true)
-    elseif key=="ESCAPE" then UI.Toggle(false)
-    elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
-    elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
-        local back=key=="LEFT" or (key=="TAB" and IsShiftKeyDown and IsShiftKeyDown())
-        st.focus=(st.focus-1+(back and -1 or 1))%#st.controls+1
-        paintFocus(true)
-    elseif key=="ENTER" or key=="SPACE" then st.controls[st.focus].action()
-    elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
-    elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or st.geometry.capacity))
-    elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
-    else handled=false end
-    self:SetPropagateKeyboardInput(not handled)
-end
-function UI.Layout()
-    if combat() or not ui.root or not ui.root:IsShown() then return end
-    local d = addon.DiagnosticAPI.Dimensions(UIParent)
-    local size = read("textSize")
-    local sizes = addon.FontAPI.Scale(size)
-    local placed = addon.Pieces.Place(PIECE, d.viewportWidth, d.viewportHeight, sizes,
-        st.pieces and st.pieces() or {}, { scale = read("interfaceScale"), alpha = read("pieceAlpha") })
-    if not placed then return end
-    local k = placed.scale
-    ui.root:SetScale(k)
-    ui.root:SetAlpha(placed.alpha or 1)
-    local L = addon.WindowLayout.Window(d.viewportWidth / k, d.viewportHeight / k)
-    L.x, L.top, L.width, L.height = placed.left / k, placed.top / k, placed.width / k, placed.height / k
-    local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
-    st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
-    st.typeset = Kit.Typesetter(function() return sizes end)
-    local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE })
-    ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
-    st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
-    st.cache={}
-    ui.search:SetScript("OnEditFocusGained",function()
-        st.help=false
+-- Navegação, escala e ciclo de vida das janelas de registro da conta.
+function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,read,speak,TITLE,PIECE,progress)
+    function UI.Accept(token)
+        UI.Query(addon.ItemSearch.Apply(st.query,token))
+        ui.search:SetFocus()
+    end
+    function UI.Scroll(delta)
+        if #st.rows==0 then return end
+        st.selected=math.max(1,math.min(#st.rows,st.selected+delta))
+        st.offset=math.max(st.selected-(st.visible or st.geometry.capacity),math.min(st.offset,st.selected-1))
+        st.page=0
         render()
-        speak("Buscar na coleção. Use Tab para completar uma sugestão.")
-    end)
-    ui.search:SetScript("OnEditFocusLost",function() render() end)
-    ui.search:SetScript("OnTabPressed",function()
-        local token=st.suggestions[st.suggestion]
-        if token then UI.Accept(token) else ui.search:ClearFocus() end
-    end)
-    ui.search:SetScript("OnArrowPressed",function(_,key)
-        if key~="UP" and key~="DOWN" then return end
-        local n=math.min(#st.suggestions,st.geometry.capacity)
-        if n>0 then
-            st.suggestion=(st.suggestion-1+(key=="UP" and -1 or 1))%n+1
-            render()
-            speak(st.suggestions[st.suggestion])
-        end
-    end)
-    UI.Refresh(true)
-end
-function UI.Toggle(force)
-    if not st.settings or not CreateFrame then return false end
-    local open = force
-    if open == nil then open = not (ui.root and ui.root:IsShown()) end
-    if open then
-        if combat() then return false end
-        build()
-        local tick=0
-        ui.root:SetScript("OnUpdate",function(_,dt)
-            tick=tick+dt
-            if tick>=.08 then tick=0; progress() end
-        end)
-        st.keyboard, st.focus = false, st.tab
-        ui.root:Show()
-        if not st.fixture and C_Timer and C_Timer.NewTicker then
-            if st.timer then st.timer:Cancel() end
-            st.timer=C_Timer.NewTicker(30,function(timer)
-                if not ui.root:IsShown() then timer:Cancel(); return end
-                if not st.fixture and not st.busy then safe(UI.Refresh,true) end
-            end)
-        end
-        ui.win.Show()
-        ui.root:EnableKeyboard(true)
-        ui.root:SetPropagateKeyboardInput(true)
-        if not safe(UI.Layout) then
-            addon.FontAPI.Watch(function()
-                addon.FontAPI.Watch(nil, PIECE)
-                safe(UI.Layout)
-            end, PIECE)
-        end
-    elseif ui.root then
-        if st.timer then st.timer:Cancel(); st.timer=nil end
-        st.generation=st.generation+1
+        speak(st.rows[st.selected].name)
+    end
+    function UI.Key(self,key)
+        if combat() or ui.search:HasFocus() then return end
+        st.keyboard=true
+        local handled=true
+        if UI.SetTab and (key=="LEFT" or key=="RIGHT") and st.focus<=3 then UI.SetTab((st.tab-1+(key=="LEFT" and -1 or 1))%3+1); st.focus=st.tab; paintFocus(true)
+        elseif key=="ESCAPE" then UI.Toggle(false)
+        elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
+        elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
+            local back=key=="LEFT" or (key=="TAB" and IsShiftKeyDown and IsShiftKeyDown())
+            st.focus=(st.focus-1+(back and -1 or 1))%#st.controls+1
+            paintFocus(true)
+        elseif key=="ENTER" or key=="SPACE" then st.controls[st.focus].action()
+        elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
+        elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or st.geometry.capacity))
+        elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
+        else handled=false end
+        self:SetPropagateKeyboardInput(not handled)
+    end
+    function UI.Layout()
+        if combat() or not ui.root or not ui.root:IsShown() then return end
+        local d = addon.DiagnosticAPI.Dimensions(UIParent)
+        local size = read("textSize")
+        local sizes = addon.FontAPI.Scale(size)
+        local placed = addon.Pieces.Place(PIECE, d.viewportWidth, d.viewportHeight, sizes,
+            st.pieces and st.pieces() or {}, { scale = read("interfaceScale"), alpha = read("pieceAlpha") })
+        if not placed then return end
+        local k = placed.scale
+        ui.root:SetScale(k)
+        ui.root:SetAlpha(placed.alpha or 1)
+        local L = addon.WindowLayout.Window(d.viewportWidth / k, d.viewportHeight / k)
+        L.x, L.top, L.width, L.height = placed.left / k, placed.top / k, placed.width / k, placed.height / k
+        local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
+        st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
+        st.typeset = Kit.Typesetter(function() return sizes end)
+        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE })
+        ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
+        st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
         st.cache={}
-        ui.root:Hide()
-        ui.win.Hide()
+        ui.search:SetScript("OnTextChanged",function(self,user)
+            if user and not combat() then st.target=nil; st.query=self:GetText(); UI.Refresh() end
+        end)
+        ui.search:SetScript("OnEditFocusGained",function()
+            st.help=false
+            render()
+            speak("Buscar em "..TITLE..". Use Tab para completar uma sugestão.")
+        end)
+        ui.search:SetScript("OnEditFocusLost",function() render() end)
+        ui.search:SetScript("OnTabPressed",function()
+            local token=st.suggestions[st.suggestion]
+            if token then UI.Accept(token) else ui.search:ClearFocus() end
+        end)
+        ui.search:SetScript("OnArrowPressed",function(_,key)
+            if key~="UP" and key~="DOWN" then return end
+            local n=math.min(#st.suggestions,st.geometry.capacity)
+            if n>0 then
+                st.suggestion=(st.suggestion-1+(key=="UP" and -1 or 1))%n+1
+                render()
+                speak(st.suggestions[st.suggestion])
+            end
+        end)
+        UI.Refresh(true)
     end
-    return true
-end
+    function UI.Toggle(force)
+        if not st.settings or not CreateFrame then return false end
+        local open = force
+        if open == nil then open = not (ui.root and ui.root:IsShown()) end
+        if open then
+            if combat() then return false end
+            build()
+            local tick=0
+            ui.root:SetScript("OnUpdate",function(_,dt)
+                tick=tick+dt
+                if progress and tick>=.08 then tick=0; progress() end
+            end)
+            st.keyboard, st.focus = false, st.tab
+            ui.root:Show()
+            if not st.fixture and C_Timer and C_Timer.NewTicker then
+                if st.timer then st.timer:Cancel() end
+                st.timer=C_Timer.NewTicker(30,function(timer)
+                    if not ui.root:IsShown() then timer:Cancel(); return end
+                    if not st.fixture and not st.busy then safe(UI.Refresh,true) end
+                end)
+            end
+            ui.win.Show()
+            ui.root:EnableKeyboard(true)
+            ui.root:SetPropagateKeyboardInput(true)
+            if not safe(UI.Layout) then
+                addon.FontAPI.Watch(function()
+                    addon.FontAPI.Watch(nil, PIECE)
+                    safe(UI.Layout)
+                end, PIECE)
+            end
+        elseif ui.root then
+            if st.timer then st.timer:Cancel(); st.timer=nil end
+            st.generation=st.generation+1
+            st.cache={}
+            ui.root:Hide()
+            ui.win.Hide()
+        end
+        return true
+    end
 
-function UI.Initialize(settings, options)
-    if A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
-    st.settings, st.pieces = settings, options.Pieces
+    function UI.Initialize(settings, options)
+        if UI.SetTab and A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
+        st.settings, st.pieces = settings, options.Pieces
 
-    settings.Subscribe(function(keys)
-        for _, key in ipairs(keys) do
-            if key == "theme" or key == "themeAuto" or key == "textSize" or key == "interfaceScale" or key == "pieceAlpha"
-                or key == "pieces" or key == "profile" or key == "reduceMotion" or key == "fairyDust" then
+        settings.Subscribe(function(keys)
+            for _, key in ipairs(keys) do
+                if key == "theme" or key == "themeAuto" or key == "textSize" or key == "interfaceScale" or key == "pieceAlpha"
+                    or key == "pieces" or key == "profile" or key == "reduceMotion" or key == "fairyDust" then
+                    safe(UI.Layout)
+                    return
+                end
+            end
+        end)
+        if not rawget(_G, "CreateFrame") or not rawget(_G, UI.SetTab and "C_MountJournal" or "C_QuestLog") then return end
+        if not UI.SetTab and not C_QuestLog.GetNumQuestLogEntries then return end
+        local events = CreateFrame("Frame")
+        for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
+            events:RegisterEvent(name)
+        end
+        events:SetScript("OnEvent", function(_, name)
+            if not ui.root or not ui.root:IsShown() then return end
+            if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
+            else
+                if name == "PLAYER_REGEN_ENABLED" then
+                    ui.root:EnableKeyboard(true)
+                    ui.root:SetPropagateKeyboardInput(true)
+                end
                 safe(UI.Layout)
-                return
             end
-        end
-    end)
-    if not rawget(_G, "CreateFrame") or not rawget(_G, "C_MountJournal") then return end
-    local events = CreateFrame("Frame")
-    for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
-        events:RegisterEvent(name)
+        end)
     end
-    events:SetScript("OnEvent", function(_, name)
-        if not ui.root or not ui.root:IsShown() then return end
-        if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
-        else
-            if name == "PLAYER_REGEN_ENABLED" then
-                ui.root:EnableKeyboard(true)
-                ui.root:SetPropagateKeyboardInput(true)
-            end
-            safe(UI.Layout)
-        end
-    end)
-end
 
 
-function UI.UseFixture(data)
-    st.cache={}
-    st.tab,st.target,st.who=1,nil,0
-    st.fixture=data
-    st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
-    st.rows,st.chars={},{}
-    if ui.search then ui.search:SetText("") end
+    function UI.UseFixture(data)
+        st.cache={}
+        st.tab,st.target,st.who=1,nil,0
+        st.fixture=data
+        st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
+        st.rows,st.chars={},{}
+        if ui.search then ui.search:SetText("") end
+    end
 end
+addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,read,speak,TITLE,PIECE,progress)
 function UI.Surface()
     if not ui.root then return {} end
     local parts=ui.win.Parts()

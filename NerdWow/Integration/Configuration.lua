@@ -157,6 +157,10 @@ local function inventoryInfo(key)
 end
 local function inventoryAction(operation)
     local inv=addon.AccountInventoryAPI
+    if operation=="qlog" then
+        if addon.QuestWindow.Toggle(true) then UI.Close(); return true end
+        return nil,"inventory_unavailable"
+    end
     if operation=="mounts" then
         if addon.CollectionsUI.Toggle(true) then UI.Close(); return true end
         return nil,"inventory_unavailable"

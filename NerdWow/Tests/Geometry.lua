@@ -394,6 +394,17 @@ for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog",
         return s,v.root,nil,v.theme,v.window
     end}
 end
+for _,name in ipairs({"missoes_registro","missoes_busca"}) do
+    scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},open=function(width,height,percent,theme)
+        local s,UI=t.configuration.questScene(width,height)
+        s.settings.Apply({textSize=math.max(85,math.min(130,percent)),themeAuto=false,theme=theme})
+        s.ui.Apply(); s.mm.Apply()
+        assert(UI.Toggle(true))
+        if name=="missoes_busca" then UI.Query("prontas") end
+        local v=UI.Surface()
+        return s,v.root,nil,v.theme,v.window
+    end}
+end
 local function economyOpen(tab, mode)
     return function(width, height, percent, theme)
         local s, UI = t.configuration.economyScene(width, height)

@@ -8,8 +8,11 @@ addon.CornerOptions={Register=function(r)
     addon.Settings.Register("cornersEnabled",{type="boolean",default=true})
     r.RegisterOption("corners",{id="cornersEnabled",field="cornersEnabled",kind="switch",title="Cantos do NerdWow",order=1,
         group="Cantos",protected=true,description="Mostra os dois cantos. Fora de combate, a mudança vale na hora; em combate, ao sair dele."})
+    r.RegisterAction("inventory.qlog",function(services) return services.Inventory("qlog") end)
     r.RegisterAction("inventory.mounts",function(services) return services.Inventory("mounts") end)
     r.RegisterAction("inventory.economy",function(services) return services.Inventory("economy") end)
+    r.RegisterOption("corners",{id="qlogOpen",kind="action",action="inventory.qlog",order=1.7,group="Cantos",
+        title="Missões",button="Abrir",icon="icon_i_ck_scroll",protected=true})
     r.RegisterOption("corners",{id="mountsOpen",kind="action",action="inventory.mounts",order=1.6,group="Cantos",
         title="Coleções",button="Abrir",icon="icon_i_ck_horse",protected=true})
     r.RegisterOption("corners",{id="economyOpen",kind="action",action="inventory.economy",order=1.5,group="Cantos",

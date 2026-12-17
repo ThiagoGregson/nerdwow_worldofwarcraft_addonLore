@@ -240,7 +240,7 @@ end
 -- Botões seguros: type1 "click" e clickbutton = micro botão da Blizzard. Só fora de combate.
 local function secure(button,target)
     local frame=target and rawget(_G,target)
-    if button.spec=="collections" then
+    if button.spec=="collections" or button.spec=="quests" then
         button:SetAttribute("type2",frame and "click" or nil); button:SetAttribute("clickbutton2",frame)
         return frame~=nil
     end
@@ -363,6 +363,7 @@ end
 local function available(spec)
     if spec.keyOnly then return true end
     if spec.action=="book" then return addon.ConfigurationUI~=nil and addon.ConfigurationUI.Toggle~=nil end
+    if spec.action=="qlog" then return not combat() and addon.QuestWindow~=nil end
     if spec.action=="mounts" then return not combat() and addon.CollectionsUI~=nil end
     if spec.action=="economy" then return not combat() and addon.EconomyUI~=nil end
     local frame=spec.target and rawget(_G,spec.target)
@@ -404,6 +405,8 @@ local function buildMenu()
             -- pode ser escondido pelo addon e continua aberto.
             b.run=function() addon.ConfigurationUI.Toggle() end
             b:SetScript("OnClick",function(self) safe(self.run,"corners_row")(); if not combat() then UI.CloseList(true) end end)
+        elseif spec.action=="qlog" then
+            b.run=function() if not combat() then addon.QuestWindow.Toggle() end end
         elseif spec.action=="mounts" then
             b.run=function() if not combat() then addon.CollectionsUI.Toggle() end end
         elseif spec.action=="economy" then
@@ -1211,7 +1214,9 @@ local function cornerButton(side,id)
     decorate(b)
     if spec.kind=="click" then
         secure(b,spec.target)
-        if id=="collections" then
+        if id=="quests" then
+            b:HookScript("OnClick",function(_,button) if button=="LeftButton" and not combat() then addon.QuestWindow.Toggle() end end)
+        elseif id=="collections" then
             b:HookScript("OnClick",function(_,button) if button=="LeftButton" and not combat() then addon.CollectionsUI.Toggle() end end)
         else
             b:HookScript("OnClick",function(self,button) if button=="RightButton" then UI.OpenContext(self,CONTEXT[id]) end end)

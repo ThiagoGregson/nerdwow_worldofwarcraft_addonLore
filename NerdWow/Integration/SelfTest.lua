@@ -1572,10 +1572,11 @@ local function minimapScene(scene)
     Mm.Apply()
 end
 
-local function economyScene(collections)
-    local id=collections and 'collections' or 'economy'
-    local row=collections and 'mounts' or 'economy'
-    local UI = collections and addon.CollectionsUI or addon.EconomyUI
+local function accountScene(collections,quests)
+    if quests and not (global("C_QuestLog") and global("C_QuestLog").GetNumQuestLogEntries) then return end
+    local id=quests and "quests" or collections and 'collections' or 'economy'
+    local row=quests and "qlog" or collections and 'mounts' or 'economy'
+    local UI = quests and addon.QuestWindow or collections and addon.CollectionsUI or addon.EconomyUI
     if collections and not global("C_MountJournal") then return end
     if not UI or not global("C_CurrencyInfo") then
         run.writer.Skip({ scene = "economia", check = "window", detail = "API de Moedas indisponível" })
@@ -1606,7 +1607,7 @@ local function economyScene(collections)
         shown.cornerRight.shown = true
         profiles.SetPieces(shown)
     end
-    UI.UseFixture(collections and addon.MountAPI.Fixture() or addon.SelfTestFixtures.Economy())
+    UI.UseFixture(quests and addon.QuestRegister.Fixture() or collections and addon.MountAPI.Fixture() or addon.SelfTestFixtures.Economy())
     run.economyOpened = UI
     local function click(button)
         if button and button:IsVisible() then button:Click("LeftButton") end
@@ -1620,16 +1621,29 @@ local function economyScene(collections)
         wait(API.SETTLE)
         local visible = click(C.Surface().buttons[id])
         if collections and visible then UI.SetTab(1) end
-        result({ scene = collections and "colecoes_montarias" or "economia_personagem", textSize = size, check = id.."_corner_open", passed = visible == true })
+        result({ scene = quests and "missoes_registro" or collections and "colecoes_montarias" or "economia_personagem", textSize = size, check = id.."_corner_open", passed = visible == true })
         UI.Toggle(false)
         C.OpenMenu()
-        C.Query(collections and "colecoes" or "economia")
+        C.Query(quests and "missoes" or collections and "colecoes" or "economia")
         wait(API.SETTLE)
         visible = click(C.Surface().menuRows[row])
-        result({ scene = collections and "colecoes_montarias" or "economia_conta", textSize = size, check = id.."_menu_open", passed = visible == true })
+        result({ scene = quests and "missoes_registro" or collections and "colecoes_montarias" or "economia_conta", textSize = size, check = id.."_menu_open", passed = visible == true })
         C.CloseList(false)
         C.Query("")
-        if collections then
+        if quests then
+            for i,scene in ipairs({"missoes_registro","missoes_busca"}) do
+                UI.Query(i==2 and "prontas" or "")
+                wait(API.SETTLE)
+                local s=UI.Surface()
+                local ok=visible and s.rows and #s.rows==4-i
+                result({scene=scene,textSize=size,check="quest_filter",passed=ok==true})
+                if ok then
+                    checkTheme(scene,size,s.theme)
+                    measure(scene,size,s.root,nil,nil,s.window)
+                    shot(scene,size,s.frame)
+                end
+            end
+        elseif collections then
             for i,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
                 if i>=3 then UI.SetTab(i-1) end
                 UI.Query(i==2 and "fonte:chefe" or "")
@@ -2000,7 +2014,7 @@ local function body()
         elseif scene.notify then notificationsScene(scene)
         elseif scene.minimap then minimapScene(scene)
         elseif scene.items then itemsScene(scene)
-        elseif scene.economy then economyScene(); economyScene(true)
+        elseif scene.economy then accountScene(); accountScene(true); accountScene(false,true)
         elseif scene.organize then organizeScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil

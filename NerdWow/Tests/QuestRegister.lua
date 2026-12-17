@@ -1,0 +1,112 @@
+local t=...
+local equal=t.equal
+local function scene(w,h)
+    local s=t.configuration.mountScene(w or 1280,h or 720)
+    local e=s.r.env
+    t.loadModule("Integration/QuestRegister.lua",s.n,e)
+    t.loadModule("Integration/QuestWindow.lua",s.n,e)
+    local U=s.n.QuestWindow
+    U.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
+    U.UseFixture(s.n.QuestRegister.Fixture())
+    return s,U,s.n.QuestRegister,e
+end
+t.configuration.questScene=scene
+
+t.test("registro: formato compacto para 60 personagens e 35 missões",function()
+    local _,_,Q=scene()
+    local root,rows={chars={}},{}
+    for i=1,35 do
+        rows[i]={id=85000+i,zone=2400,kind=3,ready=i==1,complete=i==1,tracked=true,
+            money=132000,xp=25000,objectives={{have=3,total=5},{done=true,have=1,total=1},{have=23,total=100}},
+            rewards={{id=244000,count=1},{id=234001,count=10,choice=true}}}
+    end
+    local encoded=Q.Encode(rows)
+    local copy=Q.Decode(encoded)
+    equal(#copy,35); equal(copy[35].id,85035); equal(copy[1].objectives[3].have,23)
+    assert(copy[1].ready and copy[1].complete and copy[1].tracked and copy[1].rewards[2].choice)
+    equal(Q.Encode(copy),encoded)
+    for i=1,60 do root.chars[i]={questLog=encoded} end
+    assert(Q.Size(root)<150000); equal(Q.Size(root),76800)
+end)
+
+t.test("registro: filtros sem acento, ajuda, agrupamento e teclado",function()
+    local _,U,Q=scene()
+    local function count(q,mode)
+        local rows=Q.List(Q.Fixture(),q,mode or 1,function() end)
+        return #rows
+    end
+    equal(count(""),3); equal(count("@bruma"),2); equal(count("zona:vale"),3)
+    equal(count("z:vale tipo:campanha -arquivo"),2); equal(count("t:diaria"),0)
+    equal(count("nevoa"),1); equal(count("prontas"),2); equal(count("",3),2)
+    assert(U.Toggle(true))
+    local v=U.Surface()
+    equal(#v.rows[1].holders,2); U.Key(v.root,"DOWN"); equal(U.Surface().selected,2)
+    U.Query("prontas"); equal(#U.Surface().rows,2)
+    U.Key(v.root,"ESCAPE"); assert(not v.root:IsShown())
+end)
+
+t.test("registro: leitura, eventos agrupados, atualização e texto assíncrono",function()
+    local s,U,Q,e=scene()
+    local db=s.n.AccountInventory.Open({})
+    db.SetCharacter("eu",{name="Aurora"},1)
+    db.SetCharacter("outro",{name="Bruma"},1)
+    local callback,queue,calls,amount,requests=nil,{},0,1,0
+    local loaded=false
+    s.n.AccountInventoryAPI.Me=function() return {guid="eu"} end
+    e.CreateFrame=function() return {RegisterEvent=function() end,SetScript=function(_,_,fn) callback=fn end} end
+    e.C_Timer={After=function(_,fn) queue[#queue+1]=fn end}
+    e.InCombatLockdown=function() return false end
+    e.debugprofilestop=function() return 0 end
+    e.GetQuestUiMapID=function() return 40 end
+    e.GetQuestLogRewardXP=function() return 350 end
+    e.GetQuestLogRewardMoney=function() return 100 end
+    e.GetNumQuestLogRewards=function() return 1 end
+    e.GetQuestLogRewardInfo=function() return "Arma",1,1,3,true,99 end
+    e.C_QuestLog={
+        GetQuestRewardCurrencies=function() return {{currencyID=81,totalRewardAmount=22}} end,
+        GetNumQuestLogEntries=function() return 2 end,
+        GetInfo=function(i) calls=calls+1; return i==1 and {isHeader=true} or {questID=10,title="Segredo",questClassification=2} end,
+        GetTitleForQuestID=function() if loaded then return "Missão antiga" end end,
+        GetQuestObjectives=function(id) if id==10 or loaded then return {{text="Tesouro",numFulfilled=amount,numRequired=2,finished=amount==2}} end end,
+        IsComplete=function() return amount==2 end,ReadyForTurnIn=function() return amount==2 end,
+        GetQuestWatchType=function() return 0 end,
+        RequestLoadQuestByID=function() requests=requests+1 end,
+    }
+    local function drain() while #queue>0 do table.remove(queue,1)() end end
+    Q.Initialize(db)
+    callback(nil,"PLAYER_ENTERING_WORLD"); callback(nil,"QUEST_LOG_UPDATE"); drain()
+    equal(calls,2)
+    local char=db.Root().chars.eu
+    assert(not char.questLog:find("Segredo",1,true)); equal(db.Root().chars.outro.questLog,nil)
+    local v=Q.Decode(char.questLog)[1]
+    equal(v.id,10); equal(v.zone,40); equal(v.kind,2); assert(v.tracked and not v.ready)
+    equal(v.rewards[1].id,99); assert(v.rewards[2].currency); equal(v.rewards[2].count,22)
+    amount=2; callback(nil,"QUEST_WATCH_UPDATE"); drain()
+    v=Q.Decode(char.questLog)[1]
+    assert(v.ready and v.objectives[1].done)
+    equal(Q.Text(17,1),"Carregando…"); Q.Text(17,1); equal(requests,1)
+    loaded=true; callback(nil,"QUEST_DATA_LOAD_RESULT",17,true); drain()
+    equal(Q.Text(17,1),"Missão antiga")
+end)
+
+t.test("registro: rastrear, mapa, combate e ligações de Coleções",function()
+    local s,U,Q,e=scene()
+    local combat,watch,super,map=false,nil,0,nil
+    e.InCombatLockdown=function() return combat end
+    e.C_QuestLog={IsOnQuest=function(id) return id==1 end,GetQuestWatchType=function() return watch end,
+        AddQuestWatch=function() watch=0; return true end,RemoveQuestWatch=function() watch=nil; return true end}
+    e.C_SuperTrack={SetSuperTrackedQuestID=function(id) super=id end,GetSuperTrackedQuestID=function() return super end}
+    e.QuestMapFrame_OpenToQuestDetails=function(id) map=id end
+    assert(Q.Watch(1)); equal(super,1); assert(Q.Watch(1)); equal(super,0)
+    assert(Q.Map(1)); equal(map,1); assert(not Q.Map(2))
+    combat=true; assert(not Q.Watch(1)); assert(not Q.Map(1))
+    e.C_MountJournal={GetMountFromItem=function(id) if id==2 then return 33 end end}
+    e.C_TransmogCollection={GetItemInfo=function() return 99 end}
+    s.n.Achievements.questLinks={[1]=44}
+    local links=Q.Links({id=1,rewards={{id=2},{id=3}}})
+    equal(#links,3); equal(links[1].id,44); equal(links[2].id,33); equal(links[3].id,3)
+    combat=false
+    local tab,id
+    s.n.CollectionsUI={Toggle=function() return true end,SetTab=function(t,i) tab,id=t,i end}
+    for _,l in ipairs(links) do assert(Q.Open(l)); equal(tab,l.tab); equal(id,l.id) end
+end)

@@ -157,6 +157,7 @@ local function handle(root)
             return true
         end
         function writer.JournalEvidence(status)
+            if addon.QuestRegister then run.questBytes=addon.QuestRegister.Bytes() end
             if addon.Achievements then run.achievementBytes=addon.Achievements.Bytes() end
             run.journalLoot={bytes=status.bytes,done=status.done,failed=status.failed,
                 mounts=status.mounts,appearances=status.appearances}

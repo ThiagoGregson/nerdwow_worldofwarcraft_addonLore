@@ -75,6 +75,10 @@ Para atualizar, substitua a pasta `NerdWow` pela versão nova e reinicie o jogo.
 
 ## Como usar
 
+### Registro de missões
+
+Abra **Missões** no canto direito, no menu, com `/nerdwow missoes` ou atribua uma tecla em **Opções › Atalhos › NerdWow**. O clique direito e **Missões da Blizzard** mantêm o registro original. Busque com **/**, `@nome`, `zona:vale`, `tipo:campanha` ou `-palavra`. Selecione o nome nos detalhes para alternar o personagem.
+
 ### Na conversa com um NPC
 
 | Ação | Como fazer |

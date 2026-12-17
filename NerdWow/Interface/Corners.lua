@@ -21,7 +21,7 @@ Corners.BUTTONS = {
     { id = "bags", title = "Bolsas e profissões", icon = "icon_i_ck_bag", side = "right", status = "ready", kind = "bags",
         description = "Abre a bolsa do NerdWow. Botão direito: profissões." },
     { id = "quests", title = "Missões", icon = "icon_i_ck_scroll", side = "right", status = "ready", kind = "click",
-        target = "QuestLogMicroButton", binding = { "TOGGLEQUESTLOG" }, description = "Registro de missões e mapa." },
+        target = "QuestLogMicroButton", binding = { "NERDWOW_QUESTS" }, description = "Missões da conta. Clique direito para o registro da Blizzard." },
     { id = "collections", title = "Coleções", icon = "icon_i_ck_horse", side = "right", status = "ready", kind = "click",
         target = "CollectionsMicroButton", binding = { "NERDWOW_COLLECTIONS" },
         description = "Montarias da conta. Clique direito para abrir as Coleções da Blizzard." },
@@ -143,7 +143,7 @@ Corners.MICRO = {
         binding = { "TOGGLETALENTS", "TOGGLESPELLBOOK" }, description = "Especialização, talentos e grimório." },
     { id = "achievements", title = "Conquistas", icon = "icon_i_mm_ach", target = "AchievementMicroButton",
         binding = { "TOGGLEACHIEVEMENT" }, description = "Conquistas, estatísticas e feitos de armas." },
-    { id = "quests", title = "Registro de Missões", icon = "icon_i_mm_quest", target = "QuestLogMicroButton",
+    { id = "quests", title = "Missões da Blizzard", icon = "icon_i_mm_quest", target = "QuestLogMicroButton",
         binding = { "TOGGLEQUESTLOG" }, description = "Missões em andamento e mapa." },
     { id = "housing", title = "Moradia", icon = "icon_i_mm_house", target = "HousingMicroButton",
         binding = { "TOGGLEHOUSINGDASHBOARD" }, description = "Painel da sua casa e da vizinhança." },
@@ -163,12 +163,14 @@ Corners.MICRO = {
     -- livro). A tecla vem da ação NERDWOW_ADDON_MENU de Bindings.xml, sem tecla padrão.
     { id = "addon", title = "Menu do Addon Nerdistórias", icon = "icon_i_nd_star", binding = { "NERDWOW_ADDON_MENU" }, action = "book",
         description = "Livro de Configurações do NerdWow: cantos, notificações, temas e mais." },
+    { id = "qlog", title = "Missões", icon = byId.quests.icon, binding = { "NERDWOW_QUESTS" },
+        action = "qlog", description = "Registro de missões de todos os personagens." },
     { id = "mounts", title = "Coleções", icon = byId.collections.icon, binding = { "NERDWOW_COLLECTIONS" },
         action = "mounts", description = "Montarias da conta e tentativas por personagem." },
     { id = "economy", title = byId.economy.title, icon = byId.economy.icon, binding = { "NERDWOW_ECONOMY" },
         action = "economy", description = byId.economy.description },
 }
-Corners.GROUPS = { { "Personagem", { "character", "economy", "professions", "spells", "achievements", "quests" } },
+Corners.GROUPS = { { "Personagem", { "character", "economy", "professions", "spells", "achievements", "qlog", "quests" } },
     { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "mounts", "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
 -- Rodapé do menu (MM_HINT do mockup: "<b>↑ ↓</b> escolher · <b>Enter</b> abrir · <b>Esc</b> fechar"). A Noto Sans não tem
 -- U+2191/U+2193: as setas são ícones (arrowUp/arrowDown do gerador). Hint(arrows, key) monta o texto com as setas e o

@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.44.0")
+    equal(run.version,"0.45.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -1184,14 +1184,15 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
     c.start(); c.flush()
     c.env.C_CurrencyInfo={}
     c.env.C_MountJournal={}
+    c.env.C_QuestLog.GetNumQuestLogEntries=function() return 0 end
     local shown,fixture,tab,mode
     local menuOpen,cornerClicks,menuClicks=false,0,0
     c.namespace.CornersUI.OpenMenu=function() menuOpen=true end
     c.namespace.CornersUI.CloseList=function() menuOpen=false end
     c.namespace.CornersUI.Query=function() end
     c.namespace.CornersUI.Surface=function() return {
-        buttons={collections={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end},economy={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end}},
-        menuRows={mounts={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end},economy={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end}},
+        buttons={quests={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end},collections={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end},economy={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end}},
+        menuRows={qlog={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end},mounts={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end},economy={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end}},
     } end
     local frame={IsVisible=function() return shown end,GetRect=function() return 300,150,600,350 end,
         GetObjectType=function() return "Frame" end,GetAlpha=function() return 1 end}
@@ -1212,6 +1213,15 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
         end,
     }
     local query
+    c.namespace.QuestWindow={
+        UseFixture=function(value) fixture=value end,
+        Toggle=function(value) shown=value end,
+        Query=function(q) query=q end,
+        Surface=function()
+            assert(fixture and fixture[1].name=="Aurora")
+            return {frame=frame,root=frame,theme="nerdistorias",rows=query=="prontas" and {1,2} or {1,2,3}}
+        end,
+    }
     local collectionTab=1
     c.namespace.CollectionsUI={
         SetTab=function(i) collectionTab=i end,
@@ -1227,16 +1237,16 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
     local run=c.root().runs[1]
     local counts={}
     for _,shot in ipairs(run.shots) do
-        if shot.scene:find("^economia_") or shot.scene:find("^colecoes_") then
+        if shot.scene:find("^economia_") or shot.scene:find("^colecoes_") or shot.scene:find("^missoes_") then
             equal(shot.outcome,"ok")
             counts[shot.scene]=(counts[shot.scene] or 0)+1
         end
     end
-    for _,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
+    for _,scene in ipairs({"missoes_registro","missoes_busca","colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
         equal(counts[scene],3)
     end
     equal(mode,3); equal(shown,false); equal(fixture,nil); equal(#c.leaks,0)
-    equal(cornerClicks,6); equal(menuClicks,6)
+    equal(cornerClicks,9); equal(menuClicks,9)
     c.assertRestored()
 end)
 

@@ -5,7 +5,7 @@ local _, addon = ...
 -- jogador, texto de chat nem nome de NPC: a evidência é feita só de códigos, contagens e nomes de função.
 -- 0.31.0: MAX_EVIDENCE 4 -> 6. A organização dos bancos grava 6 linhas (resultado, ritmo, códigos, bloqueios, erros de Lua e
 -- as contas das categorias); com 4, a linha dos erros de Lua se perdia desde a 0.30.0.
-local Sentinel = { MAX_TEXT = 160, MAX_EVIDENCE = 6, MAX_SCENE = 32 }
+local Sentinel = { MAX_TEXT = 160, MAX_EVIDENCE = 6, MAX_GUILD_READ_EVIDENCE = 10, MAX_SCENE = 32 }
 addon.Sentinel = Sentinel
 -- Casos na ordem do relatório. retest: linha correspondente de Problemas/Retestes-no-Retail.md.
 Sentinel.CASES = {
@@ -107,8 +107,9 @@ function Sentinel.Open(root)
         local cases = ensure().cases
         local case = type(cases[id]) == "table" and cases[id] or {}
         local evidence = {}
+        local limit = id=="guild_read" and Sentinel.MAX_GUILD_READ_EVIDENCE or Sentinel.MAX_EVIDENCE
         for index, item in ipairs(type(input.evidence) == "table" and input.evidence or {}) do
-            if index > Sentinel.MAX_EVIDENCE then break end
+            if index > limit then break end
             evidence[#evidence + 1] = text(item, Sentinel.MAX_TEXT)
         end
         local entry = { status = input.passed and "passed" or "failed", version = text(input.version, 32),

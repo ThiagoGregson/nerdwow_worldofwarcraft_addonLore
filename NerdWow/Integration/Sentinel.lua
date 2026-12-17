@@ -424,11 +424,13 @@ end
 local GUILD_SOURCES = { open = "abertura (leitura passiva)", sweep = "depois da leitura guiada (aba devolvida)" }
 function API.GuildRead(trace,read,total,passed)
     if not enabled() and not (addon.BankProof and addon.BankProof.Active()) then return end
-    local lines={string.format("abas lidas: %d de %d",read,total),"aba/tentativa/ms/resposta (0 = sem resposta, tentativa 0 = nativa)"}
+    local lines={string.format("abas lidas: %d de %d",read,total),
+        "aba/tentativa/ms/resposta/ms desde abertura/ms desde consulta/consultas da sessão/espaços com outra aba ativa/abas com outra ativa"}
     local row={}
     for i,q in ipairs(trace) do
-        row[#row+1]=string.format("%d/%d/%d/%d",q.tab,q.attempt,q.ms,q.answered)
-        if i%6==0 or i==#trace then lines[#lines+1]=table.concat(row," "); row={} end
+        row[#row+1]=string.format("%d/%d/%d/%d/%d/%d/%d/%d/%d",
+            q.tab,q.attempt,q.ms,q.answered,q.openedMs,q.previousMs,q.queries,q.otherSlots,q.otherTabs)
+        if i%3==0 or i==#trace then lines[#lines+1]=table.concat(row," "); row={} end
     end
     record("guild_read",passed,"inventario",lines)
 end

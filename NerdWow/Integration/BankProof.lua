@@ -305,10 +305,15 @@ local function check(s,source,bag,wait,report,choice)
         end
     end
     local baseline,counts=snapshot(s,places,wait)
-    if not baseline then return counts end
+    if not baseline then
+        if source.guild and counts=="espaço travado ou ilegível" then
+            return "a aba aberta tem espaço travado ou ilegível. Abra outra aba da guilda e rode /nerdwow autoteste bancos de novo"
+        end
+        return counts
+    end
     local items=baseline[1]
     local destination=bag and bag.slot or empty(items,source.slots)
-    if not destination then return "sem espaço vazio na aba" end
+    if not destination then return "a aba aberta não tem espaço vazio. Abra outra aba da guilda e rode /nerdwow autoteste bancos de novo" end
     local origin=choice and choice.slot
     if choice then
         if not matches(items[origin],choice.item) or baseline[2][destination] then return "diferença antes do movimento" end
@@ -317,7 +322,7 @@ local function check(s,source,bag,wait,report,choice)
     else
         for slot=1,source.slots do if items[slot] then origin=slot; break end end
     end
-    if not origin then report(source.kind,nil,"não havia caso"); return end
+    if not origin then return "a aba aberta não tem uma pilha para a prova. Abra outra aba da guilda e rode /nerdwow autoteste bancos de novo" end
     local a,b={place=1,slot=origin},{place=bag and 2 or 1,slot=destination}
     local item=items[origin]
     s.restore={places=places,baseline=baseline,counts=counts,a=a,b=b,item=item,guid=guidAt(source,origin)}
@@ -377,10 +382,7 @@ function Proof.Stop(reason)
     if not s then return end
     active=nil
     if s.ownsCursor and busyCursor() then pcall(ClearCursor) end
-    if s.guild then
-        if s.sweeping then inventory().CancelGuildSweep(reason=="bank_closed" and "closed" or reason or "cancel") end
-        inventory().HoldGuildDepositPhotos(false)
-    end
+    if s.guild then inventory().HoldGuildDepositPhotos(false) end
     if s.events then
         s.events:SetScript("OnEvent",nil)
         if s.events.UnregisterAllEvents then s.events:UnregisterAllEvents() end
@@ -565,30 +567,21 @@ function Proof.Run(wait,report,kind)
         if not org.GuildOn() then return "modo Não mexer" end
         local before=select(6,GetGuildBankTabInfo(s.tab))
         if type(before)~="number" then return "retiradas indisponíveis" end
-        local response
-        s.sweeping=true
-        local started=inv.GuildSweep(function(ok,why,n,total) response={ok=ok,n=n,total=total} end,
-            {stop=function()
-                if active~=s then return "cancel" end
-                return s.stop or busyCursor() and "cursor ocupado"
-            end})
-        if not started then return "leitura da guilda indisponível" end
-        repeat wait(.1) until response or s.stop
-        if response then s.sweeping=false end
-        if s.stop then return s.stop end
-        if response.why=="tab_changed" then return "troca de aba da guilda" end
-        if response.why=="closed" then return "banco fechado" end
-        if response.why=="combat" then return "combate" end
-        if response.why=="cursor ocupado" then return response.why end
-        local shown,tab=inv.GuildWindowItems()
-        report("leitura",response.ok and shown~=nil and shown>0 and tab==s.tab,
-            string.format("abas lidas: %d de %d, itens visíveis: %d",response.n or 0,response.total or 0,shown or 0))
-        if not response.ok or shown==nil or tab~=s.tab then return "leitura da guilda incompleta" end
-        if shown==0 then report("guilda",nil,"não havia caso"); return end
+        if inv.GuildWindowTab()~=s.tab then return "abra uma aba visível da guilda no modo de itens" end
+        local deadline=clock()+4000
+        while not inv.GuildTabConfirmed(s.tab) do
+            if clock()>=deadline then
+                return "a janela ainda não confirmou a aba aberta. Abra outra aba da guilda e rode /nerdwow autoteste bancos de novo"
+            end
+            wait(.1)
+            reason=guard(s)
+            if reason then return reason end
+        end
         s.withdraw=before
         inv.HoldGuildDepositPhotos(true)
         reason=check(s,{guild=true,id=s.tab,tab=s.tab,slots=inv.GUILD_SLOTS,kind="guilda"},nil,wait,report)
         if reason then return reason end
+        report("leitura",true,string.format("aba aberta: %d",s.tab))
         if before~=select(6,GetGuildBankTabInfo(s.tab)) then return "retiradas mudaram" end
         report("retiradas",true,"variação de retiradas: 0")
     else

@@ -64,6 +64,21 @@ test("sentinela: registro aditivo, limites, reprovação persistente e raiz inv�
     local fine=assert(core().SelfTest.Open({schemaVersion=1,runs={}})); assert(fine.Sentinel())
 end)
 
+test("sentinela: leitura da guilda guarda todas as tuplas de tempo e eventos",function()
+    local s=scene()
+    local trace={}
+    for i=1,18 do
+        trace[i]={tab=1+i%8,attempt=i%3,ms=6000,answered=i%2,openedMs=i*9000,
+            previousMs=6000,queries=100+i,otherSlots=i%2,otherTabs=1}
+    end
+    s.api.GuildRead(trace,1,8,false)
+    local entry=assert(s.case("guild_read"))
+    equal(entry.evidence[1],"abas lidas: 1 de 8")
+    equal(#entry.evidence,8)
+    for i=3,8 do assert(entry.evidence[i]:match("^[%d/ %-]+$")) end
+    assert(entry.evidence[8]:find("3/0/6000/0/162000/6000/118/0/1",1,true))
+end)
+
 test("sentinela: combate com diálogo aberto mede HUD, câmera, diálogo e bloqueios sem tirar print",function()
     local s=scene()
     s.dialog="missao"; s.surface=true
@@ -314,7 +329,7 @@ test("sentinela no cliente: Sincronizar recusado em combate, ações bloqueadas 
     c.start()
     c.inCombat=true; c.command("sincronizar")
     local root=c.env.NerdWow_SelfTest
-    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.38.4")
+    equal(root.sentinel.cases.sync_combat.last.status,"passed"); equal(root.sentinel.cases.sync_combat.last.version,"0.38.5")
     c.fire("ADDON_ACTION_BLOCKED","NerdWow","UseContainerItem()")
     equal(c.namespace.SentinelAPI.State().blocked,1)
     -- O evento só do sentinela não vira captura de lugar no diário.

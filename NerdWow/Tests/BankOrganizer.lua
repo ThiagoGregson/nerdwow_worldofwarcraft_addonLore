@@ -695,43 +695,60 @@ local function prove(s,server,kind)
     return reason,proof.Stop(reason),results,frameMax
 end
 
-test("organizar guilda: plano parcial isola a aba sem resposta e Tentar de novo recupera",function()
-    local s=guildScene()
-    local inv=s.n.AccountInventoryAPI
-    local query=s.r.env.QueryGuildBankTab
-    local ignore=true
-    s.r.env.QueryGuildBankTab=function(tab)
-        if tab==2 and ignore then s.queries[#s.queries+1]=tab; return end
-        query(tab)
-    end
-    assert(s.win.Open("exec"))
-    s.org.MakePlan("guild")
-    for _=1,300 do
-        s.r.advance(.1)
-        if s.m.inFlight>0 then
-            s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+test("organizar guilda: leitura assistida diminui a lista e planeja após o último clique ou por opção parcial",function()
+    for _,partial in ipairs({false,true}) do
+        local s=guildScene()
+        local inv=s.n.AccountInventoryAPI
+        local query=s.r.env.QueryGuildBankTab
+        local attempts={}
+        s.r.env.QueryGuildBankTab=function(tab)
+            attempts[#attempts+1]=tab
+            if tab==2 then return end
+            query(tab)
         end
-        if s.org.Plan() then break end
-    end
-    local plan=assert(s.org.Plan(),tostring(s.org.PlanError()))
-    equal(plan.guildTabs[2],nil); equal(plan.guildTabs[1],true); equal(s.m.gcur,1)
-    local trace=inv.LastGuildSweep().trace
-    equal(trace[1].tab,2); equal(trace[1].attempt,1); equal(trace[1].answered,0)
-    equal(trace[2].tab,2); equal(trace[2].attempt,2); equal(trace[2].answered,0)
-    assert(trace[2].ms>trace[1].ms)
-    for _,c in ipairs(plan.scope.containers) do assert(not c.guild or c.tab~=2) end
-    assert(s.win.Text("exec.unread"):find("2",1,true))
-    ignore=false
-    s.win.Click("exec.retryGuild")
-    for _=1,300 do
-        s.r.advance(.1)
-        if s.m.inFlight>0 then
-            s.m.respond(); s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+        local function clickTab(tab)
+            s.r.env.SetCurrentGuildBankTab(tab)
+            query(tab)
+            s.m.respond()
+            s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+            s.r.advance(.5)
         end
-        if s.org.Plan() then break end
+        assert(s.win.Open("exec"))
+        s.org.MakePlan("guild")
+        for _=1,300 do
+            s.r.advance(.1)
+            if s.org.GuildAssist() then break end
+        end
+        assert(s.org.GuildAssist())
+        equal(s.org.Plan(),nil)
+        equal(s.m.gcur,1)
+        equal(table.concat(s.org.GuildMissing(),","),"2,3")
+        equal(table.concat(attempts,","),"2,2")
+        assert(s.win.Text("exec.guildMissing1"):find("O servidor não respondeu à aba 2. Clique na aba 2",1,true))
+        local trace=inv.LastGuildSweep().trace
+        equal(trace[1].tab,2); equal(trace[1].attempt,1); equal(trace[1].answered,0)
+        equal(trace[2].tab,2); equal(trace[2].attempt,2); equal(trace[2].answered,0)
+        assert(trace[2].ms>trace[1].ms)
+        clickTab(3)
+        equal(table.concat(s.org.GuildMissing(),","),"2")
+        equal(s.org.Plan(),nil)
+        if partial then
+            s.win.Click("exec.guildPartial")
+        else
+            clickTab(2)
+        end
+        for _=1,200 do if s.org.Plan() then break end; s.r.advance(.1) end
+        local plan=assert(s.org.Plan(),tostring(s.org.PlanError()))
+        equal(plan.guildTabs[1],true); equal(plan.guildTabs[3],true)
+        equal(plan.guildTabs[2],not partial and true or nil)
+        equal(#s.org.GuildMissing(),partial and 1 or 0)
+        equal(table.concat(attempts,","),"2,2")
+        equal(#s.m.calls,0)
+        if partial then
+            for _,c in ipairs(plan.scope.containers) do assert(not c.guild or c.tab~=2) end
+            assert(s.win.Text("exec.unread"):find("2",1,true))
+        end
     end
-    equal(assert(s.org.Plan()).guildTabs[2],true)
-    equal(#s.org.GuildMissing(),0)
 end)
 
 test("organizar guilda: espera resposta nativa e mede resposta tardia sem consultar a origem",function()
@@ -743,20 +760,31 @@ test("organizar guilda: espera resposta nativa e mede resposta tardia sem consul
     local query=s.r.env.QueryGuildBankTab
     s.r.env.QueryGuildBankTab=function(tab)
         query(tab)
+        if tab==2 then
+            s.r.after(.1,function()
+                s.m.gcur=3
+                s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANK_UPDATE_TABS")
+                s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
+                s.m.gcur=tab
+            end)
+        end
         s.r.after(.6,function()
             s.m.respond()
             s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
         end)
     end
-    assert(inv.GuildSweep(function(ok,_,n) record={ok,n} end))
+    assert(inv.GuildSweep(function(ok,why,n) record={ok,n,why} end))
     s.r.advance(1.3); equal(#s.queries,0)
     s.invEvents.scripts.OnEvent(s.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
     for _=1,300 do if record then break end; s.r.advance(.1) end
-    equal(record[1],true); equal(record[2],3); equal(s.m.gcur,1)
+    assert(record[1],tostring(record[3])); equal(record[2],3); equal(s.m.gcur,1)
     equal(table.concat(s.queries,","),"2,3,1")
     local trace=inv.LastGuildSweep().trace
     equal(trace[1].attempt,0); equal(trace[1].answered,1); equal(trace[1].ms,1300)
     assert(trace[2].ms>=600); equal(trace[2].answered,1)
+    assert(trace[2].openedMs>=1300); equal(trace[2].previousMs,-1); equal(trace[2].queries,1)
+    equal(trace[2].otherSlots,1); equal(trace[2].otherTabs,1)
+    assert(trace[3].previousMs>=1000); equal(trace[3].queries,2)
 end)
 
 test("organizar transporte: Execução explica ausência de pilhas e modo Não mexer",function()
@@ -961,11 +989,12 @@ test("prova dos bancos: informa a vaga real e Devolver só restaura a pilha conf
     end
 end)
 
-test("prova dos bancos: guilda lê as abas, devolve a aba e reverte a junção",function()
+test("prova dos bancos: guilda usa só a aba aberta e reverte a junção sem consultas",function()
     local s=guildScene()
     s.setBag(0,2,{})
     s.guildTab(1,{[1]={100,7},[2]={100,32}},{deposit=true,withdraw=0})
     s.r.env.GuildBankFrame={mode="bank",IsVisible=function() return true end}
+    s.r.env.QueryGuildBankTab=function() error("a prova tentou consultar o servidor") end
     local why,report,checks=prove(s,function(scene)
         scene.m.respond()
         scene.invEvents.scripts.OnEvent(scene.invEvents,"GUILDBANKBAGSLOTS_CHANGED")
@@ -974,7 +1003,26 @@ test("prova dos bancos: guilda lê as abas, devolve a aba e reverte a junção",
     equal(checks.leitura[1],true); equal(checks.juncao[1],true)
     equal(report.moves,4); equal(report.merges,1); equal(s.m.gcur,1)
     equal(s.m.bags.g1[1].count,7); equal(s.m.bags.g1[2].count,32); equal(s.m.gtabs[1].withdraw,0)
+    equal(#s.queries,0); equal(#s.m.guildCalls,0)
     for _,call in ipairs(s.m.calls) do assert(call:find("g1:",1,true),call) end
+end)
+
+test("prova dos bancos: guilda orienta a abrir outra aba se faltar pilha ou vaga",function()
+    for _,full in ipairs({false,true}) do
+        local s=orgScene()
+        local items={}
+        if full then for slot=1,98 do items[slot]={100,1} end end
+        s.guildTab(1,items,{deposit=true,withdraw=0})
+        s.r.env.GuildBankFrame={mode="bank",IsVisible=function() return true end}
+        s.inventoryEvent("GUILDBANKFRAME_OPENED")
+        s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
+        s.r.advance(.5)
+        assert(s.org.SetGuildMode(nil,"tudo"))
+        local why,report=prove(s)
+        assert(why:find(full and "não tem espaço vazio" or "não tem uma pilha",1,true),why)
+        assert(why:find("Abra outra aba da guilda",1,true))
+        equal(report.attempted,0); equal(#s.queries,0); equal(#s.m.calls,0)
+    end
 end)
 
 test("prova dos bancos: recusa combate, cursor, bolsas cheias e espaço travado",function()
@@ -2073,7 +2121,13 @@ test("organizar no jogo: o organizador da guilda devolve a aba que o jogador via
     s.r.advance(2)
     equal(#s.queries,0)
     for _=1,400 do s.r.advance(.1); if not s.org.Preparing() then break end end
-    equal(s.org.Plan(),nil); equal(s.org.PlanError(),"guild_no_answer"); equal(#s.m.calls,0)
+    equal(s.org.Plan(),nil); equal(#s.m.calls,0)
+    local assisting,canPartial=s.org.GuildAssist()
+    equal(assisting,true); equal(canPartial,false)
+    equal(table.concat(s.org.GuildMissing(),","),"1,2,3")
+    s.org.PlanReadGuildTabs()
+    equal(s.org.Plan(),nil); equal(s.org.GuildAssist(),true)
+    equal(table.concat(s.queries,","),"1")
     equal(s.m.gcur,1)
 end)
 

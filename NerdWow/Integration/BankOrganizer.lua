@@ -181,6 +181,9 @@ function API.SetGuildMode(guildKey,mode)
     if st.sample then st.sample.guildModes=O.SetGuildMode(API.GuildModes(),guildKey,mode); notify(); return true end
     if not st.settings then return false end
     local ok=st.settings.Set("orgGuildModes",O.EncodeGuildModes(O.SetGuildMode(API.GuildModes(),guildKey,mode)))
+    if ok and st.guildAssist and guildKey==API.GuildKey() and API.GuildMode(guildKey)~=st.guildAssist.guildMode then
+        st.guildAssist,st.guildScan=nil,nil
+    end
     notify()
     return ok
 end
@@ -473,10 +476,31 @@ local function refused(stage,reason)
     return nil,reason
 end
 local startPlan
+local function refreshGuildAssist(partial)
+    local job=st.guildAssist
+    if not job then return end
+    local a=inv()
+    local readTabs,missing,count=a.GuildConfirmedTabs(job.visit)
+    if not readTabs or not a.GuildOpen() or API.GuildMode()~=job.guildMode then
+        st.guildAssist,st.guildScan=nil,nil
+        notifyNow()
+        return
+    end
+    local previous=st.guildScan and st.guildScan.missing
+    st.guildScan={read=readTabs,missing=missing,count=count,failed=job.failed}
+    if (#missing==0 or partial and count>0) and not combat()
+        and not (addon.BankProof and addon.BankProof.Active()) then
+        st.guildAssist=nil
+        return startPlan("guild",job.mode,readTabs)
+    end
+    if not previous or table.concat(previous,",")~=table.concat(missing,",") then notifyNow() end
+end
+
 function API.MakePlan(kind,mode)
     if addon.BankProof and addon.BankProof.Active() then return refused("organize_plan","running") end
     if st.run and not st.run.finished then return refused("organize_plan","running") end
     if st.preparing then return refused("organize_plan","preparing") end
+    if st.guildAssist then return nil,"guild_assist" end
     if combat() then return refused("organize_plan","combat") end
     if not API.IsOpen(kind) then return refused("organize_plan","closed") end
     -- 0.34.0: "Não mexer": nada de leitura guiada nem plano na guilda (a leitura passiva da 0.32.0 continua).
@@ -489,24 +513,23 @@ function API.MakePlan(kind,mode)
     local a=inv()
     if kind=="guild" and not st.sample and a and a.GuildSweep then
         st.preparing=job; job.sweeping=true
-        local started,reason=a.GuildSweep(function(ok,why,count,_,scan)
+        local visit=a.GuildState()
+        local modeAtStart=API.GuildMode()
+        local started,reason=a.GuildSweep(function(ok,why,_,_,scan)
             if st.preparing~=job then return end
             job.sweeping=false
-            st.guildScan=scan
-            st.guildPlanMode=mode
-            if not ok and (why~="no_answer" or count==0 or not scan or not scan.read[scan.origin]) then
+            if not ok and why~="no_answer" and why~="tab_changed" then
                 st.preparing=nil
-                st.planError=why=="no_answer" and "guild_no_answer" or why
+                st.planError=why
                 refused("organize_plan",st.planError); notifyNow(); return
             end
             after(0,function()
                 if st.preparing~=job then return end
                 st.preparing=nil
-                if st.guildScan==scan and API.IsOpen("guild") and API.GuildOn() and not combat() then
-                    startPlan(kind,mode,scan.read)
-                else notifyNow() end
+                st.guildAssist={visit=visit,mode=mode,guildMode=modeAtStart,failed=scan.failed}
+                refreshGuildAssist()
             end)
-        end,{progress=function(index,total) job.readIndex,job.readTotal=index,total; notify() end,
+        end,{assist=true,progress=function(index,total) job.readIndex,job.readTotal=index,total; notify() end,
             stop=function() if not API.GuildOn() then return "guild_off" end end})
         if not started then
             st.preparing=nil; st.planError=reason; notifyNow()
@@ -563,10 +586,20 @@ function API.PreparingDeposit() return st.preparing~=nil and st.preparing.mode==
 function API.ReadingGuild() return st.preparing~=nil and st.preparing.sweeping==true end
 function API.GuildProgress() local j=st.preparing; return j and j.readIndex,j and j.readTotal end
 function API.GuildMissing() return st.guildScan and st.guildScan.missing or {} end
+function API.GuildAssist()
+    local scan=st.guildScan
+    return st.guildAssist~=nil, scan and scan.count>0, scan and scan.failed
+end
+function API.PlanReadGuildTabs() return refreshGuildAssist(true) end
 function API.RetryGuildPlan() return API.MakePlan("guild",st.guildPlanMode or "organize") end
 function API.PlanError() return st.planError end
 function API.Plan() return st.plan end
-function API.ClearPlan() if st.run and not st.run.finished then return false end; st.plan,st.scope=nil,nil; notify(); return true end
+function API.ClearPlan()
+    if st.run and not st.run.finished then return false end
+    st.plan,st.scope,st.guildAssist,st.guildScan=nil,nil,nil,nil
+    notify()
+    return true
+end
 
 -- Tarefas para outros personagens (base da conta) ----------------------------------------------------------------------------
 -- Recalcula com o que a base sabe dos outros personagens, risca as que a base viu acontecer e guarda.
@@ -1382,7 +1415,7 @@ local function transport(mode,options)
         return nil,why
     end
     if st.sample then return nil,"sample" end
-    if st.preparing then return reject("preparing") end
+    if st.preparing or st.guildAssist then return reject("preparing") end
     if st.run and not st.run.finished then return reject("running") end
     if combat() then return reject("combat") end
     if not API.IsOpen(kind) then return reject("closed") end
@@ -1800,6 +1833,18 @@ API.Button=function() return st.button end
 -- options = { Settings }
 function API.Initialize(options)
     st.settings=options.Settings
+    local a=inv()
+    if a then a.Listen("guildAssist",function()
+        local job=st.guildAssist
+        if job and not job.refreshPending then
+            job.refreshPending=true
+            after(0,function()
+                if st.guildAssist~=job then return end
+                job.refreshPending=false
+                refreshGuildAssist()
+            end)
+        end
+    end) end
     -- 0.34.0: migração dos modos da guilda no carregamento e a cada troca de perfil.
     addon.DiagnosticAPI.Try(API.MigrateGuildModes)
     if st.settings and st.settings.Subscribe then
@@ -1828,14 +1873,14 @@ function API.Initialize(options)
                 if run and not run.finished then stop(run,"combat") end
                 return
             end
-            if event=="PLAYER_REGEN_ENABLED" then st.combat=false; offerDeposit(); return end
+            if event=="PLAYER_REGEN_ENABLED" then st.combat=false; refreshGuildAssist(); offerDeposit(); return end
             if event=="BANKFRAME_OPENED" then buildButton(); after(0,function() API.ShowButton("bank") end); notify(); return end
             if event=="GUILDBANKFRAME_OPENED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and plain(a1)==guildBanker) then
                 buildButton(); after(0,function() API.ShowButton("guild"); offerDeposit() end); notify(); return end
             if event=="BANKFRAME_CLOSED" then
                 API.HideButton(); if run and not run.finished and run.kind~="guild" then stop(run,"closed") end; notify(); return end
             if event=="GUILDBANKFRAME_CLOSED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and plain(a1)==guildBanker) then
-                st.offered=nil; st.guildScan=nil; API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
+                st.offered=nil; st.guildScan=nil; st.guildAssist=nil; API.HideButton("guild"); if run and not run.finished and run.kind=="guild" then stop(run,"closed") end; notify(); return end
             if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
                 local w=st.tabLookWatch
                 if plain(a1)=="NerdWow" and w and clock()<=w.until_ then
@@ -1877,4 +1922,4 @@ function API.Sample() return st.sample end
 
 -- Testes ------------------------------------------------------------------------------------------------------------------
 function API.SetPlanForTest(plan,scope) st.plan=plan; if plan then plan.scope=scope end; st.scope=scope end
-function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false; st.catalog=nil; st.preparing=nil; st.planError=nil end
+function API.ResetForTest() st.run=nil; st.plan=nil; st.scope=nil; st.lastResult=nil; st.combat=false; st.catalog=nil; st.preparing=nil; st.planError=nil; st.guildAssist=nil; st.guildScan=nil end

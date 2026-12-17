@@ -1400,7 +1400,7 @@ local function transport(plan,run,x,y,w)
         y=y+text("exec."..key,label,role or "winRowNote",color or t.ink,x,y,w,true)+.2*e
     end
     local function action(key,label,fn,primary)
-        local disabled=combat() or api.Preparing() or (primary and api.Sample()~=nil)
+        local disabled=combat() or api.Preparing() or api.GuildAssist() or (primary and api.Sample()~=nil)
         local _,h=pill("exec."..key,label,{x=x,y=y,max=w,primary=primary,disabled=disabled,
             tip={label,disabled and "Aguarde o fim do preparo ou do combate. A amostra não move itens." or nil},
             onClick=function()
@@ -1485,6 +1485,7 @@ function S.exec(w)
         or string.format("Ritmo: um item por vez, esperando o servidor confirmar, com respiro de %.2f s no banco e %.2f s na guilda.",paceBank,paceGuild),"winRowNote",t.inkSoft,0,y,w)
     y=y+st.sizes.winRowNote*LINE+.4*e
     local fight=combat()
+    local assisting,canPartial,failedTabs=api.GuildAssist()
     local acts={}
     -- 0.34.0: os botões só chamam a organização; o aviso dela (Listen) atualiza a tela, sem um segundo redesenho no clique.
     if running then
@@ -1496,7 +1497,8 @@ function S.exec(w)
         local kind=visit=="guild" and "guild" or "bank"
         local guildOff=visit=="guild" and api.GuildOn and not api.GuildOn()
         local why=not visit and "Abra o banco (ou o banco da guilda) para organizar." or (fight and "Em combate: espere o fim do combate.")
-            or (guildOff and "O organizador não mexe neste banco da guilda.") or nil
+            or (guildOff and "O organizador não mexe neste banco da guilda.") or
+            (assisting and "Conclua ou cancele a leitura assistida.") or nil
         if plan and plan.mode~="carry" and plan.mode~="deposit" and visitOf(plan.kind)==visit and not plan.done then
             local sample=api.Sample and api.Sample()~=nil
             acts[#acts+1]={"exec.run","Organizar ("..plan.moves..")",{primary=true,disabled=fight or sample,tip={"Executar o plano",sample and "Banco de exemplo do autoteste: nada é movido." or (plan.moves.." movimentos; Pausar e Cancelar a qualquer momento.")},
@@ -1555,11 +1557,23 @@ function S.exec(w)
     if visit=="guild" and not running and not api.Preparing() then
         local missing=api.GuildMissing()
         local failed=api.PlanError()
-        if #missing>0 then
+        if assisting then
+            for i,tab in ipairs(missing) do
+                local line=failedTabs and failedTabs[tab]
+                    and string.format("O servidor não respondeu à aba %d. Clique na aba %d do banco da guilda para ler.",tab,tab)
+                    or string.format("Clique na aba %d do banco da guilda para ler.",tab)
+                y=y+text("exec.guildMissing"..i,line,"winRowNote","ffcf6a",0,y,w,true)+.2*e
+            end
+            y=y+pills({
+                {"exec.guildPartial","Planejar só com as abas lidas",{primary=true,disabled=fight or not canPartial,
+                    tip={"Planejar só com as abas lidas","As abas pendentes ficam fora do plano."},onClick=api.PlanReadGuildTabs}},
+                {"exec.guildCancel","Cancelar leitura",{onClick=api.ClearPlan}},
+            },0,y,w)+.3*e
+        elseif #missing>0 then
             y=y+text("exec.unread","Abas "..table.concat(missing,", ").." · não lidas. Nada será mexido nelas.",
                 "winRowNote","ffcf6a",0,y,w,true)+.2*e
         end
-        if #missing>0 or failed=="guild_reading" or failed=="guild_no_answer" then
+        if not assisting and (failed=="guild_reading" or failed=="guild_no_answer") then
             local _,height=pill("exec.retryGuild","Tentar de novo",{x=0,y=y,max=w,primary=true,onClick=api.RetryGuildPlan})
             y=y+height+.3*e
         end

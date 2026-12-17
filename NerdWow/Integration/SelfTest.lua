@@ -515,10 +515,8 @@ local function showBankGuard(guild)
         tab=addon.AccountInventoryAPI.CurrentGuildTab()
         if type(tab)~="number" or tab<=0 then tab=nil end
     end
-    local tabs=global("GetNumGuildBankTabs")
-    local duration=guild and math.max(8,4+(tabs and plain(tabs()) or 0)) or 8
     bankWatch={guild=guild,kind=kind,tab=tab,
-        duration=duration,elapsed=0,nextUpdate=0}
+        duration=8,elapsed=0,nextUpdate=0}
     if not bankNotice then
         bankNotice=CreateFrame("Frame","NerdWowBankProofNotice",UIParent)
         bankNotice:EnableMouse(false)

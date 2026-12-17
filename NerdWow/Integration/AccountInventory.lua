@@ -274,11 +274,14 @@ local function readGuildTab(g,tab)
 end
 -- Itens que a janela da Blizzard desenha na aba atual (a mesma chamada de GuildBankFrameMixin:Update); nil sem a janela
 -- visível no modo banco.
-local function guildWindowItems()
+function API.GuildWindowTab()
     local frame=G("GuildBankFrame")
     if not (frame and frame.IsVisible and frame:IsVisible()) then return nil end
     if frame.mode and frame.mode~="bank" then return nil end
-    local tab=currentGuildTab()
+    return currentGuildTab()
+end
+local function guildWindowItems()
+    local tab=API.GuildWindowTab()
     if not tab then return nil end
     local n=0
     for slot=1,API.GUILD_SLOTS do if call(G("GetGuildBankItemInfo"),tab,slot)~=nil then n=n+1 end end
@@ -337,6 +340,7 @@ local function guildQuery(g,tab)
     g.readToken=nil
     if query then pcall(query,tab) end
     g.queries=(g.queries or 0)+1
+    st.guildQueries=(st.guildQueries or 0)+1
     st.lastGuildQuery=clock()
 end
 -- Abertura (0.28.0). No Retail 12.1.7 a janela do banco da guilda abre pelo gerenciador de interação
@@ -350,6 +354,7 @@ API.GUILD_TABS_WAIT=3
 local function guildOpened(retry)
     if st.guild and not st.guild.closed and not retry then return end
     st.guildOpen=true
+    local opened=retry and st.guild and st.guild.started or clock()
     if combat() then guildEmpty("combat"); return end
     if not photos() or photos().ReadOnly() then guildEmpty("read_only"); return end
     local me=scanCharacter()
@@ -362,22 +367,25 @@ local function guildOpened(retry)
     end
     if #tabs==0 then
         if not retry then
-            local g={key=me.guild,tabs={},keep={},read={},started=clock(),waitingTabs=true}
+            local g={key=me.guild,tabs={},keep={},read={},started=opened,waitingTabs=true}
             st.guild=g
             after(API.GUILD_TABS_WAIT,safe(function() if st.guild==g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end end,"inventory_guild"))
             return
         end
-        st.guild={key=me.guild,tabs={},keep={},read={},started=clock(),done=true}
+        st.guild={key=me.guild,tabs={},keep={},read={},started=opened,done=true}
         guildEmpty(n==0 and "no_tabs" or "no_viewable",n.." abas")
         return
     end
     -- Abas que o posto não vê mais saem da foto (só a lista de abas, nunca o conteúdo das que continuam).
     photos().KeepTabs(me.guild,"guild",keep)
-    st.guild={key=me.guild,tabs=tabs,keep=keep,read={},started=clock(),done=true,queries=0}
+    st.guild={key=me.guild,tabs=tabs,keep=keep,read={},started=opened,done=true,queries=0}
     API.Invalidate()
 end
 local function guildTabsArrived()
     local g=st.guild
+    local q=g and g.sweep and g.sweep.pending
+    local tab=q and currentGuildTab()
+    if tab and tab~=q.tab then q.otherTabs=1 end
     if g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end
 end
 local function guildClosed()
@@ -427,8 +435,10 @@ local function guildSlotsChanged()
     if g.sweep then
         local sw=g.sweep
         if sw.pending then
-            if tab==sw.pending.tab then sw.answer() end
-            return
+            if tab==sw.pending.tab then sw.answer(); return end
+            if not tab then return end
+            sw.pending.otherSlots=1
+            if sw.assist then sw.finish("tab_changed") else return end
         end
     end
     local token={}
@@ -455,7 +465,7 @@ function API.GuildSweep(onDone,options)
     local origin=currentGuildTab()
     if not origin or not g.keep[origin] then return false,"guild_reading" end
     options=options or {}
-    local sw={index=0,total=#g.tabs,read={},missing={},trace={},origin=origin,activeTab=origin}
+    local sw={index=0,total=#g.tabs,read={},missing={},failed={},trace={},origin=origin,activeTab=origin,assist=options.assist}
     g.sweep=sw
     local order={origin}
     for _,tab in ipairs(g.tabs) do if tab~=origin then order[#order+1]=tab end end
@@ -470,7 +480,9 @@ function API.GuildSweep(onDone,options)
         return options.stop and options.stop()
     end
     local function evidence(request,answered)
-        sw.trace[#sw.trace+1]={tab=request.tab,attempt=request.attempt,ms=math.floor(clock()-request.time+.5),answered=answered and 1 or 0}
+        request.ms=math.floor(clock()-request.time+.5)
+        request.answered=answered and 1 or 0
+        sw.trace[#sw.trace+1]=request
     end
     local function restoreVisibleTab()
         if not st.guildOpen or currentGuildTab()==origin then return end
@@ -500,11 +512,13 @@ function API.GuildSweep(onDone,options)
         if reason then return sw.finish(reason) end
         local wait=API.GuildQueryWait()
         if wait>0 and attempt~=0 then return defer(math.max(.05,wait),function() request(tab,attempt,restoring) end) end
-        local q={tab=tab,attempt=attempt,time=clock()}
+        local time=clock()
+        local q={tab=tab,attempt=attempt,time=time,openedMs=math.floor(time-g.started+.5),
+            previousMs=st.lastGuildQuery and math.floor(time-st.lastGuildQuery+.5) or -1,
+            queries=(st.guildQueries or 0)+(attempt==0 and 0 or 1),otherSlots=0,otherTabs=0}
         sw.pending=q
         sw.answer=function()
             if sw.pending~=q or q.answered then return end
-            q.answered=true
             evidence(q,true)
             defer(API.GUILD_READ_DELAY,function()
                 if sw.pending~=q then return end
@@ -519,6 +533,9 @@ function API.GuildSweep(onDone,options)
                     if not restoring then sw.read[tab]=true end
                 elseif not restoring and attempt<2 then
                     return defer(API.GUILD_QUERY_GAP*(attempt+1),function() request(tab,attempt+1,false) end)
+                elseif not written then
+                    sw.failed[tab]=true
+                    if sw.assist then return sw.finish("no_answer") end
                 end
                 if restoring then
                     if written then return sw.finish() end
@@ -538,7 +555,8 @@ function API.GuildSweep(onDone,options)
             if attempt<(restoring and 2 or tab==origin and 1 or 2) then
                 return defer(API.GUILD_QUERY_GAP*(attempt+1),function() request(tab,attempt+1,restoring) end)
             end
-            if restoring or tab==origin then return sw.finish("no_answer") end
+            sw.failed[tab]=true
+            if sw.assist or restoring or tab==origin then return sw.finish("no_answer") end
             step()
         end)
     end
@@ -563,6 +581,20 @@ function API.GuildSweep(onDone,options)
     return true
 end
 function API.GuildSweeping() local g=st.guild; return g~=nil and g.sweep~=nil end
+function API.GuildTabConfirmed(tab)
+    local g=st.guild
+    return g and not g.closed and g.confirmed and g.confirmed[tab]~=nil
+end
+-- Confirmações da mesma visita, sem aproveitar fotos persistidas nem consultar o servidor.
+function API.GuildConfirmedTabs(visit)
+    if not visit or st.guild~=visit or visit.closed then return end
+    local read,missing={},{}
+    for _,tab in ipairs(visit.tabs) do
+        if visit.confirmed and visit.confirmed[tab] then read[tab]=true
+        else missing[#missing+1]=tab end
+    end
+    return read,missing,#visit.tabs-#missing
+end
 function API.LastGuildSweep() return st.lastGuildSweep end
 function API.CancelGuildSweep(reason)
     local g=st.guild

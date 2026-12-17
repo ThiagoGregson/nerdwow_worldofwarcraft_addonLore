@@ -34,6 +34,8 @@
 - Abra pelo cavalo no canto direito, por **Menu › Coleções**, com `/nerdwow colecoes` ou atribua uma tecla em **Opções › Atalhos › NerdWow**. O clique direito, a entrada **Coleções da Blizzard** e a tecla do jogo continuam abrindo o diário original.
 - Em **Montarias** e **Transmog**, use **/** para buscar, **?** para consultar os filtros e clique no nome de cada personagem para rastrear. As tentativas contam vitórias observadas a partir do rastreio. Apenas taxas com fonte registrada podem ser exibidas. O Diário de Aventuras é indexado em etapas fora de combate.
 
+- Em **Conquistas**, use `@nome` para pendências individuais e `cat:montarias` para filtrar a categoria. Selecione o personagem nos detalhes para consultar critérios e rastrear. **Abrir no jogo** leva à conquista da Blizzard.
+
 **Personagens e economia**
 - Abra pelo ícone de moedas no canto inferior direito, por **Menu › Personagens e economia**, ou com `/nerdwow economia` (`/nerdwow eco`). Em **Opções › Atalhos › NerdWow**, você pode atribuir uma tecla à ação **Personagens e economia**.
 - **Personagem** reúne ouro dos últimos sete dias, moedas, reputações próximas do próximo nível, nível de item equipado e tempo jogado.

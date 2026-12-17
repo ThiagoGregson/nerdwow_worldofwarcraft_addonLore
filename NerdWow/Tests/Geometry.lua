@@ -381,12 +381,13 @@ local function itemsCheck(s,width,height,rect)
 end
 scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
 scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
-for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog"}) do
+for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
     scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},open=function(width,height,percent,theme)
         local s,UI=t.configuration.mountScene(width,height)
         s.settings.Apply({textSize=math.max(85,math.min(130,percent)),themeAuto=false,theme=theme})
         s.ui.Apply(); s.mm.Apply()
         assert(UI.Toggle(true))
+        if name=="colecoes_conquistas" then UI.SetTab(3) end
         if name=="colecoes_transmog" then UI.SetTab(2) end
         if name=="colecoes_busca" then UI.Query("fonte:chefe") end
         local v=UI.Surface()

@@ -1630,12 +1630,12 @@ local function economyScene(collections)
         C.CloseList(false)
         C.Query("")
         if collections then
-            for i,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog"}) do
-                if i==3 then UI.SetTab(2) end
+            for i,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
+                if i>=3 then UI.SetTab(i-1) end
                 UI.Query(i==2 and "fonte:chefe" or "")
                 wait(API.SETTLE)
                 local s=UI.Surface()
-                local ok=visible and s.rows and #s.rows==4-i and (i~=3 or s.tab==2)
+                local ok=visible and s.rows and #s.rows==(i==4 and 2 or 4-i) and (i<3 or s.tab==i-1)
                 result({scene=scene,textSize=size,check="mount_filter",passed=ok==true})
                 if ok then
                     checkTheme(scene,size,s.theme)

@@ -505,6 +505,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.EconomyAPI.Initialize(inventory)
             addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             addon.MountAPI.Initialize(inventory)
+            addon.Achievements.Initialize(inventory)
             addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end

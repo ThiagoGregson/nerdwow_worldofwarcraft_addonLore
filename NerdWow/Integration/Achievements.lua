@@ -1,0 +1,371 @@
+local _,addon=...
+-- Serviço de conquistas da conta. A seleção de Coleções é um consumidor do catálogo.
+local A={rows={},categories={}}
+addon.Achievements=A
+local S=addon.ItemSearch
+local store,characters,tracking={}, {}, {}
+local account={}
+function A.Size(root)
+    local function field(name,value)
+        if type(value)~="string" then return 0 end
+        return #('["'..name..'"] = "'..value..'",\r\n')
+    end
+    local n=field("accountAchievements",root.accountAchievements)
+    for _,char in pairs(root.chars or {}) do
+        n=n+field("achievementProgress",char.achievementProgress)+field("achievementTracks",char.achievementTracks)
+    end
+    return n
+end
+function A.Bytes()
+    return store.Root and not store.ReadOnly() and A.Size(store.Root()) or 0
+end
+local alphabet="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-"
+local digits={}
+for i=1,64 do digits[alphabet:byte(i)]=i-1 end
+local function pack(n)
+    local i=n%32+1
+    if n<32 then return alphabet:sub(i,i) end
+    return alphabet:sub(i+32,i+32)..pack(math.floor(n/32))
+end
+
+-- Diferença de ID, conclusão no bit baixo, pares índice/quantidade esparsos.
+-- Critério concluído usa 1. Quantidade parcial usa quantidade + 1.
+function A.Encode(data,pause)
+    local ids,out={},{}
+    for id in pairs(data) do ids[#ids+1]=id end
+    table.sort(ids)
+    local last=0
+    for _,id in ipairs(ids) do
+        local row=data[id]
+        if row.done or next(row.values) then
+            local parts={}
+            for i,v in pairs(row.values) do
+                parts[#parts+1]=pack(i*2+(v==1 and 1 or 0))..(v==1 and "" or pack(v))
+            end
+            out[#out+1]=pack((id-last)*2+(row.done and 1 or 0))..pack(#parts)..table.concat(parts)
+            last=id
+        end
+        if pause then pause() end
+    end
+    return table.concat(out)
+end
+
+function A.Decode(str,pause)
+    local data,p,id={},1,0
+    if type(str)~="string" then return data end
+    local function read()
+        local n,m=0,1
+        while m<2^50 do
+            local b=digits[str:byte(p)]
+            if not b then return end
+            p=p+1
+            n=n+(b%32)*m
+            if b<32 then return n end
+            m=m*32
+        end
+    end
+    while p<=#str do
+        local delta,count=read(),read()
+        if not delta or not count or count>#str-p+1 then return {} end
+        id=id+math.floor(delta/2)
+        local row={done=delta%2==1,values={}}
+        for i=1,count do
+            local key=read()
+            if not key then return {} end
+            row.values[math.floor(key/2)]=key%2==1 and 1 or read()
+        end
+        data[id]=row
+        if pause then pause() end
+    end
+    return data
+end
+
+local function snapshot(guid)
+    if not store.Root or store.ReadOnly() then return end
+    return store.Root().chars[guid]
+end
+function A.Progress(m,c)
+    if m.example then return m.example[m.account and "aurora" or c.guid] end
+    if m.account then return account[m.achievement] end
+    local data=characters[c.guid]
+    if not data then return end
+    return data[m.achievement] or {values={},done=false}
+end
+function A.Tracked(m,c)
+    local set=m.example and m.example.tracks or tracking[c.guid]
+    return set and set[m.achievement]~=nil
+end
+function A.Track(m,c)
+    local char=snapshot(c.guid)
+    if not m.example and not char then return end
+    local set=m.example and m.example.tracks or tracking[c.guid] or {}
+    local id=m.achievement
+    if set[id] then set[id]=nil else set[id]={done=true,values={}} end
+    if not m.example then
+        tracking[c.guid]=set
+        char.achievementTracks=next(set) and A.Encode(set) or nil
+    end
+end
+
+function A.Fraction(criteria,row)
+    if not row then return 0 end
+    if row.done then return 1 end
+    local total=0
+    for i,criterion in ipairs(criteria) do
+        local v=row.values[i]
+        if v then total=total+(v==1 and 1 or math.min(1,(v-1)/criterion.need)) end
+    end
+    return total/math.max(1,#criteria)
+end
+function A.SortKey(m,mode)
+    if mode==1 then return m.owned and 1 or -m.fraction end
+    if mode==2 then return -m.points end
+    return m.key
+end
+
+local function slug(s) return S.Fold(s):gsub("%s+","-") end
+function A.Filter(query,chars)
+    local words,who,cat={}
+    for t in S.Fold(query):gmatch("%S+") do
+        if t:sub(1,1)=="@" then who=t:sub(2)
+        elseif t:sub(1,4)=="cat:" then cat=t:sub(5)
+        else words[#words+1]=t end
+    end
+    local tree,err=S.Parse(table.concat(words," "))
+    return function(m)
+        if err or (cat and not slug(m.path):find(cat,1,true)) then return false end
+        if #words>0 and not S.Match(tree,{name=m.hay}) then return false end
+        if not who then return true end
+        if m.account then return false end
+        for _,c in ipairs(chars) do
+            if S.Fold(c.name):find(who,1,true)==1 and (not m.faction or c.faction==m.faction) then
+                local progress=A.Progress(m,c)
+                if progress and not progress.done then return true end
+            end
+        end
+        return false
+    end,err
+end
+function A.Suggest(query,chars)
+    local tail=S.Fold(query):match("%S*$")
+    local out={}
+    local function add(v) if S.Fold(v):find(tail,1,true)==1 then out[#out+1]=v end end
+    for _,c in ipairs(chars) do add("@"..c.name) end
+    for _,v in ipairs(A.categories) do add("cat:"..slug(v)) end
+    add("-palavra")
+    return out
+end
+
+function A.Reward(id,text)
+    local item=C_AchievementInfo.GetRewardItemID(id)
+    if item and item>0 then
+        local mount=C_MountJournal.GetMountFromItem(item)
+        if mount and mount>0 then return "Montaria",item,mount end
+        if C_PetJournal.GetPetInfoByItemID(item) then return "Mascote",item end
+        local toy=C_ToyBox.GetToyInfo(item)
+        if toy and toy>0 then return "Brinquedo",item end
+        local appearance=C_TransmogCollection.GetItemInfo("item:"..item)
+        if appearance and appearance>0 then return "Aparência",item end
+    end
+    if not text or text=="" then return end
+    local label=S.Fold(text)
+    for _,pair in ipairs({{"titulo","Título"},{"title","Título"},{"montaria","Montaria"},{"mount","Montaria"},
+        {"mascote","Mascote"},{"pet","Mascote"},{"brinquedo","Brinquedo"},{"toy","Brinquedo"},
+        {"aparencia","Aparência"},{"appearance","Aparência"},{"transmog","Aparência"}}) do
+        if label:find("^"..pair[1].."%f[%A]") then return pair[2],item end
+    end
+end
+function A.Target(m)
+    if m.mount then return 1,m.mount end
+    if m.rewardKind=="Aparência" and m.rewardItem then return 2,m.rewardItem end
+end
+function A.Open(id)
+    if not InCombatLockdown() then ShowAchievementFrameForAchievement(id) end
+end
+
+function A.Category(id)
+    local parts,seen={},{}
+    local collections=false
+    while id and id>0 and not seen[id] do
+        seen[id]=true
+        local name,parent=GetCategoryInfo(id)
+        if not name then break end
+        table.insert(parts,1,name)
+        if name==rawget(_G,"COLLECTIONS") or S.Fold(name)=="colecoes" or name=="Collections" then collections=true end
+        id=parent
+    end
+    return parts[#parts] or "",table.concat(parts," / "),collections
+end
+
+-- O retorno padrão não especifica facção. Só aceitar restrições explícitas.
+local function faction(description)
+    local text=S.Fold(description or "")
+    for _,token in ipairs({"apenas para a alianca","somente para a alianca","alliance only"}) do
+        if text:find(token,1,true) then return "Alliance" end
+    end
+    for _,token in ipairs({"apenas para a horda","somente para a horda","horde only"}) do
+        if text:find(token,1,true) then return "Horde" end
+    end
+end
+
+function A.Read(id,category,path,includeAll)
+    local _,name,points,done,_,_,_,description,flags,icon,reward,guild,personal,_,stat=GetAchievementInfo(id)
+    if not name or guild or stat then return end
+    local kind,item,mount=A.Reward(id,reward)
+    if not includeAll and not kind then return end
+    local shared=bit.band(flags or 0,ACHIEVEMENT_FLAGS_ACCOUNT)~=0
+    local m={id="a:"..id,achievement=id,category=category,path=path,source=category,name=name,key=S.Fold(name),
+        description=description or "",reward=reward or "",rewardKind=kind,rewardItem=item,mount=mount,points=points or 0,
+        account=shared,faction=faction(description),owned=done,icon=icon,criteria={}}
+    local row={done=personal or (shared and done) or false,values={}}
+    local text={name,m.description,path,m.reward}
+    for i=1,GetAchievementNumCriteria(id) do
+        local title,_,complete,quantity,need=GetAchievementCriteriaInfo(id,i)
+        if title then
+            text[#text+1]=title
+            m.criteria[i]={name=title,need=math.max(1,need or 1)}
+            if complete then row.values[i]=1
+            elseif quantity and quantity>0 then row.values[i]=math.floor(quantity)+1 end
+        else m.criteria[i]={name="Critério "..i,need=1} end
+    end
+    m.hay=table.concat(text," ")
+    return m,row
+end
+
+local function scan(pause,onlyProgress)
+    local me=addon.AccountInventoryAPI.Me()
+    if not me or not snapshot(me.guid) then return end
+    for _,c in ipairs(store.Characters()) do
+        local char=snapshot(c.guid)
+        if char.achievementProgress and not characters[c.guid] then
+            characters[c.guid]=A.Decode(char.achievementProgress,pause)
+        end
+        if not tracking[c.guid] then tracking[c.guid]=A.Decode(char.achievementTracks,pause) end
+    end
+    local rows,categories,visited,seen,own,shared={},{},{},{},{},{}
+    local function visit(id,label,path,collection)
+        local m,row=A.Read(id,label,path,collection)
+        if m then
+            rows[#rows+1]=m
+            if not seen[label] then categories[#categories+1]=label; seen[label]=true end
+            if m.account then shared[id]=row else own[id]=row end
+            m.fraction=m.owned and 1 or A.Fraction(m.criteria,row)
+            if not m.account and not m.owned then
+                for guid,data in pairs(characters) do
+                    if guid~=me.guid then m.fraction=math.max(m.fraction,A.Fraction(m.criteria,data[id])) end
+                end
+            end
+        end
+        pause()
+    end
+    if onlyProgress and #A.rows>0 then
+        for _,cached in ipairs(A.rows) do
+            visit(cached.achievement,cached.category,cached.path,true)
+        end
+    else
+        for _,cat in ipairs(GetCategoryList()) do
+            local label,path,collection=A.Category(cat)
+            for i=1,GetCategoryNumAchievements(cat) do
+                local id=GetAchievementInfo(cat,i)
+                if id and not visited[id] and rawget(_G,"GetPreviousAchievement") then
+                    for depth=1,100 do
+                        local prev=GetPreviousAchievement(id)
+                        if not prev or prev<=0 or visited[prev] then break end
+                        id=prev
+                    end
+                end
+                while id and id>0 and not visited[id] do
+                    visited[id]=true
+                    visit(id,label,path,collection)
+                    id=rawget(_G,"GetNextAchievement") and GetNextAchievement(id)
+                end
+                pause()
+            end
+        end
+    end
+    if #rows==0 then return end
+    -- Algumas recompensas trazem só o nome localizado da montaria.
+    local missing={}
+    for _,m in ipairs(rows) do
+        if m.rewardKind=="Montaria" and not m.mount then
+            local name=S.Fold(m.reward):match(":%s*(.+)$")
+            if name then missing[name]=m end
+        end
+        pause()
+    end
+    if next(missing) then
+        for _,mount in ipairs(C_MountJournal.GetMountIDs()) do
+            local name=C_MountJournal.GetMountInfoByID(mount)
+            local m=name and missing[S.Fold(name)]
+            if m then m.mount=mount end
+            pause()
+        end
+    end
+    local a,b=A.Encode(own,pause),A.Encode(shared,pause)
+    local char=snapshot(me.guid)
+    if not char then return end
+    if char.achievementProgress~=a then char.achievementProgress=a end
+    if store.Root().accountAchievements~=b then store.Root().accountAchievements=b end
+    characters[me.guid],account=own,shared
+    table.sort(categories)
+    A.rows,A.categories=rows,categories
+    if A.changed then A.changed() end
+end
+
+function A.Initialize(db)
+    store=db
+    if db.ReadOnly() or not rawget(_G,"GetCategoryList") then return end
+    local pending,running,dirty,discover
+    local function request(_,event)
+        if event and event~="CRITERIA_UPDATE" then discover=true end
+        if running then dirty=true; return end
+        if pending then return end
+        pending=true
+        C_Timer.After(.5,function()
+            pending,running=false,true
+            local onlyProgress=not discover
+            discover=false
+            local start
+            local job=coroutine.create(function()
+                scan(function() if debugprofilestop()-start>=1.5 then coroutine.yield() end end,onlyProgress)
+            end)
+            local function step()
+                if InCombatLockdown() then C_Timer.After(.5,step); return end
+                start=debugprofilestop()
+                local ok,err=coroutine.resume(job)
+                if ok and coroutine.status(job)~="dead" then C_Timer.After(0,step); return end
+                running=false
+                if not ok then addon.DiagnosticAPI.Record("interface","achievement_scan_failed",{message=tostring(err)},{stage="achievements"}) end
+                if dirty then dirty=false; request() end
+            end
+            step()
+        end)
+    end
+    local events=CreateFrame("Frame")
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","CRITERIA_UPDATE","ACHIEVEMENT_EARNED","RECEIVED_ACHIEVEMENT_LIST"}) do events:RegisterEvent(event) end
+    events:SetScript("OnEvent",request)
+end
+
+function A.RewardRow(item)
+    local key=tostring(item)
+    local info=addon.AccountInventoryAPI.Info(key)
+    if not info.name then return end
+    return {id="t:"..key,item=item,kind=info.classID==2 and "arma" or "armadura",
+        link=addon.AccountInventory.Link(key),name=info.name,key=S.Fold(info.name),icon=info.icon,
+        owned=info.appearance=="tenho",source="conquista",sourceText="Recompensa de conquista",
+        drop={quest=true,name="Conquista",place="Recompensa"}}
+end
+
+function A.Fixture()
+    local function example(id,title,cat,points,desc,rw,mount,item,owned)
+        local progress={tracks={},aurora={values={[1]=1,[2]=6},done=owned},bruma={values={},done=owned}}
+        return {achievement=id,id="a:"..id,example=progress,source=cat,category=cat,path="Coleções / "..cat,
+            name=title,key=S.Fold(title),hay=title.." "..cat.." "..desc,description=desc,reward=rw,
+            rewardKind=mount and "Montaria" or "Aparência",rewardItem=item,mount=mount,
+            account=id==2,faction=id==1 and "Alliance" or nil,owned=owned,points=points,
+            icon=mount and 132261 or 135274,fraction=owned and 1 or .75,
+            criteria={{name="Descobrir a trilha",need=1},{name="Reunir emblemas",need=10}}}
+    end
+    return {example(1,"Asas da alvorada","Montarias",25,"Complete a jornada pelo vale.","Cinzas de Al'ar",183),
+        example(2,"Guarda-roupa de gala","Aparências",10,"Reúna as peças da festa.","Lâmina da Aurora",nil,1,true)}
+end

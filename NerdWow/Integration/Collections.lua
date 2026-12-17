@@ -2,7 +2,8 @@ local _,addon=...
 local UI={ROOT="NerdWowCollections"}
 addon.CollectionsUI=UI
 local M,API,Kit=addon.Mounts,addon.MountAPI,addon.Window.Kit
-local J=addon.JournalLoot
+local J,A=addon.JournalLoot,addon.Achievements
+local achSort={"Mais perto de concluir","Pontos","Nome"}
 local TITLE,PIECE="Coleções","mounts"
 local st={tab=1,selected=1,focus=1,query="",offset=0,mode=1,sort=1,page=0,rows={},chars={},generation=0}
 local ui={}
@@ -78,27 +79,42 @@ local function render()
     local h=r*.9
     button("Montarias",p,0,w*.24,h,function() UI.SetTab(1) end,st.tab==1)
     button("Transmog",p+w*.25,0,w*.35,h,function() UI.SetTab(2) end,st.tab==2)
-    panel(p+w*.61,0,w*.39,h)
-    label("Conquistas · Em breve",p+w*.62,r*.15,w*.38,"winStatNote",st.theme.inkSoft)
+    button("Conquistas",p+w*.61,0,w*.39,h,function() UI.SetTab(3) end,st.tab==3)
     st.typeset.font(ui.search,"winRow",st.theme.ink)
     Kit.anchor(ui.search,ui.win.body,p*2,r,w*.56,h)
     ui.search:Show()
-    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or "Buscar aparências  /",p*2,r*1.16,w*.54,"winStatNote") end
+    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or st.tab==2 and "Buscar aparências  /" or "Buscar conquistas  /",p*2,r*1.16,w*.54,"winStatNote") end
     button("?",w*.6+p,r,r,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
-    button("Ordem · "..sorts[st.sort],w*.7+p,r,w*.3,h,function()
-        st.sort=st.sort%#sorts+1; UI.Refresh()
+    local orders=st.tab==3 and achSort or sorts
+    button("Ordem · "..orders[st.sort],w*.7+p,r,w*.3,h,function()
+        st.sort=st.sort%#orders+1; UI.Refresh()
     end)
     for i,title in ipairs(chips) do
+        if st.tab==3 and i==3 then title="Concluídas" end
         button(title.." "..(st.counts and st.counts[i] or ""),p+(i-1)*w/4,r*2,w/4-3,h,function()
             st.mode=i; UI.Refresh()
         end,i==st.mode)
     end
     local y=3*r
     panel(x,y,width,g.capacity*r)
-    for i=1,g.capacity do
+    local stride=st.tab==3 and 1.65 or 1
+    st.visible=math.floor(g.capacity/stride)
+    for i=1,st.visible do
         local n=st.offset+i
         local m=st.rows[n]
-        if m then
+        if m and m.achievement then
+            local top=y+(i-1)*r*stride
+            local desc=m.points.." pts · "..m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")
+            button((m.tracked and "[x] " or "")..m.name,p,top,left,h,function()
+                st.selected=n; st.help=false; st.page=0; render()
+            end,n==st.selected,m.name.." · "..desc,m.icon)
+            label(desc,p,top+h,left,"winStatNote")
+            local bar=object("bar")
+            Kit.anchor(bar,ui.win.body,p,top+r*1.52,math.max(1,left*m.fraction),2)
+            bar:SetColorTexture(1,1,1,1)
+            Kit.tint(bar,st.theme.fx2 or st.theme.glow,.9)
+            bar:Show()
+        elseif m then
             button((m.tracked and "[x] " or "")..m.name,p,y+(i-1)*r,left,h,function()
                 st.selected=n; st.help=false; st.page=0; render()
             end,n==st.selected,m.name.." · "..m.source..(m.owned and " · Coletada" or " · Faltando"),m.icon)
@@ -108,13 +124,59 @@ local function render()
     local function line(text,i)
         label(text,x+p,y+r*(i+.14),width-2*p,"winStatNote")
     end
-    if st.help then
+    if st.help and st.tab==3 then
+        for i,v in ipairs({"@nome · falta para o personagem","cat:montarias · categoria","-palavra · excluir","Tab · completar sugestão","Setas · navegar","Enter · ativar"}) do line(v,i-1) end
+    elseif st.help then
         for i,v in ipairs({"@nome · livre nesta semana","fonte:chefe · vendedor · missão","exp:tbc · expansão conhecida",
             "chance<2 · só com fonte registrada","-palavra · excluir","tipo:arma · tipo:armadura"}) do line(v,i-1) end
     elseif ui.search:HasFocus() and #st.suggestions>0 then
         for i=1,math.min(g.capacity,#st.suggestions) do
             local token=st.suggestions[i]
             button(token,x,y+(i-1)*r,width,h,function() UI.Accept(token) end,i==st.suggestion)
+        end
+    elseif m and m.achievement then
+        local shared=m.account and "Conta" or "Por personagem"
+        local faction=m.faction=="Horde" and "Horda" or m.faction=="Alliance" and "Aliança" or "Facção não informada"
+        local summary=m.name.." · "..shared.." · "..faction
+        button(m.description~="" and m.description or m.name,x,y,width,h,function() speak(summary.." "..m.description) end,
+            true,summary.."\n"..m.description)
+        line(shared.." · "..faction,1)
+        button("Abrir no jogo",x,y+2*r,width*.4,h,function()
+            if not st.fixture then A.Open(m.achievement); UI.Toggle(false) end
+        end)
+        local tab,id=A.Target(m)
+        local reward=m.reward~="" and m.reward or m.rewardKind or "Sem recompensa"
+        button(reward..(tab and " ›" or ""),x+width*.41,y+2*r,width*.59,h,function()
+            if tab then UI.SetTab(tab,id) else speak(reward) end
+        end,false,reward..(tab and (tab==1 and " · Montarias" or " · Transmog") or ""))
+        local count=#st.chars
+        local c=st.chars[1+(st.who or 0)%math.max(1,count)]
+        local row=c and A.Progress(m,c)
+        if c then
+            button(c.name.." ›",x,y+r*3,width*.5,h,function()
+                st.who=((st.who or 0)+1)%count; st.page=0; render()
+            end,false,c.name.." · "..(c.realm or "").." · próximo personagem")
+            button(A.Tracked(m,c) and "Parar rastreio" or "Rastrear",x+width*.51,y+3*r,width*.49,h,function()
+                A.Track(m,c); UI.Refresh(true)
+            end,A.Tracked(m,c))
+        end
+        local per=g.capacity-5
+        local pages=math.max(1,math.ceil(#m.criteria/per))
+        st.page=st.page%pages
+        local state=not row and "Sem leitura" or row.done and "Concluída" or math.floor(A.Fraction(m.criteria,row)*100).."%"
+        button("Critérios · "..state.." · "..(st.page+1).."/"..pages,x,y+r*4,width,h,function()
+            st.page=(st.page+1)%pages; render()
+        end,false,"Próxima página de critérios · "..state)
+        for i=1,per do
+            local index=st.page*per+i
+            local criterion=m.criteria[index]
+            if criterion then
+                local v=row and row.values[index]
+                local done=row and (row.done or v==1)
+                local detail=(done and "[x] " or not row and "[?] " or "[ ] ")..
+                    (not done and row and criterion.need>1 and ((v and v-1 or 0).."/"..criterion.need.." ") or "")..criterion.name
+                button(detail,x,y+r*(4+i),width,h,function() speak(detail) end,done)
+            end
         end
     elseif m then
         local d=m.drop
@@ -158,10 +220,10 @@ local function render()
                 end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""))
             end
         end
-    else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or "Nenhuma aparência"),0) end
-    local reset=st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
+    else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or st.tab==2 and "Nenhuma aparência" or "Nenhuma conquista"),0) end
+    local reset=st.tab~=3 and st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
     ui.progress=nil
-    if not st.fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then
+    if st.tab~=3 and not st.fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then
         ui.progress,ui.progressText=object("label"),nil
         Kit.anchor(ui.progress,ui.win.body,p,y+r*(g.capacity+.12))
         ui.fill,ui.spark=object("bar"),object("bar")
@@ -185,6 +247,7 @@ local function render()
 end
 
 local function sortKey(m)
+    if m.achievement then return A.SortKey(m,st.sort) end
     if st.sort==2 then return m.source end
     if st.sort==3 then return -(M.Chance(m.drop) or -1) end
     if st.sort==4 then return m.exp or m.drop and m.drop.exp or "~" end
@@ -219,17 +282,21 @@ function UI.Refresh(keep)
     st.generation=st.generation+1
     local gen=st.generation
     local fixture=st.fixture
+    if st.query~="" then st.target=nil end
     st.now=fixture and fixture.now or GetServerTime()
     local calendar=rawget(_G,"C_DateAndTime")
     local weekly=not fixture and calendar and calendar.GetSecondsUntilWeeklyReset and calendar.GetSecondsUntilWeeklyReset()
     st.week=not fixture and weekly and st.now+weekly or nil
     st.chars=fixture and fixture.chars or API.Characters()
-    st.suggestions=M.Suggest(st.query,st.chars)
+    local search=st.tab==3 and A or M
+    st.suggestions=search.Suggest(st.query,st.chars)
     st.suggestion=1
-    local match,err=M.Filter(st.query,st.chars,st.now)
+    local match,err=search.Filter(st.query,st.chars,st.now)
     st.error=err and err.message
     local ids,items,frags,fragments
-    if fixture then ids=st.tab==1 and fixture.rows or fixture.tmog
+    if st.tab==3 then ids=fixture and fixture.ach or A.rows
+    elseif fixture then ids=st.tab==1 and fixture.rows or fixture.tmog
+    elseif st.target then ids={st.target}
     elseif st.tab==1 then ids=C_MountJournal.GetMountIDs()
     else
         ids,items=J.List()
@@ -258,7 +325,8 @@ function UI.Refresh(keep)
         while index<=total do
             local id=ids[index] or J.questKeys[index-#ids]
             local m
-            if fixture then m=id
+            if fixture or st.tab==3 then m=id
+            elseif st.target and st.tab==2 then m=A.RewardRow(id)
             elseif items then
                 m=st.cache[id]
                 if not m or m.drop.quest then
@@ -270,11 +338,11 @@ function UI.Refresh(keep)
                 st.cache[id]=m
             end
             index=index+1
-            if m and match(m) then
+            if m and (not st.target or not fixture or m.id==st.target or m.item==st.target) and match(m) then
                 m.tracked=false
                 for _,c in ipairs(st.chars) do
                     local t=c.mounts.tracks and c.mounts.tracks[m.id]
-                    if t and t.active then m.tracked=true; break end
+                    if m.achievement and A.Tracked(m,c) or t and t.active then m.tracked=true; break end
                 end
                 local flags={true,not m.owned,m.owned,m.tracked}
                 for i=1,4 do if flags[i] then counts[i]=counts[i]+1 end end
@@ -302,20 +370,22 @@ function UI.Refresh(keep)
 end
 
 function UI.Partial()
-    if not st.busy and not st.fixture and ui.root and ui.root:IsShown() then
+    if st.tab~=3 and not st.busy and not st.fixture and ui.root and ui.root:IsShown() then
         if st.tab==1 then st.cache={} end
         safe(UI.Refresh,true)
     end
 end
-function UI.Reload() if not st.fixture then st.cache={}; UI.Refresh(true) end end
-function UI.SetTab(tab)
+function UI.Reload() if st.tab~=3 and not st.fixture then st.cache={}; UI.Refresh(true) end end
+function UI.SetTab(tab,target)
+    st.sort,st.who,st.target=1,0,target
     st.cache={}
-    st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and 2 or 1,0,1,0
+    st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and not target and 2 or 1,0,1,0
     st.rows,st.counts={},nil
-    UI.Query("")
+    UI.Query("",true)
 end
 
-function UI.Query(q)
+function UI.Query(q,keepTarget)
+    if not keepTarget then st.target=nil end
     st.query,st.help=q,false
     ui.search:SetText(q)
     UI.Refresh()
@@ -327,7 +397,7 @@ end
 function UI.Scroll(delta)
     if #st.rows==0 then return end
     st.selected=math.max(1,math.min(#st.rows,st.selected+delta))
-    st.offset=math.max(st.selected-st.geometry.capacity,math.min(st.offset,st.selected-1))
+    st.offset=math.max(st.selected-(st.visible or st.geometry.capacity),math.min(st.offset,st.selected-1))
     render()
     speak(st.rows[st.selected].name)
 end
@@ -335,7 +405,7 @@ function UI.Key(self,key)
     if combat() or ui.search:HasFocus() then return end
     st.keyboard=true
     local handled=true
-    if (key=="LEFT" or key=="RIGHT") and st.focus<=2 then UI.SetTab(3-st.tab); st.focus=st.tab; paintFocus(true)
+    if (key=="LEFT" or key=="RIGHT") and st.focus<=3 then UI.SetTab((st.tab-1+(key=="LEFT" and -1 or 1))%3+1); st.focus=st.tab; paintFocus(true)
     elseif key=="ESCAPE" then UI.Toggle(false)
     elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
     elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
@@ -344,7 +414,7 @@ function UI.Key(self,key)
         paintFocus(true)
     elseif key=="ENTER" or key=="SPACE" then st.controls[st.focus].action()
     elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
-    elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*st.geometry.capacity)
+    elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or st.geometry.capacity))
     elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
     else handled=false end
     self:SetPropagateKeyboardInput(not handled)
@@ -431,6 +501,7 @@ function UI.Toggle(force)
 end
 
 function UI.Initialize(settings, options)
+    if A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
     st.settings, st.pieces = settings, options.Pieces
 
     settings.Subscribe(function(keys)
@@ -463,7 +534,7 @@ end
 
 function UI.UseFixture(data)
     st.cache={}
-    st.tab=1
+    st.tab,st.target,st.who=1,nil,0
     st.fixture=data
     st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
     st.rows,st.chars={},{}

@@ -3,7 +3,7 @@ local equal=t.equal
 local function scene(w,h)
     local s=t.configuration.accountFixtureScene(w,h)
     s.r.env.coroutine=coroutine; s.r.env.next=next
-    for _,path in ipairs({"Inventory/Mounts","Integration/JournalLoot","Integration/Economy","Integration/EconomyWindow","Integration/Mounts","Integration/Collections"}) do
+    for _,path in ipairs({"Inventory/Mounts","Integration/JournalLoot","Integration/Economy","Integration/EconomyWindow","Integration/Mounts","Integration/Achievements","Integration/Collections"}) do
         t.loadModule(path..".lua",s.n,s.r.env)
     end
     return s,s.n.Mounts,s.n.MountAPI

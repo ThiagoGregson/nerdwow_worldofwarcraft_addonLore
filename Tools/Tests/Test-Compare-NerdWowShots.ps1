@@ -156,7 +156,7 @@ try {
     # 0.22.0: só o Nerdistórias está aprovado; pares e exceções versionados não dependem dos outros temas.
     Assert ((@($repoPairs.themes) -join ',') -eq 'nerdistorias') "Temas da comparação: $(@($repoPairs.themes) -join ',')"
     Assert ([bool]$repoPairs.themesPending) 'pairs.json sem o motivo dos temas fora da comparação'
-    foreach ($scene in 'economia_personagem', 'economia_conta', 'economia_moedas', 'economia_reputacao', 'colecoes_montarias', 'colecoes_busca', 'colecoes_transmog') {
+    foreach ($scene in 'economia_personagem', 'economia_conta', 'economia_moedas', 'economia_reputacao', 'colecoes_montarias', 'colecoes_busca', 'colecoes_transmog', 'colecoes_conquistas') {
         Assert ([bool]$repoPairs.pairs.PSObject.Properties[$scene]) "Cena de economia sem par: $scene"
     }
     foreach ($rule in @($repo.exceptions)) { Assert ([string]$rule.theme -eq 'nerdistorias') "Exceção fora do tema aprovado: $($rule.scene)/$($rule.theme)" }

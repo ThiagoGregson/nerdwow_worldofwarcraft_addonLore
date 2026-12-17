@@ -87,6 +87,6 @@ function API.Fixture()
     a.drop={map=550,index=4,boss=733,difficulty=4,place="O Olho",exp="tbc",name="Kael’thas"}
     b.drop={map=585,index=4,boss=1894,difficulty=2,place="Terraço",exp="tbc",name="Kael’thas"}
     a.routes,b.routes,a.source,b.source=nil,nil,"chefe","chefe"
-    return {now=100,chars={{name="Aurora",mounts=data},{name="Bruma",mounts={locks={},kills={[183]=500}}}},
-        rows={a,b,M.Read(j,100)},tmog={{id="t:1",name="Lâmina da Aurora",key="lamina",kind="arma",source="chefe",sourceText="O Olho",drop={name="Kael’thas",place="O Olho",map=550,index=4,boss=733,difficulty=4,encounter=1},icon=135274},{id="t:2",name="Manto da Bruma",key="manto",kind="armadura",source="chefe",sourceText="Terraço",drop=b.drop,icon=133770,owned=true}}}
+    return {now=100,ach=addon.Achievements and addon.Achievements.Fixture(),chars={{guid="aurora",name="Aurora",mounts=data},{guid="bruma",name="Bruma",mounts={locks={},kills={[183]=500}}}},
+        rows={a,b,M.Read(j,100)},tmog={{item=1,id="t:1",name="Lâmina da Aurora",key="lamina",kind="arma",source="chefe",sourceText="O Olho",drop={name="Kael’thas",place="O Olho",map=550,index=4,boss=733,difficulty=4,encounter=1},icon=135274},{id="t:2",name="Manto da Bruma",key="manto",kind="armadura",source="chefe",sourceText="Terraço",drop=b.drop,icon=133770,owned=true}}}
 end

@@ -803,10 +803,48 @@ test("prova dos bancos: recusa combate, cursor, bolsas cheias e espaço travado"
     s.combat=true; equal(prove(s),"combate"); s.combat=false
     local foreign={bag=0,slot=1,count=3}
     s.m.cursor=foreign; equal(prove(s),"cursor ocupado"); equal(s.m.cursor,foreign)
-    s.m.cursor=nil; equal(prove(s),"bolsas cheias")
+    s.m.cursor=nil; equal(prove(s),"nenhum espaço livre numa bolsa que aceite os itens do banco")
     s.setBag(0,1,{})
     s.m.bags[6][2].locked=true; equal(prove(s),"espaço travado ou ilegível")
     equal(#s.m.calls,0)
+end)
+
+test("prova dos bancos: bolsas especiais aceitam só a pilha compatível e informam os espaços",function()
+    for _,mode in ipairs({"reagente","profissão","sem combinação","dados pendentes","comum"}) do
+        local s=orgScene()
+        s.setBag(0,1,mode=="comum" and {} or {[1]={400,1}})
+        s.setBag(6,3,{[1]={400,1},[2]={100,20},[3]={102,2}})
+        if mode=="profissão" or mode=="sem combinação" or mode=="dados pendentes" then s.setBag(1,2,{})
+        elseif mode=="reagente" then s.setBag(5,3,{}) end
+        local free=s.r.env.C_Container.GetContainerNumFreeSlots
+        s.r.env.C_Container.GetContainerNumFreeSlots=function(id)
+            local slots,family=free(id)
+            return slots,id==1 and 32 or family
+        end
+        s.r.env.bit={band=function(left,right) return left==right and left or 0 end}
+        s.r.env.C_Item.GetItemFamily=function(link)
+            if mode=="dados pendentes" and link=="item:102" then return nil end
+            return mode~="sem combinação" and link=="item:102" and 32 or 0
+        end
+        s.openBank()
+        local first
+        local why,report=prove(s,function(scene)
+            if not first then
+                local bag=mode=="reagente" and 5 or mode=="profissão" and 1 or 0
+                first=scene.m.bags[bag][1].id
+            end
+            scene.m.respond()
+        end)
+        if mode=="sem combinação" or mode=="dados pendentes" then
+            equal(why,mode=="sem combinação" and "nenhum espaço livre numa bolsa que aceite os itens do banco"
+                or "dados do item indisponíveis para conferir a bolsa")
+            assert(report.freeLabel:find("2 de profissão",1,true))
+            equal(#s.m.calls,0)
+        else
+            assert(not why,mode..": "..tostring(why)); equal(report.moves,2)
+            equal(first,mode=="comum" and 400 or 102)
+        end
+    end
 end)
 
 test("prova dos bancos: falta de resposta e contagem alterada param antes da volta",function()
@@ -816,11 +854,11 @@ test("prova dos bancos: falta de resposta e contagem alterada param antes da vol
         s.setBag(6,3,{[1]={100,7},[2]={104,4}})
         s.openBank()
         local respond
-        if not lost then respond=function(scene) scene.m.respond(); scene.m.bags[6][2].count=5 end end
+        if not lost then respond=function(scene) scene.m.respond(); scene.m.bags[6][1].count=8 end end
         local why,report=prove(s,respond)
         assert(why)
         equal(#s.m.calls,2); equal(s.m.cursor,nil)
-        equal(s.m.bags[0][1].count,7)
+        equal(s.m.bags[0][1].count,4)
         if lost then equal(why,"servidor sem resposta")
         else equal(report.countsChanged,1); equal(report.slotsChanged,1) end
     end
@@ -1297,6 +1335,45 @@ local function fullBankScene()
     return s
 end
 t.fullBankScene=fullBankScene
+test("organizar: orçamento no preparo de 194 movimentos em 14 abas",function()
+    local function measure(legacy)
+        local s=fullBankScene()
+        local inv=s.n.AccountInventoryAPI
+        local store=inv.Store()
+        for id=6,19 do s.setBag(id,98,{}) end
+        for i=1,194 do LIVE[20000+i]={"Material "..i,1,7,9,0,i,200} end
+        for id=6,7 do
+            local items={}
+            for slot=1,97 do items[slot]={20000+slot+(id-6)*97,200} end
+            s.setBag(id,98,items)
+        end
+        setRule(s,"warband:19","her","asc")
+        for char=1,3 do
+            local guid="Player-2-"..char
+            store.SetCharacter(guid,{name="Exemplo "..char,level=80},1)
+            for tab=1,6 do
+                local entries={}
+                for slot=1,98 do entries[slot]={item=tostring(20000+slot),count=slot} end
+                store.SetTab(guid,"bank",tab,entries,1)
+            end
+        end
+        local ms=0
+        local each=store.Each
+        store.Each=function(callback,yield)
+            each(function(h) ms=ms+.02; callback(h) end,not legacy and yield or nil)
+        end
+        s.r.env.debugprofilestop=function() return ms+os.clock()*1000 end
+        s.org.MakePlan("bank","organize")
+        for _=1,2000 do if s.org.Plan() then break end; s.r.advance(.01) end
+        local plan=assert(s.org.Plan(),tostring(s.org.PlanError()))
+        equal(plan.moves,194); equal(#plan.scope.containers,20)
+        return plan.maxSliceMs
+    end
+    local before,after=measure(true),measure(false)
+    for _=2,4 do if after<=8 then break end; after=math.min(after,measure(false)) end
+    t.orgPrepBench=string.format("Preparo em 14 abas, 194 movimentos: %.1f ms sem pausa ao ler o inventário da conta, %.1f ms com pausa (simulação com custo de leitura controlado).",before,after)
+    assert(before>8 and after<=8,t.orgPrepBench)
+end)
 local function measureRun(s,maxMoves)
     local clock=os.clock
     local parts={read=0,plan=0,move=0,ui=0,events=0}

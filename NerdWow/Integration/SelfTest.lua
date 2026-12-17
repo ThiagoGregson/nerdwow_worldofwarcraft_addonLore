@@ -566,21 +566,51 @@ local function cleanup()
     run.closing = false
 end
 
+local function recordBank(writer,kind,issues,proof)
+    local evidence={
+        string.format("movimentos tentados: %d, confirmados: %d, junções revertidas: %d",proof and proof.attempted or 0,proof and proof.moves or 0,proof and proof.merges or 0),
+        string.format("divergências observadas em espaços: %d, em contagens: %d",proof and proof.slotsChanged or 0,proof and proof.countsChanged or 0),
+        string.format("quadro medido: %.1f ms",proof and proof.maxMs or 0),
+        "motivo: "..(issues or proof and proof.moves==0 and "não havia caso" or "concluído"),
+        proof and proof.freeLabel or nil,
+    }
+    writer.BankEvidence(evidence)
+    if addon.SentinelAPI and addon.SentinelAPI.BankProof then
+        addon.SentinelAPI.BankProof(kind,not issues and proof and proof.moves>0,evidence)
+    end
+end
+
+function API.BankRefused(store,code)
+    if not (store and addon.BankProof) then return end
+    local label=addon.Text.selfTestReasons[code] or code
+    for _,kind in ipairs(addon.BankProof.Kinds()) do
+        local writer=store.Begin({version=addon.Wow.Version(),startedAt=now(),bankKind=kind})
+        writer.Result({scene="autoteste_bancos",check="recusa",passed=false,detail=label})
+        recordBank(writer,kind,label)
+        writer.Finish(nil,now())
+    end
+end
+
 local function finish(reason)
     if not run or run.done then return end
     run.done = true
     local current = run
     if current.deps.Banks and addon.BankProof then
-        local proof=addon.BankProof.Stop(reason)
-        local issues=current.bankIssue or reason
-        local evidence={
-            string.format("movimentos tentados: %d, confirmados: %d, junções revertidas: %d",proof and proof.attempted or 0,proof and proof.moves or 0,proof and proof.merges or 0),
-            string.format("divergências observadas em espaços: %d, em contagens: %d",proof and proof.slotsChanged or 0,proof and proof.countsChanged or 0),
-            string.format("quadro medido: %.1f ms",proof and proof.maxMs or 0),
-            "motivo: "..(issues or proof and proof.moves==0 and "não havia caso" or "concluído"),
-        }
-        current.writer.BankEvidence(evidence)
-        if addon.SentinelAPI and addon.SentinelAPI.BankProof then addon.SentinelAPI.BankProof(not issues and proof and proof.moves>0,evidence) end
+        if not current.bankRecorded then
+            recordBank(current.writer,current.bankKind,current.bankIssue or reason,addon.BankProof.Stop(reason))
+        end
+        if reason then
+            for index=(current.bankIndex or 1)+1,#current.bankKinds do
+                local kind=current.bankKinds[index]
+                local info=current.info
+                info.bankKind=kind
+                local writer=current.deps.Store.Begin(info)
+                local label="interrompido antes da prova ("..reason..")"
+                writer.Result({scene="autoteste_bancos",check="recusa",passed=false,detail=label})
+                recordBank(writer,kind,label)
+                writer.Finish(reason,now())
+            end
+        end
     end
     pcall(restorePrivacy, current, "geral")
     local cleaned = current.deps.Banks or pcall(cleanup)
@@ -600,7 +630,9 @@ local function finish(reason)
     -- Avisos reais que chegaram durante o autoteste (seguros fora das cenas) voltam para a pilha.
     if addon.NotificationsUI and addon.NotificationsUI.ReleaseHeld then pcall(addon.NotificationsUI.ReleaseHeld) end
     reloadPending = true
-    showReload()
+    if current.deps.Banks and not contaminatedWriter then
+        if reloadWindow then reloadWindow:Hide() end
+    else showReload() end
     current.deps.Report(status, summary)
 end
 
@@ -1731,24 +1763,51 @@ end
 -- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
 local function banksBody()
     local native=addon.AccountInventoryAPI.GuildOpen() and global("GuildBankFrame") or global("BankFrame")
-    local reason=addon.BankProof.Run(wait,function(check,passed,detail)
-        local entry={scene="autoteste_bancos",check=check,detail=detail,passed=passed}
-        if passed==nil then run.writer.Skip(entry) else result(entry) end
-    end)
-    run.bankIssue=reason
-    result({scene="autoteste_bancos",check="estado_final",passed=reason==nil,detail=reason})
-    if not reason then
-        local tooltip=global("GameTooltip")
-        if tooltip and tooltip.Hide then tooltip:Hide() end
-        useTheme()
-        shot("autoteste_bancos",nil,native)
+    local stopped
+    for index,kind in ipairs(run.bankKinds) do
+        run.bankIndex,run.bankKind,run.bankRecorded=index,kind,false
+        if index>1 then
+            run.info.bankKind=kind
+            run.info.startedAt=now()
+            run.writer=run.deps.Store.Begin(run.info)
+        end
+        local reason=stopped and "prova anterior interrompida"
+        if not reason then
+            reason=addon.BankProof.Run(wait,function(check,passed,detail)
+                local entry={scene="autoteste_bancos",check=check,detail=detail,passed=passed}
+                if passed==nil then run.writer.Skip(entry) else result(entry) end
+            end,kind)
+        end
+        run.bankIssue=reason
+        local proof=addon.BankProof.Stop(reason)
+        stopped=stopped or reason and proof and proof.attempted>0
+        result({scene="autoteste_bancos",check="estado_final",passed=reason==nil,detail=reason})
+        recordBank(run.writer,kind,reason,proof)
+        run.bankRecorded=true
+        if not reason and proof and proof.moves>0 then
+            local tooltip=global("GameTooltip")
+            if tooltip and tooltip.Hide then tooltip:Hide() end
+            run.variant=kind
+            useTheme()
+            shot("autoteste_bancos",nil,native)
+            run.variant=nil
+        end
+        if index<#run.bankKinds then
+            local status=run.writer.Finish(nil,now())
+            run.deps.Report(status,run.writer.Summary())
+            wait(0)
+        end
     end
 end
 function API.Start(deps)
-    if run then return nil, "self_test_running" end
-    if reloadPending then showReload(true); return nil, "self_test_reload" end
-    if addon.ConversationPlatform.InCombat() then return nil, "self_test_combat" end
-    if deps.Busy() then return nil, "self_test_busy" end
+    local function reject(code)
+        if deps.Banks then API.BankRefused(deps.Store,code) end
+        return nil,code
+    end
+    if run then return reject("self_test_running") end
+    if reloadPending and (not deps.Banks or contaminatedWriter) then showReload(true); return reject("self_test_reload") end
+    if addon.ConversationPlatform.InCombat() then return reject("self_test_combat") end
+    if deps.Busy() then return reject("self_test_busy") end
     local taintLog = readTaintLog()
     local clientVersion, clientBuild, _, clientInterface = GetBuildInfo()
     local tocInterface = C_AddOns and C_AddOns.GetAddOnMetadata and tonumber(C_AddOns.GetAddOnMetadata(addonName, "Interface"))
@@ -1758,15 +1817,17 @@ function API.Start(deps)
     end
     local width, height = GetPhysicalScreenSize()
     -- Proteção antes de gravar a execução: sem ela, nada é aberto e nada é registrado.
-    if not guard(true) then guard(false); return nil, "self_test_guard" end
+    if not guard(true) then guard(false); return reject("self_test_guard") end
     -- Daqui em diante a camada está visível: qualquer erro antes de a execução existir a desfaz.
     local started, fault = pcall(function()
         prepareReload()
-        local writer = deps.Store.Begin({ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
+        local bankKinds=deps.Banks and addon.BankProof.Kinds() or nil
+        local info={ version = addon.Wow.Version(), clientVersion = plain(clientVersion), clientBuild = plain(clientBuild),
             clientInterface = tonumber(plain(clientInterface)), tocInterface = tocInterface,
             screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
             uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now(),
-            taintLog = taintLog })
+            taintLog = taintLog, bankKind=bankKinds and bankKinds[1] }
+        local writer = deps.Store.Begin(info)
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
         writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail })
         -- Liga o registro de taint para cobrir esta execução; o original volta depois da recarga.
@@ -1783,11 +1844,11 @@ function API.Start(deps)
             writer.TaintLogControl(applied and TAINT_ON or nil, applied and "applied" or ("refused:" .. tostring(why)))
         end
         run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0,
-            pieces = deps.Profiles and deps.Profiles.Pieces() or nil }
+            pieces = deps.Profiles and deps.Profiles.Pieces() or nil, info=info,bankKinds=bankKinds,bankKind=info.bankKind }
         run.co = coroutine.create(deps.Banks and banksBody or body)
     end)
     if not started then
-        if run then finish("internal_error") else guard(false) end
+        if run then finish("internal_error") else guard(false); if deps.Banks then API.BankRefused(deps.Store,"internal_error") end end
         addon.DiagnosticAPI.Record("interface", "self_test_failed", addon.DiagnosticAPI.Capture(fault), { stage = "self_test" })
         return nil, "internal_error"
     end

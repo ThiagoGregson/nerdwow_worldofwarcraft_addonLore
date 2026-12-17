@@ -87,10 +87,11 @@ function A.Encode(entries)
     end
     return table.concat(parts,";")
 end
-function A.Decode(textValue)
+function A.Decode(textValue,yield)
     local list={}
     if type(textValue)~="string" or textValue=="" then return list end
     for part in textValue:gmatch("[^;]+") do
+        if yield then yield() end
         local item,n,marks=part:match("^([^%*]+)%*?(%d*)%*?(%a*)$")
         if item then
             list[#list+1]={item=item,count=tonumber(n) or 1,bound=marks:find("b",1,true)~=nil,untilEquip=marks:find("u",1,true)~=nil}
@@ -306,14 +307,16 @@ function A.Open(saved)
     end
     -- Todas as posses: callback(holder) com holder = { owner, kind ("char"|"warband"|"guild"), place, tab, item, count,
     -- bound, untilEquip, seen }. Ordem estável: personagens pelo GUID, depois o Bando de Guerra, depois as guildas.
-    function h.Each(callback)
+    function h.Each(callback,yield)
         local function walk(owner,kind,name,place)
             if not place then return end
             local tabs={}
             for tab in pairs(place.tabs) do tabs[#tabs+1]=tab end
             table.sort(tabs)
             for _,tab in ipairs(tabs) do
-                for _,entry in ipairs(A.Decode(place.tabs[tab])) do
+                if yield then yield() end
+                for _,entry in ipairs(A.Decode(place.tabs[tab],yield)) do
+                    if yield then yield() end
                     callback({owner=owner,kind=kind,place=name,tab=tab,item=entry.item,count=entry.count,bound=entry.bound,
                         untilEquip=entry.untilEquip,seen=place.seen[tab] or place.t})
                 end
@@ -323,7 +326,10 @@ function A.Open(saved)
         for guid in pairs(root.chars) do guids[#guids+1]=guid end
         table.sort(guids)
         for _,guid in ipairs(guids) do
-            for _,name in ipairs({"bags","bank","equip"}) do walk(guid,"char",name,root.chars[guid].places[name]) end
+            local char=root.chars[guid]
+            if char then
+                for _,name in ipairs({"bags","bank","equip"}) do walk(guid,"char",name,char.places[name]) end
+            end
         end
         walk("warband","warband","warband",root.warband)
         local keys={}

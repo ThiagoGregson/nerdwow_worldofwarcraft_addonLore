@@ -288,6 +288,9 @@ $sentinelCases = [ordered]@{
     inv_guild = 'Inventário da conta: foto real do banco da guilda'
     guild_read = 'Consultas da leitura guiada da guilda'
     bank_proof = 'Autoteste dos bancos no jogo'
+    bank_proof_bank = 'Autoteste do banco do personagem'
+    bank_proof_warband = 'Autoteste do Bando de Guerra'
+    bank_proof_guild = 'Autoteste do banco da guilda'
 }
 $sentinelProblems = New-Object System.Collections.Generic.List[string]
 # 0.26.1: caso genérico addon_blocked (todo ADDON_ACTION_BLOCKED/FORBIDDEN atribuído ao NerdWow, a qualquer momento).
@@ -366,7 +369,19 @@ if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $run
 # Autoteste ------------------------------------------------------------------------------------
 $problems = New-Object System.Collections.Generic.List[string]
 $run = $runs[0]
-foreach ($line in @(Get-List (Get-Field $run 'bankEvidence'))) { Write-Output "Banco: $line" }
+$bankKinds = @{ banco = 'Banco do personagem'; bando = 'Bando de Guerra'; guilda = 'Banco da guilda' }
+$seenBankProofs = @{}
+foreach ($entry in $runs) {
+    $kind = [string](Get-Field $entry 'bankKind')
+    if ($bankKinds.ContainsKey($kind) -and -not $seenBankProofs.ContainsKey($kind)) {
+        $seenBankProofs[$kind] = $true
+        Write-Output ("{0} · {1} · {2}" -f $bankKinds[$kind], (Get-Field $entry 'status'), (Format-Time (Get-Field $entry 'startedAt')))
+        foreach ($line in @(Get-List (Get-Field $entry 'bankEvidence'))) { Write-Output "  Banco: $line" }
+    }
+}
+if (-not (Get-Field $run 'bankKind')) {
+    foreach ($line in @(Get-List (Get-Field $run 'bankEvidence'))) { Write-Output "Banco: $line" }
+}
 $status = [string](Get-Field $run 'status')
 $counts = Get-Field $run 'counts'
 $started = Get-Field $run 'startedAt'

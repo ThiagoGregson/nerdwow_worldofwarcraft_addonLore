@@ -280,7 +280,10 @@ Wow.RegisterCommand(function(message)
             Wow.Print(string.format(Text.selfTestCleared,selfTest.Clear()))
             return
         end
-        if not interfaceInWorld then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
+        if not interfaceInWorld then
+            if argument=="autoteste bancos" then addon.SelfTestAPI.BankRefused(selfTest,"self_test_world") end
+            Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return
+        end
         local started,code=addon.SelfTestAPI.Start({Settings=settings,Store=selfTest,Profiles=profiles,Banks=argument=="autoteste bancos",
             MinimapSurface=function() return minimap and minimap.Surface() end,
             Effects={Enter=function(model) if effects then effects.Enter(model) end end,

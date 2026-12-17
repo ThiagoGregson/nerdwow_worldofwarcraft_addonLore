@@ -31,7 +31,7 @@ API.PACE_DEFAULT,API.PACE_GUILD_DEFAULT=.35,.8
 API.PACE_GROW,API.PACE_CALM,API.CALM_STEPS=1.5,.8,4
 API.SLOW_CONFIRM_MS=1500
 API.FRAME_BUDGET_MS=8
-API.PLAN_BUDGET_MS=4       -- plano preparado em fatias deste tamanho, uma por quadro
+API.PLAN_BUDGET_MS=2       -- margem para o coletor e o trabalho do cliente no mesmo quadro
 API.RUN_BUDGET_MS=2        -- margem para o evento do jogo, a janela e o coletor entre fatias da execução
 API.UI_PROGRESS_MS=250     -- a barra e as linhas do progresso: no máximo 4 vezes por segundo
 API.UI_FULL_MS=500         -- redesenho completo durante a execução: no máximo 2 vezes por segundo
@@ -203,7 +203,7 @@ function API.GuildTabLabel(tab) return tabNames["g"..tostring(tab)] or ("Aba "..
 
 -- Abas conhecidas de cada banco ------------------------------------------------------------------------------------------
 -- { key, kind, tab (1..), id (BagIndex ou aba da guilda), label, live, seen }. Banco do personagem: só o atual.
-function API.Tabs(kind)
+function API.Tabs(kind,yield)
     if st.sample then
         local list={}
         if kind==st.sample.kind then
@@ -265,6 +265,7 @@ function API.Tabs(kind)
         end
     end
     for _,t in ipairs(list) do
+        if yield then yield() end
         t.live=live
         -- 0.33.0: nome e ícone do jogo (para "Agora" e o original) e quantas pilhas a foto guardou.
         local k=kind=="guild" and ("g"..t.tab) or t.id
@@ -275,7 +276,7 @@ function API.Tabs(kind)
             elseif kind=="warband" then photo=store.Root().warband
             else local gg=store.Root().guilds and store.Root().guilds[me and me.guild]; photo=gg and gg.place end
             local text=photo and photo.tabs[t.tab]
-            t.count=type(text)=="string" and #Acc.Decode(text) or 0
+            t.count=type(text)=="string" and #Acc.Decode(text,yield) or 0
         end
     end
     return list
@@ -537,6 +538,7 @@ startPlan=function(kind,mode,guildTabs)
         end
         scope.yield=nil
         plan.scope=scope
+        yield()
         plan.tasks=API.Tasks(yield)
         return plan
     end,function(plan,err)
@@ -569,23 +571,29 @@ function API.ClearPlan() if st.run and not st.run.finished then return false end
 -- Tarefas para outros personagens (base da conta) ----------------------------------------------------------------------------
 -- Recalcula com o que a base sabe dos outros personagens, risca as que a base viu acontecer e guarda.
 function API.Tasks(yield)
+    yield=yield or function() end
     local a=inv()
     local store=a and a.Store()
     if not store then return {} end
     local me=a.Me()
     local holdings={}
-    store.Each(function(h) holdings[#holdings+1]=h end)
+    store.Each(function(h)
+        if h.kind=="char" and (not me or h.owner~=me.guid) and (h.place=="bags" or h.place=="bank") then
+            holdings[#holdings+1]=h
+        end
+    end,yield)
     local guildKey=me and me.guild
     if guildKey and not API.GuildOn(guildKey) then guildKey=nil end
     local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,guildKey,yield)
     local labels={}
-    for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind)) do labels[t.key]=t.label end end
-    local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels)
+    for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind,yield)) do labels[t.key]=t.label end end
+    local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels,yield)
     if store.SetTasks and not store.ReadOnly() then store.SetTasks(list) end
     -- Para a tela: nome do personagem e do item.
     local names={}
     for _,c in ipairs(a.Characters()) do names[c.guid]=c.name end
     for _,task in ipairs(list) do
+        yield()
         task.ownerName=names[task.owner] or "?"
         local item=a.Info(task.item)
         task.name=item and item.name or nil

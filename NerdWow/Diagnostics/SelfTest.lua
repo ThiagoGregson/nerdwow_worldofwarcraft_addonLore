@@ -112,10 +112,23 @@ local function handle(root)
             uiScale = dimension(info.uiScale) and info.uiScale or nil,
             startedAt = count(info.startedAt) and info.startedAt or nil,
             taintLog = count(info.taintLog) and info.taintLog or nil,
-            sessionContaminated = false }
+            sessionContaminated = false, bankKind = info.bankKind }
         run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
         table.insert(root.runs, 1, run)
-        while #root.runs > SelfTest.MAX_RUNS do table.remove(root.runs) end
+        local kept=0
+        for index=#root.runs,1,-1 do
+            local entry=root.runs[index]
+            if entry.bankKind and (entry.bankKind==run.bankKind and entry~=run and entry.status~="running") then
+                table.remove(root.runs,index)
+            end
+        end
+        local index=1
+        while index<=#root.runs do
+            local entry=root.runs[index]
+            if not entry.bankKind then kept=kept+1 end
+            if not entry.bankKind and kept>SelfTest.MAX_RUNS then table.remove(root.runs,index)
+            else index=index+1 end
+        end
         local writer = {}
         local function entry(input)
             return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,

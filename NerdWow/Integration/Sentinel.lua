@@ -432,8 +432,9 @@ function API.GuildRead(trace,read,total,passed)
     end
     record("guild_read",passed,"inventario",lines)
 end
-function API.BankProof(passed,evidence)
-    record("bank_proof",passed,"autoteste_bancos",evidence)
+function API.BankProof(kind,passed,evidence)
+    local id=({banco="bank_proof_bank",bando="bank_proof_warband",guilda="bank_proof_guild"})[kind]
+    if id then record(id,passed,"autoteste_bancos",evidence) end
 end
 function API.GuildWindow(summary)
     if not enabled() or type(summary) ~= "table" or not GUILD_SOURCES[summary.source] then return end

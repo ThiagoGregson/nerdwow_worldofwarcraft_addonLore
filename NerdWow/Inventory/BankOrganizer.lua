@@ -1195,6 +1195,29 @@ local function depositPlan(scope)
     return finish()
 end
 
+local function sortInSlices(list,before,yield)
+    if not yield or #list<=64 then table.sort(list,before); return end
+    local buffer={}
+    local width=1
+    while width<#list do
+        for start=1,#list,2*width do
+            local middle=math.min(start+width-1,#list)
+            local last=math.min(start+2*width-1,#list)
+            local left,right=start,middle+1
+            for i=start,last do
+                if i%16==0 then yield() end
+                if left<=middle and (right>last or not before(list[right],list[left])) then
+                    buffer[i]=list[left]; left=left+1
+                else
+                    buffer[i]=list[right]; right=right+1
+                end
+            end
+        end
+        for i=1,#list do if i%32==0 then yield() end; list[i]=buffer[i] end
+        width=width*2
+    end
+end
+
 function O.Plan(scope)
     if scope.mode=="deposit" or scope.guildMode=="depositar" then return depositPlan(scope) end
     local plan={kind=scope.kind,mode=scope.mode or "organize",targets={},fixed={},tabs={},evicted={},stranded={},stays={},toGuild={},
@@ -1265,7 +1288,7 @@ function O.Plan(scope)
             stacks[#stacks+1]=s
         end
     end
-    table.sort(stacks,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end)
+    sortInSlices(stacks,function(a,b) if a.ci~=b.ci then return a.ci<b.ci end; return a.slot<b.slot end,yield)
     -- O que não muda de uma passada para outra.
     for _,s in ipairs(stacks) do
         yield()
@@ -1311,6 +1334,7 @@ function O.Plan(scope)
         end
         local out={}
         for _,t in ipairs(order) do
+            yield()
             local max=maxOf(t.item)
             local rank_,cid=keyOf(t.sample)
             -- 0.34.0: ordem manual da categoria (a da aba; sem ela, a da base do item).
@@ -1322,10 +1346,10 @@ function O.Plan(scope)
                 if t.count%max>0 then out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=t.count%max,sample=t.sample,rank=rank_,man=man} end
             end
         end
-        table.sort(out,function(a,b)
+        sortInSlices(out,function(a,b)
             if a.rank~=b.rank then return a.rank<b.rank end
             if a.man~=b.man then return a.man<b.man end
-            return O.Before(a,b,dir) end)
+            return O.Before(a,b,dir) end,yield)
         return out
     end
     -- Carga de cada aba em espaços desejados (pilhas do mesmo item se juntam).
@@ -1363,6 +1387,7 @@ function O.Plan(scope)
         -- Situação de cada pilha nesta passada.
         local hard,soft,evict={},{},{}
         for _,s in ipairs(stacks) do
+            yield()
             s.dest,s.home,s.soft,s.toGuild,s.stayReason,s.toBags,s.inMisc,s.miscTry=nil,nil,nil,nil,nil,nil,nil,nil
             if not s.stranded then s.fixed=nil; s.reasons={} end
             local c=containers[s.ci]
@@ -1448,12 +1473,13 @@ function O.Plan(scope)
         end
         -- Sobras (Diversos): o mesmo banco primeiro, depois a de outro banco aberto; nunca tira item de outra aba. Na ordem de
         -- O.Before (como a 0.29.0): com pouco espaço, sobra para as bolsas o fim da ordem, não o que estava por último na aba.
-        table.sort(evict,function(a,b)
+        sortInSlices(evict,function(a,b)
             if O.Before(a,b,"asc") then return true end
             if O.Before(b,a,"asc") then return false end
             if a.ci~=b.ci then return a.ci<b.ci end
-            return a.slot<b.slot end)
+            return a.slot<b.slot end,yield)
         for _,s in ipairs(evict) do
+            yield()
             local order={}
             for _,ci in ipairs(miscTabs) do if bankOf(ci)==bankOf(s.ci) then order[#order+1]=ci end end
             for _,ci in ipairs(miscTabs) do if bankOf(ci)~=bankOf(s.ci) then order[#order+1]=ci end end
@@ -2002,8 +2028,8 @@ function O.Tasks(holdings,cat,rules,info,me,guildKey,yield)
         end
     end
     local tasks,by={},{}
-    for index,h in ipairs(holdings or {}) do
-        if index%100==0 then yield() end
+    for _,h in ipairs(holdings or {}) do
+        yield()
         if h.kind=="char" and h.owner~=me and (h.place=="bags" or h.place=="bank") then
             local item=info(h.item) or {pending=true}
             if not item.pending and not (item.itemID and cat.keep[item.itemID]) then
@@ -2025,16 +2051,16 @@ function O.Tasks(holdings,cat,rules,info,me,guildKey,yield)
                     local id=item.itemID or h.item
                     local k=h.owner.."|"..tostring(id).."|"..pick.key
                     local t=by[k]
-                    if not t then t={owner=h.owner,item=h.item,itemID=item.itemID,name=item.name,count=0,key=pick.key,kind=pick.kind,cat=base and cat.byID[base]}; by[k]=t; tasks[#tasks+1]=t end
+                    if not t then t={owner=h.owner,item=h.item,itemID=item.itemID,name=item.name,sortName=fold(item.name or ""),count=0,key=pick.key,kind=pick.kind,cat=base and cat.byID[base]}; by[k]=t; tasks[#tasks+1]=t end
                     t.count=t.count+(h.count or 0)
                 end
             end
         end
     end
-    table.sort(tasks,function(a,b)
+    sortInSlices(tasks,function(a,b)
         if a.owner~=b.owner then return a.owner<b.owner end
-        if fold(a.name or "")~=fold(b.name or "") then return fold(a.name or "")<fold(b.name or "") end
-        return a.key<b.key end)
+        if a.sortName~=b.sortName then return a.sortName<b.sortName end
+        return a.key<b.key end,yield)
     return tasks
 end
 
@@ -2042,10 +2068,11 @@ end
 -- sair do personagem) é riscada com a hora; a que continua tem a quantidade atualizada; as novas entram. Riscadas há mais
 -- de O.TASK_KEEP segundos saem. Devolve a lista nova e quantas foram riscadas agora.
 O.TASK_KEEP=7*86400
-function O.UpdateTasks(saved,fresh,now,labels)
+function O.UpdateTasks(saved,fresh,now,labels,yield)
+    yield=yield or function() end
     local out,index,crossed={},{},0
     local function id(task) return tostring(task.owner).."|"..tostring(task.item).."|"..tostring(task.key) end
-    for _,task in ipairs(fresh or {}) do index[id(task)]=task end
+    for _,task in ipairs(fresh or {}) do yield(); index[id(task)]=task end
     local kept={}
     for _,task in ipairs(saved or {}) do
         local k=id(task)
@@ -2062,6 +2089,7 @@ function O.UpdateTasks(saved,fresh,now,labels)
         end
     end
     for _,task in ipairs(fresh or {}) do
+        yield()
         local k=id(task)
         if not kept[k] then
             kept[k]=true

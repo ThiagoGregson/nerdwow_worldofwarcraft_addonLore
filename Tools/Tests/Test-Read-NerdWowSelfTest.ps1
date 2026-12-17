@@ -348,7 +348,7 @@ try {
 },
 '@
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $sentinel)
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('Sentinela passivo: 2 de 30 casos observados; 28 aguardando',
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('Sentinela passivo: 2 de 33 casos observados; 31 aguardando',
         'Combate com conversa, missão ou comércio abertos: aprovado em .* \(versão 0\.20\.0, cena missao; 1 aprovações, 0 reprovações\) · print WoWScrnShot_121126_101010',
         'HUD e câmera restaurados', 'Recompra pelo pergaminho \(MERCHANT_BUYBACK\): REPROVADO', 'código invalid_payload',
         'aguardando: Missão de cartaz', 'aguardando: Organizar \(SortBags\)', 'Custo medido na versão 0\.20\.0: 40 eventos, 1\.2 ms no total, média 0\.03 ms, máximo 0\.09 ms',
@@ -356,7 +356,7 @@ try {
     # Só aprovações: o sentinela não reprova; sem execução do autoteste, o sentinela ainda aparece.
     $onlyPassed = $sentinel -replace '\["buyback"\][^\n]*\n', ''
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $onlyPassed)
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Sentinela passivo: 1 de 30', 'RESULTADO: APROVADO')
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Sentinela passivo: 1 de 33', 'RESULTADO: APROVADO')
     # Observação de versão anterior à instalada (## Version do TOC): histórico, não reprova (0.23.0; no Retail, o
     # secret_capture reprovado na 0.21.0 reprovava a leitura da 0.22.0).
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n## Version: 0.22.0`n"
@@ -380,9 +380,18 @@ try {
         'RESULTADO: APROVADO')
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,' $brokenEvent $onlyPassed)
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Bloqueios do NerdWow \(ADDON_ACTION_BLOCKED/FORBIDDEN\): nenhum registrado\.')
+    $bankRun = '["bankKind"] = "banco", ["bankEvidence"] = {"banco: ida e volta"}, ["taintLog"] = 1,'
+    $separateProofs = @'
+{ ["bankKind"] = "bando", ["status"] = "failed", ["startedAt"] = 1795000200, ["bankEvidence"] = {"bando: nenhum espaço compatível"}, },
+{ ["bankKind"] = "guilda", ["status"] = "passed", ["startedAt"] = 1795000100, ["bankEvidence"] = {"guilda: junção revertida"}, },
+'@
+    $report = (Saved 'passed' '' $oldError $bankRun).Replace('}, -- [2]', ('}, -- [2]' + "`n" + $separateProofs))
+    Write-Fixture $account $report
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Banco do personagem · passed', 'banco: ida e volta',
+        'Bando de Guerra · failed', 'bando: nenhum espaço compatível', 'Banco da guilda · passed', 'guilda: junção revertida')
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n"
     Write-Fixture $account ("NerdWow_SelfTest = {`n[`"schemaVersion`"] = 1,`n" + $onlyPassed + "[`"runs`"] = {`n},`n}`n")
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 30', 'sem execução gravada')
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 33', 'sem execução gravada')
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

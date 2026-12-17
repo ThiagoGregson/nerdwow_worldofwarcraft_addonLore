@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.38.0")
+    equal(run.version,"0.38.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -566,6 +566,28 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
 end)
 
 -- 0.20.0: o relatório é gravado no próximo /reload ou logout; Recarregar é atalho e Fechar dispensa a janela.
+test("autoteste bancos: banco, Bando e guilda mantêm execuções e recusas separadas na sessão",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local guild=false
+    c.namespace.AccountInventoryAPI.GuildOpen=function() return guild end
+    c.namespace.BankProof.Run=function(_,_,kind) return kind.." recusado na prova" end
+    c.command("autoteste bancos"); c.flush(); c.drainSelfTest()
+    equal(#c.root().runs,2)
+    equal(c.root().runs[1].bankKind,"bando")
+    equal(c.root().runs[2].bankKind,"banco")
+    guild=true
+    c.command("autoteste bancos"); c.drainSelfTest()
+    local runs=c.root().runs
+    equal(#runs,3); equal(runs[1].bankKind,"guilda")
+    equal(runs[1].bankEvidence[4],"motivo: guilda recusado na prova")
+    equal(runs[2].bankEvidence[4],"motivo: bando recusado na prova")
+    equal(runs[3].bankEvidence[4],"motivo: banco recusado na prova")
+    assert(c.root().sentinel.cases.bank_proof_guild)
+    assert(c.root().sentinel.cases.bank_proof_warband)
+    assert(c.root().sentinel.cases.bank_proof_bank)
+end)
+
 test("autoteste: Recarregar é atalho; Fechar esconde a janela até o próximo pedido",function()
     local c=selfTestClient()
     c.start(); c.flush()

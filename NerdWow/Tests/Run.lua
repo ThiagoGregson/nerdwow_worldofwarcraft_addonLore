@@ -703,9 +703,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.38.0")
+    equal(metadata.Version, "0.38.1")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 92) -- 0.38.0: Integration/BankProof.
+    equal(#order, 92) -- 0.38.1: Integration/BankProof.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -740,7 +740,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.38.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.38.1 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1360,7 +1360,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.38.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.38.1", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1498,7 +1498,7 @@ local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadMod
 if only then
     if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
     return string.format("Filtro \"%s\": %d cenários aprovados.\n%s",only,passed,
-        organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench or "")
+        organizerFixtures.orgPrepBench or organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench or "")
 end
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry.."\n"..sentinelCost)
@@ -1511,6 +1511,7 @@ if organizerFixtures.orgBench then report=report.."\n"..organizerFixtures.orgBen
 if organizerFixtures.orgGuildBench then report=report.."\n"..organizerFixtures.orgGuildBench end
 if organizerFixtures.orgWindowBench then report=report.."\n"..organizerFixtures.orgWindowBench end
 if organizerFixtures.orgDepositBench then report=report.."\n"..organizerFixtures.orgDepositBench end
+if organizerFixtures.orgPrepBench then report=report.."\n"..organizerFixtures.orgPrepBench end
 if inventoryFixtures.inventorySize then
     local z=inventoryFixtures.inventorySize
     report=report..string.format("\nInventário da conta: %d espaços (10 personagens com bolsas, 6 abas de banco e equipado; 5 abas do Bando de Guerra; guilda com 8 abas) = %.1f KiB serializados; %d posses lidas em %.1f ms (LuaJIT, fora do cliente).",

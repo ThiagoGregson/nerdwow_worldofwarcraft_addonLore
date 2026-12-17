@@ -32,6 +32,13 @@ end
 
 local function handle(frame,event,boss,encounterName,difficultyID,groupSize,success)
     if event=="PLAYER_ENTERING_WORLD" then RequestRaidInfo(); return end
+    if event:find("^TRANSMOG") then
+        if not API.pending then
+            API.pending=true
+            C_Timer.After(.3,function() API.pending=false; addon.CollectionsUI.Reload() end)
+        end
+        return
+    end
     local me=addon.AccountInventoryAPI.Me()
     local data=me and store.Mounts(me.guid)
     if not data then return end
@@ -52,9 +59,10 @@ end
 
 function API.Initialize(inventory)
     store=inventory
-    if not rawget(_G,'C_MountJournal') or not CreateFrame then return end
+    if not rawget(_G,"C_MountJournal") or not CreateFrame then return end
+    if addon.JournalLoot then addon.JournalLoot.Start(inventory) end
     local f=CreateFrame("Frame")
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","UPDATE_INSTANCE_INFO","BOSS_KILL","ENCOUNTER_END","NEW_MOUNT_ADDED"}) do
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","UPDATE_INSTANCE_INFO","BOSS_KILL","ENCOUNTER_END","NEW_MOUNT_ADDED","TRANSMOG_COLLECTION_UPDATED","TRANSMOG_COLLECTION_SOURCE_ADDED","TRANSMOG_COLLECTION_SOURCE_REMOVED"}) do
         f:RegisterEvent(event)
     end
     f:SetScript("OnEvent",function(...)
@@ -75,6 +83,10 @@ function API.Fixture()
         end,
         GetMountInfoExtraByID=function(id) return nil,nil,id==100 and "Vendedor" or "Kael'thas Andassol" end
     }
+    local a,b=M.Read(j,183),M.Read(j,213)
+    a.drop={map=550,index=4,boss=733,difficulty=4,place="O Olho",exp="tbc",name="Kael’thas"}
+    b.drop={map=585,index=4,boss=1894,difficulty=2,place="Terraço",exp="tbc",name="Kael’thas"}
+    a.routes,b.routes,a.source,b.source=nil,nil,"chefe","chefe"
     return {now=100,chars={{name="Aurora",mounts=data},{name="Bruma",mounts={locks={},kills={[183]=500}}}},
-        rows={M.Read(j,183),M.Read(j,213),M.Read(j,100)}}
+        rows={a,b,M.Read(j,100)},tmog={{id="t:1",name="Lâmina da Aurora",key="lamina",kind="arma",source="chefe",sourceText="O Olho",drop={name="Kael’thas",place="O Olho",map=550,index=4,boss=733,difficulty=4,encounter=1},icon=135274},{id="t:2",name="Manto da Bruma",key="manto",kind="armadura",source="chefe",sourceText="Terraço",drop=b.drop,icon=133770,owned=true}}}
 end

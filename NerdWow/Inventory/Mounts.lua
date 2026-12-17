@@ -2,13 +2,15 @@ local _, addon = ...
 local M, Search = {}, addon.ItemSearch
 addon.Mounts = M
 
--- IDs de montaria, feitiço, mapa e DungeonEncounter (não JournalEncounter).
-M.drops = {
-    [183]={spell=40192,map=550,index=4,chance=1.7,boss=733,difficulty=4,place="O Olho, Bastilha da Tormenta · 25",exp="tbc",name="Kael'thas Andassol"},
-    [185]={spell=41252,map=556,index=2,chance=1.61,boss=1904,difficulty=2,place="Salões dos Sethekk · Heroico",exp="tbc",name="Anzu"},
-    [363]={spell=72286,map=631,index=12,chance=.77,boss=1106,difficulty=6,place="Cidadela da Coroa de Gelo · 25 Heroico",exp="wotlk",name="O Lich Rei"},
-    [213]={spell=46628,map=585,index=4,boss=1894,difficulty=2,place="Terraço dos Magísteres · Heroico",exp="tbc",name="Kael'thas Andassol"},
-}
+M.drops={}
+function M.Chance(d)
+    if d and type(d.chance)=="number" and d.chance>=0 and d.chance<=100 and
+        type(d.reference)=="string" and d.reference:find("%S") then return d.chance end
+end
+function M.Rate(d)
+    local rate=M.Chance(d)
+    return rate and ("Chance: "..rate.."% · fonte: "..d.reference) or "Chance não informada pelo jogo"
+end
 -- Restrições conhecidas por feitiço. A usabilidade do jogador vem do diário.
 local classes={
     [13819]="PALADIN",[23214]="PALADIN",[5784]="WARLOCK",[23161]="WARLOCK",[48778]="DEATHKNIGHT",
@@ -20,15 +22,24 @@ local classes={
 }
 -- sourceType segue a numeração BATTLE_PET_SOURCE, com zero para fonte sem categoria.
 local sources = {[0]="outra","saque","missão","vendedor","criação","batalha","conquista","evento","promoção","cartas","loja","descoberta"}
+-- Exceções sem chefe no Diário. A referência identifica a origem, nunca uma taxa.
+local exceptions={
+    [265]={spell=60002,source="raro",exp="wotlk",origin="AllTheThings · Zones · item 44168"},
+    [366]={spell=73313,source="missão",exp="wotlk",origin="AllTheThings · Instances · item 52200"},
+    [219]={spell=48025,source="evento",exp="tbc",origin="AllTheThings · Holidays · item 37012"},
+}
 function M.Read(j,id)
     local name,spell,icon,_,usable,source,_,specific,faction,hide,owned = j.GetMountInfoByID(id)
     if not name or (hide and not owned) then return end
     local _,_,text = j.GetMountInfoExtraByID(id)
-    local drop=M.drops[id]
-    if drop and drop.spell~=spell then drop=nil end
+    local routes=M.drops[id]
+    local drop=routes and routes[1]
+    local extra=not drop and exceptions[id]
+    if extra and extra.spell~=spell then extra=nil end
     return {id=id,name=name,class=classes[spell],spell=spell,icon=icon,usable=usable,sourceType=source,sourceText=text or "",
-        source=drop and "chefe" or sources[source] or "outra",faction=specific and (faction==0 and "Horde" or "Alliance") or nil,
-        owned=owned,drop=drop,key=Search.Fold(name)}
+        origin=extra and extra.origin,exp=extra and extra.exp,
+        source=drop and "chefe" or extra and extra.source or sources[source] or "outra",faction=specific and (faction==0 and "Horde" or "Alliance") or nil,
+        owned=owned,routes=routes,drop=drop,key=Search.Fold(name)}
 end
 
 function M.Track(data,id)
@@ -39,22 +50,24 @@ function M.Track(data,id)
 end
 
 function M.Kill(data,boss,difficulty,now,reset)
-    for id,d in pairs(M.drops) do
-        if d.boss==boss and d.difficulty==difficulty then
-            data.kills=data.kills or {}
-            if (data.kills[id] or 0)>now then return end
-            data.kills[id]=reset
-            local t=data.tracks and data.tracks[id]
-            if t and t.active then t.attempts=t.attempts+1 end
+    for id,routes in pairs(M.drops) do
+        for _,d in ipairs(routes) do
+            if d.boss==boss and d.difficulty==difficulty then
+                data.kills=data.kills or {}
+                local key=id..":"..boss..":"..difficulty
+                if (data.kills[key] or 0)<=now then
+                    data.kills[key]=reset
+                    local t=data.tracks and data.tracks[id]
+                    if t and t.active then t.attempts=t.attempts+1 end
+                end
+            end
         end
     end
 end
 
-function M.Status(m,c,now)
-    local d,data=m.drop,c.mounts
-    if not d or m.owned then return end
-    if m.faction and c.faction~=m.faction or m.class and m.class~=c.class then return "Incompatível" end
-    local reset=data.kills and data.kills[m.id]
+local function routeStatus(m,d,data,now)
+    if d.quest then return "Livre" end
+    local reset=data.kills and (data.kills[m.id..":"..d.boss..":"..d.difficulty] or data.kills[m.id])
     if reset and reset>now then return "Derrotado",reset end
     if not data.locks then return "Sem leitura" end
     for _,l in ipairs(data.locks) do
@@ -66,6 +79,21 @@ function M.Status(m,c,now)
     return "Livre"
 end
 
+function M.Status(m,c,now)
+    if not m.drop then return end
+    if m.faction and c.faction~=m.faction or m.class and m.class~=c.class or
+        m.classes and not m.classes[c.class] then return "Incompatível" end
+    if m.owned then return "Coletada" end
+    local earliest,unknown
+    for _,d in ipairs(m.routes or {m.drop}) do
+        local state,reset=routeStatus(m,d,c.mounts,now)
+        if state=="Livre" then return state,nil,d end
+        if reset then earliest=math.min(earliest or reset,reset) else unknown=true end
+    end
+    if unknown then return "Sem leitura" end
+    return "Derrotado",earliest
+end
+
 function M.Filter(query,chars,now)
     local terms,words={},{}
     for token in Search.Fold(query):gmatch("%S+") do
@@ -73,9 +101,11 @@ function M.Filter(query,chars,now)
         local exp=token:match("^exp:(.+)")
         local chance=tonumber((token:gsub(",","."):match("^chance<([%d%.]+)$") or ""))
         local who=token:match("^@(.+)")
-        if source then terms[#terms+1]=function(m) return Search.Fold(m.source)==source end
-        elseif exp then terms[#terms+1]=function(m) return m.drop and m.drop.exp==exp end
-        elseif chance then terms[#terms+1]=function(m) return m.drop and m.drop.chance and m.drop.chance<chance end
+        local kind=token:match("^tipo:(.+)")
+        if kind then terms[#terms+1]=function(m) return m.kind==kind end
+        elseif source then terms[#terms+1]=function(m) return Search.Fold(m.source)==source end
+        elseif exp then terms[#terms+1]=function(m) return m.exp==exp or m.drop and m.drop.exp==exp end
+        elseif chance then terms[#terms+1]=function(m) return M.Chance(m.drop) and m.drop.chance<chance end
         elseif who then terms[#terms+1]=function(m)
             for _,c in ipairs(chars) do
                 if Search.Fold(c.name):find(who,1,true)==1 and M.Status(m,c,now)=="Livre" then return true end
@@ -93,7 +123,7 @@ end
 
 function M.Suggest(query,chars)
     local tail=Search.Fold(query):match("%S*$")
-    local opts={"fonte:chefe","fonte:vendedor","fonte:conquista","fonte:missão","exp:tbc","exp:wotlk","chance<2","fonte:criação","fonte:saque","-palavra"}
+    local opts={"tipo:arma","tipo:armadura","exp:classic","exp:cata","exp:mop","exp:legion","exp:wod","exp:bfa","exp:sl","exp:df","exp:tww","exp:midnight","fonte:raro","fonte:evento","fonte:chefe","fonte:vendedor","fonte:conquista","fonte:missão","exp:tbc","exp:wotlk","chance<2","fonte:criação","fonte:saque","-palavra"}
     for _,c in ipairs(chars) do opts[#opts+1]="@"..c.name end
     local out={}
     for _,s in ipairs(opts) do

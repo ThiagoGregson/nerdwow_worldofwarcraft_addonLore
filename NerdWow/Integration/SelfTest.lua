@@ -1618,6 +1618,7 @@ local function economyScene(collections)
         UI.Toggle(false)
         wait(API.SETTLE)
         local visible = click(C.Surface().buttons[id])
+        if collections and visible then UI.SetTab(1) end
         result({ scene = collections and "colecoes_montarias" or "economia_personagem", textSize = size, check = id.."_corner_open", passed = visible == true })
         UI.Toggle(false)
         C.OpenMenu()
@@ -1628,11 +1629,12 @@ local function economyScene(collections)
         C.CloseList(false)
         C.Query("")
         if collections then
-            for i,scene in ipairs({"colecoes_montarias","colecoes_busca"}) do
-                UI.Query(i==1 and "" or "fonte:chefe")
+            for i,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog"}) do
+                if i==3 then UI.SetTab(2) end
+                UI.Query(i==2 and "fonte:chefe" or "")
                 wait(API.SETTLE)
                 local s=UI.Surface()
-                local ok=visible and s.rows and #s.rows==4-i
+                local ok=visible and s.rows and #s.rows==4-i and (i~=3 or s.tab==2)
                 result({scene=scene,textSize=size,check="mount_filter",passed=ok==true})
                 if ok then
                     checkTheme(scene,size,s.theme)

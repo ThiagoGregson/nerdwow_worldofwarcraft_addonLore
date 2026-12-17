@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.42.0")
+    equal(run.version,"0.43.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -1212,13 +1212,15 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
         end,
     }
     local query
+    local collectionTab=1
     c.namespace.CollectionsUI={
+        SetTab=function(i) collectionTab=i end,
         UseFixture=function(value) fixture=value end,
         Toggle=function(value) shown=value end,
         Query=function(q) query=q end,
         Surface=function()
             assert(fixture and fixture.chars[1].name=="Aurora")
-            return {frame=frame,root=frame,theme="nerdistorias",rows=query=="fonte:chefe" and {1,2} or fixture.rows}
+            return {frame=frame,root=frame,theme="nerdistorias",tab=collectionTab,rows=collectionTab==2 and {1} or query=="fonte:chefe" and {1,2} or fixture.rows}
         end,
     }
     c.command("autoteste"); c.drainSelfTest()
@@ -1230,7 +1232,7 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
             counts[shot.scene]=(counts[shot.scene] or 0)+1
         end
     end
-    for _,scene in ipairs({"colecoes_montarias","colecoes_busca","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
+    for _,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
         equal(counts[scene],3)
     end
     equal(mode,3); equal(shown,false); equal(fixture,nil); equal(#c.leaks,0)

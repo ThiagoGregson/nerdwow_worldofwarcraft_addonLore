@@ -2,7 +2,8 @@ local t=...
 local equal=t.equal
 local function scene(w,h)
     local s=t.configuration.accountFixtureScene(w,h)
-    for _,path in ipairs({"Inventory/Mounts","Integration/Economy","Integration/EconomyWindow","Integration/Mounts","Integration/Collections"}) do
+    s.r.env.coroutine=coroutine; s.r.env.next=next
+    for _,path in ipairs({"Inventory/Mounts","Integration/JournalLoot","Integration/Economy","Integration/EconomyWindow","Integration/Mounts","Integration/Collections"}) do
         t.loadModule(path..".lua",s.n,s.r.env)
     end
     return s,s.n.Mounts,s.n.MountAPI
@@ -35,7 +36,10 @@ t.test("montarias: diário, fonte, filtros, sugestões e chances conhecidas",fun
         assert(M.Filter("fonte:"..source,{},0)(sample))
         assert(not M.Filter("fonte:chefe",{},0)(sample))
     end
-    equal(a.drop.chance,1.7)
+    equal(a.drop.chance,nil); a.drop.chance=1.5
+    assert(not M.Chance(a.drop)); equal(M.Rate(a.drop),"Chance não informada pelo jogo")
+    a.drop.reference="Teste"
+    equal(M.Rate(a.drop),"Chance: 1.5% · fonte: Teste")
     assert(M.Filter("chance<2",{},0)(a)); assert(not M.Filter("chance<1",{},0)(a))
     equal(M.Suggest("@au",f.chars)[1],"@Aurora")
 end)
@@ -50,6 +54,7 @@ t.test("montarias: trava da conta, expiração e somente mortes vistas durante r
     db.SetCharacter("a",{name="Luz"},100)
     local c={mounts=db.Mounts("a")}
     local a=A.Fixture().rows[1]
+    M.drops[183]={a.drop}
     equal(M.Status(a,c,100),"Sem leitura")
     M.Track(c.mounts,183)
     c.mounts.locks=A.Snapshot(100)
@@ -120,15 +125,16 @@ t.test("montarias: eventos do cliente, leitura inicial e reinícios distintos",f
     callback(nil,"PLAYER_ENTERING_WORLD"); assert(asked)
     callback(nil,"UPDATE_INSTANCE_INFO")
     local d=db.Mounts("eu")
+    local f=A.Fixture(); M.drops={[183]={f.rows[1].drop},[213]={f.rows[2].drop}}
     equal(#d.locks,0)
     M.Track(d,213); M.Track(d,183)
     callback(nil,"ENCOUNTER_END",1894,"",2,5,0); equal(d.tracks[213].attempts,0)
     callback(nil,"BOSS_KILL",1894)
     callback(nil,"ENCOUNTER_END",1894,"",2,5,1)
-    equal(d.kills[213],110); equal(d.tracks[213].attempts,1)
+    equal(d.kills["213:1894:2"],110); equal(d.tracks[213].attempts,1)
     diff=4
     callback(nil,"BOSS_KILL",733)
-    equal(d.kills[183],150); equal(d.tracks[183].attempts,1)
+    equal(d.kills["183:733:4"],150); equal(d.tracks[183].attempts,1)
 end)
 
 t.test("montarias: diário ao vivo simulado, seleção do rastreio e chips",function()
@@ -141,7 +147,7 @@ t.test("montarias: diário ao vivo simulado, seleção do rastreio e chips",func
     env.GetServerTime=function() return 100 end
     env.C_Timer={After=function(_,fn) fn() end}
     env.C_MountJournal={GetMountIDs=function() return ids end,
-        GetMountInfoByID=function(id) return "Ave "..id,M.drops[id].spell,123,false,false,1,false,false,nil,false,false end,
+        GetMountInfoByID=function(id) return "Ave "..id,id==183 and 40192 or 46628,123,false,false,1,false,false,nil,false,false end,
         GetMountInfoExtraByID=function() return nil,nil,"Fonte" end}
     A.Initialize(db)
     U.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
@@ -155,4 +161,100 @@ t.test("montarias: diário ao vivo simulado, seleção do rastreio e chips",func
         if b.description:find("Rastreadas",1,true) then b.action(); break end
     end
     equal(#U.Surface().rows,1)
+end)
+
+t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas dificuldades",function()
+    local s,M=scene(1280,720)
+    local J,e=s.n.JournalLoot,s.r.env
+    local db=s.n.AccountInventory.Open({})
+    local queue,clock,build,diff,combat={},0,"1",1,true
+    e.GetBuildInfo=function() return "12.1.7",build end
+    e.InCombatLockdown=function() return combat end
+    e.EncounterJournal={IsShown=function() return false end}
+    e.debugprofilestop=function() clock=clock+1; return clock end
+    e.C_Timer={After=function(_,fn) queue[#queue+1]=fn end}
+    e.EJ_GetNumTiers=function() return 1 end
+    e.EJ_GetCurrentTier=e.EJ_GetNumTiers
+    e.EJ_SelectTier=function() end
+    e.EJ_GetInstanceByIndex=function(i,raid) if i==1 and raid then return 44,"Raide" end end
+    e.EJ_SelectInstance=function() end
+    e.EJ_GetEncounterInfoByIndex=function(i) if i==1 then return "Chefe",nil,33,nil,nil,44,55,66 end end
+    e.EJ_GetDifficulty=function() return diff end
+    e.EJ_SetDifficulty=function(d) diff=d end
+    e.EJ_IsValidInstanceDifficulty=function(d) return d==14 or d==15 end
+    e.EJ_GetLootFilter=function() return 1,2 end
+    e.EJ_SetLootFilter=function() end
+    e.EJ_GetNumLoot=function() return 2 end
+    e.EJ_GetNumEncountersForLootByIndex=function() return 1 end
+    e.C_EncounterJournal={GetSlotFilter=function() return 0 end,ResetSlotFilter=function() end,
+        SetSlotFilter=function() end,GetLootInfoByIndex=function(i)
+            return {itemID=i,link="item:"..i,encounterID=33}
+        end}
+    e.C_Item={GetItemInfoInstant=function() return 2,nil,nil,nil,nil,4 end}
+    e.C_MountJournal={GetMountFromItem=function(id) if id==1 then return 999 end end}
+    J.Start(db)
+    table.remove(queue,1)()
+    equal(clock,0); combat=false
+    e.EncounterJournal.IsShown=function() return true end
+    table.remove(queue,1)(); equal(clock,0)
+    e.EncounterJournal.IsShown=function() return false end
+    local frames=0
+    while #queue>0 do
+        frames=frames+1; assert(frames<100)
+        table.remove(queue,1)()
+        equal(diff,1)
+    end
+    assert(frames>2)
+    local cache=db.Root().journalLoot
+    equal(#cache.mounts[999],2); equal(#cache.items["2"],2)
+    equal(cache.items["2"][1].encounter,33); equal(cache.mounts[999][1].boss,55)
+    assert(cache.byItem[1][999] and cache.byItem[2]["2"])
+    J.Start(db); equal(#queue,0)
+    build="2"; J.Start(db); equal(#queue,1)
+    local m={id="t:2",routes=cache.items["2"],drop=cache.items["2"][1]}
+    local c={mounts={locks={{map=66,difficulty=14,dead={[55]=true},reset=300,count=1}}}}
+    local state,_,route=M.Status(m,c,100)
+    equal(state,"Livre"); equal(route.difficulty,15)
+    s.n.AccountInventoryAPI.Info=function() return {name="Manto",appearance="tenho",classID=4} end
+    e.ITEM_CLASSES_ALLOWED="Classes: %s"
+    e.LOCALIZED_CLASS_NAMES_MALE={HUNTER="Caçador",DEMONHUNTER="Caçador de Demônios"}
+    e.C_TooltipInfo={GetHyperlink=function() return {lines={{leftText="Classes: Caçador de Demônios"}}} end}
+    local row=J.Read("2",cache.items["2"],{})
+    assert(row.classes.DEMONHUNTER and not row.classes.HUNTER)
+    equal(row.kind,"armadura"); assert(row.owned)
+    assert(M.Filter("tipo:armadura fonte:chefe",{},0)(row))
+    local opened
+    e.EncounterJournal_LoadUI=function() return true end
+    e.EncounterJournal_OpenJournal=function(_,instance,encounter) opened=instance+encounter end
+    J.Open(m); equal(opened,77)
+end)
+
+t.test("transmog: fragmentos, classes, filtros, conta, rastreio e aba",function()
+    local s,M,A=scene(1280,720)
+    local J=s.n.JournalLoot
+    local db=s.n.AccountInventory.Open({})
+    db.SetCharacter("eu",{name="Luz"},100)
+    db.SetTab("eu","bags",1,{{item="45038",count=7}},100)
+    db.SetTab("warband","warband",1,{{item="45038",count=2}},100)
+    s.r.env.EJ_GetNumTiers=function() return 1 end
+    s.r.env.C_EncounterJournal={}
+    s.r.env.GetBuildInfo=function() return "", "1" end
+    db.Root().journalLoot={build="1",mounts={},keys={},items={}}
+    J.Start(db)
+    local counts=J.Fragments()
+    equal(counts[45038],9)
+    equal(J.quests[49623].need,50)
+    s.n.AccountInventoryAPI.Info=function() return {appearance="faltando",classID=2,name="Val'anyr"} end
+    local m=J.Read("46017",nil,counts)
+    assert(m.sourceText:find("9/30",1,true))
+    local c={name="Luz",class="DRUID",mounts={}}
+    assert(M.Filter("@luz tipo:arma fonte:missão exp:wotlk -manto",{c},0)(m))
+    c.class="WARRIOR"; assert(not M.Filter("@luz",{c},0)(m))
+    assert(not M.Filter("tipo:armadura",{},0)(m))
+    M.Track(c.mounts,m.id); assert(c.mounts.tracks["t:46017"].active)
+    local U=s.n.CollectionsUI
+    U.Initialize(s.settings,{Pieces=function() return {} end})
+    U.UseFixture(A.Fixture()); U.Toggle(true); U.SetTab(2)
+    equal(U.Surface().tab,2); equal(#U.Surface().rows,1)
+    U.SetTab(1); equal(#U.Surface().rows,3)
 end)

@@ -2,6 +2,7 @@ local _,addon=...
 local UI={ROOT="NerdWowCollections"}
 addon.CollectionsUI=UI
 local M,API,Kit=addon.Mounts,addon.MountAPI,addon.Window.Kit
+local J=addon.JournalLoot
 local TITLE,PIECE="Coleções","mounts"
 local st={tab=1,selected=1,focus=1,query="",offset=0,mode=1,sort=1,page=0,rows={},chars={},generation=0}
 local ui={}
@@ -47,15 +48,14 @@ local function render()
     local left=w*.42
     local x,width=left+2*p,w-left-p
     local h=r*.9
-    button("Montarias",p,0,w*.24,h,function() st.mode=1; UI.Query("") end,true,"Montarias · limpar filtros. Transmog e Conquistas em breve.")
-    panel(p+w*.25,0,w*.35,h)
+    button("Montarias",p,0,w*.24,h,function() UI.SetTab(1) end,st.tab==1)
+    button("Transmog",p+w*.25,0,w*.35,h,function() UI.SetTab(2) end,st.tab==2)
     panel(p+w*.61,0,w*.39,h)
-    label("Transmog · Em breve",p+w*.26,r*.15,w*.35,"winStatNote",st.theme.inkSoft)
     label("Conquistas · Em breve",p+w*.62,r*.15,w*.38,"winStatNote",st.theme.inkSoft)
     st.typeset.font(ui.search,"winRow",st.theme.ink)
     Kit.anchor(ui.search,ui.win.body,p*2,r,w*.56,h)
     ui.search:Show()
-    if st.query=="" and not ui.search:HasFocus() then label("Buscar montarias  /",p*2,r*1.16,w*.54,"winStatNote") end
+    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or "Buscar aparências  /",p*2,r*1.16,w*.54,"winStatNote") end
     button("?",w*.6+p,r,r,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
     button("Ordem · "..sorts[st.sort],w*.7+p,r,w*.3,h,function()
         st.sort=st.sort%#sorts+1; UI.Refresh()
@@ -82,7 +82,7 @@ local function render()
     end
     if st.help then
         for i,v in ipairs({"@nome · livre nesta semana","fonte:chefe · vendedor · missão","exp:tbc · expansão conhecida",
-            "chance<2 · só taxas conhecidas","-palavra · excluir","Setas selecionar · Tab navegar"}) do line(v,i-1) end
+            "chance<2 · só com fonte registrada","-palavra · excluir","tipo:arma · tipo:armadura"}) do line(v,i-1) end
     elseif ui.search:HasFocus() and #st.suggestions>0 then
         for i=1,math.min(g.capacity,#st.suggestions) do
             local token=st.suggestions[i]
@@ -90,36 +90,47 @@ local function render()
         end
     elseif m then
         local d=m.drop
-        local status=(m.owned and "Coletada" or "Faltando").." · "..(m.usable and "Utilizável" or "Indisponível")
-        if d and d.chance then status=status.." · ~"..d.chance.."%" end
+        local status=(m.owned and "Coletada" or "Faltando").." · "..(m.kind or (m.usable and "Utilizável" or "Indisponível"))
         if m.faction then status=status.." · "..(m.faction=="Horde" and "Horda" or "Aliança") end
         if m.class then
             local names=rawget(_G,"LOCALIZED_CLASS_NAMES_MALE") or {}
             status=status.." · "..(names[m.class] or m.class)
         end
-        button(m.name,x,y,width,h,function() speak(m.name.." "..status.." "..m.sourceText) end,true,
-            m.name.." · "..status.."\n"..m.sourceText,m.icon)
-        line(status,1)
-        line(d and (d.name.." · "..d.place) or (m.source.." · "..m.sourceText:gsub("[\n\r]"," ")),2)
-        local per=g.capacity-4
+        local itemButton=button(m.name,x,y,width,h,function() speak(m.name.." "..status.." "..m.sourceText) end,true,
+            m.name.." · "..status.."\n"..m.sourceText.."\n"..M.Rate(d)..(m.origin and "\n"..m.origin or ""),m.icon)
+        itemButton.itemLink=not st.fixture and m.link or nil
+        line(M.Rate(d).." · "..status,1)
+        line(m.kind and m.sourceText or d and (d.name.." · "..d.place) or (m.source.." · "..m.sourceText:gsub("[\n\r]"," ")),2)
+        local top=4
+        if m.kind and d.encounter then
+            top=5
+            button("Mostrar no Diário de Aventuras",x,y+3*r,width,h,function()
+                if not st.fixture then J.Open(m); UI.Toggle(false) end
+            end)
+        end
+        local per=g.capacity-top
         local pages=math.max(1,math.ceil(#st.chars/per))
         st.page=st.page%pages
-        button("Rastrear · Tentativas   "..(st.page+1).."/"..pages,x,y+3*r,width,h,function()
+        button((m.kind and "Rastrear   " or "Rastrear · Tentativas   ")..(st.page+1).."/"..pages,x,y+(top-1)*r,width,h,function()
             st.page=(st.page+1)%pages; render()
         end,false,"Próxima página de personagens")
         for i=1,per do
             local c=st.chars[st.page*per+i]
             if c then
                 local t=c.mounts.tracks and c.mounts.tracks[m.id]
-                local state,reset=M.Status(m,c,st.now)
+                local state,reset,route=M.Status(m,c,st.now)
                 local value=(t and t.active and "[x] " or "+ ")..c.name.." · "..(state or "Rastrear")
-                if d then value=value.." · "..(t and t.attempts or 0) end
-                button(value,x,y+(3+i)*r,width,h,function()
+                if route and route.difficulty and not st.fixture then
+                    local difficulty=GetDifficultyInfo and GetDifficultyInfo(route.difficulty)
+                    if difficulty then value=value.." · "..difficulty end
+                end
+                if d and not m.kind then value=value.." · "..(t and t.attempts or 0) end
+                button(value,x,y+(top-1+i)*r,width,h,function()
                     M.Track(c.mounts,m.id); UI.Refresh(true)
                 end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""))
             end
         end
-    else line(st.busy and "Consultando diário…" or "Nenhuma montaria",0) end
+    else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or "Nenhuma aparência"),0) end
     local reset=st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
     label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"..reset),p,
         y+r*(g.capacity+.1),w,"winStatNote")
@@ -133,9 +144,31 @@ end
 
 local function sortKey(m)
     if st.sort==2 then return m.source end
-    if st.sort==3 then return -(m.drop and m.drop.chance or -1) end
-    if st.sort==4 then return m.drop and m.drop.exp or "~" end
+    if st.sort==3 then return -(M.Chance(m.drop) or -1) end
+    if st.sort==4 then return m.exp or m.drop and m.drop.exp or "~" end
     return ""
+end
+
+-- Intercala blocos sem deslocar toda a lista para cada item inserido.
+local function sortRows(rows)
+    local size,out,n=1,{},#rows
+    while size<n do
+        for first=1,n,size*2 do
+            local right,last=math.min(first+size,n+1),math.min(first+2*size-1,n)
+            local i,j=first,right
+            for dest=first,last do
+                local takeLeft=j>last
+                if not takeLeft and i<right then
+                    local a,b=sortKey(rows[i]),sortKey(rows[j])
+                    takeLeft=a<b or (a==b and rows[i].key<=rows[j].key)
+                end
+                if takeLeft then out[dest]=rows[i]; i=i+1 else out[dest]=rows[j]; j=j+1 end
+                if dest%128==0 then coroutine.yield() end
+            end
+        end
+        rows,out,size=out,rows,size*2
+    end
+    return rows
 end
 
 -- Busca e ordenação incremental canceláveis ao digitar ou fechar.
@@ -152,19 +185,46 @@ function UI.Refresh(keep)
     st.suggestions=M.Suggest(st.query,st.chars)
     st.suggestion=1
     local match,err=M.Filter(st.query,st.chars,st.now)
-    st.error=err and err.message
-    local ids=fixture and fixture.rows or C_MountJournal.GetMountIDs()
+    st.error=err and err.message or (not fixture and J and J.scanning and "Atualizando o Diário de Aventuras…" or nil)
+    local ids,items,frags,fragments
+    if fixture then ids=st.tab==1 and fixture.rows or fixture.tmog
+    elseif st.tab==1 then ids=C_MountJournal.GetMountIDs()
+    else
+        ids,items=J.List()
+        fragments=coroutine.create(function()
+            local n=0
+            return J.Fragments(function()
+                n=n+1
+                if n%80==0 then coroutine.yield() end
+            end)
+        end)
+    end
+    local total=#ids+(items and #J.questKeys or 0)
     local rows,counts,index={},{0,0,0,0},1
+    local sorted
     st.busy=true
     if not fixture then render() end
     local function step()
         if gen~=st.generation or not ui.root:IsShown() or combat() then return end
         local start=debugprofilestop and debugprofilestop()
-        while index<=#ids do
-            local id=ids[index]
-            local m=fixture and id or st.cache[id]
-            if not m then
-                m=M.Read(C_MountJournal,id)
+        while fragments do
+            local ok,result=coroutine.resume(fragments)
+            if not ok then error(result) end
+            if result then frags,fragments=result,nil
+            elseif debugprofilestop()-start>=3 then C_Timer.After(0,function() safe(step) end); return end
+        end
+        while index<=total do
+            local id=ids[index] or J.questKeys[index-#ids]
+            local m
+            if fixture then m=id
+            elseif items then
+                m=st.cache[id]
+                if not m or m.drop.quest then
+                    m=J.Read(id,items[id],frags)
+                    st.cache[id]=m
+                end
+            else
+                m=st.cache[id] or M.Read(C_MountJournal,id)
                 st.cache[id]=m
             end
             index=index+1
@@ -177,16 +237,19 @@ function UI.Refresh(keep)
                 local flags={true,not m.owned,m.owned,m.tracked}
                 for i=1,4 do if flags[i] then counts[i]=counts[i]+1 end end
                 if flags[st.mode] then
-                    local lo,hi=1,#rows+1
-                    while lo<hi do
-                        local mid=math.floor((lo+hi)/2)
-                        local a,b=sortKey(rows[mid]),sortKey(m)
-                        if a<b or (a==b and rows[mid].key<m.key) then lo=mid+1 else hi=mid end
-                    end
-                    table.insert(rows,lo,m)
+                    rows[#rows+1]=m
                 end
             end
             if (start and debugprofilestop()-start>=3) or (not start and not fixture and index%60==0) then C_Timer.After(0,function() safe(step) end); return end
+        end
+        if #rows>1 then
+            sorted=sorted or coroutine.create(sortRows)
+            while true do
+                local ok,value=coroutine.resume(sorted,rows)
+                if not ok then error(value) end
+                if value then rows=value; break end
+                if start and debugprofilestop()-start>=3 then C_Timer.After(0,function() safe(step) end); return end
+            end
         end
         st.rows,st.counts,st.busy=rows,counts,false
         st.selected=keep and math.max(1,math.min(st.selected,#rows)) or 1
@@ -197,6 +260,13 @@ function UI.Refresh(keep)
 end
 
 function UI.Reload() if not st.fixture then st.cache={}; UI.Refresh(true) end end
+function UI.SetTab(tab)
+    st.cache={}
+    st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and 2 or 1,0,1,0
+    st.rows,st.counts={},nil
+    UI.Query("")
+end
+
 function UI.Query(q)
     st.query,st.help=q,false
     ui.search:SetText(q)
@@ -217,7 +287,8 @@ function UI.Key(self,key)
     if combat() or ui.search:HasFocus() then return end
     st.keyboard=true
     local handled=true
-    if key=="ESCAPE" then UI.Toggle(false)
+    if (key=="LEFT" or key=="RIGHT") and st.focus<=2 then UI.SetTab(3-st.tab); st.focus=st.tab; paintFocus(true)
+    elseif key=="ESCAPE" then UI.Toggle(false)
     elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
     elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
         local back=key=="LEFT" or (key=="TAB" and IsShiftKeyDown and IsShiftKeyDown())
@@ -253,7 +324,7 @@ function UI.Layout()
     ui.search:SetScript("OnEditFocusGained",function()
         st.help=false
         render()
-        speak("Buscar montarias. Use Tab para completar uma sugestão.")
+        speak("Buscar na coleção. Use Tab para completar uma sugestão.")
     end)
     ui.search:SetScript("OnEditFocusLost",function() render() end)
     ui.search:SetScript("OnTabPressed",function()
@@ -338,6 +409,8 @@ end
 
 
 function UI.UseFixture(data)
+    st.cache={}
+    st.tab=1
     st.fixture=data
     st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
     st.rows,st.chars={},{}
@@ -347,7 +420,7 @@ function UI.Surface()
     if not ui.root then return {} end
     local parts=ui.win.Parts()
     return {root=ui.root,window=parts,frame=parts.frame,theme=st.theme and st.theme.key,
-        geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls}
+        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls}
 end
 BINDING_NAME_NERDWOW_COLLECTIONS=TITLE
 function NerdWow_ToggleCollections() return UI.Toggle() end

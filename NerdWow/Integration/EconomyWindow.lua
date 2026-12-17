@@ -110,6 +110,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
             o:SetScript("OnEnter", function(self)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if self.itemLink and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.itemLink) end
                 GameTooltip:AddLine(self.description, 1, 1, 1, true)
                 GameTooltip:Show()
             end)
@@ -150,6 +151,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
 
     local function button(value, x, y, w, h, action, selected, description, icon)
         local b = object("button")
+        b.itemLink=nil
         b.action, b.description = action, description or value
         b.index = #st.controls + 1
         st.controls[b.index] = b

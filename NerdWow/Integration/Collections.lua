@@ -33,11 +33,39 @@ addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BO
     end })
 
 
-local build,_,_,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
+local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
 
 function UI.Geometry(w,h,font)
     local row=math.min(font*1.85,h/10)
     return {pad=row*.3,row=row,w=w-row*.6,capacity=math.max(1,math.floor(h/row)-4)}
+end
+
+function UI.ProgressText(p)
+    if p.done then
+        return p.failed>0 and ("Concluído com %d instâncias sem resposta"):format(p.failed) or "Diário de Aventuras concluído"
+    end
+    if p.paused then return "Leitura pausada · aguardando o fim do combate ou o fechamento do Diário" end
+    local eta=p.eta and ("~"..p.eta.." s") or "estimando tempo"
+    return ("%d%% · Lendo %s (%d de %d) · %s · Pode fechar, avisaremos ao terminar"):format(
+        p.percent,p.name or "Diário",p.number,p.total,eta)
+end
+
+local function progress()
+    if not ui.progress or not J or not J.progress or st.fixture or combat() then return end
+    local p,g=J.progress,st.geometry
+    local y=g.row*(3+g.capacity)
+    local text=UI.ProgressText(p)
+    if text~=ui.progressText then
+        ui.progressText=text
+        fit(ui.progress,text,"winStatNote",g.w,st.theme.ink)
+    end
+    local w=math.max(1,g.w*p.percent/100)
+    Kit.anchor(ui.fill,ui.win.body,g.pad,y,w,2)
+    local animate=not p.done and not p.paused and not read("reduceMotion")
+    ui.spark:SetShown(animate)
+    if animate then
+        Kit.anchor(ui.spark,ui.win.body,g.pad+(GetTime()*.45%1)*(g.w-12),y-1,12,4)
+    end
 end
 
 local function render()
@@ -132,8 +160,22 @@ local function render()
         end
     else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or "Nenhuma aparência"),0) end
     local reset=st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
-    label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"..reset),p,
-        y+r*(g.capacity+.1),w,"winStatNote")
+    ui.progress=nil
+    if not st.fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then
+        ui.progress,ui.progressText=object("label"),nil
+        Kit.anchor(ui.progress,ui.win.body,p,y+r*(g.capacity+.12))
+        ui.fill,ui.spark=object("bar"),object("bar")
+        for _,tex in ipairs({ui.fill,ui.spark}) do
+            tex:SetColorTexture(1,1,1,1)
+            tex:Show()
+        end
+        Kit.tint(ui.fill,st.theme.fx2 or st.theme.glow,.75)
+        Kit.tint(ui.spark,st.theme.ink,.95)
+        progress()
+    else
+        label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"..reset),p,
+            y+r*(g.capacity+.1),w,"winStatNote")
+    end
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
             if kind=="panel" then list[i].SetShown(false) else list[i]:Hide() end
@@ -185,7 +227,7 @@ function UI.Refresh(keep)
     st.suggestions=M.Suggest(st.query,st.chars)
     st.suggestion=1
     local match,err=M.Filter(st.query,st.chars,st.now)
-    st.error=err and err.message or (not fixture and J and J.scanning and "Atualizando o Diário de Aventuras…" or nil)
+    st.error=err and err.message
     local ids,items,frags,fragments
     if fixture then ids=st.tab==1 and fixture.rows or fixture.tmog
     elseif st.tab==1 then ids=C_MountJournal.GetMountIDs()
@@ -259,6 +301,12 @@ function UI.Refresh(keep)
     if not fixture and C_Timer then C_Timer.After(0,function() safe(step) end) else step() end
 end
 
+function UI.Partial()
+    if not st.busy and not st.fixture and ui.root and ui.root:IsShown() then
+        if st.tab==1 then st.cache={} end
+        safe(UI.Refresh,true)
+    end
+end
 function UI.Reload() if not st.fixture then st.cache={}; UI.Refresh(true) end end
 function UI.SetTab(tab)
     st.cache={}
@@ -349,6 +397,11 @@ function UI.Toggle(force)
     if open then
         if combat() then return false end
         build()
+        local tick=0
+        ui.root:SetScript("OnUpdate",function(_,dt)
+            tick=tick+dt
+            if tick>=.08 then tick=0; progress() end
+        end)
         st.keyboard, st.focus = false, st.tab
         ui.root:Show()
         if not st.fixture and C_Timer and C_Timer.NewTicker then

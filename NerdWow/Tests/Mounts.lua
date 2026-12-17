@@ -184,7 +184,13 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     e.EJ_IsValidInstanceDifficulty=function(d) return d==14 or d==15 end
     e.EJ_GetLootFilter=function() return 1,2 end
     e.EJ_SetLootFilter=function() end
-    e.EJ_GetNumLoot=function() return 2 end
+    local notices=0
+    s.n.NotificationsUI={Notify=function(o) assert(o.title:find("1 montarias e 1 aparências")); notices=notices+1 end}
+    e.EJ_GetEncounterInfo=function() return "Chefe" end
+    e.EJ_GetInstanceInfo=function() return "Raide" end
+    e.C_TransmogCollection={GetItemInfo=function(link) if link=="item:2" then return 77,88 end end,
+        GetAppearanceSourceInfo=function(id) assert(id==88); return {itemLink="item:2"} end}
+    e.EJ_GetNumLoot=function() return 3 end
     e.EJ_GetNumEncountersForLootByIndex=function() return 1 end
     e.C_EncounterJournal={GetSlotFilter=function() return 0 end,ResetSlotFilter=function() end,
         SetSlotFilter=function() end,GetLootInfoByIndex=function(i)
@@ -206,12 +212,17 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     end
     assert(frames>2)
     local cache=db.Root().journalLoot
-    equal(#cache.mounts[999],2); equal(#cache.items["2"],2)
-    equal(cache.items["2"][1].encounter,33); equal(cache.mounts[999][1].boss,55)
-    assert(cache.byItem[1][999] and cache.byItem[2]["2"])
+    local keys,items=J.List()
+    local routes=items[keys[1]]
+    equal(#M.drops[999],2); equal(#routes,2)
+    equal(routes[1].encounter,33); equal(M.drops[999][1].boss,55)
+    assert(cache.items[1] and cache.items[2] and not cache.items[3])
+    for id,value in pairs(cache.items) do
+        equal(type(id),"number"); assert(not value:find(":",1,true))
+    end
+    equal(J.Status().done,true); equal(notices,1)
     J.Start(db); equal(#queue,0)
-    build="2"; J.Start(db); equal(#queue,1)
-    local m={id="t:2",routes=cache.items["2"],drop=cache.items["2"][1]}
+    local m={id="t:2",routes=routes,drop=routes[1]}
     local c={mounts={locks={{map=66,difficulty=14,dead={[55]=true},reset=300,count=1}}}}
     local state,_,route=M.Status(m,c,100)
     equal(state,"Livre"); equal(route.difficulty,15)
@@ -219,7 +230,7 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     e.ITEM_CLASSES_ALLOWED="Classes: %s"
     e.LOCALIZED_CLASS_NAMES_MALE={HUNTER="Caçador",DEMONHUNTER="Caçador de Demônios"}
     e.C_TooltipInfo={GetHyperlink=function() return {lines={{leftText="Classes: Caçador de Demônios"}}} end}
-    local row=J.Read("2",cache.items["2"],{})
+    local row=J.Read(keys[1],routes,{})
     assert(row.classes.DEMONHUNTER and not row.classes.HUNTER)
     equal(row.kind,"armadura"); assert(row.owned)
     assert(M.Filter("tipo:armadura fonte:chefe",{},0)(row))
@@ -227,6 +238,21 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     e.EncounterJournal_LoadUI=function() return true end
     e.EncounterJournal_OpenJournal=function(_,instance,encounter) opened=instance+encounter end
     J.Open(m); equal(opened,77)
+    e.EJ_GetInstanceByIndex=function(i,raid)
+        if raid and i<=2 then return 43+i,"Teste" end
+    end
+    cache.done=nil; cache.cursor=1
+    local selected=0
+    e.EJ_SelectInstance=function(id) equal(id,45); selected=selected+1 end
+    e.C_EncounterJournal.GetLootInfoByIndex=function() return nil end
+    t.loadModule("Integration/JournalLoot.lua",s.n,e)
+    J=s.n.JournalLoot
+    J.Start(db)
+    while #queue>0 do table.remove(queue,1)(); assert(selected<100) end
+    assert(selected>0); equal(J.Status().failed,1); equal(notices,2)
+    assert(s.n.CollectionsUI.ProgressText(J.progress):find("sem resposta"))
+    equal(#M.drops[999],2)
+    build="2"; J.Start(db); equal(#queue,1)
 end)
 
 t.test("transmog: fragmentos, classes, filtros, conta, rastreio e aba",function()
@@ -257,4 +283,28 @@ t.test("transmog: fragmentos, classes, filtros, conta, rastreio e aba",function(
     U.UseFixture(A.Fixture()); U.Toggle(true); U.SetTab(2)
     equal(U.Surface().tab,2); equal(#U.Surface().rows,1)
     U.SetTab(1); equal(#U.Surface().rows,3)
+end)
+
+t.test("diário compacto: limite com 53000 rotas, migração e progresso",function()
+    local s=scene(1280,720)
+    local J=s.n.JournalLoot
+    local db={bytes=0,items={},bosses={},format=2,build="71423",cursor=200,failed=0,done=true}
+    for n=1,53000 do
+        local id=120000+n%16579
+        J.Put(db,id,1000+n%2000,1000+n%200,n*2,2^(n%17))
+    end
+    local bytes=0
+    for id,v in pairs(db.items) do bytes=bytes+#('['..id..'] = "'..v..'",\r\n') end
+    equal(bytes,db.bytes)
+    for i=1,2000 do db.bosses[1000+i]=string.rep("A",10); db.bytes=db.bytes+24 end
+    local total=J.Size(db)
+    equal(total,937992)
+    assert(total<1000000,total)
+    local root={journalLoot={incomplete=true},chars={mine=true}}
+    local message
+    s.n.DiagnosticAPI.Record=function(_,_,v) message=v.message end
+    J.Migrate(root,17481391)
+    assert(root.chars.mine and not root.journalLoot and message:find("17481391"))
+    local label=s.n.CollectionsUI.ProgressText({name="Teste",number=35,total=120,percent=29,eta=20})
+    assert(label:find("35 de 120") and label:find("29%%") and label:find("20 s"))
 end)

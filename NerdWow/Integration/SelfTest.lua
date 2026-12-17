@@ -762,6 +762,7 @@ local function finish(reason)
         detail = #mismatched > 0 and ("divergentes: " .. table.concat(mismatched, ", ")) or nil })
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
+    if current.writer.JournalEvidence and addon.JournalLoot then current.writer.JournalEvidence(addon.JournalLoot.Status()) end
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
     run = nil
@@ -2054,6 +2055,7 @@ local function banksBody()
         recordBank(run.writer,kind,reason,proof)
         run.bankRecorded=true
         if index<#run.bankKinds then
+            if run.writer.JournalEvidence and addon.JournalLoot then run.writer.JournalEvidence(addon.JournalLoot.Status()) end
             local status=run.writer.Finish(nil,now())
             run.deps.Report(status,run.writer.Summary())
             wait(0)

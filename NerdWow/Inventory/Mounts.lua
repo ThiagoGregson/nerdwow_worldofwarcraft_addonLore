@@ -34,6 +34,7 @@ function M.Read(j,id)
     local _,_,text = j.GetMountInfoExtraByID(id)
     local routes=M.drops[id]
     local drop=routes and routes[1]
+    if drop and addon.JournalLoot then addon.JournalLoot.Describe(drop) end
     local extra=not drop and exceptions[id]
     if extra and extra.spell~=spell then extra=nil end
     return {id=id,name=name,class=classes[spell],spell=spell,icon=icon,usable=usable,sourceType=source,sourceText=text or "",

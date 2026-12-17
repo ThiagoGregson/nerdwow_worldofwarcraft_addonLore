@@ -156,6 +156,10 @@ local function handle(root)
             else run.failuresDropped = math.min(SAFE_INTEGER, run.failuresDropped + 1) end
             return true
         end
+        function writer.JournalEvidence(status)
+            run.journalLoot={bytes=status.bytes,done=status.done,failed=status.failed,
+                mounts=status.mounts,appearances=status.appearances}
+        end
         function writer.BankEvidence(lines)
             if run.status~="running" then return end
             run.bankEvidence={}

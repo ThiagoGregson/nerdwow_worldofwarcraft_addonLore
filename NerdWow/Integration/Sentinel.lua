@@ -258,7 +258,8 @@ end
 -- Notificações dos módulos (chamadas fora do caminho crítico; cada uma é uma comparação e uma gravação).
 function API.Fault(entry)
     if type(entry) ~= "table" or entry.category ~= "interface"
-        or entry.code=="self_test_runs_trimmed" or entry.code=="organizer_scope_merged" then return end
+        or entry.code=="self_test_runs_trimmed" or entry.code=="organizer_scope_merged"
+        or entry.code=="organizer_category_cursor_returned" then return end
     faults = faults + 1
     lastFault = type(entry.code) == "string" and entry.code:sub(1, 48) or "?"
     -- 0.22.0: um erro de interface (brasão, janela, fonte) fica no diagnóstico e nos casos que medem erros de

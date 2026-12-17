@@ -1735,6 +1735,19 @@ local function organizeScene(scene)
         -- 0.34.0: grade da categoria com ordem manual (sem gravar no perfil: a amostra guarda a ordem nela mesma) e o transporte
         -- em "Só listar".
         Win.Open("categorias"); Win.SetCategoryForTest("min"); wait(API.SETTLE)
+        if size==addon.SelfTest.TEXT_SIZES[1] then
+            local before=Org.Model()
+            local held,returned=true,false
+            local accepted=Win.ReceiveSampleCategoryItem(function()
+                if held then return "item",2147483001,"|Hitem:2147483001|h[Item de exemplo]|h" end
+            end,function() held=false; returned=true end)
+            local edited=Org.Model().edits.min
+            local found=false
+            for _,id in ipairs(edited and edited.plus or {}) do if id==2147483001 then found=true end end
+            record("organizador_ordem",size,"organize_category_cursor",accepted and returned and not held and found,
+                "o item fictício não entrou na categoria ou ficou no cursor simulado")
+            Org.SetModel(before)
+        end
         local ids = {}
         for _, b in pairs(Win.Surface().objs.gcell or {}) do if Win.Surface().used[b] then ids[b.index] = b.itemID end end
         if #ids >= 2 then Org.Reorder("min", ids, ids[#ids], 1) end

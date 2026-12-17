@@ -531,6 +531,7 @@ foreach ($entry in $entries) {
     $code = [string](Get-Field $entry 'code')
     if ($code -like 'font_test*') { $probes++; continue }
     if ($code -in 'self_test_runs_trimmed', 'organizer_scope_merged') { $reportRepairs += , $entry; continue }
+    if ($code -eq 'organizer_category_cursor_returned') { continue }
     $last = Get-Field $entry 'lastTimestamp'
     if (-not ($started -is [double] -and $last -is [double] -and $last -ge $started)) { $older++; continue }
     # Oferta sem ID (iniciada por item): o jogo não informa o ID e o texto é preservado como QUEST_OFFER_UNIDENTIFIED.

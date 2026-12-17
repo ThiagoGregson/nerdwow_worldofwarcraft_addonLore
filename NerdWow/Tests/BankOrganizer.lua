@@ -1423,6 +1423,125 @@ test("organizar na tela: categorias (pôr, tirar, devolver, fica comigo, ordem, 
     assert(s.settings.Set("orgButton",false)); s.openBank(); s.r.advance(.2); equal(b.shown,false)
 end)
 
+test("pôr item na categoria: nome literal, nome conhecido pelo cliente, vínculo e número sem inventário",function()
+    local s=orgScene()
+    local W,env=s.win,s.r.env
+    local recipe={itemID=21219,name="Receita: Delícia de Sabichão",classID=9,subclassID=5}
+    local outside={itemID=9901,name="Receita: de Teste",classID=9,subclassID=5}
+    s.n.AccountInventoryAPI.Groups=function() return {{item=recipe}} end
+    s.n.AccountInventoryAPI.Info=function(key) return key=="9901" and outside or {itemID=tonumber(key),pending=true} end
+    env.C_Item.GetItemInfoInstant=function(value) if value==outside.name then return outside.itemID end end
+    env.C_Item.DoesItemExistByID=function(id) return id~=99999999 end
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("cul")
+    local function input(value,commit)
+        local box=W.Surface().edit["cat.itq"]
+        box:SetText(value); box.scripts.OnTextChanged(box,true)
+        if commit then box.scripts.OnEnterPressed(box) end
+        equal(env.GetCursorInfo(),nil)
+    end
+    input(recipe.name)
+    assert(pillText(s,"cat.sug1"):find("já está em Culinária",1,true))
+    W.Click("cat.sug1")
+    assert(W.Text("cat.putstatus"):find("já está em Culinária",1,true))
+    equal(s.org.Model().edits.cul,nil)
+    W.SetCategoryForTest("min")
+    input(outside.name,true)
+    input("|cffffffff|Hitem:9902::::::::|h[Item além da conta]|h|r",true)
+    input(" 9903 ",true)
+    input("99999999",true)
+    assert(W.Text("cat.putstatus"):find("Nenhum item encontrado",1,true))
+    equal(table.concat(s.org.Model().edits.min.plus,","),"9901,9902,9903")
+    equal(#s.m.calls,0)
+end)
+
+test("pôr item na categoria: cursor devolvido ao receber das bolsas, bancos, guilda e vínculo",function()
+    local s=orgScene()
+    local W,env=s.win,s.r.env
+    local cursor,clears
+    local privateMessage
+    s.n.Wow.Print=function(message) privateMessage=message end
+    clears=0
+    env.GetCursorInfo=function() if cursor then return cursor.kind,cursor.id,cursor.link end end
+    env.ClearCursor=function()
+        equal(cursor.kind,"item")
+        cursor.origin.returned=true
+        cursor=nil; clears=clears+1
+    end
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("cul")
+    local function drop(source,id,area,kind)
+        local origin={source=source}
+        cursor={kind=kind or "item",id=source~="vínculo" and id or nil,
+            link="|Hitem:"..id.."::::::::|h[Item de teste]|h",origin=origin}
+        local target=W.Surface().objs.categoryDrop[area]
+        target.scripts.OnReceiveDrag(target)
+        return origin
+    end
+    for i,source in ipairs({"bolsas","banco","bando","guilda","vínculo"}) do
+        local origin=drop(source,9900+i,i%2==1 and "cat.dropHeader" or "cat.dropGrid")
+        equal(cursor,nil); assert(origin.returned)
+    end
+    equal(table.concat(s.org.Model().edits.cul.plus,","),"9901,9902,9903,9904,9905")
+    assert(drop("bolsas",9901,"cat.dropGrid").returned)
+    assert(W.Text("cat.putstatus"):find("já está em Culinária",1,true))
+    W.Click("cat.new")
+    assert(drop("bolsas",9906,"cat.dropHeader").returned)
+    equal(s.org.Model().custom[1].plus[1],9906)
+    W.SetCategoryForTest("cul")
+    assert(drop("banco",9906,"cat.dropHeader").returned)
+    assert(W.Text("cat.putstatus"):find("pertence à categoria personalizada",1,true))
+    s.combat=true
+    assert(drop("guilda",9907,"cat.dropHeader").returned)
+    assert(privateMessage:find("Espere o combate acabar",1,true),privateMessage)
+    equal(table.concat(s.org.Model().edits.cul.plus,","),"9901,9902,9903,9904,9905")
+    equal(cursor,nil)
+    equal(clears,9)
+    local returns=0
+    for _,entry in ipairs(s.records) do
+        if entry.code=="organizer_category_cursor_returned" then returns=returns+1 end
+    end
+    equal(returns,clears); equal(#s.m.calls,0)
+end)
+
+test("pôr item na categoria: Shift mais clique mantém o chat e só altera a categoria selecionada",function()
+    local s=orgScene()
+    local W,env=s.win,s.r.env
+    local inserted=0
+    env.IsModifiedClick=function(key) return key=="CHATLINK" and s.shift end
+    env.ChatFrameUtil={InsertLink=function() inserted=inserted+1; return true end}
+    local mouseUp
+    env.ItemRefTooltip={HookScript=function(_,event,callback) equal(event,"OnMouseUp"); mouseUp=callback end}
+    env.TooltipUtil={GetDisplayedItem=function() return "Item da dica","|Hitem:9910|h[Item da dica]|h" end}
+    env.hooksecurefunc=function(target,key,callback)
+        local original=target[key]
+        target[key]=function(link) local result=original(link); callback(link); return result end
+    end
+    assert(W.Open("categorias"))
+    W.SetCategoryForTest("cul")
+    local function click(id)
+        assert(env.ChatFrameUtil.InsertLink("|Hitem:"..id.."|h[Item de teste]|h"))
+        equal(env.GetCursorInfo(),nil)
+    end
+    click(9901)
+    s.shift=true
+    for id=9902,9906 do click(id) end
+    s.org.Current=function() return {} end
+    click(9911)
+    s.org.Current=function() return {finished=true} end
+    click(9907)
+    s.org.Current=function() return nil end
+    mouseUp(env.ItemRefTooltip,"LeftButton")
+    equal(env.GetCursorInfo(),nil)
+    W.SetSection("mapa")
+    click(9908)
+    W.Toggle(false)
+    click(9909)
+    equal(inserted,10)
+    equal(table.concat(s.org.Model().edits.cul.plus,","),"9902,9903,9904,9905,9906,9907,9910")
+    equal(#s.m.calls,0)
+end)
+
 -- 0.28.0: banco da guilda gravado sem nenhuma aba (Guardiões Celestiais). Na 12.1.7 a janela abre pelo gerenciador de
 -- interação (PLAYER_INTERACTION_MANAGER_FRAME_SHOW, GuildBanker = 10): só GUILDBANKFRAME_OPENED não bastava. Abertura sem
 -- aba gravada vira registro no diagnóstico com o motivo, e uma resposta vazia não apaga as abas já guardadas.

@@ -771,7 +771,6 @@ end
 -- ordem guilda e Bando de Guerra, criar, renomear, ícone, cor, apagar (com confirmação) e "O que o NerdWow guarda".
 local function model() return org().Model() end
 local function setModel(m) org().SetModel(m); relayout() end
-local function baseOf(item) local cat=catalog(); return O.CategoryOf(cat,item,{}) end
 -- Itens da conta de uma categoria (membros pela base e pelas personalizadas). Devolve { item(dados), key, count }.
 -- 0.34.0: na ordem em que vão para o banco (ordem manual da categoria, depois a automática: expansão, perícia, nível,
 -- qualidade e nome), guardada por catálogo (o catálogo muda quando o modelo ou a ordem mudam).
@@ -797,6 +796,181 @@ local function itemInfoByID(id)
     local a=inv()
     for _,g in ipairs(a and a.Groups() or {}) do if g.item.itemID==id then return g.item end end
     return a and a.Info(tostring(id)) or {itemID=id}
+end
+
+local function itemInput(value)
+    if type(value)~="string" then return end
+    local trimmed=value:match("^%s*(.-)%s*$")
+    local payload=trimmed:match("|H(item:[^|]+)|h") or trimmed
+    local id=tonumber(payload:match("^%d+$") or payload:match("^item:(%d+)$") or payload:match("^item:(%d+):"))
+    if id and id>0 and id<=2147483647 then return id,trimmed:match("|h%[(.-)%]|h") end
+end
+
+local function categorySearch(value)
+    local query=value:match("^%s*(.-)%s*$")
+    local id,label=itemInput(query)
+    local C=G("C_Item")
+    if id then
+        if C and C.DoesItemExistByID and not C.DoesItemExistByID(id) then return {} end
+        return {{itemID=id,name=label or itemInfoByID(id).name}}
+    end
+    if query=="" then return {} end
+    local fold=addon.ItemSearch.Fold
+    local q=fold(query)
+    local hits,seen={},{}
+    local exact=C and C.GetItemInfoInstant and C.GetItemInfoInstant(query)
+    if type(exact)=="number" and exact>0 then
+        local item=itemInfoByID(exact)
+        if item.name and fold(item.name)==q then
+            hits[1],seen[exact]=item,true
+        end
+    end
+    local a=inv()
+    for _,group in ipairs(a and a.Groups() or {}) do
+        local item=group.item
+        if item.itemID and not seen[item.itemID] and fold(item.name or ""):find(q,1,true) then
+            hits[#hits+1],seen[item.itemID]=item,true
+            if #hits>=6 then break end
+        end
+    end
+    return hits
+end
+
+local function categoryOpen()
+    if not W.Shown() or st.section~="categorias" then return false end
+    local run=org().Current()
+    return (not run or run.finished) and not (addon.BankProof and addon.BankProof.Active())
+end
+
+local function plain(value)
+    local secret=G("issecretvalue")
+    if not (secret and secret(value)) then return value end
+end
+
+local function cursorItem()
+    local cursor=G("GetCursorInfo")
+    if not cursor then return end
+    local kind,id,link=cursor()
+    local secret=G("issecretvalue")
+    if secret and secret(kind) then return "unknown" end
+    return kind,plain(id),plain(link)
+end
+
+local function feedback(message)
+    st.categoryMessage=message
+    relayout()
+    local printLocal=addon.Wow and addon.Wow.Print
+    if printLocal then printLocal(message) end
+end
+
+local function returnCursor(read,clear,synthetic)
+    local ok=clear and pcall(clear)
+    local kind=read()
+    local returned=ok and kind==nil
+    if returned and not synthetic then
+        addon.DiagnosticAPI.Record("interface","organizer_category_cursor_returned",
+            {message="Item devolvido ao espaço de origem."},{stage="category_item"})
+    elseif not returned then
+        addon.DiagnosticAPI.Record("interface","organizer_category_cursor",{message="O jogo não confirmou a devolução do cursor."},
+            {stage="category_item"})
+    end
+    return returned
+end
+
+local function addCategoryItem(id,label,synthetic)
+    local function report(message) if not synthetic then feedback(message) end end
+    if combat() then report("Espere o combate acabar para pôr itens na categoria."); return false end
+    if not id then report("O jogo não informou o ID do item."); return false end
+    local cat=catalog()
+    local category=cat.byID[st.cat]
+    if not category then return false end
+    local it=synthetic and {itemID=id,name=label,pending=true} or itemInfoByID(id)
+    local name=it.name or label or ("Item "..id)
+    local base=cat.owner[id] or O.CategoryOf(cat,it,{})
+    if O.Members(cat,base,it,{})[category.id] then
+        report(name.." já está em "..category.name..".")
+        return false
+    end
+    local owner=cat.owner[id] and cat.byID[cat.owner[id]]
+    if owner and owner.custom and owner.id~=category.id then
+        report(name.." pertence à categoria personalizada "..owner.name..". Tire o item de lá antes de pôr em "..category.name..".")
+        return false
+    end
+    local current=model()
+    local changed=O.ModelPut(current,category.id,id,base)
+    local target=changed.edits[category.id]
+    if category.custom then
+        for _,custom in ipairs(changed.custom) do if custom.id==category.id then target=custom; break end end
+    end
+    local included=false
+    for _,entry in ipairs(target and target.plus or {}) do if entry==id then included=true; break end end
+    if not included then report("A categoria atingiu o limite de itens postos."); return false end
+    if not org().SetModel(changed) then report("Não foi possível guardar a categoria."); return false end
+    if not synthetic then
+        st.itq=""
+        local box=ui.objs.edit and ui.objs.edit["cat.itq"]
+        if box then box:SetText("") end
+        report(name.." entrou em "..category.name..".")
+    end
+    return true
+end
+
+local function receiveCategoryItem(read,clear,synthetic)
+    if not categoryOpen() then return false end
+    local kind,id,link=read()
+    if kind~="item" then return false end
+    local linked,label=itemInput(link)
+    if not returnCursor(read,clear,synthetic) then feedback("O jogo não devolveu o item. Cancele o cursor antes de continuar."); return true end
+    if type(id)~="number" or id<1 or id>2147483647 or id%1~=0 then id=linked end
+    addCategoryItem(id,label,synthetic)
+    return true
+end
+
+function W.ReceiveCategoryItem()
+    return receiveCategoryItem(cursorItem,G("ClearCursor"))
+end
+
+function W.ReceiveSampleCategoryItem(read,clear)
+    if org().Sample() then return receiveCategoryItem(read,clear,true) end
+end
+
+local function categoryLink(link)
+    if not categoryOpen() then return end
+    link=plain(link)
+    local id,label=itemInput(link)
+    if not id or not link:find("|Hitem:",1,true) then return end
+    local modified=G("IsModifiedClick")
+    if not (modified and modified("CHATLINK")) then return end
+    if cursorItem()=="item" and not returnCursor(cursorItem,G("ClearCursor")) then
+        feedback("O jogo não devolveu o item. Cancele o cursor antes de continuar.")
+        return
+    end
+    addCategoryItem(id,label)
+end
+
+local function categoryDropArea(key,x,y,w,h)
+    local f=obj("categoryDrop",key,function()
+        local frame=CreateFrame("Frame",nil,ui.content)
+        frame:EnableMouse(true)
+        frame.glow=Kit.texture(frame,"OVERLAY",0)
+        frame.glow:SetAllPoints(frame)
+        frame.glow:Hide()
+        local function receive() safe(W.ReceiveCategoryItem,"category_item")() end
+        frame:SetScript("OnReceiveDrag",receive)
+        frame:SetScript("OnMouseUp",function(_,button) if button=="LeftButton" then receive() end end)
+        frame:SetScript("OnUpdate",function(self,elapsed)
+            self.elapsed=(self.elapsed or 0)+elapsed
+            if self.elapsed<.05 then return end
+            self.elapsed=0
+            self.glow:SetShown(categoryOpen() and ui.view:IsMouseOver() and self:IsMouseOver() and cursorItem()=="item")
+        end)
+        return frame
+    end)
+    f:SetFrameLevel(ui.content:GetFrameLevel()+1)
+    Kit.anchor(f,ui.content,x,y,w,h)
+    Kit.tint(f.glow,fx(st.theme,"fx1"),.24)
+    f:Show()
+    mark(f,ui.content,y,h)
 end
 -- "O que o NerdWow guarda": valores efetivos e seu alcance, sem GUIDs de personagens.
 function W.StoreText()
@@ -865,18 +1039,19 @@ function S.categorias(w)
         ly=ly+text(prefix..".h",head,"winNavGroup",t.inkSoft,0,ly,lw)+.25*e
         for _,x in ipairs(items) do
             local _,h=pill(prefix..x.id,x.name,{x=0,y=ly,max=lw,selected=x.id==c.id,count=counts[x.id] or 0,group="cat.list",
-                tip={x.name,(x.desc or (x.custom and "Sua categoria" or ""))..". "..(counts[x.id] or 0).." itens na conta."},onClick=function() st.cat=x.id; st.confirm=nil; st.itq=""; relayout() end})
+                tip={x.name,(x.desc or (x.custom and "Sua categoria" or ""))..". "..(counts[x.id] or 0).." itens na conta."},onClick=function() st.cat=x.id; st.confirm=nil; st.itq=""; st.categoryMessage=nil; relayout() end})
             ly=ly+h+.2*e
         end
     end
     list("DO JOGO",cat.ready,"cat.r.")
     list("SUAS CATEGORIAS",cat.custom,"cat.c.")
     local _,nh=pill("cat.new","+ Criar categoria",{x=0,y=ly,primary=true,disabled=#cat.custom>=O.MAX_CUSTOM,tip={"Criar categoria","Nome, ícone, cor, categorias incluídas e itens."},
-        onClick=function() local m,id=O.ModelNew(model()); if id then st.cat=id end; setModel(m) end})
+        onClick=function() local m,id=O.ModelNew(model()); if id then st.cat=id; st.categoryMessage=nil end; setModel(m) end})
     ly=ly+nh+.4*e
     -- Detalhe.
     local y=two and lead or ly+.6*e
     local s=2.4*e
+    categoryDropArea("cat.dropHeader",dx,y,dw,s+.6*e)
     rect("cat.head",dx,y,dw,s+.6*e,c.color or "ffffff",.1,.45*e)
     tex("cat.icon",c.icon,dx+.3*e,y+.3*e,s,s)
     text("cat.name",c.name,"winRow",t.ink,dx+s+.7*e,y+.3*e,dw-s-8*e)
@@ -1023,6 +1198,7 @@ function S.categorias(w)
     end
     -- Espaços da aba mostrada (por colunas de 7, como a aba do banco).
     st.gridY=y
+    categoryDropArea("cat.dropGrid",dx,y,fitCols*cell,RW*cell)
     local empties=0
     for k=1,SL do
         local col=math.floor((k-1)/RW)
@@ -1041,7 +1217,10 @@ function S.categorias(w)
                 f.categoryStripe=Kit.texture(f,"ARTWORK",1)
                 if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
                 f:SetScript("OnMouseDown",function(self,button) if button=="LeftButton" then self.dragged=nil end end)
-                f:SetScript("OnClick",function(self,button) safe(function() W.GridClick(self,button) end,"organizer_grid")() end)
+                f:SetScript("OnReceiveDrag",function() safe(W.ReceiveCategoryItem,"category_item")() end)
+                f:SetScript("OnClick",function(self,button) safe(function()
+                    if not W.ReceiveCategoryItem() then W.GridClick(self,button) end
+                end,"organizer_grid")() end)
                 f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; if not st.gridDrag then showTip(self,self.tip) end end)
                 f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
                 f:SetScript("OnDragStart",function(self) safe(function()
@@ -1051,6 +1230,7 @@ function S.categorias(w)
                 f:SetScript("OnDragStop",function() safe(function() W.DropOn(W.CellUnderMouse()) end,"organizer_drag")() end)
                 return f end)
             b.itemID,b.index,b.empty=it and it.itemID or nil,index,it==nil
+            b:SetFrameLevel(ui.content:GetFrameLevel()+2)
             b.itemIcon=it and (it.icon or iconPath())
             Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
             mark(b,ui.content,cy,cell)
@@ -1119,27 +1299,30 @@ function S.categorias(w)
     elseif n>0 then
         y=y+text("cat.selnone","Selecione um item para ver os detalhes ou tirá-lo da categoria.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
     end
-    -- Pôr item (busca nos itens da conta).
+    -- Pôr item por nome literal, vínculo ou ID.
     y=y+.3*e+text("cat.puth","PÔR ITEM NESTA CATEGORIA","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
-    y=y+edit("cat.itq",st.itq,dx,y,math.min(dw,24*e),{hint="Nome ou ID do item",max=60,speak="Pôr item: nome ou ID",onText=function(v) st.itq=v; relayout() end})+.25*e
+    y=y+text("cat.puthelp","Solte um item no cabeçalho ou na grade, ou use Shift + clique.", "winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
+    y=y+edit("cat.itq",st.itq,dx,y,math.min(dw,24*e),{hint="Nome, link ou ID do item",max=700,speak="Pôr item: nome, link ou ID",
+        onText=function(v) st.itq=v; st.categoryMessage=nil; relayout() end,
+        onEnter=function(v)
+            local hits=categorySearch(v)
+            if #hits==1 then addCategoryItem(hits[1].itemID,hits[1].name)
+            elseif #hits==0 then feedback("Nenhum item encontrado. Use o link ou o ID do item.")
+            else feedback("Escolha um item nos resultados.") end
+        end})+.25*e
+    if st.categoryMessage then y=y+text("cat.putstatus",st.categoryMessage,"winRowNote",t.ink,dx,y,dw,true)+.25*e end
     if (st.itq or "")~="" then
-        local fold=addon.ItemSearch.Fold
-        local q=fold(st.itq)
-        local members={}; for _,x in ipairs(items) do members[x.item.itemID]=true end
-        local hits={}
-        for _,g in ipairs(inv() and inv().Groups() or {}) do
-            local it=g.item
-            if it.itemID and not members[it.itemID] and (tostring(it.itemID)==st.itq or fold(it.name or ""):find(q,1,true)) then hits[#hits+1]=it end
-            if #hits>=6 then break end
-        end
         local sug={}
-        for i,it in ipairs(hits) do
-            local b=baseOf(it)
-            local bc=b and cat.byID[b]
-            sug[#sug+1]={"cat.sug"..i,tostring(it.name).." · hoje em "..(bc and bc.name or "sem categoria"),{group="cat.sug",tip={"Pôr "..tostring(it.name).." em "..c.name},
-                onClick=function() st.itq=""; setModel(O.ModelPut(model(),c.id,it.itemID,b)) end}}
+        for i,it in ipairs(categorySearch(st.itq)) do
+            local base=O.CategoryOf(cat,it,{})
+            local current=cat.byID[base]
+            local name=it.name or ("Item "..it.itemID)
+            local already=O.Members(cat,base,it,{})[c.id]
+            local details=already and (" · já está em "..c.name) or (current and (" · hoje em "..current.name) or "")
+            sug[#sug+1]={"cat.sug"..i,name..details,{group="cat.sug",tip={"Pôr "..name.." em "..c.name},
+                onClick=function() addCategoryItem(it.itemID,it.name) end}}
         end
-        if #sug==0 then y=y+text("cat.nohit","Nenhum item da conta com esse nome.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
+        if #sug==0 then y=y+text("cat.nohit","Nenhum item encontrado. Use o link ou o ID do item.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
         else y=y+pills(sug,dx,y,dw)+.3*e end
     end
     -- Tirados por você.
@@ -2103,6 +2286,16 @@ end
 -- Eventos da janela: criados na primeira abertura (combate e tamanho da tela só importam com ela aberta).
 function W.Events()
     if ui.events or not rawget(_G,"CreateFrame") then return end
+    local hook,chat=G("hooksecurefunc"),G("ChatFrameUtil")
+    if hook and chat and chat.InsertLink then hook(chat,"InsertLink",safe(categoryLink,"category_link")) end
+    local tip,tooltip=G("ItemRefTooltip"),G("TooltipUtil")
+    if tip and tip.HookScript and tooltip and tooltip.GetDisplayedItem then
+        tip:HookScript("OnMouseUp",safe(function(self,button)
+            if button~="LeftButton" or not categoryOpen() then return end
+            local _,link=tooltip.GetDisplayedItem(self)
+            categoryLink(link)
+        end,"category_tip"))
+    end
     do
         local events=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","GLOBAL_MOUSE_UP"}) do pcall(events.RegisterEvent,events,event) end
@@ -2112,7 +2305,7 @@ function W.Events()
                 return
             end
             if event=="PLAYER_REGEN_DISABLED" then W.CancelGridDrag(); if ui.root then ui.root:EnableKeyboard(false) end; return end
-            if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end; return end
+            if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true); relayout() end; return end
             relayout()
         end)
         ui.events=events

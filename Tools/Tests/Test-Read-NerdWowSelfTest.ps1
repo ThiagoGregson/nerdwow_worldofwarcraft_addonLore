@@ -175,6 +175,13 @@ try {
     Assert (@(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -File).Count -eq 2) 'O leitor criou arquivos'
     $passed++
 
+    $trimNotice = @"
+{ ["category"] = "interface", ["code"] = "self_test_runs_trimmed", ["message"] = "Execuções antigas aparadas do relatório do autoteste: 2.", ["count"] = 1, ["lastTimestamp"] = $started, },
+"@
+    Write-Fixture $account (Saved 'passed' '' ($oldError + "`n" + $trimNotice))
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Retenção do relatório em .*Execuções antigas aparadas do relatório do autoteste: 2',
+        'Diagnóstico: 0 erros desde o autoteste', 'RESULTADO: APROVADO')
+
     # 2. Reprovado: falha de geometria com escapes, erro novo no Diagnóstico, taint recente e Interface divergente.
     Write-Fixture $account (Saved 'failed' $failure ($oldError + "`n" + $newError))
     Write-Fixture $toc "## Interface: 120105`n"

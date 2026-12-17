@@ -272,7 +272,11 @@ Wow.RegisterCommand(function(message)
     end
     if argument == "autoteste" or argument == "autoteste limpar" or argument == "autoteste bancos" then
         if not initialized or not settings then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
-        if not selfTest then Wow.Print(string.format(Text.selfTestBlocked,reason(selfTestCode or "not_initialized"))); return end
+        if not selfTest then
+            local message=Text.selfTestOpenReasons[selfTestCode] or Text.selfTestOpenReasons.not_initialized
+            Wow.Print(string.format(Text.selfTestBlocked,message))
+            return
+        end
         if argument == "autoteste limpar" then
             local blocked = addon.SelfTestAPI.Running() and "self_test_running"
                 or addon.SelfTestAPI.ReloadPending() and "self_test_reload"
@@ -403,9 +407,15 @@ Wow.Listen(function(event, loadedName, experience, money)
                 return stored
             end)
         end
-        local selfTestRoot
-        selfTest,selfTestRoot,selfTestCode=addon.SelfTest.Open(addon.database.ReadSelfTest())
-        if selfTest then addon.database.BindSelfTest(selfTestRoot) end
+        local selfTestRoot, trimmedRuns
+        selfTest,selfTestRoot,selfTestCode,trimmedRuns=addon.SelfTest.Open(addon.database.ReadSelfTest())
+        if selfTest then
+            addon.database.BindSelfTest(selfTestRoot)
+            if trimmedRuns>0 then
+                addon.DiagnosticAPI.Record("interface","self_test_runs_trimmed",
+                    {message=string.format(Text.selfTestRunsTrimmed,trimmedRuns)},{stage="self_test_open"})
+            end
+        end
         local fontsOK,fontsFault=addon.DiagnosticAPI.Try(function()
             addon.FontAPI.Preload()
             local viewport=addon.DiagnosticAPI.Dimensions(UIParent)

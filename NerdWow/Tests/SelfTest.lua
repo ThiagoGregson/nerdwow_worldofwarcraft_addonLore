@@ -131,11 +131,76 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     equal(reopened.Clear(),3); equal(#saved.runs,0); equal(reopened.Latest(),nil)
 end)
 
+local function savedRun(at,kind)
+    return {status="passed",startedAt=at,bankKind=kind,
+        counts={checks=1,passed=1,failed=0,skipped=0},failures={},notes={}}
+end
+
+test("relatório do autoteste: cinco execuções da 0.38.1 abrem sem perda",function()
+    local S=core().SelfTest
+    local root=roundtrip({schemaVersion=1,runs={
+        savedRun(5,"bando"),savedRun(4,"banco"),savedRun(3),savedRun(2),savedRun(1),
+    }})
+    local before=serialize(root)
+    local handle,returned,why,trimmed=S.Open(root)
+    assert(handle,why)
+    equal(returned,root)
+    equal(trimmed,0)
+    equal(serialize(root),before)
+end)
+
+test("relatório do autoteste: Begin e Open conservam os mesmos grupos",function()
+    local S=core().SelfTest
+    local store,root=S.Open(nil)
+    for cycle=1,6 do
+        for index,kind in ipairs({false,"banco","bando","guilda"}) do
+            local startedAt=cycle*10+index
+            store.Begin({bankKind=kind or nil,startedAt=startedAt})
+            local saved=roundtrip(root)
+            local reopened,_,why,trimmed=S.Open(saved)
+            assert(reopened,why)
+            equal(trimmed,0)
+            equal(reopened.Latest().startedAt,startedAt)
+            local normals,seen=0,{}
+            for _,run in ipairs(saved.runs) do
+                if run.bankKind then
+                    assert(not seen[run.bankKind],run.bankKind)
+                    seen[run.bankKind]=true
+                else normals=normals+1 end
+            end
+            equal(normals,math.min(cycle,S.MAX_RUNS))
+        end
+    end
+    equal(#root.runs,S.MAX_RUNS+3)
+    local before=serialize(root)
+    local writer,why=store.Begin({bankKind="guild"})
+    equal(writer,nil); equal(why,"invalid_bank_kind"); equal(serialize(root),before)
+end)
+
+test("relatório do autoteste: aparo mantém as mais recentes de cada grupo",function()
+    local S=core().SelfTest
+    local sentinel={cases={sample={passed=1}}}
+    local root={schemaVersion=1,sentinel=sentinel,taintLogRestore=1,runs={
+        savedRun(9,"guilda"),savedRun(8),savedRun(7,"banco"),savedRun(6,"guilda"),
+        savedRun(5,"bando"),savedRun(4),savedRun(3,"bando"),savedRun(2),savedRun(1),
+    }}
+    local handle,returned,why,trimmed=S.Open(root)
+    assert(handle,why)
+    equal(returned,root); equal(trimmed,3); equal(#root.runs,6)
+    for index,at in ipairs({9,8,7,5,4,2}) do equal(root.runs[index].startedAt,at) end
+    equal(root.sentinel,sentinel); equal(root.taintLogRestore,1)
+    local _,_,_,again=S.Open(roundtrip(root))
+    equal(again,0)
+end)
+
 test("relatório do autoteste: raiz inválida ou futura é preservada",function()
     local S=core().SelfTest
     for _,case in ipairs({{"x","invalid_root"},{{schemaVersion=2,runs={}},"unsupported_schema"},{{schemaVersion=1},"invalid_root"},
         {{schemaVersion=1,runs={{status="running"}}},"invalid_root"},{{schemaVersion=1,runs={[2]={}}},"invalid_root"},
-        {{schemaVersion=1,runs={{},{},{},{}}},"invalid_root"},{{runs={}},"invalid_root"}}) do
+        {{schemaVersion=1,runs={{},{},{},{}}},"invalid_root"},{{runs={}},"invalid_root"},
+        {{schemaVersion=1,runs={savedRun(5),savedRun(4),savedRun(3),savedRun(2),savedRun(1,"guild")}},"invalid_bank_kind"},
+        {{schemaVersion=1,runs={savedRun(1,false)}},"invalid_bank_kind"},
+        {{schemaVersion=1,runs={savedRun(1),extra=savedRun(0)}},"invalid_root"}}) do
         local value=case[1]
         local before=serialize(value)
         local handle,returned,code=S.Open(value)
@@ -532,7 +597,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.38.2")
+    equal(run.version,"0.38.3")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -587,6 +652,42 @@ test("autoteste bancos: banco, Bando e guilda mantêm execuções e recusas sepa
     assert(c.root().sentinel.cases.bank_proof_guild)
     assert(c.root().sentinel.cases.bank_proof_warband)
     assert(c.root().sentinel.cases.bank_proof_bank)
+end)
+
+test("relatório do autoteste: carregamento registra o aparo e confere a abertura",function()
+    local c=selfTestClient()
+    c.env.NerdWow_SelfTest={schemaVersion=1,runs={
+        savedRun(6,"bando"),savedRun(5,"banco"),savedRun(4),savedRun(3),savedRun(2),savedRun(1),
+    }}
+    c.start(); c.flush()
+    equal(#c.root().runs,5)
+    local diagnostic
+    for _,entry in ipairs(c.env.NerdWow_Diagnostics.entries) do
+        if entry.code=="self_test_runs_trimmed" then diagnostic=entry end
+    end
+    assert(diagnostic)
+    equal(diagnostic.message,string.format(c.namespace.Text.selfTestRunsTrimmed,1))
+    local summary
+    c.namespace.BankProof.Run=function()
+        summary=c.root().runs[1].counts.passed
+        return "recusa simulada"
+    end
+    c.command("autoteste bancos"); c.flush(); c.drainSelfTest()
+    equal(summary,1)
+    assert(c.root().sentinel.cases.bank_proof_warband)
+end)
+
+test("relatório do autoteste: recusa no chat identifica o relatório e preserva a raiz",function()
+    local c=selfTestClient()
+    local saved={schemaVersion=1,runs={savedRun(1,"outro")}}
+    local before=serialize(saved)
+    c.env.NerdWow_SelfTest=saved
+    c.start(); c.flush()
+    c.command("autoteste")
+    assert(c.last():find("Relatório do autoteste indisponível",1,true))
+    assert(c.last():find("tipo de prova de banco desconhecido",1,true))
+    assert(not c.last():find("diário",1,true))
+    equal(serialize(c.root()),before)
 end)
 
 test("autoteste: Recarregar é atalho; Fechar esconde a janela até o próximo pedido",function()

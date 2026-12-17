@@ -82,6 +82,13 @@ addon.Text = {
     selfTestDirty = "O autoteste abriu as bolsas nativas por código e marcou esta sessão de interface. O relatório é gravado sozinho no próximo /reload ou ao sair do personagem, que também limpam a sessão; o botão Recarregar é só um atalho.",
     selfTestCleared = "Relatório do autoteste apagado (%d execuções). O diário e o diagnóstico foram preservados.",
     selfTestBlocked = "Relatório do autoteste indisponível: %s. Os dados existentes foram preservados.",
+    selfTestOpenReasons = {
+        invalid_root = "a raiz ou a lista de execuções do relatório está inválida",
+        invalid_bank_kind = "o relatório contém um tipo de prova de banco desconhecido",
+        unsupported_schema = "o esquema do relatório foi gravado por uma versão mais nova",
+        not_initialized = "o relatório ainda não abriu",
+    },
+    selfTestRunsTrimmed = "Execuções antigas aparadas do relatório do autoteste: %d.",
     selfTestStatus = { passed = "aprovado", failed = "reprovado", interrupted = "interrompido" },
     selfTestReasons = { self_test_running = "já existe um autoteste em andamento.",
         self_test_bank_return = "aguarde a devolução da pilha do banco.",

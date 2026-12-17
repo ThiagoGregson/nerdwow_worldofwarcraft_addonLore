@@ -526,10 +526,11 @@ if ($null -eq $tocInterface) {
 
 # Diagnóstico: erros registrados desde o início do autoteste reprovam; anteriores são histórico.
 $entries = @(Get-List (Get-Field $diagnostics 'entries'))
-$recent = @(); $older = 0; $probes = 0; $expected = @()
+$recent = @(); $older = 0; $probes = 0; $expected = @(); $reportRepairs = @()
 foreach ($entry in $entries) {
     $code = [string](Get-Field $entry 'code')
     if ($code -like 'font_test*') { $probes++; continue }
+    if ($code -eq 'self_test_runs_trimmed') { $reportRepairs += , $entry; continue }
     $last = Get-Field $entry 'lastTimestamp'
     if (-not ($started -is [double] -and $last -is [double] -and $last -ge $started)) { $older++; continue }
     # Oferta sem ID (iniciada por item): o jogo não informa o ID e o texto é preservado como QUEST_OFFER_UNIDENTIFIED.
@@ -541,6 +542,9 @@ foreach ($entry in $entries) {
     $recent += , $entry
 }
 Write-Output ("Diagnóstico: {0} erros desde o autoteste; {1} anteriores; {2} sondagens de fonte" -f $recent.Count, $older, $probes)
+foreach ($entry in $reportRepairs) {
+    Write-Output ("  Retenção do relatório em {0}: {1}" -f (Format-Time (Get-Field $entry 'lastTimestamp')), (Get-Field $entry 'message'))
+}
 foreach ($entry in $expected) {
     Write-Output ("  AVISO ESPERADO: {0} ×{1} em {2}: oferta de missão sem ID preservada sem inventar ID" -f (Get-Field $entry 'code'),
         (Format-Number (Get-Field $entry 'count')), (Format-Time (Get-Field $entry 'lastTimestamp')))

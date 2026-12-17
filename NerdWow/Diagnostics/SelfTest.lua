@@ -1,7 +1,7 @@
 local _, addon = ...
 -- Relatório do autoteste: raiz própria NerdWow_SelfTest, esquema 1, separada do diário e do
--- diagnóstico. Lua puro; recebe horário, tela e versões por parâmetro. Guarda só as três
--- execuções mais recentes, com até 60 falhas e 20 notas cada, textos cortados em limite UTF-8.
+-- diagnóstico. Lua puro; guarda as três execuções normais mais recentes e uma por tipo de banco,
+-- com até 60 falhas e 20 notas cada, textos cortados em limite UTF-8.
 -- 0.24.3: MAX_SHOTS 48 → 160. A execução real da 0.24.2 tirou 57 prints e perdeu 9 sem aviso; cada print ocupa cerca
 -- de 220 B no SavedVariables (cena, tamanho, tema, variante, hora, retângulo), 160 × 3 execuções ≈ 105 KB. Nada é
 -- descartado em silêncio: falhas, notas, temas e prints acima do limite são contados (failuresDropped, notesDropped,
@@ -20,7 +20,12 @@ SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 SelfTest.THEME_APPROVED = "nerdistorias"
 SelfTest.THEMES_PENDING = { "neutral", "quelthalas", "alliance", "horde", "druid", "hunter" }
 local STATUS = { running = true, passed = true, failed = true, interrupted = true }
+local BANK_KINDS = { banco = true, bando = true, guilda = true }
 local SAFE_INTEGER = 9007199254740991
+
+local function validBankKind(kind)
+    return kind==nil or BANK_KINDS[kind]==true
+end
 
 local function text(value, limit)
     if type(value) ~= "string" then return nil end
@@ -93,6 +98,24 @@ local function validRun(run)
     return true
 end
 
+-- A lista já está na ordem de gravação, com as mais recentes no início.
+local function trimRuns(runs)
+    local kept={}
+    local total,write=#runs,0
+    for _,run in ipairs(runs) do
+        local group=run.bankKind or ""
+        local limit=run.bankKind and 1 or SelfTest.MAX_RUNS
+        local countKept=kept[group] or 0
+        if countKept<limit then
+            kept[group]=countKept+1
+            write=write+1
+            runs[write]=run
+        end
+    end
+    for index=write+1,total do runs[index]=nil end
+    return total-write
+end
+
 local function handle(root)
     local h = {}
     -- Uma execução gravada como "running" ficou sem fim (reload, queda ou logout no meio).
@@ -101,6 +124,7 @@ local function handle(root)
     end
     function h.Begin(info)
         info = type(info) == "table" and info or {}
+        if not validBankKind(info.bankKind) then return nil, "invalid_bank_kind" end
         local run = { status = "running", counts = { checks = 0, passed = 0, failed = 0, skipped = 0 },
             failures = {}, notes = {}, failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0,
             version = text(info.version, 32), clientVersion = text(info.clientVersion, 32), clientBuild = text(info.clientBuild, 32),
@@ -115,20 +139,7 @@ local function handle(root)
             sessionContaminated = false, bankKind = info.bankKind }
         run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
         table.insert(root.runs, 1, run)
-        local kept=0
-        for index=#root.runs,1,-1 do
-            local entry=root.runs[index]
-            if entry.bankKind and (entry.bankKind==run.bankKind and entry~=run and entry.status~="running") then
-                table.remove(root.runs,index)
-            end
-        end
-        local index=1
-        while index<=#root.runs do
-            local entry=root.runs[index]
-            if not entry.bankKind then kept=kept+1 end
-            if not entry.bankKind and kept>SelfTest.MAX_RUNS then table.remove(root.runs,index)
-            else index=index+1 end
-        end
+        trimRuns(root.runs)
         local writer = {}
         local function entry(input)
             return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
@@ -263,11 +274,11 @@ local function handle(root)
     return h
 end
 
--- nil cria a raiz; dado inválido ou de esquema futuro é preservado sem escrita.
+-- Raiz válida devolve também a quantidade aparada. Valide a lista inteira antes de alterá-la.
 function SelfTest.Open(saved)
     if saved == nil then
         local root = { schemaVersion = SelfTest.VERSION, runs = {} }
-        return handle(root), root
+        return handle(root), root, nil, 0
     end
     if type(saved) ~= "table" then return nil, saved, "invalid_root" end
     if saved.schemaVersion ~= SelfTest.VERSION then
@@ -275,11 +286,16 @@ function SelfTest.Open(saved)
             and "unsupported_schema" or "invalid_root"
     end
     if type(saved.runs) ~= "table" then return nil, saved, "invalid_root" end
-    local total = 0
-    for _ in pairs(saved.runs) do total = total + 1 end
-    if total ~= #saved.runs or total > SelfTest.MAX_RUNS then return nil, saved, "invalid_root" end
-    for _, run in ipairs(saved.runs) do
-        if not validRun(run) then return nil, saved, "invalid_root" end
+    local size,total=#saved.runs,0
+    for index in pairs(saved.runs) do
+        if not count(index) or index<1 or index>size then return nil, saved, "invalid_root" end
+        total=total+1
     end
-    return handle(saved), saved
+    if total~=size then return nil, saved, "invalid_root" end
+    for _,run in ipairs(saved.runs) do
+        if not validRun(run) then return nil, saved, "invalid_root" end
+        if not validBankKind(run.bankKind) then return nil, saved, "invalid_bank_kind" end
+    end
+    local trimmed=trimRuns(saved.runs)
+    return handle(saved), saved, nil, trimmed
 end

@@ -1766,6 +1766,16 @@ end
 
 -- Contrato com a composição -------------------------------------------------------------------
 -- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
+local function beginReport(store,info)
+    local writer=assert(store.Begin(info))
+    local recent=store.Latest()
+    local opened=recent~=nil and recent.status=="running" and recent.startedAt==info.startedAt
+        and recent.bankKind==info.bankKind
+    writer.Result({scene="geral",check="report_open",passed=opened,
+        detail=not opened and "a execução atual não apareceu no relatório" or nil})
+    return writer
+end
+
 local function banksBody()
     local stopped
     for index,kind in ipairs(run.bankKinds) do
@@ -1773,7 +1783,7 @@ local function banksBody()
         if index>1 then
             run.info.bankKind=kind
             run.info.startedAt=now()
-            run.writer=run.deps.Store.Begin(run.info)
+            run.writer=beginReport(run.deps.Store,run.info)
         end
         local reason=stopped and "prova anterior interrompida"
         if not reason then
@@ -1833,7 +1843,7 @@ function API.Start(deps)
             screenWidth = plain(width), screenHeight = plain(height), uiWidth = call(UIParent, "GetWidth"),
             uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now(),
             taintLog = taintLog, bankKind=bankKinds and bankKinds[1] }
-        local writer = deps.Store.Begin(info)
+        local writer = beginReport(deps.Store,info)
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
         writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail })
         -- Liga o registro de taint para cobrir esta execução; o original volta depois da recarga.

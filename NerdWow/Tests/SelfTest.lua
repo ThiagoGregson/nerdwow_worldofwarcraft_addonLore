@@ -532,7 +532,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.38.1")
+    equal(run.version,"0.38.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -569,14 +569,15 @@ end)
 test("autoteste bancos: banco, Bando e guilda mantêm execuções e recusas separadas na sessão",function()
     local c=selfTestClient()
     c.start(); c.flush()
-    local guild=false
-    c.namespace.AccountInventoryAPI.GuildOpen=function() return guild end
+    local guildVisible=false
+    c.namespace.AccountInventoryAPI.GuildOpen=function() return false end
+    c.env.GuildBankFrame={IsShown=function() return guildVisible end}
     c.namespace.BankProof.Run=function(_,_,kind) return kind.." recusado na prova" end
     c.command("autoteste bancos"); c.flush(); c.drainSelfTest()
     equal(#c.root().runs,2)
     equal(c.root().runs[1].bankKind,"bando")
     equal(c.root().runs[2].bankKind,"banco")
-    guild=true
+    guildVisible=true
     c.command("autoteste bancos"); c.drainSelfTest()
     local runs=c.root().runs
     equal(#runs,3); equal(runs[1].bankKind,"guilda")

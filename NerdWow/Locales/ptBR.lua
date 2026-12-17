@@ -84,6 +84,7 @@ addon.Text = {
     selfTestBlocked = "Relatório do autoteste indisponível: %s. Os dados existentes foram preservados.",
     selfTestStatus = { passed = "aprovado", failed = "reprovado", interrupted = "interrompido" },
     selfTestReasons = { self_test_running = "já existe um autoteste em andamento.",
+        self_test_bank_return = "aguarde a devolução da pilha do banco.",
         self_test_combat = "saia de combate e tente de novo.",
         self_test_busy = "o autoteste não começa durante uma conversa ou comércio reais.",
         self_test_world = "aguarde o carregamento do personagem.",

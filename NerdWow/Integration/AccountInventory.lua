@@ -805,6 +805,13 @@ function API.Version() return st.version end
 function API.Perf() return st.perf end
 function API.BankOpen() return st.bankOpen end
 function API.GuildOpen() return st.guildOpen==true end
+function API.ResumeVisibleGuildVisit()
+    local frame=G("GuildBankFrame")
+    if not st.guildOpen and frame and frame.IsShown and frame:IsShown() then
+        st.guildEvent="janela visível"
+        guildOpened()
+    end
+end
 function API.GuildKey() local me=API.Me(); return me and me.guild end
 function API.Store() return st.store end
 function API.Forget(guid)

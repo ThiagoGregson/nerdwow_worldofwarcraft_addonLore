@@ -567,6 +567,7 @@ local function cleanup()
 end
 
 local function recordBank(writer,kind,issues,proof)
+    issues=addon.Text.selfTestReasons[issues] or issues
     local evidence={
         string.format("movimentos tentados: %d, confirmados: %d, junções revertidas: %d",proof and proof.attempted or 0,proof and proof.moves or 0,proof and proof.merges or 0),
         string.format("divergências observadas em espaços: %d, em contagens: %d",proof and proof.slotsChanged or 0,proof and proof.countsChanged or 0),
@@ -574,6 +575,10 @@ local function recordBank(writer,kind,issues,proof)
         "motivo: "..(issues or proof and proof.moves==0 and "não havia caso" or "concluído"),
         proof and proof.freeLabel or nil,
     }
+    if kind=="bando" and proof then
+        evidence[#evidence+1]=string.format("atualizações da aba do Bando: %d; das bolsas ou do banco: %d",
+            proof.accountSignal,proof.signal)
+    end
     writer.BankEvidence(evidence)
     if addon.SentinelAPI and addon.SentinelAPI.BankProof then
         addon.SentinelAPI.BankProof(kind,not issues and proof and proof.moves>0,evidence)
@@ -605,7 +610,7 @@ local function finish(reason)
                 local info=current.info
                 info.bankKind=kind
                 local writer=current.deps.Store.Begin(info)
-                local label="interrompido antes da prova ("..reason..")"
+                local label="interrompido antes da prova ("..(addon.Text.selfTestReasons[reason] or reason)..")"
                 writer.Result({scene="autoteste_bancos",check="recusa",passed=false,detail=label})
                 recordBank(writer,kind,label)
                 writer.Finish(reason,now())
@@ -1762,7 +1767,6 @@ end
 -- Contrato com a composição -------------------------------------------------------------------
 -- deps = { Settings, Store, Effects, MinimapSurface(), Busy(), Report(status, summary) }
 local function banksBody()
-    local native=addon.AccountInventoryAPI.GuildOpen() and global("GuildBankFrame") or global("BankFrame")
     local stopped
     for index,kind in ipairs(run.bankKinds) do
         run.bankIndex,run.bankKind,run.bankRecorded=index,kind,false
@@ -1785,6 +1789,7 @@ local function banksBody()
         recordBank(run.writer,kind,reason,proof)
         run.bankRecorded=true
         if not reason and proof and proof.moves>0 then
+            local native=global(kind=="guilda" and "GuildBankFrame" or "BankFrame")
             local tooltip=global("GameTooltip")
             if tooltip and tooltip.Hide then tooltip:Hide() end
             run.variant=kind
@@ -1805,6 +1810,7 @@ function API.Start(deps)
         return nil,code
     end
     if run then return reject("self_test_running") end
+    if addon.BankProof.Active() then return reject("self_test_bank_return") end
     if reloadPending and (not deps.Banks or contaminatedWriter) then showReload(true); return reject("self_test_reload") end
     if addon.ConversationPlatform.InCombat() then return reject("self_test_combat") end
     if deps.Busy() then return reject("self_test_busy") end
@@ -1816,7 +1822,7 @@ function API.Start(deps)
         tocInterface = ok and tonumber(plain(value)) or nil
     end
     local width, height = GetPhysicalScreenSize()
-    -- Proteção antes de gravar a execução: sem ela, nada é aberto e nada é registrado.
+    -- A prova dos bancos também registra a recusa quando a proteção não pode ser aberta.
     if not guard(true) then guard(false); return reject("self_test_guard") end
     -- Daqui em diante a camada está visível: qualquer erro antes de a execução existir a desfaz.
     local started, fault = pcall(function()

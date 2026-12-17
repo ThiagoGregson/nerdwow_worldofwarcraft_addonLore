@@ -664,29 +664,35 @@ local function guildPlan(s,mode)
     error("plano da guilda não ficou pronto")
 end
 
-local function prove(s,server)
+local function prove(s,server,kind)
     local proof=s.n.BankProof
     local results={}
     local co=coroutine.create(function()
-        return proof.Run(coroutine.yield,function(check,passed,detail) results[check]={passed,detail} end)
+        return proof.Run(coroutine.yield,function(check,passed,detail) results[check]={passed,detail} end,kind)
     end)
     local reason
+    local frameMax=0
     for _=1,800 do
+        local started=s.r.env.debugprofilestop()
         local ok,value=coroutine.resume(co)
+        frameMax=math.max(frameMax,s.r.env.debugprofilestop()-started)
         assert(ok,tostring(value))
         if coroutine.status(co)=="dead" then reason=value; break end
         if server and s.m.inFlight>0 then
-            server(s)
+            local events=server(s) or (s.m.gtabs[1] and {"GUILDBANKBAGSLOTS_CHANGED"} or
+                {"BAG_UPDATE_DELAYED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED"})
             for _,frame in ipairs(s.r.frames) do
-                if frame.events and frame.events.BANK_TAB_SLOTS_CHANGED and frame.scripts.OnEvent then
-                    frame.scripts.OnEvent(frame,s.m.gtabs[1] and "GUILDBANKBAGSLOTS_CHANGED" or "BAG_UPDATE_DELAYED")
+                if frame.events and frame.events.BAG_UPDATE_DELAYED and frame.scripts.OnEvent then
+                    for _,event in ipairs(events) do
+                        if frame.events[event] then frame.scripts.OnEvent(frame,event) end
+                    end
                 end
             end
         end
         s.r.advance(math.max(.05,value or 0))
     end
     equal(coroutine.status(co),"dead")
-    return reason,proof.Stop(reason),results
+    return reason,proof.Stop(reason),results,frameMax
 end
 
 test("organizar guilda: plano parcial isola a aba sem resposta e Tentar de novo recupera",function()
@@ -777,6 +783,123 @@ test("prova dos bancos: banco e Bando fazem ida e volta sem alteração",functio
     equal(checks.banco[1],true); equal(checks.bando[1],true)
     equal(s.m.bags[0][1],nil); equal(s.m.bags[0][2].count,3)
     equal(s.m.bags[6][2].count,7); equal(s.m.bags[15][3].count,32)
+end)
+
+test("prova dos bancos: o Bando espera a atualização da aba após a bolsa",function()
+    local s=orgScene()
+    s.setBag(0,2,{})
+    s.setBag(15,2,{[1]={102,2}})
+    s.openBank()
+    local info=s.r.env.C_Container.GetContainerItemInfo
+    local stale=info(15,1)
+    local bankLate,first=false,true
+    s.r.env.C_Container.GetContainerItemInfo=function(id,slot)
+        if bankLate and id==15 and slot==1 then return stale end
+        return info(id,slot)
+    end
+    local why,report=prove(s,function(scene)
+        if first then
+            first=false
+            scene.m.respond()
+            bankLate=true
+            scene.m.inFlight=1
+            scene.r.after(.25,function() bankLate=false end)
+            return {"BAG_UPDATE_DELAYED"}
+        end
+        if bankLate then return {} end
+        scene.m.respond()
+    end,"bando")
+    assert(not why,tostring(why))
+    equal(report.moves,2)
+    equal(report.slotsChanged,0)
+    equal(report.countsChanged,0)
+    equal(s.m.bags[15][1].count,2)
+    equal(s.m.bags[0][1],nil)
+end)
+
+test("prova dos bancos: ler bolsas quase cheias fica no orçamento por quadro",function()
+    local s=orgScene()
+    local items={}
+    for i=1,35 do items[i]={400,1} end
+    for bag=0,5 do s.setBag(bag,36,items) end
+    s.setBag(15,98,{[1]={102,2}})
+    s.openBank()
+    local info=s.r.env.C_Container.GetContainerItemInfo
+    local spent=0
+    s.r.env.debugprofilestop=function() return s.r.now*1000+spent end
+    s.r.env.C_Container.GetContainerItemInfo=function(id,slot)
+        spent=spent+.08
+        return info(id,slot)
+    end
+    local why,report,_,frameMax=prove(s,function(scene) scene.m.respond() end,"bando")
+    equal(why,nil)
+    equal(report.moves,2)
+    assert(frameMax<=8,"quadro da prova: "..frameMax.." ms")
+end)
+
+test("prova dos bancos: informa a vaga real e Devolver só restaura a pilha conferida",function()
+    for _,changed in ipairs({false,true}) do
+        local s=orgScene()
+        s.setBag(0,2,{})
+        s.setBag(1,2,{})
+        s.setBag(15,2,{[1]={102,2}})
+        s.openBank()
+        local env=s.r.env
+        local location={IsBagAndSlot=function() return true end,GetBagAndSlot=function(self) return self.id,self.slot end}
+        env.ItemLocation={CreateFromBagAndSlot=function(_,id,slot) return setmetatable({id=id,slot=slot},{__index=location}) end}
+        env.C_Item.GetItemGUID=function(loc)
+            local e=s.m.bags[loc.id] and s.m.bags[loc.id][loc.slot]
+            return e and e.id==102 and "Item-1" or nil
+        end
+        env.C_Item.GetItemLocation=function()
+            for id,bag in pairs(s.m.bags) do
+                for slot=1,bag.n do
+                    local loc=env.ItemLocation:CreateFromBagAndSlot(id,slot)
+                    if env.C_Item.GetItemGUID(loc) then return loc end
+                end
+            end
+        end
+        local chat,popup={}
+        s.n.Wow={Print=function(line) chat[#chat+1]=line end}
+        env.StaticPopupDialogs={}
+        env.StaticPopup_Show=function(key,_,_,data)
+            popup={dialog=env.StaticPopupDialogs[key],data=data}
+            return popup
+        end
+        local why,proof=prove(s,function(scene)
+            scene.m.bags[1][2],scene.m.bags[0][1]=scene.m.bags[0][1],nil
+            scene.m.respond()
+        end,"bando")
+        assert(why); equal(proof.moves,0); equal(proof.countsChanged,0)
+        assert(chat[1]:find(liveLink(102),1,true))
+        assert(chat[1]:find("Bando de Guerra, aba 1, espaço 1",1,true))
+        assert(chat[1]:find("bolsa 1, espaço 2",1,true))
+        equal(popup.dialog.button1,"Devolver")
+        if changed then s.m.bags[15][1]={id=100,count=5} end
+        popup.dialog.OnAccept(nil,popup.data)
+        if changed then
+            equal(#s.m.calls,2)
+            equal(s.m.bags[1][2].count,2)
+            assert(chat[#chat]:find("a pilha à mão",1,true))
+        else
+            equal(#s.m.calls,4)
+            equal(s.m.calls[3],"pick 1:2")
+            equal(s.m.calls[4],"pick 15:1")
+            s.m.respond()
+            for _,frame in ipairs(s.r.frames) do
+                if frame.scripts.OnEvent and frame.events.PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED then
+                    frame.scripts.OnEvent(frame,"PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED",1)
+                    frame.scripts.OnEvent(frame,"BAG_UPDATE_DELAYED")
+                end
+            end
+            s.r.advance(.5)
+            equal(s.m.bags[15][1].count,2)
+            equal(s.m.bags[1][2],nil)
+            assert(chat[#chat]:find("Espaços e contagens conferidos",1,true),chat[#chat])
+        end
+        popup.dialog.OnAccept(nil,popup.data)
+        equal(#s.m.calls,changed and 2 or 4)
+    end
 end)
 
 test("prova dos bancos: guilda lê as abas, devolve a aba e reverte a junção",function()

@@ -41,7 +41,7 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local list=C.MenuList("",nil)
     local groups,items={},0
     for _,entry in ipairs(list) do if entry.kind=="group" then groups[#groups+1]=entry.title else items=items+1 end end
-    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,13)
+    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,14)
     -- 0.25.0: "Menu do Addon Nerdistórias" logo abaixo de "Menu do Jogo", no grupo Sistema; achado sem acento.
     equal(list[#list-1].spec.id,"menu"); equal(list[#list].spec.id,"addon"); equal(list[#list].group,"Sistema")
     for _,query in ipairs({"nerd","nerdistorias","NERDISTÓRIAS","addon","configuracoes","Configurações"}) do
@@ -306,6 +306,64 @@ test("menu do addon abre e fecha o livro pelo mouse e pelo teclado e mostra a te
     row().scripts.OnClick(row(),"LeftButton")
     equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),true)
     s.combat=false; s.fire("PLAYER_REGEN_ENABLED"); config.Close(); s.ui.Key("ESCAPE")
+end)
+
+test("economia: migra todos os perfis, avisa se lotado e respeita botão removido",function()
+    local n=t.core()
+    local db={profiles={
+        ["Padrão"]={values={cornerRight5="none",cornerLeft2="none"}},
+        Novo={values={}},
+        Vaga={values={cornerRight2="none"}},
+        Lotado={values={cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",
+            cornerRight4="achievements",cornerRight5="about"}},
+    }}
+    local settings,root=n.Settings.Open(db)
+    local p=n.Profiles.Open(root,settings)
+    assert(p.Bind("Player-1","Exemplo"))
+    equal(settings.Read("cornerRight5"),"economy"); equal(settings.Read("cornerLeft2"),"none")
+    equal(root.profiles.Vaga.values.cornerRight2,"economy"); equal(root.profiles.Vaga.values.cornerRight5,"none")
+    assert(p.Use("Novo")); equal(settings.Read("cornerRight5"),"economy")
+    assert(p.Use("Lotado")); equal(settings.Read("cornerRight5"),"about")
+    equal(root.profiles.Lotado.cornerSeen.economy,true)
+    equal(root.profiles.Lotado.cornerPending.economy,true)
+    local notices=0
+    local function notify(title) equal(title,"Personagens e economia"); notices=notices+1; return true end
+    p.AnnounceCorners(notify); p.AnnounceCorners(notify); equal(notices,1)
+    assert(p.Use("Padrão")); assert(settings.Set("cornerRight5","none"))
+    assert(p.Copy("Cópia"))
+    p=n.Profiles.Open(root,settings)
+    assert(p.Bind("Player-1","Exemplo"))
+    for _,name in ipairs({"Padrão","Cópia"}) do
+        assert(p.Use(name)); equal(settings.Read("cornerRight5"),"none"); p.AnnounceCorners(notify)
+    end
+    equal(notices,1)
+end)
+
+test("economia: botão do canto e entrada de menu abrem a janela fora de combate",function()
+    local s=scene()
+    local opened=0
+    s.n.EconomyUI={Toggle=function() opened=opened+1; return true end}
+    local b=assert(s.ui.Surface().buttons.economy)
+    equal(b.template,nil)
+    b.scripts.OnClick(b,"LeftButton")
+    s.ui.OpenMenu(); s.ui.Query("economia")
+    local menu=s.ui.Surface()
+    equal(table.concat(menu.menu.order,","),"economy")
+    local row=menu.menuRows.economy
+    equal(row.spec.icon,"icon_i_ck_cash"); equal(row.secure,false)
+    row.scripts.OnClick(row,"LeftButton")
+    equal(opened,2); equal(menu.menu:IsShown(),false)
+    s.ui.OpenMenu(); s.ui.Query("economia"); s.ui.Key("DOWN"); s.ui.Key("ENTER")
+    equal(opened,3)
+    s.combat=true
+    b.scripts.OnClick(b,"LeftButton"); row.scripts.OnClick(row,"LeftButton")
+    equal(opened,3)
+    local option=s.n.ConfigurationCatalog.Option("corners","economyOpen")
+    equal(option.icon,"icon_i_ck_cash")
+    assert(s.n.ConfigurationCatalog.RunAction(option.action,{Inventory=function(operation)
+        equal(operation,"economy")
+        return true
+    end}))
 end)
 
 test("menus de contexto em clique direito e nada protegido muda em combate",function()

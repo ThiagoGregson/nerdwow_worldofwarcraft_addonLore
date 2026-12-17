@@ -52,6 +52,51 @@ end
 -- Campo das Configurações de uma posição: cornerLeft1…cornerLeft5, cornerRight1…cornerRight5.
 function Corners.Field(side, slot) return "corner" .. (side == "left" and "Left" or "Right") .. slot end
 function Corners.Default(side, slot) return Corners.DEFAULTS[side][slot] or Corners.NONE end
+
+-- Primeira versão com memória por perfil: estes botões já podiam ter sido removidos de propósito.
+local previouslyReady = { menu=true, about=true, bags=true, quests=true, collections=true, achievements=true }
+
+-- Modifica somente posições livres. Devolve os vistos e os avisos ainda não entregues do perfil.
+function Corners.Introduce(values, savedSeen, savedPending)
+    local seen, pending, present = {}, {}, {}
+    local legacy = type(savedSeen) ~= "table"
+    for _, spec in ipairs(Corners.BUTTONS) do
+        local id = spec.id
+        if (legacy and previouslyReady[id]) or (not legacy and savedSeen[id] == true) then seen[id] = true end
+        if type(savedPending) == "table" and savedPending[id] == true and spec.status == "ready" then pending[id] = true end
+    end
+    for _, side in ipairs({"left","right"}) do
+        for slot = 1, Corners.SLOTS do
+            local id = values[Corners.Field(side, slot)]
+            if id and Corners.Ready(id) then present[id] = true end
+        end
+    end
+    local function introduce(id, side)
+        if seen[id] or not Corners.Ready(id) then return end
+        seen[id] = true
+        if present[id] then return end
+        local defaultField
+        for slot = 1, Corners.SLOTS do
+            local key = Corners.Field(side, slot)
+            if values[key] == nil and Corners.Default(side, slot) == id then defaultField = key; break end
+        end
+        for slot = 1, Corners.SLOTS do
+            local key = Corners.Field(side, slot)
+            if key == defaultField then return end
+            if (values[key] or Corners.Default(side, slot)) == Corners.NONE then
+                values[key] = id
+                if defaultField then values[defaultField] = Corners.NONE end
+                return
+            end
+        end
+        pending[id] = true
+    end
+    for _, side in ipairs({"left","right"}) do
+        for _, id in ipairs(Corners.DEFAULTS[side]) do introduce(id, side) end
+    end
+    for _, spec in ipairs(Corners.BUTTONS) do introduce(spec.id, spec.side) end
+    return seen, pending
+end
 -- Escolhas de uma posição: "Vazio" e todos os botões prontos (qualquer canto).
 function Corners.Choices()
     local result = { { value = Corners.NONE, text = "Vazio" } }
@@ -118,8 +163,10 @@ Corners.MICRO = {
     -- livro). A tecla vem da ação NERDWOW_ADDON_MENU de Bindings.xml, sem tecla padrão.
     { id = "addon", title = "Menu do Addon Nerdistórias", icon = "icon_i_nd_star", binding = { "NERDWOW_ADDON_MENU" }, action = "book",
         description = "Livro de Configurações do NerdWow: cantos, notificações, temas e mais." },
+    { id = "economy", title = byId.economy.title, icon = byId.economy.icon, binding = { "NERDWOW_ECONOMY" },
+        action = "economy", description = byId.economy.description },
 }
-Corners.GROUPS = { { "Personagem", { "character", "professions", "spells", "achievements", "quests" } },
+Corners.GROUPS = { { "Personagem", { "character", "economy", "professions", "spells", "achievements", "quests" } },
     { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
 -- Rodapé do menu (MM_HINT do mockup: "<b>↑ ↓</b> escolher · <b>Enter</b> abrir · <b>Esc</b> fechar"). A Noto Sans não tem
 -- U+2191/U+2193: as setas são ícones (arrowUp/arrowDown do gerador). Hint(arrows, key) monta o texto com as setas e o

@@ -622,7 +622,7 @@ function View.New(callbacks)
             b.paint(); b.radius=radius
             return width,height
         elseif spec.kind=="action" then
-            return formatButton(b,spec.button or spec.title,spec.primary)
+            return formatButton(b,spec.button or spec.title,spec.primary,spec.icon)
         end
         return 0,0
     end

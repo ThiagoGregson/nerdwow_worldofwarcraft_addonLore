@@ -31,7 +31,8 @@
 - Com o banco, o correio ou outra janela que abre as bolsas da Blizzard, a bolsa do NerdWow sai da frente.
 
 **Personagens e economia**
-- Abra pelo ícone de moedas no canto inferior direito. **Personagem** reúne ouro dos últimos sete dias, moedas, reputações próximas do próximo nível, nível de item equipado e tempo jogado.
+- Abra pelo ícone de moedas no canto inferior direito, por **Menu › Personagens e economia**, ou com `/nerdwow economia` (`/nerdwow eco`). Em **Opções › Atalhos › NerdWow**, você pode atribuir uma tecla à ação **Personagens e economia**.
+- **Personagem** reúne ouro dos últimos sete dias, moedas, reputações próximas do próximo nível, nível de item equipado e tempo jogado.
 - **Conta** mostra os saldos dos personagens visitados e do Bando de Guerra, com comparação por ouro, moedas ou reputação.
 
 **Diário do personagem**

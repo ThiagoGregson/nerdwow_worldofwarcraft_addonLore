@@ -705,7 +705,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.41.0")
+    equal(metadata.Version, "0.41.1")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 96)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -742,7 +742,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.41.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.41.1 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -908,7 +908,7 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local bindings = {}
     for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
     -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão. 0.33.0: o terceiro, o organizador dos bancos.
-    equal(#bindings, 3)
+    equal(#bindings, 4)
     local organizer = bindings[3]
     equal(organizer.attributes:match('name="([^"]+)"'), "NERDWOW_BANK_ORGANIZER")
     equal(organizer.attributes:find("default", 1, true), nil)
@@ -944,6 +944,16 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     c.namespace.BankOrganizerWindow.Toggle = function() opened = opened + 1; return true end
     local runOrganizer = assert(loadstring(organizer.body, "Bindings.xml")); setfenv(runOrganizer, c.env)
     runOrganizer(); equal(opened, 1)
+    local economy = bindings[4]
+    equal(economy.attributes:match('name="([^"]+)"'), "NERDWOW_ECONOMY")
+    equal(economy.attributes:match('category="([^"]+)"'), "BINDING_HEADER_NERDWOW")
+    equal(economy.attributes:find("default", 1, true), nil)
+    equal(c.env.BINDING_NAME_NERDWOW_ECONOMY, "Personagens e economia")
+    local economyCalls = 0
+    c.namespace.EconomyUI.Toggle = function() economyCalls = economyCalls + 1; return true end
+    local runEconomy = assert(loadstring(economy.body, "Bindings.xml")); setfenv(runEconomy, c.env)
+    runEconomy(); c.command("economia"); c.command("eco")
+    equal(economyCalls, 3)
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1362,7 +1372,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.41.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.41.1", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

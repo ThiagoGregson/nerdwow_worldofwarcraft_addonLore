@@ -359,6 +359,7 @@ end
 local function available(spec)
     if spec.keyOnly then return true end
     if spec.action=="book" then return addon.ConfigurationUI~=nil and addon.ConfigurationUI.Toggle~=nil end
+    if spec.action=="economy" then return not combat() and addon.EconomyUI~=nil end
     local frame=spec.target and rawget(_G,spec.target)
     if not frame then return false end
     if frame.IsShown and not frame:IsShown() then return false end
@@ -398,6 +399,13 @@ local function buildMenu()
             -- pode ser escondido pelo addon e continua aberto.
             b.run=function() addon.ConfigurationUI.Toggle() end
             b:SetScript("OnClick",function(self) safe(self.run,"corners_row")(); if not combat() then UI.CloseList(true) end end)
+        elseif spec.action=="economy" then
+            b.run=function() if not combat() then addon.EconomyUI.Toggle() end end
+            b:SetScript("OnClick",function(self)
+                if combat() then return end
+                UI.CloseList(false)
+                safe(self.run,"corners_row")()
+            end)
         end
         if b.secure then
             b.enabledClick=secure(b,spec.target)

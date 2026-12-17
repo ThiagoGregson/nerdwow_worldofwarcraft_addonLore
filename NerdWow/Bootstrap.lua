@@ -259,6 +259,7 @@ Wow.RegisterCommand(function(message)
         return
     end
     if argument=="config" then addon.ConfigurationUI.Open(); return end
+    if argument=="economia" or argument=="eco" then addon.EconomyUI.Toggle(); return end
     if argument=="editar" then addon.EditMode.Open(); return end
     if argument == "fontes" then
         if not initialized then Wow.Print(Text.fontsNotReady); return end
@@ -365,6 +366,16 @@ Wow.RegisterCommand(function(message)
     Wow.Print(Text.help)
 end)
 
+local function announceCornerButtons()
+    if not profileBound or not profiles then return end
+    profiles.AnnounceCorners(function(title)
+        local message=string.format(Text.cornerNewButton,title)
+        local status=addon.NotificationsUI.Notify({type="system",title=message})
+        if not status or status=="off" then Wow.Print(message) end
+        return true
+    end)
+end
+
 -- Perfil do personagem: na primeira entrada no mundo, o personagem usa o perfil dele ou o Padrão da conta.
 local function bindProfile()
     if not profiles or profileBound then return end
@@ -375,7 +386,7 @@ local function bindProfile()
         label=label.." · "..payload.realm
     end
     local ok,fault=addon.DiagnosticAPI.Try(profiles.Bind,payload.guid,label)
-    if ok then profileBound=true
+    if ok then profileBound=true; announceCornerButtons()
     else addon.DiagnosticAPI.Record("interface","profile_bind_failed",fault,{stage="profile_bind"}) end
 end
 
@@ -499,6 +510,7 @@ Wow.Listen(function(event, loadedName, experience, money)
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end
+                if changed.profile then announceCornerButtons() end
                 if changed.minimapHidden then minimap.Refresh() end
                 if changed.taintLogAlways then taintLogSession() end
                 local merchantOpen = merchantDialogs.GetCurrent() ~= nil

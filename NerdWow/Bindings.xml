@@ -12,4 +12,7 @@
 	<Binding name="NERDWOW_BANK_ORGANIZER" category="BINDING_HEADER_NERDWOW">
 		NerdWow_ToggleBankOrganizer()
 	</Binding>
+	<Binding name="NERDWOW_ECONOMY" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleEconomy()
+	</Binding>
 </Bindings>

@@ -70,6 +70,8 @@ function Profiles.Migrate(root)
             if valid == name and type(profile) == "table" then
                 clean[name] = { values = addon.OrganizerSettings.LegacyValues(profile.values,cleanValues(profile.values)),
                     pieces = addon.Pieces.Clean(profile.pieces) }
+                local current = clean[name]
+                current.cornerSeen, current.cornerPending = addon.Corners.Introduce(current.values, profile.cornerSeen, profile.cornerPending)
             end
         end
     end
@@ -77,6 +79,8 @@ function Profiles.Migrate(root)
         local values = {}
         for _, key in ipairs(addon.Settings.ProfileFields()) do values[key] = root[key] end
         clean[Profiles.DEFAULT] = { values = addon.OrganizerSettings.LegacyValues(root,cleanValues(values)), pieces = {} }
+        local current = clean[Profiles.DEFAULT]
+        current.cornerSeen, current.cornerPending = addon.Corners.Introduce(current.values)
     end
     root.profiles = clean
     local map = {}
@@ -201,6 +205,12 @@ function Profiles.Open(root, handle)
         return true
     end
     function m.Active() return active end
+    function m.AnnounceCorners(notify)
+        local pending = profile(active).cornerPending
+        for _, spec in ipairs(addon.Corners.BUTTONS) do
+            if pending[spec.id] and notify(spec.title) then pending[spec.id] = nil end
+        end
+    end
     function m.List()
         local names = {}
         for name in pairs(root.profiles) do if name ~= Profiles.DEFAULT then names[#names + 1] = name end end
@@ -228,7 +238,9 @@ function Profiles.Open(root, handle)
         if not name then return nil, "profile_name_invalid" end
         if not profile(name) then
             if count() >= Profiles.MAX then return nil, "profile_limit" end
-            root.profiles[name] = { values = complete(profile(active).values), pieces = copy(profile(active).pieces) }
+            local current = profile(active)
+            root.profiles[name] = { values = complete(current.values), pieces = copy(current.pieces),
+                cornerSeen = copy(current.cornerSeen), cornerPending = {} }
         end
         return apply(name)
     end
@@ -247,7 +259,9 @@ function Profiles.Open(root, handle)
         local valid, code = Profiles.ValidName(name or "Perfil")
         if not valid then return nil, code end
         valid = unique(valid)
-        root.profiles[valid] = { values = defaults(), pieces = {} }
+        local values = defaults()
+        local seen, pending = addon.Corners.Introduce(values)
+        root.profiles[valid] = { values = values, pieces = {}, cornerSeen = seen, cornerPending = pending }
         return apply(valid)
     end
     function m.Copy(name)
@@ -255,7 +269,9 @@ function Profiles.Open(root, handle)
         local valid, code = Profiles.ValidName(name or (active .. " (cópia)"))
         if not valid then return nil, code end
         valid = unique(valid)
-        root.profiles[valid] = { values = complete(profile(active).values), pieces = copy(profile(active).pieces) }
+        local current = profile(active)
+        root.profiles[valid] = { values = complete(current.values), pieces = copy(current.pieces),
+            cornerSeen = copy(current.cornerSeen), cornerPending = {} }
         return apply(valid)
     end
     function m.Rename(name)

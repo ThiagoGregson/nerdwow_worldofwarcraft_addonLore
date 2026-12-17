@@ -678,6 +678,7 @@ local function cleanup()
     if run.economyOpened then
         pcall(addon.EconomyUI.Toggle, false)
         addon.EconomyUI.UseFixture(nil)
+        pcall(addon.CornersUI.CloseList, false)
     end
     if run.controller then pcall(run.controller.Close) end
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
@@ -1577,12 +1578,52 @@ local function economyScene()
         return
     end
     local settings = run.deps.Settings
+    local C = addon.CornersUI
+    local saved = { cornersEnabled = settings.Read("cornersEnabled") }
+    local temporary = { cornersEnabled = true }
+    local field = addon.Corners.Field("right", addon.Corners.SLOTS)
+    saved[field] = settings.Read(field)
+    temporary[field] = "economy"
+    -- A configuração de teste é temporária. O perfil pode ocultar cantos ou retirar o botão.
+    for _, corner in ipairs({"left","right"}) do
+        for slot = 1, addon.Corners.SLOTS do
+            local key = addon.Corners.Field(corner, slot)
+            if key ~= field and settings.Read(key) == "economy" then
+                temporary[key], saved[key] = "none", "economy"
+            end
+        end
+    end
+    settings.Apply(temporary)
+    local profiles = run.deps.Profiles
+    local pieces = profiles and profiles.Pieces()
+    if pieces then
+        local shown = profiles.Pieces()
+        shown.cornerRight = shown.cornerRight or {}
+        shown.cornerRight.shown = true
+        profiles.SetPieces(shown)
+    end
     UI.UseFixture(addon.SelfTestFixtures.Economy())
     run.economyOpened = true
+    local function click(button)
+        if button and button:IsVisible() then button:Click("LeftButton") end
+        local surface = UI.Surface()
+        return surface.frame and surface.frame:IsVisible() == true
+    end
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         settings.Apply({ textSize = size, themeAuto = false, theme = theme })
-        UI.Toggle(true)
+        UI.Toggle(false)
+        wait(API.SETTLE)
+        local visible = click(C.Surface().buttons.economy)
+        result({ scene = "economia_personagem", textSize = size, check = "economy_corner_open", passed = visible == true })
+        UI.Toggle(false)
+        C.OpenMenu()
+        C.Query("economia")
+        wait(API.SETTLE)
+        visible = click(C.Surface().menuRows.economy)
+        result({ scene = "economia_conta", textSize = size, check = "economy_menu_open", passed = visible == true })
+        C.CloseList(false)
+        C.Query("")
         for tab, name in ipairs({ "economia_personagem", "economia_conta" }) do
             UI.SetTab(tab)
             local modes = tab == 2 and { name, "economia_moedas", "economia_reputacao" } or { name }
@@ -1603,6 +1644,8 @@ local function economyScene()
     UI.Toggle(false)
     UI.UseFixture(nil)
     run.economyOpened = nil
+    settings.Apply(saved)
+    if pieces then profiles.SetPieces(pieces) end
 end
 
 -- Janela Itens da conta com inventário fictício em memória, busca, filtros e geometria.

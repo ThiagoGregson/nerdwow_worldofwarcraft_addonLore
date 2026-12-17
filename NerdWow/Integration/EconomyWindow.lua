@@ -594,3 +594,6 @@ function UI.Surface()
     return { root = ui.root, frame = parts.frame, window = parts, tab = st.tab, mode = st.mode,
         geometry = st.geometry, theme = st.theme and st.theme.key, data = st.data }
 end
+
+BINDING_NAME_NERDWOW_ECONOMY = "Personagens e economia"
+function NerdWow_ToggleEconomy() return UI.Toggle() end

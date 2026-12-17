@@ -157,6 +157,10 @@ local function inventoryInfo(key)
 end
 local function inventoryAction(operation)
     local inv=addon.AccountInventoryAPI
+    if operation=="economy" then
+        if addon.EconomyUI.Toggle(true) then UI.Close(); return true end
+        return nil,"inventory_unavailable"
+    end
     if operation=="guildCopy" then
         local o=addon.BankOrganizerAPI
         local ok=o and o.CopyGuild()

@@ -26,6 +26,10 @@
     "minimapa": { "page": "tela-1-jogo.html", "query": "", "selector": ".mmap", "label": "Tela 1 · Minimapa" },
     "itens_conta": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-item]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Itens" },
     "itens_conta_bolsas": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars.bags", "script": "document.querySelector('.corner--right .slot.is-bags').click();setTimeout(function(){var t=document.querySelector('section.chars.bags .pc-tab[id$=tab-bag]');if(t)t.click()},250)", "label": "Tela 1 · Bolsas e profissões, aba Bolsas" },
+    "economia_personagem": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars:has(.pc-tab[id$=tab-me])", "click": ".corner--right .slot.is-chars", "label": "Tela 1 · Personagens e economia, aba Personagem" },
+    "economia_conta": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars:has(.pc-tab[id$=tab-me])", "script": "document.querySelector('.corner--right .slot.is-chars').click();setTimeout(function(){document.querySelector('section.chars .pc-tab[id$=tab-acc]').click()},250)", "label": "Tela 1 · Personagens e economia, aba Conta, ouro" },
+    "economia_moedas": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars:has(.pc-tab[id$=tab-me])", "script": "document.querySelector('.corner--right .slot.is-chars').click();setTimeout(function(){document.querySelector('section.chars .pc-tab[id$=tab-acc]').click();document.querySelector('section.chars [data-rmmode=cur]').click()},250)", "label": "Tela 1 · Personagens e economia, aba Conta, moedas" },
+    "economia_reputacao": { "page": "tela-1-jogo.html", "query": "", "selector": "section.chars:has(.pc-tab[id$=tab-me])", "script": "document.querySelector('.corner--right .slot.is-chars').click();setTimeout(function(){document.querySelector('section.chars .pc-tab[id$=tab-acc]').click();document.querySelector('section.chars [data-rmmode=rep]').click()},250)", "label": "Tela 1 · Personagens e economia, aba Conta, reputação" },
     "organizador_mapa": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('mapa')", "label": "Tela 9 · Organizador dos bancos, Mapa dos bancos" },
     "organizador_aba": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('aba')", "label": "Tela 9 · Organizador dos bancos, Editar a aba" },
     "organizador_categorias": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias" },
@@ -40,6 +44,7 @@
     "organizador_grade": { "page": "tela-9-organizador.html", "query": "", "selector": "#org1", "script": "window.nwOrg.open('categorias')", "label": "Tela 9 · Organizador dos bancos, Categorias com a grade de 98 espaços (14 colunas de 7, vazios à vista)" }
   },
   "withoutPair": {
+    "autoteste_bancos": "Prova em uma visita real a um banco, sem uma cena fixa correspondente na Identidade.",
     "edicao": "O mockup novo não tem modo de edição funcional (o botão Modo de edição da Tela 2 só existe como botão).",
     "conversa": "A conversa do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
     "missao_oferta": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",

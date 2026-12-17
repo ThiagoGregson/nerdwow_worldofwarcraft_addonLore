@@ -111,12 +111,7 @@ local function hideUnused()
 end
 -- Rótulo falado: na dica do foco e, com a opção ligada, na voz do jogo.
 local function speak(text)
-    if read("orgSpeak")~=true or type(text)~="string" or text=="" then return end
-    local V=G("C_VoiceChat")
-    if not (V and V.SpeakText and V.GetTtsVoices) then return end
-    local ok,voices=pcall(V.GetTtsVoices)
-    local voice=ok and type(voices)=="table" and voices[1] and voices[1].voiceID
-    if voice then pcall(V.SpeakText,voice,text,0,100,false) end
+    addon.Window.SpeakFocus(read("orgSpeak"),text)
 end
 W.Speak=speak
 local function focusable(frame,spec)

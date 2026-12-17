@@ -17,6 +17,14 @@ local NORMAL,ASCENT=1.362,1.069
 -- Kit de formas e texto, compartilhado pelas vistas que usam a janela ------------------------------------------
 local Kit={NORMAL=NORMAL,ASCENT=ASCENT,WHITE=WHITE,CIRCLE=CIRCLE}
 Window.Kit=Kit
+function Window.SpeakFocus(enabled,text)
+    if enabled~=true or type(text)~="string" or text=="" then return end
+    local voiceChat=rawget(_G,"C_VoiceChat")
+    if not (voiceChat and voiceChat.SpeakText and voiceChat.GetTtsVoices) then return end
+    local ok,voices=pcall(voiceChat.GetTtsVoices)
+    local voice=ok and type(voices)=="table" and voices[1] and voices[1].voiceID
+    if voice then pcall(voiceChat.SpeakText,voice,text,0,100,false) end
+end
 function Kit.rgb(hex) return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255 end
 -- color-mix(in srgb, a p, b) do CSS.
 function Kit.mix(a,p,b) return addon.DialogueThemes.Mix(b,a,p) end

@@ -490,6 +490,8 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.AccountItemsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             -- 0.33.0: janela do organizador (Tela 9), peça própria.
             addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.EconomyAPI.Initialize(inventory)
+            addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end
         -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).

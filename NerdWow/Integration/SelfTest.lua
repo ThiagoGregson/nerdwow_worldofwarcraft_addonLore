@@ -675,6 +675,10 @@ end
 
 local function cleanup()
     run.closing = true
+    if run.economyOpened then
+        pcall(addon.EconomyUI.Toggle, false)
+        addon.EconomyUI.UseFixture(nil)
+    end
     if run.controller then pcall(run.controller.Close) end
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -1566,10 +1570,42 @@ local function minimapScene(scene)
     Mm.Apply()
 end
 
--- 0.27.0: janela Itens da conta (Integration/AccountItems.lua) com o inventário de exemplo (SelfTestFixtures.Inventory:
--- personagens, reino e guilda fictícios, numa base em memória; a base real da conta não é tocada). Confere a busca
--- composta, o erro de sintaxe, o painel de filtros, a ordenação, a dica dos itens e o lugar da janela; prints nos três
--- tamanhos de texto. Ordem, filtros salvos e opções do jogador voltam no fim.
+local function economyScene()
+    local UI = addon.EconomyUI
+    if not UI or not global("C_CurrencyInfo") then
+        run.writer.Skip({ scene = "economia", check = "window", detail = "API de Moedas indisponível" })
+        return
+    end
+    local settings = run.deps.Settings
+    UI.UseFixture(addon.SelfTestFixtures.Economy())
+    run.economyOpened = true
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme = useTheme()
+        settings.Apply({ textSize = size, themeAuto = false, theme = theme })
+        UI.Toggle(true)
+        for tab, name in ipairs({ "economia_personagem", "economia_conta" }) do
+            UI.SetTab(tab)
+            local modes = tab == 2 and { name, "economia_moedas", "economia_reputacao" } or { name }
+            for mode, scene in ipairs(modes) do
+                if tab == 2 then UI.SetMode(mode) end
+                wait(API.SETTLE)
+                local surface = UI.Surface()
+                local opened = surface.geometry and surface.tab == tab and surface.frame:IsVisible()
+                result({ scene = scene, textSize = size, check = "opened", passed = opened == true })
+                if opened then
+                    checkTheme(scene, size, surface.theme)
+                    measure(scene, size, surface.root, nil, nil, surface.window)
+                    shot(scene, size, surface.frame)
+                end
+            end
+        end
+    end
+    UI.Toggle(false)
+    UI.UseFixture(nil)
+    run.economyOpened = nil
+end
+
+-- Janela Itens da conta com inventário fictício em memória, busca, filtros e geometria.
 local function itemsScene(scene)
     local deps, Items, Inv = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI
     local function record(size, check, passed, detail)
@@ -1881,6 +1917,7 @@ local function body()
         { id = "notificacoes", notify = true },
         { id = "minimapa", minimap = true },
         { id = "itens_conta", items = true },
+        { id = "economia", economy = true },
         { id = "organizar", organize = true },
     }
     addon.ConfigurationUI.Close()
@@ -1899,6 +1936,7 @@ local function body()
         elseif scene.notify then notificationsScene(scene)
         elseif scene.minimap then minimapScene(scene)
         elseif scene.items then itemsScene(scene)
+        elseif scene.economy then economyScene()
         elseif scene.organize then organizeScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil

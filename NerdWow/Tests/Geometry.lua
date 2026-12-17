@@ -379,6 +379,22 @@ local function itemsCheck(s,width,height,rect)
 end
 scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
 scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
+local function economyOpen(tab, mode)
+    return function(width, height, percent, theme)
+        local s, UI = t.configuration.economyScene(width, height)
+        s.settings.Apply({ textSize = math.max(85, math.min(130, percent)), themeAuto = false, theme = theme })
+        s.ui.Apply(); s.mm.Apply()
+        assert(UI.Toggle(true))
+        UI.SetTab(tab)
+        if tab == 2 then UI.SetMode(mode) end
+        local result = UI.Surface()
+        return s, result.root, nil, result.theme, result.window
+    end
+end
+for i, name in ipairs({"economia_personagem", "economia_conta", "economia_moedas", "economia_reputacao"}) do
+    scenes[#scenes + 1] = { id = name, open = economyOpen(i == 1 and 1 or 2, i - 1),
+        screens = {{1280, 720}, {2560, 1440}} }
+end
 -- 0.28.0: abas Bolsas (grade do Bando de Guerra de exemplo) e Organizar (grupos, regras e plano) com o banco de exemplo
 -- (SelfTestFixtures.OrganizeSample), no mesmo lugar da janela.
 local function organizeOpen(tab)

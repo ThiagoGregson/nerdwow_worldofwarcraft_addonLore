@@ -283,6 +283,23 @@ function A.Open(saved)
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end
+    function h.SetEconomy(guid,snapshot,at,seen)
+        if not writable() or not root.chars[guid] or type(snapshot)~="table" or not count(at) then return false end
+        local char=root.chars[guid]
+        char.economy=type(char.economy)=="table" and char.economy or {}
+        return addon.Economy.Update(char.economy,snapshot,at,seen)
+    end
+    function h.Economy(guid)
+        local char=type(root.chars)=="table" and root.chars[guid]
+        return char and type(char.economy)=="table" and copy(char.economy) or {}
+    end
+    function h.WarbandGold() return root.warbandGold end
+    function h.SetWarbandGold(gold)
+        if not writable() or type(gold)~="number" or gold<0 or gold>=2^53 or gold~=math.floor(gold)
+            or root.warbandGold==gold then return false end
+        root.warbandGold=gold
+        return true
+    end
     -- Lista dos personagens (nome mais recente pelo GUID), na ordem do nome.
     function h.Characters()
         local list={}

@@ -12,12 +12,12 @@ test("catálogo dos cantos só põe botões prontos e registra os que aguardam a
         assert(spec.status=="ready" or spec.status=="waiting")
         if spec.kind=="click" then assert(spec.target:find("MicroButton$"),"botão seguro sem micro botão: "..spec.id) end
     end
-    equal(table.concat(ready,","),"menu,about,bags,quests,collections,achievements")
-    equal(table.concat(waiting,","),"chat,bars,economy")
-    equal(table.concat(C.Waiting(),","),"chat,bars,economy")
-    -- Padrões: a ordem do mockup, só com os prontos; as escolhas são Vazio e os seis prontos.
-    equal(table.concat(C.DEFAULTS.left,","),"menu,about"); equal(table.concat(C.DEFAULTS.right,","),"bags,quests,collections,achievements")
-    local choices=C.Choices(); equal(#choices,7); equal(choices[1].value,"none"); equal(choices[1].text,"Vazio")
+    equal(table.concat(ready,","),"menu,about,bags,quests,collections,economy,achievements")
+    equal(table.concat(waiting,","),"chat,bars")
+    equal(table.concat(C.Waiting(),","),"chat,bars")
+    -- Padrões: mantém as posições dos botões existentes e acrescenta Economia no quinto espaço.
+    equal(table.concat(C.DEFAULTS.left,","),"menu,about"); equal(table.concat(C.DEFAULTS.right,","),"bags,quests,collections,achievements,economy")
+    local choices=C.Choices(); equal(#choices,8); equal(choices[1].value,"none"); equal(choices[1].text,"Vazio")
     for _,choice in ipairs(choices) do assert(choice.value=="none" or C.Ready(choice.value)) end
     equal(C.Field("left",1),"cornerLeft1"); equal(C.Field("right",5),"cornerRight5")
     equal(C.Default("left",3),"none"); equal(C.Default("right",4),"achievements")
@@ -241,7 +241,7 @@ test("cantos montam os botões padrão com botões seguros para as janelas da Bl
     local s=scene()
     local surface=s.ui.Surface()
     equal(surface.left:IsShown(),true); equal(surface.right:IsShown(),true)
-    equal(table.concat(surface.lists.left,","),"menu,about"); equal(table.concat(surface.lists.right,","),"bags,quests,collections,achievements")
+    equal(table.concat(surface.lists.left,","),"menu,about"); equal(table.concat(surface.lists.right,","),"bags,quests,collections,achievements,economy")
     -- Missões, Coleções e Conquistas: SecureActionButtonTemplate, type1 click e clickbutton = micro botão.
     for id,target in pairs({quests="QuestLogMicroButton",collections="CollectionsMicroButton",achievements="AchievementMicroButton"}) do
         local b=surface.buttons[id]; equal(b.template,"SecureActionButtonTemplate")

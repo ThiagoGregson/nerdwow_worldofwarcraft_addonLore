@@ -25,14 +25,14 @@ Corners.BUTTONS = {
     { id = "collections", title = "Coleções", icon = "icon_i_ck_horse", side = "right", status = "ready", kind = "click",
         target = "CollectionsMicroButton", binding = { "TOGGLECOLLECTIONS" },
         description = "Montarias, mascotes, brinquedos, aparências e acervo." },
-    { id = "economy", title = "Personagens e economia", icon = "icon_i_ck_cash", side = "right", status = "waiting",
-        description = "Aguardando a peça de personagens e economia." },
+    { id = "economy", title = "Personagens e economia", icon = "icon_i_ck_cash", side = "right", status = "ready",
+        kind = "economy", description = "Ouro, moedas, reputações e personagens da conta." },
     { id = "achievements", title = "Conquistas", icon = "icon_i_mm_ach", side = "right", status = "ready", kind = "click",
         target = "AchievementMicroButton", binding = { "TOGGLEACHIEVEMENT" },
         description = "Conquistas, estatísticas e feitos de armas." },
 }
 -- Ordem padrão de cada canto (a do mockup, só com os botões prontos).
-Corners.DEFAULTS = { left = { "menu", "about" }, right = { "bags", "quests", "collections", "achievements" } }
+Corners.DEFAULTS = { left = { "menu", "about" }, right = { "bags", "quests", "collections", "achievements", "economy" } }
 
 local byId = {}
 for index, spec in ipairs(Corners.BUTTONS) do spec.order = index; byId[spec.id] = spec end

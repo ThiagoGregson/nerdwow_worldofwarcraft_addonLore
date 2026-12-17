@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.40.0")
+    equal(run.version,"0.41.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -626,7 +626,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
     -- 0.24.0: pelo mesmo motivo a cena "notificacoes" fica pulada com o motivo.
-    equal(run.counts.skipped,6) -- 0.26.0: + minimapa (o cliente simulado não tem o Minimap da Blizzard); 0.27.0: + itens_conta (sem C_Container nem a janela); 0.28.0: + organizar (idem)
+    equal(run.counts.skipped,7) -- Inclui Economia, sem a API de Moedas neste cliente simulado.
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
@@ -1025,7 +1025,7 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,6) -- temas aguardando revisão (livro fechado), cantos e notificações (sem API segura); 0.26.0: minimapa (sem o Minimap da Blizzard); 0.27.0: itens_conta (sem C_Container); 0.28.0: organizar (idem)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,7)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)
@@ -1177,6 +1177,45 @@ test("autoteste: em todo print o chat, os nomes, o grupo e o alvo jogador estão
     c.assertRestored()
     -- O foco escondido (sem unidade) não foi tocado; a CVar já desligada não foi regravada.
     equal(c.frames.FocusFrame.alpha,1)
+end)
+
+test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o chat",function()
+    local c=privacyClient()
+    c.start(); c.flush()
+    c.env.C_CurrencyInfo={}
+    local shown,fixture,tab,mode
+    local frame={IsVisible=function() return shown end,GetRect=function() return 300,150,600,350 end,
+        GetObjectType=function() return "Frame" end,GetAlpha=function() return 1 end}
+    c.namespace.EconomyUI={
+        UseFixture=function(value)
+            if value then
+                equal(#value.characters,4)
+                for _,char in ipairs(value.characters) do assert(char.guid:find("^example%-")) end
+            end
+            fixture=value
+        end,
+        Toggle=function(value) shown=value; return true end,
+        SetTab=function(value) tab=value end,
+        SetMode=function(value) equal(tab,2); mode=value end,
+        Surface=function()
+            assert(fixture)
+            return {frame=frame,root=frame,geometry={},tab=tab,theme="nerdistorias"}
+        end,
+    }
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    local counts={}
+    for _,shot in ipairs(run.shots) do
+        if shot.scene:find("^economia_") then
+            equal(shot.outcome,"ok")
+            counts[shot.scene]=(counts[shot.scene] or 0)+1
+        end
+    end
+    for _,scene in ipairs({"economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
+        equal(counts[scene],3)
+    end
+    equal(mode,3); equal(shown,false); equal(fixture,nil); equal(#c.leaks,0)
+    c.assertRestored()
 end)
 
 -- 0.26.1: nos prints notificacoes_historico e notificacoes_discreto da 0.26.0, ChatFrame1Tab e ChatFrame2Tab ficaram

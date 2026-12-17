@@ -132,6 +132,33 @@ end
 -- bagunçadas e uma de Diversos. 0.31.0: cada aba com a lista ordenada de categorias (Herborismo e Alquimia; Tecidos;
 -- Esfolamento e Mineração) e uma pedra sem categoria. Itens e nomes fictícios do inventário de exemplo; nada do banco real
 -- é lido nem movido.
+function Fixtures.Economy()
+    local data = { at = 1800000000, current = "example-1", warband = 248500 * 10000, characters = {} }
+    local day = addon.Economy.Day(data.at)
+    local names = { "Thalyss (exemplo)", "Lunaris (exemplo)", "Bronn (exemplo)", "Mirela (exemplo)" }
+    local classes = { "Sacerdote", "Druida", "Guerreiro", "Maga" }
+    for i, name in ipairs(names) do
+        local e = { gold = (300574 - i * 46250) * 10000, className = classes[i], race = "Elfo Noturno",
+            itemLevel = 645.8 - i, goldDays = {}, played = { total = 3564000, level = 266400 },
+            seen = data.at - (i - 1) * 15 * 86400, currencies = {}, reputations = {} }
+        for j, amount in ipairs({ 250000, 247491, 248085, 249541, 253681, 252758, 254324 }) do
+            e.goldDays[day - 7 + j] = (amount - (i - 1) * 46250) * 10000
+        end
+        for j, currency in ipairs({ "Pedras de Bravura", "Cristais de Ressonância", "Honra", "Conquista" }) do
+            e.currencies[j] = { id = j, name = currency, quantity = 160 * i + 370 * j, limit = j < 3 and 0 or 15000,
+                weekly = 0, weeklyLimit = 0, shared = false }
+        end
+        for j, faction in ipairs({ "Conselho de Dornogal", "As Profundezas Ressonantes", "As Arathi de Santificação" }) do
+            e.reputations[j] = { id = j, name = faction, progress = 50 * i + 2500 - 180 * j,
+                limit = 2500, level = 11 + i, label = "Renome " .. (11 + i), shared = j == 3 }
+        end
+        data.characters[i] = { guid = "example-" .. i, name = name, realm = "Reino de Exemplo", level = 80,
+            faction = "Alliance", economy = e }
+    end
+    data.me = data.characters[1]
+    return data
+end
+
 function Fixtures.OrganizeSample()
     local data = Fixtures.Inventory()
     local function tab(n, rule, items)

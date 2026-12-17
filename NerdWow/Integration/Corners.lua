@@ -1187,6 +1187,7 @@ local function cornerButton(side,id)
     local name="NerdWowCorner_"..id
     local template="SecureActionButtonTemplate"
     if spec.kind=="menu" then template="SecureHandlerClickTemplate" end
+    if spec.kind=="economy" then template=nil end
     b=CreateFrame("Button",name,ui.corners[side],template)
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b.spec=id; b.cornerSide=side
@@ -1206,6 +1207,10 @@ local function cornerButton(side,id)
             if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) elseif st.settings.Read("bagEnabled") then UI.Bags() end end)
     elseif spec.kind=="about" then
         b:HookScript("OnClick",function() UI.ToggleAbout(nil,false) end)
+    elseif spec.kind=="economy" then
+        b:SetScript("OnClick",function(_,button)
+            if button=="LeftButton" and not combat() then addon.EconomyUI.Toggle() end
+        end)
     end
     ui.buttons[key]=b
     if spec.kind=="menu" then ui.buttons.menu=b elseif spec.kind=="about" then ui.buttons.about=b end

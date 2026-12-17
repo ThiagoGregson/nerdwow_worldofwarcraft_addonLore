@@ -30,6 +30,10 @@
 - No capítulo **Bolsa** das Configurações: ligar ou desligar a bolsa, grade única ou por categorias, bolsas agrupadas ou individuais, tamanho dos espaços e limite de colunas. Desligada, o jogo volta a usar as bolsas da Blizzard.
 - Com o banco, o correio ou outra janela que abre as bolsas da Blizzard, a bolsa do NerdWow sai da frente.
 
+**Personagens e economia**
+- Abra pelo ícone de moedas no canto inferior direito. **Personagem** reúne ouro dos últimos sete dias, moedas, reputações próximas do próximo nível, nível de item equipado e tempo jogado.
+- **Conta** mostra os saldos dos personagens visitados e do Bando de Guerra, com comparação por ouro, moedas ou reputação.
+
 **Diário do personagem**
 - Registra automaticamente:
   - os **locais** por onde você passa;

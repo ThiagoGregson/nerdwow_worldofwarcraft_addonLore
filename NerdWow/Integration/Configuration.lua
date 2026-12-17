@@ -141,6 +141,12 @@ local function inventoryInfo(key)
     if key=="inventory.tabLookAvailable" then local o=addon.BankOrganizerAPI; return not o or o.TabLookAvailable() end
     -- 0.34.0: o organizador no banco da guilda do personagem (Não mexer, Só depositar, Organizar tudo).
     local o=addon.BankOrganizerAPI
+    if key=="inventory.guildScopes" then return {
+        {value="shared",text="Iguais para todos os personagens da guilda"},
+        {value="own",text="Regras próprias deste personagem"},
+    } end
+    if key=="inventory.guildScope" then return o and o.GuildOwn() and "own" or "shared" end
+    if key=="inventory.guildCopyAvailable" then return o and o.CanCopyGuild() or false end
     if key=="inventory.guildModes" then
         local values={}
         for _,m in ipairs(addon.BankOrganizer.GUILD_MODES) do values[#values+1]={value=m.key,text=m.name} end
@@ -151,6 +157,12 @@ local function inventoryInfo(key)
 end
 local function inventoryAction(operation)
     local inv=addon.AccountInventoryAPI
+    if operation=="guildCopy" then
+        local o=addon.BankOrganizerAPI
+        local ok=o and o.CopyGuild()
+        UI.Refresh()
+        return ok==true
+    end
     if operation=="open" then
         if addon.AccountItemsUI and addon.AccountItemsUI.Toggle then UI.Close(); addon.AccountItemsUI.Toggle(true); return true end
         return nil,"inventory_unavailable"
@@ -278,6 +290,12 @@ function UI.Initialize(options)
         end,
         WriteInfo=function(key,value)
             if key=="inventory.pick" then inventoryPick=value; UI.Refresh(); return true end
+            if key=="inventory.guildScope" then
+                local o=addon.BankOrganizerAPI
+                local ok=o and (value=="own" or value=="shared") and o.SetGuildOwn(value=="own")
+                UI.Refresh()
+                return ok==true
+            end
             if key=="inventory.guildMode" then
                 local o=addon.BankOrganizerAPI
                 local ok=o and o.SetGuildMode(nil,value)

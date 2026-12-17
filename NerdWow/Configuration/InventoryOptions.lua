@@ -28,27 +28,32 @@ addon.InventoryOptions={Register=function(r)
     r.RegisterOption("bag",{id="invForget",kind="action",action="inventory.forget",order=25,group=group,title="Esquecer este personagem",
         button="Esquecer",confirm="inventoryForget",availableKey="inventory.forgettable",
         description="Tira da conta os itens dele (personagem apagado ou que você não quer ver). Volta quando ele entrar de novo."})
-    -- 0.34.0: o organizador no banco da guilda do personagem, por guilda (orgGuildModes, do perfil). O mesmo seletor está no
-    -- Mapa dos bancos da janela do organizador.
+    -- O modo usa o mesmo alcance das regras das abas. O seletor também está no Mapa dos bancos.
     r.RegisterOption("bag",{id="invGuildMode",kind="select",order=26,group=group,title="O organizador no banco da guilda",valueKey="inventory.guildMode",
         choicesKey="inventory.guildModes",writeKey="inventory.guildMode",availableKey="inventory.hasGuild",
         description="Não mexer: nada muda na guilda e o que iria para ela vai para o Bando de Guerra. Só depositar: nunca tira nem move o que já está lá; só põe nos espaços vazios das abas que aceitam. Organizar tudo: as abas da guilda são organizadas como as do banco."})
-    -- 0.28.0: organizar os bancos (Inventory/BankOrganizer.lua). Grupos e regras por aba moram nos perfis, em texto seguro
-    -- para o código de layout; são editados na aba Organizar da janela.
+    r.RegisterOption("bag",{id="invGuildScope",kind="select",order=25.5,group=group,title="Regras do banco da guilda",
+        valueKey="inventory.guildScope",choicesKey="inventory.guildScopes",writeKey="inventory.guildScope",
+        availableKey="inventory.hasGuild",description="Define de quem são as regras das abas e o modo do organizador nesta guilda."})
+    r.RegisterAction("inventory.guildCopy",function(services) return services.Inventory("guildCopy") end)
+    r.RegisterOption("bag",{id="invGuildCopy",kind="action",action="inventory.guildCopy",order=25.6,group=group,
+        title="Começar com as regras da guilda",button="Copiar",availableKey="inventory.guildCopyAvailable",
+        description="Copia as abas e o modo compartilhados para as regras próprias vazias deste personagem."})
+    -- Campos legados destinados apenas à leitura da migração. As preferências abaixo continuam no perfil.
     local O=addon.BankOrganizer
     local org="Organizar os bancos"
     -- 0.31.0: categorias exclusivas (Roadmap 3.25). orgCats guarda só as diferenças do padrão (edições, personalizadas,
     -- "fica comigo" e a ordem dos bancos por categoria); vazio = ainda não migrado: os grupos próprios de orgGroups (0.28.0 a
     -- 0.30.0, só lido) viram categorias personalizadas. orgTabs: a lista ordenada de categorias de cada aba (as regras antigas
     -- continuam válidas e migram ao ler). orgGather: a tabela de coleta aprendida no saque, da conta (só itemIDs).
-    s.Register("orgGroups",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidGroups(value) end})
-    s.Register("orgCats",{type="string",default="",maxLength=12000,profile=true,validate=function(value) return O.ValidModel(value) end})
-    s.Register("orgTabs",{type="string",default="",maxLength=8000,profile=true,validate=function(value) return O.ValidTabs(value) end})
+    s.Register("orgGroups",{type="string",default="",maxLength=8000,validate=function(value) return O.ValidGroups(value) end})
+    s.Register("orgCats",{type="string",default="",maxLength=12000,validate=function(value) return O.ValidModel(value) end})
+    s.Register("orgTabs",{type="string",default="",maxLength=8000,validate=function(value) return O.ValidTabs(value) end})
     s.Register("orgGather",{type="string",default="",maxLength=16000,validate=function(value) return O.ValidGather(value) end})
     -- 0.34.0: organizador da guilda por guilda (só o que difere de "Não mexer"; "v 1" marca a migração feita), ordem manual
     -- das categorias (lista de itemIDs das categorias reordenadas) e o jeito de levar para a guilda (bolsas ou só a lista).
-    s.Register("orgGuildModes",{type="string",default="",maxLength=4000,profile=true,validate=function(value) return O.ValidGuildModes(value) end})
-    s.Register("orgOrder",{type="string",default="",maxLength=30000,profile=true,validate=function(value) return O.ValidOrder(value) end})
+    s.Register("orgGuildModes",{type="string",default="",maxLength=4000,validate=function(value) return O.ValidGuildModes(value) end})
+    s.Register("orgOrder",{type="string",default="",maxLength=30000,validate=function(value) return O.ValidOrder(value) end})
     s.Register("orgCarry",{type="string",default="bolsas",profile=true,values={{value="bolsas",text="Pegar no banco"},{value="lista",text="Prefiro levar na mão (mostrar a lista)"}}})
     s.Register("orgStepMode",{type="string",default="auto",profile=true,values={{value="auto",text="Seguido, com Pausar"},{value="click",text="Um clique por passo"}}})
     r.RegisterOption("bag",{id="orgStepMode",field="orgStepMode",kind="select",order=30,group=org,title="Execução",

@@ -2014,19 +2014,23 @@ end
 -- guilda do personagem atual que aceitam uma categoria do item, na ordem dos bancos da categoria (padrão guilda, depois
 -- Bando de Guerra). Vinculado ao personagem não entra; vinculado ao Bando de Guerra só vai ao Bando de Guerra; "fica
 -- comigo" não vira tarefa.
-function O.Tasks(holdings,cat,rules,info,me,guildKey,yield)
+function O.Tasks(holdings,cat,rules,info,me,guildKey,yield,guildForOwner)
     yield=yield or function() end
     cat=cat or O.Catalog()
-    local dest={}
-    for _,r in ipairs(rules or {}) do
-        local kind,owner=O.ParseTabKey(r.key)
-        if not r.misc and (kind=="warband" or (kind=="guild" and owner==guildKey)) then
-            for i,id in ipairs(r.accept or {}) do
-                dest[id]=dest[id] or {}
-                table.insert(dest[id],{key=r.key,kind=kind,i=i})
+    local function destinations(tabRules,forGuild)
+        local dest={}
+        for _,r in ipairs(tabRules or {}) do
+            local kind,owner=O.ParseTabKey(r.key)
+            if not r.misc and (kind=="warband" or (kind=="guild" and owner==forGuild)) then
+                for i,id in ipairs(r.accept or {}) do
+                    dest[id]=dest[id] or {}
+                    table.insert(dest[id],{key=r.key,kind=kind,i=i})
+                end
             end
         end
+        return dest
     end
+    local accountDest,byOwner=destinations(rules,guildKey),{}
     local tasks,by={},{}
     for _,h in ipairs(holdings or {}) do
         yield()
@@ -2035,6 +2039,15 @@ function O.Tasks(holdings,cat,rules,info,me,guildKey,yield)
             if not item.pending and not (item.itemID and cat.keep[item.itemID]) then
                 local base=O.CategoryOf(cat,item,h)
                 local options={}
+                local dest=accountDest
+                if guildForOwner then
+                    dest=byOwner[h.owner]
+                    if not dest then
+                        local ownRules,ownGuild=guildForOwner(h.owner)
+                        dest=destinations(ownRules,ownGuild)
+                        byOwner[h.owner]=dest
+                    end
+                end
                 for id in pairs(O.Members(cat,base,item,h)) do for _,d in ipairs(dest[id] or {}) do options[#options+1]=d end end
                 local warbandFirst=base~=nil and cat.order[base]==O.ORDER_WARBAND
                 local function rank(d) if d.kind=="guild" then return warbandFirst and 2 or 1 end; return warbandFirst and 1 or 2 end

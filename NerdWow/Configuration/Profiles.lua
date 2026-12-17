@@ -68,14 +68,15 @@ function Profiles.Migrate(root)
         for name, profile in pairs(profiles) do
             local valid = Profiles.ValidName(name)
             if valid == name and type(profile) == "table" then
-                clean[name] = { values = cleanValues(profile.values), pieces = addon.Pieces.Clean(profile.pieces) }
+                clean[name] = { values = addon.OrganizerSettings.LegacyValues(profile.values,cleanValues(profile.values)),
+                    pieces = addon.Pieces.Clean(profile.pieces) }
             end
         end
     end
     if not clean[Profiles.DEFAULT] then
         local values = {}
         for _, key in ipairs(addon.Settings.ProfileFields()) do values[key] = root[key] end
-        clean[Profiles.DEFAULT] = { values = cleanValues(values), pieces = {} }
+        clean[Profiles.DEFAULT] = { values = addon.OrganizerSettings.LegacyValues(root,cleanValues(values)), pieces = {} }
     end
     root.profiles = clean
     local map = {}
@@ -195,7 +196,7 @@ function Profiles.Open(root, handle)
         local ok, code = handle.Apply(complete(current.values))
         applying = false
         if not ok then return nil, code end
-        current.values = complete(current.values)
+        current.values = addon.OrganizerSettings.LegacyValues(current.values,complete(current.values))
         handle.Emit({ "pieces", "profile" })
         return true
     end
@@ -227,7 +228,7 @@ function Profiles.Open(root, handle)
         if not name then return nil, "profile_name_invalid" end
         if not profile(name) then
             if count() >= Profiles.MAX then return nil, "profile_limit" end
-            root.profiles[name] = { values = copy(profile(active).values), pieces = copy(profile(active).pieces) }
+            root.profiles[name] = { values = complete(profile(active).values), pieces = copy(profile(active).pieces) }
         end
         return apply(name)
     end
@@ -254,7 +255,7 @@ function Profiles.Open(root, handle)
         local valid, code = Profiles.ValidName(name or (active .. " (cópia)"))
         if not valid then return nil, code end
         valid = unique(valid)
-        root.profiles[valid] = { values = copy(profile(active).values), pieces = copy(profile(active).pieces) }
+        root.profiles[valid] = { values = complete(profile(active).values), pieces = copy(profile(active).pieces) }
         return apply(valid)
     end
     function m.Rename(name)
@@ -281,7 +282,7 @@ function Profiles.Open(root, handle)
     -- Restaurar: o perfil em uso volta aos padrões, posições incluídas.
     function m.Restore()
         local current = profile(active)
-        current.values, current.pieces = defaults(), {}
+        current.values, current.pieces = addon.OrganizerSettings.LegacyValues(current.values,defaults()), {}
         return apply(active)
     end
     function m.Presets()
@@ -306,7 +307,7 @@ function Profiles.Open(root, handle)
                 for key, value in pairs(preset.values) do
                     if addon.Settings.Describe(key) and addon.Settings.Validate(key, value) then values[key] = value end
                 end
-                current.values, current.pieces = cleanValues(values), {}
+                current.values, current.pieces = addon.OrganizerSettings.LegacyValues(current.values,cleanValues(values)), {}
                 return apply(active)
             end
         end
@@ -329,7 +330,7 @@ function Profiles.Open(root, handle)
         local current = profile(active)
         local merged = complete(current.values)
         for key, value in pairs(values) do merged[key] = value end
-        current.values, current.pieces = merged, pieces
+        current.values, current.pieces = addon.OrganizerSettings.LegacyValues(current.values,merged), pieces
         return apply(active)
     end
     return m

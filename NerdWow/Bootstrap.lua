@@ -427,6 +427,16 @@ Wow.Listen(function(event, loadedName, experience, money)
         local settingsRoot, repaired
         settings, settingsRoot, repaired = addon.Settings.Open(addon.database.ReadSettings())
         addon.database.BindSettings(settingsRoot)
+        local organizerOK,organizerSettings,organizerCode,conflicts=addon.DiagnosticAPI.Try(addon.OrganizerSettings.Open,settingsRoot,settings)
+        if not organizerOK then
+            addon.DiagnosticAPI.Record("interface","organizer_scope_failed",organizerSettings,{stage="organizer_migration"})
+            organizerSettings=nil
+        elseif organizerCode then
+            addon.DiagnosticAPI.Record("interface","organizer_scope_failed",{message=organizerCode},{stage="organizer_migration"})
+        elseif conflicts and conflicts>0 then
+            addon.DiagnosticAPI.Record("interface","organizer_scope_merged",
+                {message=string.format("Conflitos de regras de abas e modos resolvidos: %d.",conflicts)},{stage="organizer_migration"})
+        end
         -- Perfis de interface: migração aditiva das configurações atuais para o perfil Padrão.
         local profilesOK,opened=addon.DiagnosticAPI.Try(addon.Profiles.Open,settingsRoot,settings)
         if profilesOK then profiles=opened
@@ -476,7 +486,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             if inventoryCode then addon.DiagnosticAPI.Record("interface","inventory_"..inventoryCode,{message=inventoryCode},{stage="inventory_open"}) end
             addon.AccountInventoryAPI.Initialize({Store=inventory,Settings=settings})
             -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
-            addon.BankOrganizerAPI.Initialize({Settings=settings})
+            addon.BankOrganizerAPI.Initialize({Settings=settings,OrganizerSettings=organizerSettings})
             addon.AccountItemsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             -- 0.33.0: janela do organizador (Tela 9), peça própria.
             addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})

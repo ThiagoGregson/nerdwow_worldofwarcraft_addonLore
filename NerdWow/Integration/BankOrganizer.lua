@@ -91,30 +91,32 @@ local function safe(fn,stage)
 end
 
 -- Categorias e regras (perfil) ---------------------------------------------------------------------------------------------
--- 0.31.0: o modelo das categorias (orgCats, só as diferenças; sem ele, a migração dos grupos próprios de orgGroups), a
--- tabela de coleta aprendida (orgGather, da conta) e as regras por aba (orgTabs; as da 0.28.0 a 0.30.0 migram ao ler).
+-- Regras e categorias vêm de OrganizerSettings. As preferências de uso seguem em Settings.
+local function character()
+    local a=inv()
+    local me=a and a.Me()
+    return me and me.guid
+end
 function API.Setting(key) return read(key) end
 function API.Model()
     if st.sample then return st.sample.model or O.EmptyModel() end
-    return (O.ModelFromSettings(read("orgCats"),read("orgGroups")))
+    return st.options and st.options.Model() or O.EmptyModel()
 end
 function API.SetModel(model)
     st.catalog=nil
     if st.sample then st.sample.model=O.CleanModel(model); notify(); return true end
-    if not st.settings then return false end
-    return st.settings.Set("orgCats",O.EncodeModel(model))
+    return st.options and st.options.SetModel(model)
 end
 function API.Learned() return O.DecodeGather(read("orgGather") or "") end
 -- 0.34.0: ordem manual por categoria (orgOrder; na amostra, sample.order).
 function API.Order()
     if st.sample then return O.CleanOrder(st.sample.order) end
-    return O.DecodeOrder(read("orgOrder") or "")
+    return st.options and st.options.Order() or {}
 end
 function API.SetOrder(order)
     st.catalog=nil
     if st.sample then st.sample.order=O.CleanOrder(order); notify(); return true end
-    if not st.settings then return false end
-    local ok=st.settings.Set("orgOrder",O.EncodeOrder(order))
+    local ok=st.options and st.options.SetOrder(order)
     notify()
     return ok
 end
@@ -127,11 +129,12 @@ end
 function API.ResetOrder(catID) return API.SetOrder(O.ResetOrder(API.Order(),catID)) end
 function API.HasManualOrder(catID) return API.Order()[catID]~=nil end
 -- Catálogo pronto para o plano e a tela; refeito quando o modelo, a tabela de coleta, a ordem manual ou a amostra mudam.
--- 0.34.0: a chave é o texto bruto do perfil (sem decodificar a cada redesenho); na amostra, quem muda o modelo ou a ordem
+-- A chave inclui o texto bruto da conta (sem decodificar a cada redesenho); na amostra, quem muda o modelo ou a ordem
 -- limpa o catálogo.
 function API.Catalog()
-    local key=st.sample and "amostra" or table.concat({tostring(read("orgCats") or ""),tostring(read("orgGroups") or ""),tostring(read("orgGather") or ""),
-        tostring(read("orgOrder") or "")},"|")
+    local categoryText,orderText
+    if st.options then categoryText,orderText=st.options.CategoryKey() end
+    local key=st.sample and "amostra" or table.concat({categoryText or "",orderText or "",read("orgGather") or ""},"|")
     if st.catalog and st.catalogKey==key then return st.catalog end
     local model=API.Model()
     local vocab=inv() and inv().Vocab() or {chars={}}
@@ -140,51 +143,72 @@ function API.Catalog()
     return st.catalog
 end
 function API.CategoryByID(id) return API.Catalog().byID[id] end
-function API.Rules() if st.sample then return st.sample.rules end; return O.DecodeTabs(read("orgTabs") or "") end
+function API.Rules()
+    if st.sample then return st.sample.rules end
+    return st.options and st.options.Rules(character(),API.GuildKey()) or {}
+end
 -- rule = { accept, misc, dir } (campos ausentes mantêm o atual).
 function API.SetRule(key,rule)
     if st.sample then st.sample.rules=O.SetTabRule(st.sample.rules,key,rule); notify(); return true end
-    if not st.settings then return false end
-    return st.settings.Set("orgTabs",O.EncodeTabs(O.SetTabRule(API.Rules(),key,rule)))
+    return st.options and st.options.SetRule(character(),API.GuildKey(),key,rule)
 end
 -- Organizador da guilda por guilda (0.34.0) ---------------------------------------------------------------------------------
--- orgGuildModes (perfil): só o que difere de "Não mexer". Sem a marca "v 1" (perfil da 0.33.0 ou anterior), a guilda com
--- regra de aba gravada migra para "Organizar tudo", sem perder nada; guilda nova e sem guilda: "Não mexer". A gravação da
--- migração acontece no carregamento e na troca de perfil (API.MigrateGuildModes), nunca dentro de um plano; até lá, a leitura
--- já devolve o resultado da migração.
+-- O mesmo escopo da regra da aba vale para o modo da guilda.
 function API.GuildKey()
     if st.sample then return st.sample.guild end
     local a=inv(); local me=a and a.Me()
     return me and me.guild or nil
 end
+function API.GuildName()
+    if st.sample then return st.sample.guild end
+    local a=inv()
+    local me=a and a.Me()
+    return me and me.guildName
+end
 function API.GuildModes()
     if st.sample then return st.sample.guildModes or (st.sample.guild and {[st.sample.guild]="tudo"} or {}) end
-    local map,marked=O.DecodeGuildModes(read("orgGuildModes") or "")
-    if not marked then map=O.MigrateGuildModes(API.Rules(),map) end
-    return map
-end
-function API.MigrateGuildModes()
-    if st.sample or not st.settings then return false end
-    local _,marked=O.DecodeGuildModes(read("orgGuildModes") or "")
-    if marked then return false end
-    return st.settings.Set("orgGuildModes",O.EncodeGuildModes(O.MigrateGuildModes(API.Rules(),{})))==true
+    local guild=API.GuildKey()
+    return guild and {[guild]=API.GuildMode(guild)} or {}
 end
 function API.GuildMode(guildKey)
     guildKey=guildKey or API.GuildKey()
     if not guildKey then return O.GUILD_MODE_DEFAULT end
-    return O.GuildMode(API.GuildModes(),guildKey)
+    if st.sample then return O.GuildMode(API.GuildModes(),guildKey) end
+    return st.options and st.options.GuildMode(character(),guildKey) or O.GUILD_MODE_DEFAULT
 end
 function API.GuildOn(guildKey) return API.GuildMode(guildKey)~="nao" end
 function API.SetGuildMode(guildKey,mode)
     guildKey=guildKey or API.GuildKey()
     if not guildKey then return false end
     if st.sample then st.sample.guildModes=O.SetGuildMode(API.GuildModes(),guildKey,mode); notify(); return true end
-    if not st.settings then return false end
-    local ok=st.settings.Set("orgGuildModes",O.EncodeGuildModes(O.SetGuildMode(API.GuildModes(),guildKey,mode)))
+    local ok=st.options and st.options.SetGuildMode(character(),guildKey,mode)
     if ok and st.guildAssist and guildKey==API.GuildKey() and API.GuildMode(guildKey)~=st.guildAssist.guildMode then
         st.guildAssist,st.guildScan=nil,nil
     end
     notify()
+    return ok
+end
+function API.GuildOwn()
+    return not st.sample and st.options and st.options.GuildOwn(character(),API.GuildKey()) or false
+end
+local function scopeEditable()
+    return not st.sample and st.options and not st.preparing and not (st.run and (not st.run.finished or st.run.verifying))
+        and not (addon.BankProof and addon.BankProof.Active())
+end
+function API.SetGuildOwn(active)
+    if type(active)~="boolean" or not scopeEditable() then return false end
+    if active==API.GuildOwn() then return true end
+    local ok=st.options.SetGuildOwn(character(),API.GuildKey(),active)
+    if ok then API.ClearPlan() end
+    return ok
+end
+function API.CanCopyGuild()
+    return scopeEditable() and st.options.CanCopyGuild(character(),API.GuildKey())
+end
+function API.CopyGuild()
+    if not API.CanCopyGuild() then return false end
+    local ok=st.options.CopyGuild(character(),API.GuildKey())
+    if ok then API.ClearPlan() end
     return ok
 end
 -- Categorias com aba na guilda do personagem (nas visitas ao banco, o que é delas espera a guilda): id -> número da primeira
@@ -617,14 +641,23 @@ function API.Tasks(yield)
     end,yield)
     local guildKey=me and me.guild
     if guildKey and not API.GuildOn(guildKey) then guildKey=nil end
-    local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,guildKey,yield)
+    local characters=a.Characters()
+    local guilds,names={},{}
+    for _,c in ipairs(characters) do guilds[c.guid],names[c.guid]=c.guild,c.name end
+    local guildForOwner
+    if st.options and not st.sample then
+        guildForOwner=function(owner)
+            local guild=guilds[owner]
+            if guild and st.options.GuildMode(owner,guild)=="nao" then guild=nil end
+            return st.options.Rules(owner,guild),guild
+        end
+    end
+    local fresh=O.Tasks(holdings,API.Catalog(),API.Rules(),a.Info,me and me.guid,guildKey,yield,guildForOwner)
     local labels={}
     for _,kind in ipairs({"warband","guild"}) do for _,t in ipairs(API.Tabs(kind,yield)) do labels[t.key]=t.label end end
     local list=O.UpdateTasks(store.Tasks and store.Tasks() or {},fresh,now(),labels,yield)
     if store.SetTasks and not store.ReadOnly() then store.SetTasks(list) end
     -- Para a tela: nome do personagem e do item.
-    local names={}
-    for _,c in ipairs(a.Characters()) do names[c.guid]=c.name end
     for _,task in ipairs(list) do
         yield()
         task.ownerName=names[task.owner] or "?"
@@ -1832,7 +1865,7 @@ API.Button=function() return st.button end
 -- Contrato ----------------------------------------------------------------------------------------------------------------
 -- options = { Settings }
 function API.Initialize(options)
-    st.settings=options.Settings
+    st.settings,st.options=options.Settings,options.OrganizerSettings
     local a=inv()
     if a then a.Listen("guildAssist",function()
         local job=st.guildAssist
@@ -1845,13 +1878,6 @@ function API.Initialize(options)
             end)
         end
     end) end
-    -- 0.34.0: migração dos modos da guilda no carregamento e a cada troca de perfil.
-    addon.DiagnosticAPI.Try(API.MigrateGuildModes)
-    if st.settings and st.settings.Subscribe then
-        st.settings.Subscribe(function(keys)
-            for _,key in ipairs(keys or {}) do if key=="profile" then addon.DiagnosticAPI.Try(API.MigrateGuildModes); return end end
-        end)
-    end
     if not G("CreateFrame") or not G("C_Container") then return end
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","BANKFRAME_OPENED","BANKFRAME_CLOSED","GUILDBANKFRAME_OPENED",

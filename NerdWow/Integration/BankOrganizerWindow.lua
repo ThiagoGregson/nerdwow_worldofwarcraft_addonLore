@@ -423,6 +423,13 @@ W.LookReason=lookReason
 -- Seções ----------------------------------------------------------------------------------------------------------------
 local S={}
 -- Mapa dos bancos: três colunas (ou uma, em tela estreita); cada aba com as categorias em ordem, ocupação e situação.
+local function ruleOwner(api,kind)
+    if kind=="bank" then return "deste personagem" end
+    if kind=="warband" then return "da conta, para todos os personagens" end
+    local guild=api.GuildName()
+    if api.GuildOwn() then return "próprias deste personagem" end
+    return guild and ("da guilda "..guild) or "da guilda"
+end
 function S.mapa(w)
     local e,t=st.e,st.theme
     local y=0
@@ -470,6 +477,7 @@ function S.mapa(w)
         text("mapa.bsub."..b.kind,(live and "visita atual" or "outra visita").." · ".."14 colunas de 7",
             "winRowNote",t.inkSoft,x+2*e,cy+st.sizes.winRow*LINE,colW-2*e)
         cy=cy+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.35*e
+        cy=cy+text("mapa.owner."..b.kind,"Regras "..ruleOwner(api,b.kind),"winRowNote",t.inkSoft,x,cy,colW,true)+.3*e
         -- 0.34.0: o organizador neste banco da guilda (por guilda; o mesmo seletor de Configurações › Itens da conta).
         local guildOff=false
         if b.kind=="guild" then
@@ -790,12 +798,12 @@ local function itemInfoByID(id)
     for _,g in ipairs(a and a.Groups() or {}) do if g.item.itemID==id then return g.item end end
     return a and a.Info(tostring(id)) or {itemID=id}
 end
--- "O que o NerdWow guarda": o texto do perfil (orgCats, orgTabs) legível; sem nomes de outros jogadores.
+-- "O que o NerdWow guarda": valores efetivos e seu alcance, sem GUIDs de personagens.
 function W.StoreText()
     local m=model()
     local cat=catalog()
     local L={}
-    L[#L+1]="Perfil › categorias (só o que difere do padrão do jogo)"
+    L[#L+1]="Conta › categorias e desenho (só o que difere do padrão)"
     for _,c in ipairs(O.CATEGORIES) do
         local e=m.edits[c.id]
         if e then L[#L+1]=string.format("  %s: mais {%s}, menos {%s}",c.id,table.concat(e.plus,", "),table.concat(e.minus,", ")) end
@@ -811,16 +819,20 @@ function W.StoreText()
     local ids={}; for id in pairs(order) do ids[#ids+1]=id end; table.sort(ids)
     for _,id in ipairs(ids) do L[#L+1]=string.format("  ordem manual de %s: {%s}",id,table.concat(order[id],", ")) end
     if #L==1 then L[#L+1]="  nada: tudo como o padrão" end
-    L[#L+1]="Perfil › abas (chave estável por banco e aba)"
-    for _,r in ipairs(org().Rules()) do
-        L[#L+1]=string.format("  %s: %s, %s%s%s",r.key:gsub("^bank:[^:]+:","banco:"),r.misc and "Diversos" or ("aceita {"..table.concat(r.accept,", ").."}"),
+    local api=org()
+    local rules=api.Rules()
+    for _,bank in ipairs(W.BANKS) do
+        L[#L+1]=bank.name.." › regras "..ruleOwner(api,bank.kind)
+        for _,r in ipairs(rules) do
+            local kind,_,tab=O.ParseTabKey(r.key)
+            if kind==bank.kind then
+                L[#L+1]=string.format("  Aba %d: %s, %s%s%s",tab,r.misc and "Diversos" or ("aceita {"..table.concat(r.accept,", ").."}"),
             r.dir=="desc" and "nova » antiga" or "antiga » nova",r.name=="pers" and (", nome \""..tostring(r.pName).."\"") or (r.name=="game" and ", nome do jogo" or ""),
             r.origName and (", original \""..r.origName.."\"") or "")
+            end
+        end
     end
-    local modes=org().GuildModes and org().GuildModes() or {}
-    local gk=org().GuildKey and org().GuildKey()
-    L[#L+1]="Perfil › organizador da guilda: "..(gk and O.GuildModeName(O.GuildMode(modes,gk)) or "sem guilda")..
-        " (só o que difere de \"Não mexer\"; a chave é a da guilda, sem nomes de jogadores)"
+    L[#L+1]="Modo da guilda: "..(api.GuildKey() and O.GuildModeName(api.GuildMode()) or "sem guilda")
     L[#L+1]="Perfil › levar para a guilda: "..(org().CarryMode()=="lista" and "Prefiro levar na mão (mostrar a lista)" or "Pegar no banco")
     L[#L+1]="Conta › tabela de coleta aprendida: "..#(org().Learned().min or {})+#(org().Learned().her or {})+#(org().Learned().esf or {}).." itens (só IDs)"
     L[#L+1]="O padrão de cada categoria vem do jogo e da tabela de coleta e não é gravado; o nome recomendado também não."
@@ -837,7 +849,8 @@ function S.categorias(w)
     local dx=two and lw+e or 0
     local dw=two and w-lw-e or w
     -- Lista.
-    local ly=0
+    local lead=text("cat.owner","Valem para todos os personagens da conta","winRowNote",t.inkSoft,0,0,w,true)+.35*e
+    local ly=lead
     local counts=st.counts
     if not counts or st.countsFor~=cat then
         counts={}
@@ -862,7 +875,7 @@ function S.categorias(w)
         onClick=function() local m,id=O.ModelNew(model()); if id then st.cat=id end; setModel(m) end})
     ly=ly+nh+.4*e
     -- Detalhe.
-    local y=two and 0 or ly+.6*e
+    local y=two and lead or ly+.6*e
     local s=2.4*e
     rect("cat.head",dx,y,dw,s+.6*e,c.color or "ffffff",.1,.45*e)
     tex("cat.icon",c.icon,dx+.3*e,y+.3*e,s,s)

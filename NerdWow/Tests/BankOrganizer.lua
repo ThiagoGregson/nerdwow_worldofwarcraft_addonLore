@@ -504,7 +504,8 @@ local function orgScene(options)
     t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     s.org=s.n.BankOrganizerAPI
-    s.org.Initialize({Settings=s.settings})
+    for key,value in pairs(options.legacy or {}) do s.root[key]=value end
+    s.org.Initialize({Settings=s.settings,OrganizerSettings=assert(s.n.OrganizerSettings.Open(s.root,s.settings))})
     s.win=s.n.BankOrganizerWindow
     s.win.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
     for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.ITEM_LOCK_CHANGED then s.orgFrame=f end end
@@ -526,6 +527,116 @@ local function orgScene(options)
     end
     return s
 end
+
+test("alcance do organizador: migra um perfil e deduplica dois perfis iguais",function()
+    local n=t.core()
+    local O=n.BankOrganizer
+    local values={
+        orgTabs=O.EncodeTabs({{key="warband:15",accept={"her"}},{key="bank:Player-1-A:6",accept={"alf"}}}),
+        orgCats=O.EncodeModel({custom={{id="c1",name="Ervas",plus={102}}}}),
+        orgOrder=O.EncodeOrder({c1={102,0,100}}),
+    }
+    for _,multiple in ipairs({false,true}) do
+        local profiles={["Padrão"]={values=values}}
+        if multiple then profiles.Raide={values=t.roundtrip(values)} end
+        local settings,root=n.Settings.Open({profiles=profiles})
+        local owner,_,conflicts=n.OrganizerSettings.Open(root,settings)
+        assert(owner)
+        equal(conflicts,0); equal(#owner.Model().custom,1)
+        equal(table.concat(owner.Order().c1,","),"102,0,100")
+        equal(#owner.Rules("Player-1-A"),2)
+        equal(#owner.Rules("Player-1-B"),1)
+        equal(root.profiles["Padrão"].values.orgTabs,values.orgTabs)
+        local snapshot=t.roundtrip(root)
+        local loaded=assert(n.OrganizerSettings.Open(snapshot,settings))
+        equal(#loaded.Model().custom,1); equal(#loaded.Rules("Player-1-A"),2)
+    end
+end)
+
+test("alcance do organizador: resolve conflitos e une categorias e desenhos com vazios",function()
+    local n=t.core()
+    local O=n.BankOrganizer
+    local function profile(dir,mode,items,layout)
+        return {
+            orgTabs=O.EncodeTabs({{key="warband:15",accept={"c1"},dir=dir},{key="guild:Uma-Reino:1",accept={"c1"}}}),
+            orgGuildModes=O.EncodeGuildModes({["Uma-Reino"]=mode}),
+            orgCats=O.EncodeModel({custom=items}),
+            orgOrder=O.EncodeOrder(layout),
+        }
+    end
+    local first=profile("asc","depositar",{{id="c1",name="Coleção",plus={100}}},{c1={100,0,102}})
+    local second=profile("desc","tudo",{{id="c1",name="Coleção",plus={104}},{id="c2",name="Tecido",expFrom=2,expTo=5}},
+        {c1={102,104},c2={0,200}})
+    for _,dated in ipairs({false,true}) do
+        local profiles={
+            ["Padrão"]={values=first,orgUses=4,updatedAt=dated and 200 or nil},
+            Raide={values=second,orgUses=9,updatedAt=dated and 100 or nil},
+        }
+        local settings,root=n.Settings.Open({profiles=profiles})
+        local owner,_,conflicts=n.OrganizerSettings.Open(root,settings)
+        assert(owner)
+        equal(conflicts,2)
+        equal(O.TabRule(owner.Rules("Player-A","Uma-Reino"),"warband:15").dir,dated and "asc" or "desc")
+        equal(owner.GuildMode("Player-A","Uma-Reino"),dated and "depositar" or "tudo")
+        local model=owner.Model()
+        equal(#model.custom,2); equal(#model.custom[1].plus,2); equal(model.custom[2].expFrom,2)
+        equal(table.concat(owner.Order().c1,","),dated and "100,0,102,104" or "102,104,100")
+        equal(table.concat(owner.Order().c2,","),"0,200")
+    end
+    -- Dois perfis podem criar c1 com significados diferentes. Cada regra acompanha a categoria original.
+    local renamed=profile("desc","tudo",{{id="c1",name="Outra"}},{c1={200}})
+    renamed.orgTabs=O.EncodeTabs({{key="warband:16",accept={"c1"}}})
+    local settings,root=n.Settings.Open({profiles={["Padrão"]={values=first,orgUses=2},Novo={values=renamed}}})
+    local owner=assert(n.OrganizerSettings.Open(root,settings))
+    local mapped=O.TabRule(owner.Rules("Player-A"),"warband:16").accept[1]
+    assert(mapped~="c1")
+    equal(owner.Order()[mapped][1],200); equal(#owner.Model().custom,2)
+end)
+
+test("alcance do organizador: regras e modo da guilda por personagem e reino, fora dos perfis",function()
+    local s=orgScene()
+    local a,b,c="Player-1-AAA","Player-2-BBB","Player-3-CCC"
+    local guild,other="Casa Nerd-Azralon","Casa Nerd-Outro"
+    local O=s.n.BankOrganizer
+    local owner=assert(s.n.OrganizerSettings.Open(s.root,s.settings))
+    local function rule(guid,guildKey,key) return O.TabRule(owner.Rules(guid,guildKey),key) end
+    local key="guild:"..guild..":1"
+    assert(s.profiles.Bind(a,"A"))
+    assert(s.org.SetRule(key,{accept={"her"}})); assert(s.org.SetGuildMode(nil,"tudo"))
+    assert(s.org.SetRule("warband:15",{accept={"alf"}}))
+    assert(s.org.SetRule("bank:"..a..":6",{accept={"her"}}))
+    assert(s.org.SetModel({custom={{id="c1",name="Conta",plus={102}}}}))
+    assert(owner.SetRule(c,other,"guild:"..other..":1",{accept={"min"}}))
+    assert(owner.SetGuildMode(c,other,"depositar"))
+    equal(rule(b,guild,key).accept[1],"her"); equal(owner.GuildMode(b,guild),"tudo")
+    assert(s.org.SetGuildOwn(true)); assert(s.org.CanCopyGuild()); assert(s.org.CopyGuild())
+    assert(s.org.SetRule(key,{accept={"alf"}})); assert(s.org.SetGuildMode(nil,"depositar"))
+    equal(rule(a,guild,key).accept[1],"alf"); equal(owner.GuildMode(a,guild),"depositar")
+    equal(rule(b,guild,key).accept[1],"her"); equal(owner.GuildMode(b,guild),"tudo")
+    equal(rule(c,other,key).accept[1],nil); equal(owner.GuildMode(c,other),"depositar")
+    equal(rule(b,guild,"warband:15").accept[1],"alf")
+    equal(rule(b,guild,"bank:"..a..":6").accept[1],nil)
+    assert(s.settings.Set("orgPace",.65))
+    assert(s.profiles.Create("Raide")); equal(s.org.Setting("orgPace"),.35)
+    equal(rule(a,guild,key).accept[1],"alf"); equal(s.org.Model().custom[1].name,"Conta")
+    assert(s.profiles.Use("Padrão")); equal(s.org.Setting("orgPace"),.65)
+    assert(s.org.SetGuildOwn(false)); equal(rule(a,guild,key).accept[1],"her")
+    assert(s.org.SetGuildOwn(true)); equal(rule(a,guild,key).accept[1],"alf")
+    assert(s.win.Open("mapa"))
+    equal(s.win.Text("mapa.owner.bank"),"Regras deste personagem")
+    equal(s.win.Text("mapa.owner.warband"),"Regras da conta, para todos os personagens")
+    equal(s.win.Text("mapa.owner.guild"),"Regras próprias deste personagem")
+    assert(s.org.SetGuildOwn(false))
+    equal(s.win.Text("mapa.owner.guild"),"Regras da guilda Casa Nerd")
+    assert(s.org.SetGuildOwn(true))
+    s.win.SetSection("categorias")
+    equal(s.win.Text("cat.owner"),"Valem para todos os personagens da conta")
+    assert(s.win.StoreText():find("Conta › categorias e desenho",1,true))
+    assert(s.win.StoreText():find("próprias deste personagem",1,true))
+    assert(s.win.StoreText():find("da conta, para todos os personagens",1,true))
+    assert(not s.win.StoreText():find(a,1,true))
+end)
+
 -- 0.31.0: regra de uma aba no perfil: id ou lista de categorias, ou "misc" (Diversos).
 local function setRule(s,key,accept,dir)
     if accept=="misc" then return s.org.SetRule(key,{misc=true,dir=dir}) end
@@ -544,8 +655,7 @@ test("organizar no jogo: executa um passo por vez, espera as travas e confere o 
     s.openBank()
     local me="Player-1-AAA"
     assert(setRule(s,"bank:"..me..":6","her","asc")); assert(setRule(s,"bank:"..me..":7","alf","asc"))
-    -- As regras ficam no perfil em texto seguro.
-    assert(s.settings.Read("orgTabs"):match("^[%w_]+$"))
+    assert(s.root.organizer.characters[me]:match("^[%w_]+$"))
     local plan=assert(s.org.MakePlan("bank","organize"))
     equal(plan.merges,2); equal(#plan.stranded,1)
     -- Nada se mexe antes do clique em Executar.
@@ -1979,14 +2089,14 @@ test("organizar: bancos compartilhados primeiro; o banco do personagem fica com 
 end)
 
 test("organizar no jogo: regras e grupos gravados pela 0.30.0 continuam valendo, e o saque de coleta completa a tabela",function()
-    local s=orgScene()
+    local function esc(v) return (v:gsub("[^%w]",function(c) return string.format("_%02X",c:byte()) end)) end
+    local tabs=esc("bank:Player-1-AAA:6\talf\tasc\nbank:Player-1-AAA:7\ther\tdesc")
+    local groups=t.core().BankOrganizer.EncodeGroups({{id="g1",name="Ervas raras",query="prof:herborismo q:incomum"}})
+    local s=orgScene({legacy={orgTabs=tabs,orgGroups=groups}})
     s.setBag(6,6,{[1]={200,20},[2]={100,50},[3]={102,30}})
     s.setBag(7,6,{[1]={100,10}})
     s.openBank()
     -- Perfil da 0.30.0: aba 6 com o grupo "alf", aba 7 com "her"; um grupo próprio por busca.
-    local function esc(v) return (v:gsub("[^%w]",function(c) return string.format("_%02X",c:byte()) end)) end
-    assert(s.settings.Set("orgTabs",esc("bank:Player-1-AAA:6\talf\tasc\nbank:Player-1-AAA:7\ther\tdesc")))
-    assert(s.settings.Set("orgGroups",s.n.BankOrganizer.EncodeGroups({{id="g1",name="Ervas raras",query="prof:herborismo q:incomum"}})))
     equal(table.concat(s.org.Rules()[2].accept,","),"her"); equal(s.org.Rules()[2].dir,"desc")
     equal(s.org.Model().custom[1].name,"Ervas raras")
     local plan=assert(s.org.MakePlan("bank","organize"))
@@ -1998,7 +2108,8 @@ test("organizar no jogo: regras e grupos gravados pela 0.30.0 continuam valendo,
     equal(liveNames(s,7),"Micoflor×60, Folha de Paz×30, -, -, -, -")
     -- Mudar a lista grava no formato novo (o perfil antigo vira o novo, sem perder a direção).
     setRule(s,"bank:Player-1-AAA:7",{"her","alf"},"desc")
-    equal(s.n.BankOrganizer.ValidTabs(s.settings.Read("orgTabs")),true); equal(#s.org.Rules(),2)
+    equal(s.n.BankOrganizer.ValidTabs(s.root.organizer.characters["Player-1-AAA"]),true); equal(#s.org.Rules(),2)
+    equal(s.settings.Read("orgTabs"),tabs)
     -- Tabela de coleta: saque de um veio logo depois da magia do jogador grava só o itemID.
     local env=s.r.env
     local loot={{link="|cffffffff|Hitem:250000|h[Minério Novo]|h|r",source="GameObject-0-1-2-3-4-5-6"},{link="|cffffffff|Hitem:3575|h[Barra]|h|r",source="GameObject-0-1-2-3-4-5-6"}}
@@ -2370,13 +2481,9 @@ end)
 
 test("organizar no jogo: guilda nova fica em Não mexer (o que iria para a guilda vai ao Bando de Guerra); perfil com regras migra para Organizar tudo",function()
     -- Perfil da 0.33.0 com regra na aba da guilda: migra para "Organizar tudo" na primeira leitura, sem perder nada.
-    local s=orgScene()
-    assert((s.settings.Read("orgGuildModes") or "")~="","migração não gravada no carregamento")
-    assert(s.settings.Set("orgGuildModes",""))
-    setRule(s,"guild:Casa Nerd-Azralon:1","her","asc")
-    -- Antes da gravação a leitura já dá o resultado da migração; a gravação vem no carregamento ou na troca de perfil.
-    equal(s.org.GuildMode(),"tudo")
-    equal(s.org.MigrateGuildModes(),true); equal(s.org.MigrateGuildModes(),false)
+    local tabs=t.core().BankOrganizer.EncodeTabs({{key="guild:Casa Nerd-Azralon:1",accept={"her"}}})
+    local s=orgScene({legacy={orgTabs=tabs}})
+    equal(s.root.organizer.guilds["Casa Nerd-Azralon"].mode,"tudo")
     equal(s.org.GuildMode(),"tudo")
     equal(#s.org.Rules(),1)
     -- Guilda nova (perfil sem regra de guilda): "Não mexer".
@@ -2941,7 +3048,7 @@ test("organizar na tela: grade da categoria (arrastar, setas, Alt + setas, ordem
     equal(gridIDs(),"100,104,102")
     equal(table.concat(s.org.Order().her,","),"100,104,102")
     equal(W.Text("cat.manual"),"desenho seu")
-    assert((s.settings.Read("orgOrder") or "")~="")
+    assert(s.root.organizer.order~="")
     -- Teclado: setas andam pela grade; Alt + setas levam o item escolhido.
     W.FocusGridForTest(1)
     W.Key(nil,"DOWN")

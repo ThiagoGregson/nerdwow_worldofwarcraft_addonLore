@@ -30,6 +30,10 @@
 - No capítulo **Bolsa** das Configurações: ligar ou desligar a bolsa, grade única ou por categorias, bolsas agrupadas ou individuais, tamanho dos espaços e limite de colunas. Desligada, o jogo volta a usar as bolsas da Blizzard.
 - Com o banco, o correio ou outra janela que abre as bolsas da Blizzard, a bolsa do NerdWow sai da frente.
 
+**Coleções**
+- Abra pelo cavalo no canto direito, por **Menu › Coleções**, com `/nerdwow colecoes` ou atribua uma tecla em **Opções › Atalhos › NerdWow**. O clique direito, a entrada **Coleções da Blizzard** e a tecla do jogo continuam abrindo o diário original.
+- Em **Montarias**, use **/** para buscar, **?** para consultar os filtros e clique no nome de cada personagem para rastrear. As tentativas contam vitórias observadas a partir do rastreio. As chances são estimativas da referência visual.
+
 **Personagens e economia**
 - Abra pelo ícone de moedas no canto inferior direito, por **Menu › Personagens e economia**, ou com `/nerdwow economia` (`/nerdwow eco`). Em **Opções › Atalhos › NerdWow**, você pode atribuir uma tecla à ação **Personagens e economia**.
 - **Personagem** reúne ouro dos últimos sete dias, moedas, reputações próximas do próximo nível, nível de item equipado e tempo jogado.

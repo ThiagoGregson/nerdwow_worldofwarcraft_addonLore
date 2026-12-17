@@ -44,142 +44,149 @@ function UI.Geometry(width, height, row, textScale, account)
         split = (bodyWidth - pad) * .5 }
 end
 
-local function build()
-    if ui.root then return end
-    local root = CreateFrame("Frame", UI.ROOT, UIParent)
-    root:Hide()
-    root:SetAllPoints(UIParent)
-    root:SetFrameStrata("HIGH")
-    root:SetScript("OnKeyDown", function(self, key) safe(UI.Key, self, key) end)
-    if UISpecialFrames then table.insert(UISpecialFrames, UI.ROOT) end
-    ui.root = root
-    ui.win = addon.Window.New(root, { Settings = st.settings, Close = function() UI.Toggle(false) end,
-        Error = function(fault, stage)
-            addon.DiagnosticAPI.Record("interface", "economy_window_failed", fault, { stage = stage })
-        end })
-    local body = ui.win.body
-    body:EnableMouseWheel(true)
-    body:SetScript("OnMouseWheel", function(_, delta) UI.Scroll(-delta * 3) end)
-    ui.objects = {}
-    local search = CreateFrame("EditBox", nil, body, "InputBoxTemplate")
-    search:SetAutoFocus(false)
-    search:SetMaxLetters(64)
-    search:SetScript("OnTextChanged", function(self, user)
-        if user and not combat() then
-            st.query, st.offset = self:GetText(), 0
-            UI.Refresh()
-        end
-    end)
-    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEditFocusGained", function() UI.Refresh() end)
-    search:SetScript("OnEditFocusLost", function() if ui.root:IsShown() then UI.Refresh() end end)
-    ui.search = search
-    root:SetScript("OnHide", function() search:ClearFocus(); ui.win.Hide() end)
-end
-
-local function object(kind)
-    local list = ui.objects[kind]
-    if not list then list = {}; ui.objects[kind] = list end
-    local index = (ui.used[kind] or 0) + 1
-    ui.used[kind] = index
-    local o = list[index]
-    if o then return o end
-    local body = ui.win.body
-    if kind == "label" then
-        o = Kit.label(body, "OVERLAY")
-        o:SetJustifyH("LEFT")
-    elseif kind == "panel" then
-        o = Kit.roundRect(body, "BACKGROUND", 0, 1)
-    elseif kind == "bar" then
-        o = Kit.texture(body, "ARTWORK", 0)
-    elseif kind == "button" then
-        o = CreateFrame("Button", nil, body)
-        o.bg = Kit.roundRect(o, "BACKGROUND", 0, 1)
-        o.label = Kit.label(o, "OVERLAY")
-        o.label:SetJustifyH("CENTER")
-        o.icon = o:CreateTexture(nil, "ARTWORK")
-        o:SetScript("OnClick", function(self)
-            if self.action and not combat() then
-                st.focus = self.index
-                safe(self.action)
+-- Controles recicláveis das janelas da conta. Cada janela mantém seu próprio foco e conjunto de quadros.
+function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
+    local function build()
+        if ui.root then return end
+        local root = CreateFrame("Frame", UI.ROOT, UIParent)
+        root:Hide()
+        root:SetAllPoints(UIParent)
+        root:SetFrameStrata("HIGH")
+        root:SetScript("OnKeyDown", function(self, key) safe(UI.Key, self, key) end)
+        if UISpecialFrames then table.insert(UISpecialFrames, UI.ROOT) end
+        ui.root = root
+        ui.win = addon.Window.New(root, { Settings = st.settings, Close = function() UI.Toggle(false) end,
+            Error = function(fault, stage)
+                addon.DiagnosticAPI.Record("interface", stage.."_window_failed", fault, { stage = stage })
+            end })
+        local body = ui.win.body
+        body:EnableMouseWheel(true)
+        body:SetScript("OnMouseWheel", function(_, delta) UI.Scroll(-delta * 3) end)
+        ui.objects = {}
+        local search = CreateFrame("EditBox", nil, body, "InputBoxTemplate")
+        search:SetAutoFocus(false)
+        search:SetMaxLetters(64)
+        search:SetScript("OnTextChanged", function(self, user)
+            if user and not combat() then
+                st.query, st.offset = self:GetText(), 0
+                UI.Refresh()
             end
         end)
-        o:SetScript("OnEnter", function(self)
-            if not GameTooltip then return end
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(self.description, 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        o:SetScript("OnLeave", function(self)
-            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        end)
+        search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+        search:SetScript("OnEditFocusGained", function() UI.Refresh() end)
+        search:SetScript("OnEditFocusLost", function() if ui.root:IsShown() then UI.Refresh() end end)
+        ui.search = search
+        root:SetScript("OnHide", function() search:ClearFocus(); ui.win.Hide() end)
     end
-    list[index] = o
-    return o
-end
 
-local function fit(fs, value, role, width, color)
-    local ts = st.typeset
-    if ts.line(fs, value, role, color) <= width then return end
-    local letters = {}
-    for letter in value:gmatch(UTF8) do letters[#letters + 1] = letter end
-    local low, high = 0, #letters - 1
-    while low < high do
-        local mid = math.floor((low + high + 1) / 2)
-        if ts.line(fs, table.concat(letters, "", 1, mid) .. "…", role, color) <= width then low = mid
-        else high = mid - 1 end
+    local function object(kind)
+        local list = ui.objects[kind]
+        if not list then list = {}; ui.objects[kind] = list end
+        local index = (ui.used[kind] or 0) + 1
+        ui.used[kind] = index
+        local o = list[index]
+        if o then return o end
+        local body = ui.win.body
+        if kind == "label" then
+            o = Kit.label(body, "OVERLAY")
+            o:SetJustifyH("LEFT")
+        elseif kind == "panel" then
+            o = Kit.roundRect(body, "BACKGROUND", 0, 1)
+        elseif kind == "bar" then
+            o = Kit.texture(body, "ARTWORK", 0)
+        elseif kind == "button" then
+            o = CreateFrame("Button", nil, body)
+            o.bg = Kit.roundRect(o, "BACKGROUND", 0, 1)
+            o.label = Kit.label(o, "OVERLAY")
+            o.label:SetJustifyH("CENTER")
+            o.icon = o:CreateTexture(nil, "ARTWORK")
+            o:SetScript("OnClick", function(self)
+                if self.action and not combat() then
+                    st.focus = self.index
+                    safe(self.action)
+                end
+            end)
+            o:SetScript("OnEnter", function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(self.description, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            o:SetScript("OnLeave", function(self)
+                if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            end)
+        end
+        list[index] = o
+        return o
     end
-    ts.line(fs, table.concat(letters, "", 1, low) .. "…", role, color)
-end
 
-local function label(value, x, y, width, role, color)
-    local fs = object("label")
-    fit(fs, value, role or "winRow", width, color or st.theme.ink)
-    Kit.anchor(fs, ui.win.body, x, y)
-end
-
-local function panel(x, y, w, h)
-    local bg = object("panel")
-    bg.Place(x, y, w, h, st.geometry.pad * .45)
-    bg.Color(st.theme.cover1, .48)
-    bg.SetShown(true)
-end
-
-local function button(value, x, y, w, h, action, selected, description, icon)
-    local b = object("button")
-    b.action, b.description = action, description or value
-    b.index = #st.controls + 1
-    st.controls[b.index] = b
-    b.selected = selected
-    Kit.anchor(b, ui.win.body, x, y, w, h)
-    b.bg.Place(0, 0, w, h, st.geometry.pad * .42)
-    local inset = st.geometry.pad * .25
-    local textLeft = inset
-    b.icon:SetShown(icon ~= nil)
-    if icon then
-        local size = h * .66
-        b.icon:SetTexture(icon)
-        Kit.anchor(b.icon, b, inset, (h - size) * .5, size, size)
-        textLeft = inset * 2 + size
+    local function fit(fs, value, role, width, color)
+        local ts = st.typeset
+        if ts.line(fs, value, role, color) <= width then return end
+        local letters = {}
+        for letter in value:gmatch(UTF8) do letters[#letters + 1] = letter end
+        local low, high = 0, #letters - 1
+        while low < high do
+            local mid = math.floor((low + high + 1) / 2)
+            if ts.line(fs, table.concat(letters, "", 1, mid) .. "…", role, color) <= width then low = mid
+            else high = mid - 1 end
+        end
+        ts.line(fs, table.concat(letters, "", 1, low) .. "…", role, color)
     end
-    local textWidth = w - textLeft - inset
-    fit(b.label, value, "winRow", textWidth, st.theme.ink)
-    b.label:SetJustifyH(icon and "LEFT" or "CENTER")
-    b.label:SetJustifyV("MIDDLE")
-    Kit.anchor(b.label, b, textLeft, 0, textWidth, h)
-    b:Show()
-    return b
-end
 
-local function paintFocus(announce)
-    st.focus = math.min(st.focus, #st.controls)
-    for index, b in ipairs(st.controls) do
-        local focused = index == st.focus and st.keyboard
-        b.bg.Color(st.theme.fx2 or st.theme.glow, focused and .48 or (b.selected and .32 or .13))
-        if focused and announce then speak(b.description) end
+    local function label(value, x, y, width, role, color)
+        local fs = object("label")
+        fit(fs, value, role or "winRow", width, color or st.theme.ink)
+        Kit.anchor(fs, ui.win.body, x, y)
     end
+
+    local function panel(x, y, w, h)
+        local bg = object("panel")
+        bg.Place(x, y, w, h, st.geometry.pad * .45)
+        bg.Color(st.theme.cover1, .48)
+        bg.SetShown(true)
+    end
+
+    local function button(value, x, y, w, h, action, selected, description, icon)
+        local b = object("button")
+        b.action, b.description = action, description or value
+        b.index = #st.controls + 1
+        st.controls[b.index] = b
+        b.selected = selected
+        Kit.anchor(b, ui.win.body, x, y, w, h)
+        b.bg.Place(0, 0, w, h, st.geometry.pad * .42)
+        local inset = st.geometry.pad * .25
+        local textLeft = inset
+        b.icon:SetShown(icon ~= nil)
+        if icon then
+            local size = h * .66
+            b.icon:SetTexture(icon)
+            Kit.anchor(b.icon, b, inset, (h - size) * .5, size, size)
+            textLeft = inset * 2 + size
+        end
+        local textWidth = w - textLeft - inset
+        fit(b.label, value, "winRow", textWidth, st.theme.ink)
+        b.label:SetJustifyH(icon and "LEFT" or "CENTER")
+        b.label:SetJustifyV("MIDDLE")
+        Kit.anchor(b.label, b, textLeft, 0, textWidth, h)
+        b:Show()
+        return b
+    end
+
+    local function paintFocus(announce)
+        st.focus = math.min(st.focus, #st.controls)
+        for index, b in ipairs(st.controls) do
+            local focused = index == st.focus and st.keyboard
+            b.bg.Color(st.theme.fx2 or st.theme.glow, focused and .48 or (b.selected and .32 or .13))
+            if focused and announce then speak(b.description) end
+        end
+    end
+
+    return build, object, fit, label, panel, button, paintFocus
 end
+local build, object, fit, label, panel, button, paintFocus =
+    addon.Window.AccountControls(UI, st, ui, safe, speak, PIECE)
 
 local function bar(x, y, w, h, color, alpha)
     local texture = object("bar")

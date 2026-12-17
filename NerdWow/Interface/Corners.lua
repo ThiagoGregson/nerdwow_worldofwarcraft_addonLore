@@ -23,8 +23,8 @@ Corners.BUTTONS = {
     { id = "quests", title = "Missões", icon = "icon_i_ck_scroll", side = "right", status = "ready", kind = "click",
         target = "QuestLogMicroButton", binding = { "TOGGLEQUESTLOG" }, description = "Registro de missões e mapa." },
     { id = "collections", title = "Coleções", icon = "icon_i_ck_horse", side = "right", status = "ready", kind = "click",
-        target = "CollectionsMicroButton", binding = { "TOGGLECOLLECTIONS" },
-        description = "Montarias, mascotes, brinquedos, aparências e acervo." },
+        target = "CollectionsMicroButton", binding = { "NERDWOW_COLLECTIONS" },
+        description = "Montarias da conta. Clique direito para abrir as Coleções da Blizzard." },
     { id = "economy", title = "Personagens e economia", icon = "icon_i_ck_cash", side = "right", status = "ready",
         kind = "economy", description = "Ouro, moedas, reputações e personagens da conta." },
     { id = "achievements", title = "Conquistas", icon = "icon_i_mm_ach", side = "right", status = "ready", kind = "click",
@@ -151,7 +151,7 @@ Corners.MICRO = {
         binding = { "TOGGLEGUILDTAB" }, description = "Guilda, comunidades e conversas." },
     { id = "lfg", title = "Localizador de Grupos", icon = "icon_i_mm_lfg", target = "LFDMicroButton",
         binding = { "TOGGLEGROUPFINDER" }, description = "Masmorras, raides, JxJ e grupos pré-formados." },
-    { id = "collections", title = "Coleções", icon = "icon_i_mm_coll", target = "CollectionsMicroButton",
+    { id = "collections", title = "Coleções da Blizzard", icon = "icon_i_mm_coll", target = "CollectionsMicroButton",
         binding = { "TOGGLECOLLECTIONS" }, description = "Montarias, mascotes, brinquedos, aparências e acervo." },
     { id = "journal", title = "Guia de Aventura", icon = "icon_i_mm_ej", target = "EJMicroButton",
         binding = { "TOGGLEENCOUNTERJOURNAL" }, description = "Masmorras, raides, chefes e recompensas." },
@@ -163,11 +163,13 @@ Corners.MICRO = {
     -- livro). A tecla vem da ação NERDWOW_ADDON_MENU de Bindings.xml, sem tecla padrão.
     { id = "addon", title = "Menu do Addon Nerdistórias", icon = "icon_i_nd_star", binding = { "NERDWOW_ADDON_MENU" }, action = "book",
         description = "Livro de Configurações do NerdWow: cantos, notificações, temas e mais." },
+    { id = "mounts", title = "Coleções", icon = byId.collections.icon, binding = { "NERDWOW_COLLECTIONS" },
+        action = "mounts", description = "Montarias da conta e tentativas por personagem." },
     { id = "economy", title = byId.economy.title, icon = byId.economy.icon, binding = { "NERDWOW_ECONOMY" },
         action = "economy", description = byId.economy.description },
 }
 Corners.GROUPS = { { "Personagem", { "character", "economy", "professions", "spells", "achievements", "quests" } },
-    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
+    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "mounts", "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
 -- Rodapé do menu (MM_HINT do mockup: "<b>↑ ↓</b> escolher · <b>Enter</b> abrir · <b>Esc</b> fechar"). A Noto Sans não tem
 -- U+2191/U+2193: as setas são ícones (arrowUp/arrowDown do gerador). Hint(arrows, key) monta o texto com as setas e o
 -- realce das teclas que a integração fornece; sem eles, devolve a forma só com texto ("Setas escolher · …").

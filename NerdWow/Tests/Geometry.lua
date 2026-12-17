@@ -381,6 +381,17 @@ local function itemsCheck(s,width,height,rect)
 end
 scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
 scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
+for _,name in ipairs({"colecoes_montarias","colecoes_busca"}) do
+    scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},open=function(width,height,percent,theme)
+        local s,UI=t.configuration.mountScene(width,height)
+        s.settings.Apply({textSize=math.max(85,math.min(130,percent)),themeAuto=false,theme=theme})
+        s.ui.Apply(); s.mm.Apply()
+        assert(UI.Toggle(true))
+        if name=="colecoes_busca" then UI.Query("fonte:chefe") end
+        local v=UI.Surface()
+        return s,v.root,nil,v.theme,v.window
+    end}
+end
 local function economyOpen(tab, mode)
     return function(width, height, percent, theme)
         local s, UI = t.configuration.economyScene(width, height)

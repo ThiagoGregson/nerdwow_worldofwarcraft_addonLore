@@ -676,8 +676,8 @@ end
 local function cleanup()
     run.closing = true
     if run.economyOpened then
-        pcall(addon.EconomyUI.Toggle, false)
-        addon.EconomyUI.UseFixture(nil)
+        pcall(run.economyOpened.Toggle, false)
+        run.economyOpened.UseFixture(nil)
         pcall(addon.CornersUI.CloseList, false)
     end
     if run.controller then pcall(run.controller.Close) end
@@ -1339,7 +1339,7 @@ local function cornersScene(scene)
             measure("menu_jogo", size, s.menu, nil); chatClear("menu_jogo", size, s.menu); shot("menu_jogo", size, s.menu)
             C.Query("colecoes")
             local order = table.concat(C.Surface().menu.order or {}, ",")
-            record("menu_jogo", size, "menu_search", order == "collections", "busca devolveu " .. order)
+            record("menu_jogo", size, "menu_search", order == "mounts,collections", "busca devolveu " .. order)
             C.Query(""); C.Key("DOWN"); C.Key("DOWN")
             record("menu_jogo", size, "menu_keyboard", C.Surface().cursor == 2, "cursor " .. tostring(C.Surface().cursor))
             C.Key("ESCAPE"); wait(API.SETTLE)
@@ -1571,8 +1571,11 @@ local function minimapScene(scene)
     Mm.Apply()
 end
 
-local function economyScene()
-    local UI = addon.EconomyUI
+local function economyScene(collections)
+    local id=collections and 'collections' or 'economy'
+    local row=collections and 'mounts' or 'economy'
+    local UI = collections and addon.CollectionsUI or addon.EconomyUI
+    if collections and not global("C_MountJournal") then return end
     if not UI or not global("C_CurrencyInfo") then
         run.writer.Skip({ scene = "economia", check = "window", detail = "API de Moedas indisponível" })
         return
@@ -1583,13 +1586,13 @@ local function economyScene()
     local temporary = { cornersEnabled = true }
     local field = addon.Corners.Field("right", addon.Corners.SLOTS)
     saved[field] = settings.Read(field)
-    temporary[field] = "economy"
+    temporary[field] = id
     -- A configuração de teste é temporária. O perfil pode ocultar cantos ou retirar o botão.
     for _, corner in ipairs({"left","right"}) do
         for slot = 1, addon.Corners.SLOTS do
             local key = addon.Corners.Field(corner, slot)
-            if key ~= field and settings.Read(key) == "economy" then
-                temporary[key], saved[key] = "none", "economy"
+            if key ~= field and settings.Read(key) == id then
+                temporary[key], saved[key] = "none", id
             end
         end
     end
@@ -1602,8 +1605,8 @@ local function economyScene()
         shown.cornerRight.shown = true
         profiles.SetPieces(shown)
     end
-    UI.UseFixture(addon.SelfTestFixtures.Economy())
-    run.economyOpened = true
+    UI.UseFixture(collections and addon.MountAPI.Fixture() or addon.SelfTestFixtures.Economy())
+    run.economyOpened = UI
     local function click(button)
         if button and button:IsVisible() then button:Click("LeftButton") end
         local surface = UI.Surface()
@@ -1614,29 +1617,44 @@ local function economyScene()
         settings.Apply({ textSize = size, themeAuto = false, theme = theme })
         UI.Toggle(false)
         wait(API.SETTLE)
-        local visible = click(C.Surface().buttons.economy)
-        result({ scene = "economia_personagem", textSize = size, check = "economy_corner_open", passed = visible == true })
+        local visible = click(C.Surface().buttons[id])
+        result({ scene = collections and "colecoes_montarias" or "economia_personagem", textSize = size, check = id.."_corner_open", passed = visible == true })
         UI.Toggle(false)
         C.OpenMenu()
-        C.Query("economia")
+        C.Query(collections and "colecoes" or "economia")
         wait(API.SETTLE)
-        visible = click(C.Surface().menuRows.economy)
-        result({ scene = "economia_conta", textSize = size, check = "economy_menu_open", passed = visible == true })
+        visible = click(C.Surface().menuRows[row])
+        result({ scene = collections and "colecoes_montarias" or "economia_conta", textSize = size, check = id.."_menu_open", passed = visible == true })
         C.CloseList(false)
         C.Query("")
-        for tab, name in ipairs({ "economia_personagem", "economia_conta" }) do
-            UI.SetTab(tab)
-            local modes = tab == 2 and { name, "economia_moedas", "economia_reputacao" } or { name }
-            for mode, scene in ipairs(modes) do
-                if tab == 2 then UI.SetMode(mode) end
+        if collections then
+            for i,scene in ipairs({"colecoes_montarias","colecoes_busca"}) do
+                UI.Query(i==1 and "" or "fonte:chefe")
                 wait(API.SETTLE)
-                local surface = UI.Surface()
-                local opened = surface.geometry and surface.tab == tab and surface.frame:IsVisible()
-                result({ scene = scene, textSize = size, check = "opened", passed = opened == true })
-                if opened then
-                    checkTheme(scene, size, surface.theme)
-                    measure(scene, size, surface.root, nil, nil, surface.window)
-                    shot(scene, size, surface.frame)
+                local s=UI.Surface()
+                local ok=visible and s.rows and #s.rows==4-i
+                result({scene=scene,textSize=size,check="mount_filter",passed=ok==true})
+                if ok then
+                    checkTheme(scene,size,s.theme)
+                    measure(scene,size,s.root,nil,nil,s.window)
+                    shot(scene,size,s.frame)
+                end
+            end
+        else
+            for tab, name in ipairs({ "economia_personagem", "economia_conta" }) do
+                UI.SetTab(tab)
+                local modes = tab == 2 and { name, "economia_moedas", "economia_reputacao" } or { name }
+                for mode, scene in ipairs(modes) do
+                    if tab == 2 then UI.SetMode(mode) end
+                    wait(API.SETTLE)
+                    local surface = UI.Surface()
+                    local opened = surface.geometry and surface.tab == tab and surface.frame:IsVisible()
+                    result({ scene = scene, textSize = size, check = "opened", passed = opened == true })
+                    if opened then
+                        checkTheme(scene, size, surface.theme)
+                        measure(scene, size, surface.root, nil, nil, surface.window)
+                        shot(scene, size, surface.frame)
+                    end
                 end
             end
         end
@@ -1979,7 +1997,7 @@ local function body()
         elseif scene.notify then notificationsScene(scene)
         elseif scene.minimap then minimapScene(scene)
         elseif scene.items then itemsScene(scene)
-        elseif scene.economy then economyScene()
+        elseif scene.economy then economyScene(); economyScene(true)
         elseif scene.organize then organizeScene(scene)
         else viewScene(scene) end
         run.variant = nil; run.theme = nil

@@ -41,7 +41,7 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local list=C.MenuList("",nil)
     local groups,items={},0
     for _,entry in ipairs(list) do if entry.kind=="group" then groups[#groups+1]=entry.title else items=items+1 end end
-    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,14)
+    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,15)
     -- 0.25.0: "Menu do Addon Nerdistórias" logo abaixo de "Menu do Jogo", no grupo Sistema; achado sem acento.
     equal(list[#list-1].spec.id,"menu"); equal(list[#list].spec.id,"addon"); equal(list[#list].group,"Sistema")
     for _,query in ipairs({"nerd","nerdistorias","NERDISTÓRIAS","addon","configuracoes","Configurações"}) do
@@ -243,11 +243,15 @@ test("cantos montam os botões padrão com botões seguros para as janelas da Bl
     equal(surface.left:IsShown(),true); equal(surface.right:IsShown(),true)
     equal(table.concat(surface.lists.left,","),"menu,about"); equal(table.concat(surface.lists.right,","),"bags,quests,collections,achievements,economy")
     -- Missões, Coleções e Conquistas: SecureActionButtonTemplate, type1 click e clickbutton = micro botão.
-    for id,target in pairs({quests="QuestLogMicroButton",collections="CollectionsMicroButton",achievements="AchievementMicroButton"}) do
+    for id,target in pairs({quests="QuestLogMicroButton",achievements="AchievementMicroButton"}) do
         local b=surface.buttons[id]; equal(b.template,"SecureActionButtonTemplate")
         equal(b:GetAttribute("type1"),"click"); equal(b:GetAttribute("clickbutton"),s.r.env[target])
         equal(b:GetAttribute("type"),nil) -- o botão direito não aciona a janela: abre o menu de contexto
     end
+    local coll=surface.buttons.collections
+    equal(coll:GetAttribute("type1"),nil)
+    equal(coll:GetAttribute("type2"),"click")
+    equal(coll:GetAttribute("clickbutton2"),s.r.env.CollectionsMicroButton)
     -- Menu: trecho seguro abre e fecha o menu do jogo também em combate.
     local menu=surface.buttons.menu; equal(menu.template,"SecureHandlerClickTemplate")
     assert(menu:GetAttribute("_onclick"):find("GetFrameRef(\"menu\")",1,true)); equal(menu:GetAttribute("frameref-menu"),surface.menu)
@@ -337,6 +341,22 @@ test("economia: migra todos os perfis, avisa se lotado e respeita botão removid
         assert(p.Use(name)); equal(settings.Read("cornerRight5"),"none"); p.AnnounceCorners(notify)
     end
     equal(notices,1)
+end)
+
+test("montarias: canto, menu e acesso seguro da Blizzard",function()
+    local s=scene()
+    local opened=0
+    s.n.CollectionsUI={Toggle=function() opened=opened+1 end}
+    local b=s.ui.Surface().buttons.collections
+    b.scripts.OnClick(b,"LeftButton")
+    b.scripts.OnClick(b,"RightButton")
+    equal(opened,1)
+    s.ui.OpenMenu(); s.ui.Query("colecoes")
+    local rows=s.ui.Surface().menuRows
+    assert(rows.collections:IsShown() and rows.mounts:IsShown())
+    equal(table.concat(s.ui.Surface().menu.order,","),"mounts,collections")
+    rows.mounts.scripts.OnClick(rows.mounts,"LeftButton")
+    equal(opened,2)
 end)
 
 test("economia: botão do canto e entrada de menu abrem a janela fora de combate",function()

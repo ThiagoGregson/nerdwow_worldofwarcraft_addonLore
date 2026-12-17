@@ -283,6 +283,12 @@ function A.Open(saved)
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end
+    function h.Mounts(guid)
+        local char=writable() and root.chars[guid]
+        if not char then return end
+        if type(char.mounts)~="table" then char.mounts={} end
+        return char.mounts
+    end
     function h.SetEconomy(guid,snapshot,at,seen)
         if not writable() or not root.chars[guid] or type(snapshot)~="table" or not count(at) then return false end
         local char=root.chars[guid]

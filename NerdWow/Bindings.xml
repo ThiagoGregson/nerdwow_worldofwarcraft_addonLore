@@ -15,4 +15,7 @@
 	<Binding name="NERDWOW_ECONOMY" category="BINDING_HEADER_NERDWOW">
 		NerdWow_ToggleEconomy()
 	</Binding>
+	<Binding name="NERDWOW_COLLECTIONS" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleCollections()
+	</Binding>
 </Bindings>

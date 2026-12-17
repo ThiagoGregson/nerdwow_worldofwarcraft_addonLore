@@ -705,9 +705,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.41.1")
+    equal(metadata.Version, "0.42.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 96)
+    equal(#order, 99)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -742,7 +742,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.41.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.42.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -908,7 +908,7 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local bindings = {}
     for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
     -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão. 0.33.0: o terceiro, o organizador dos bancos.
-    equal(#bindings, 4)
+    equal(#bindings, 5)
     local organizer = bindings[3]
     equal(organizer.attributes:match('name="([^"]+)"'), "NERDWOW_BANK_ORGANIZER")
     equal(organizer.attributes:find("default", 1, true), nil)
@@ -954,6 +954,12 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local runEconomy = assert(loadstring(economy.body, "Bindings.xml")); setfenv(runEconomy, c.env)
     runEconomy(); c.command("economia"); c.command("eco")
     equal(economyCalls, 3)
+    equal(bindings[5].attributes:match('name="([^"]+)"'),"NERDWOW_COLLECTIONS")
+    assert(not bindings[5].attributes:find("default"))
+    local calls=0
+    c.namespace.CollectionsUI.Toggle=function() calls=calls+1 end
+    local toggle=assert(loadstring(bindings[5].body)); setfenv(toggle,c.env)
+    toggle(); c.command("colecoes"); equal(calls,2)
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1372,7 +1378,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.41.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.42.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1494,6 +1500,7 @@ local inventoryFixtures={test=test,equal=equal,core=core,serialize=serialize}
 local inventorySuite=assert(loadstring(sources["Tests/AccountInventory.lua"],"@Tests/AccountInventory.lua"))
 inventorySuite(inventoryFixtures)
 local economySuite=assert(loadstring(sources["Tests/Economy.lua"],"@Tests/Economy.lua"))
+assert(loadstring(sources["Tests/Mounts.lua"],"@Tests/Mounts.lua"))({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 economySuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 -- 0.28.0: organização dos bancos (Lua puro e execução no cliente simulado).
 local organizerSuite=assert(loadstring(sources["Tests/BankOrganizer.lua"],"@Tests/BankOrganizer.lua"))

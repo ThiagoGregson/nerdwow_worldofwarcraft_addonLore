@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.41.1")
+    equal(run.version,"0.42.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -1183,14 +1183,15 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
     local c=privacyClient()
     c.start(); c.flush()
     c.env.C_CurrencyInfo={}
+    c.env.C_MountJournal={}
     local shown,fixture,tab,mode
     local menuOpen,cornerClicks,menuClicks=false,0,0
     c.namespace.CornersUI.OpenMenu=function() menuOpen=true end
     c.namespace.CornersUI.CloseList=function() menuOpen=false end
     c.namespace.CornersUI.Query=function() end
     c.namespace.CornersUI.Surface=function() return {
-        buttons={economy={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end}},
-        menuRows={economy={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end}},
+        buttons={collections={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end},economy={IsVisible=function() return true end,Click=function() shown=true; cornerClicks=cornerClicks+1 end}},
+        menuRows={mounts={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end},economy={IsVisible=function() return menuOpen end,Click=function() shown=true; menuClicks=menuClicks+1 end}},
     } end
     local frame={IsVisible=function() return shown end,GetRect=function() return 300,150,600,350 end,
         GetObjectType=function() return "Frame" end,GetAlpha=function() return 1 end}
@@ -1210,20 +1211,30 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
             return {frame=frame,root=frame,geometry={},tab=tab,theme="nerdistorias"}
         end,
     }
+    local query
+    c.namespace.CollectionsUI={
+        UseFixture=function(value) fixture=value end,
+        Toggle=function(value) shown=value end,
+        Query=function(q) query=q end,
+        Surface=function()
+            assert(fixture and fixture.chars[1].name=="Aurora")
+            return {frame=frame,root=frame,theme="nerdistorias",rows=query=="fonte:chefe" and {1,2} or fixture.rows}
+        end,
+    }
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
     local counts={}
     for _,shot in ipairs(run.shots) do
-        if shot.scene:find("^economia_") then
+        if shot.scene:find("^economia_") or shot.scene:find("^colecoes_") then
             equal(shot.outcome,"ok")
             counts[shot.scene]=(counts[shot.scene] or 0)+1
         end
     end
-    for _,scene in ipairs({"economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
+    for _,scene in ipairs({"colecoes_montarias","colecoes_busca","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
         equal(counts[scene],3)
     end
     equal(mode,3); equal(shown,false); equal(fixture,nil); equal(#c.leaks,0)
-    equal(cornerClicks,3); equal(menuClicks,3)
+    equal(cornerClicks,6); equal(menuClicks,6)
     c.assertRestored()
 end)
 

@@ -1,0 +1,353 @@
+local _,addon=...
+local UI={ROOT="NerdWowCollections"}
+addon.CollectionsUI=UI
+local M,API,Kit=addon.Mounts,addon.MountAPI,addon.Window.Kit
+local TITLE,PIECE="Coleções","mounts"
+local st={tab=1,selected=1,focus=1,query="",offset=0,mode=1,sort=1,page=0,rows={},chars={},generation=0}
+local ui={}
+local chips={"Todas","Faltando","Coletadas","Rastreadas"}
+local sorts={"Nome","Fonte","Chance","Expansão"}
+local function combat() return InCombatLockdown and InCombatLockdown() == true end
+local function read(key) return st.settings.Read(key) end
+local function speak(value) addon.Window.SpeakFocus(read("orgSpeak"), value) end
+local function safe(fn, ...)
+    local ok, fault = addon.DiagnosticAPI.Try(fn, ...)
+    if not ok then addon.DiagnosticAPI.Record("interface", "mounts_window_failed", fault, { stage = "mounts" }) end
+    return ok
+end
+
+function UI.Bounds(width, height)
+    local unit = math.min(width, height * 3440 / 1440) / 100
+    local cardUnit = math.max(unit, 17)
+    local w = math.min(59 * cardUnit + 1.24 * unit, width * .9)
+    local h = math.min(38 * cardUnit + 1.24 * unit, 42 * unit, height * .76)
+    return { left = width - w - unit * 4, top = height - h - unit * 7, width = w, height = h }
+end
+
+addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
+    bounds = UI.Bounds, area = function(w,h)
+        local area=addon.AccountItemsUI.Area(w,h)
+        area.right=w*.975
+        return area
+    end })
+
+
+local build,_,_,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
+
+function UI.Geometry(w,h,font)
+    local row=math.min(font*1.85,h/10)
+    return {pad=row*.3,row=row,w=w-row*.6,capacity=math.max(1,math.floor(h/row)-4)}
+end
+
+local function render()
+    if not st.geometry or not ui.root:IsShown() or combat() then return end
+    ui.used,st.controls={},{}
+    local g=st.geometry
+    local r,p,w=g.row,g.pad,g.w
+    local left=w*.42
+    local x,width=left+2*p,w-left-p
+    local h=r*.9
+    button("Montarias",p,0,w*.24,h,function() st.mode=1; UI.Query("") end,true,"Montarias · limpar filtros. Transmog e Conquistas em breve.")
+    panel(p+w*.25,0,w*.35,h)
+    panel(p+w*.61,0,w*.39,h)
+    label("Transmog · Em breve",p+w*.26,r*.15,w*.35,"winStatNote",st.theme.inkSoft)
+    label("Conquistas · Em breve",p+w*.62,r*.15,w*.38,"winStatNote",st.theme.inkSoft)
+    st.typeset.font(ui.search,"winRow",st.theme.ink)
+    Kit.anchor(ui.search,ui.win.body,p*2,r,w*.56,h)
+    ui.search:Show()
+    if st.query=="" and not ui.search:HasFocus() then label("Buscar montarias  /",p*2,r*1.16,w*.54,"winStatNote") end
+    button("?",w*.6+p,r,r,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
+    button("Ordem · "..sorts[st.sort],w*.7+p,r,w*.3,h,function()
+        st.sort=st.sort%#sorts+1; UI.Refresh()
+    end)
+    for i,title in ipairs(chips) do
+        button(title.." "..(st.counts and st.counts[i] or ""),p+(i-1)*w/4,r*2,w/4-3,h,function()
+            st.mode=i; UI.Refresh()
+        end,i==st.mode)
+    end
+    local y=3*r
+    panel(x,y,width,g.capacity*r)
+    for i=1,g.capacity do
+        local n=st.offset+i
+        local m=st.rows[n]
+        if m then
+            button((m.tracked and "[x] " or "")..m.name,p,y+(i-1)*r,left,h,function()
+                st.selected=n; st.help=false; st.page=0; render()
+            end,n==st.selected,m.name.." · "..m.source..(m.owned and " · Coletada" or " · Faltando"),m.icon)
+        end
+    end
+    local m=st.rows[st.selected]
+    local function line(text,i)
+        label(text,x+p,y+r*(i+.14),width-2*p,"winStatNote")
+    end
+    if st.help then
+        for i,v in ipairs({"@nome · livre nesta semana","fonte:chefe · vendedor · missão","exp:tbc · expansão conhecida",
+            "chance<2 · só taxas conhecidas","-palavra · excluir","Setas selecionar · Tab navegar"}) do line(v,i-1) end
+    elseif ui.search:HasFocus() and #st.suggestions>0 then
+        for i=1,math.min(g.capacity,#st.suggestions) do
+            local token=st.suggestions[i]
+            button(token,x,y+(i-1)*r,width,h,function() UI.Accept(token) end,i==st.suggestion)
+        end
+    elseif m then
+        local d=m.drop
+        local status=(m.owned and "Coletada" or "Faltando").." · "..(m.usable and "Utilizável" or "Indisponível")
+        if d and d.chance then status=status.." · ~"..d.chance.."%" end
+        if m.faction then status=status.." · "..(m.faction=="Horde" and "Horda" or "Aliança") end
+        if m.class then
+            local names=rawget(_G,"LOCALIZED_CLASS_NAMES_MALE") or {}
+            status=status.." · "..(names[m.class] or m.class)
+        end
+        button(m.name,x,y,width,h,function() speak(m.name.." "..status.." "..m.sourceText) end,true,
+            m.name.." · "..status.."\n"..m.sourceText,m.icon)
+        line(status,1)
+        line(d and (d.name.." · "..d.place) or (m.source.." · "..m.sourceText:gsub("[\n\r]"," ")),2)
+        local per=g.capacity-4
+        local pages=math.max(1,math.ceil(#st.chars/per))
+        st.page=st.page%pages
+        button("Rastrear · Tentativas   "..(st.page+1).."/"..pages,x,y+3*r,width,h,function()
+            st.page=(st.page+1)%pages; render()
+        end,false,"Próxima página de personagens")
+        for i=1,per do
+            local c=st.chars[st.page*per+i]
+            if c then
+                local t=c.mounts.tracks and c.mounts.tracks[m.id]
+                local state,reset=M.Status(m,c,st.now)
+                local value=(t and t.active and "[x] " or "+ ")..c.name.." · "..(state or "Rastrear")
+                if d then value=value.." · "..(t and t.attempts or 0) end
+                button(value,x,y+(3+i)*r,width,h,function()
+                    M.Track(c.mounts,m.id); UI.Refresh(true)
+                end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""))
+            end
+        end
+    else line(st.busy and "Consultando diário…" or "Nenhuma montaria",0) end
+    local reset=st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
+    label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"..reset),p,
+        y+r*(g.capacity+.1),w,"winStatNote")
+    for kind,list in pairs(ui.objects) do
+        for i=(ui.used[kind] or 0)+1,#list do
+            if kind=="panel" then list[i].SetShown(false) else list[i]:Hide() end
+        end
+    end
+    paintFocus(false)
+end
+
+local function sortKey(m)
+    if st.sort==2 then return m.source end
+    if st.sort==3 then return -(m.drop and m.drop.chance or -1) end
+    if st.sort==4 then return m.drop and m.drop.exp or "~" end
+    return ""
+end
+
+-- Busca e ordenação incremental canceláveis ao digitar ou fechar.
+function UI.Refresh(keep)
+    if not ui.root or not ui.root:IsShown() or combat() or not st.geometry then return end
+    st.generation=st.generation+1
+    local gen=st.generation
+    local fixture=st.fixture
+    st.now=fixture and fixture.now or GetServerTime()
+    local calendar=rawget(_G,"C_DateAndTime")
+    local weekly=not fixture and calendar and calendar.GetSecondsUntilWeeklyReset and calendar.GetSecondsUntilWeeklyReset()
+    st.week=not fixture and weekly and st.now+weekly or nil
+    st.chars=fixture and fixture.chars or API.Characters()
+    st.suggestions=M.Suggest(st.query,st.chars)
+    st.suggestion=1
+    local match,err=M.Filter(st.query,st.chars,st.now)
+    st.error=err and err.message
+    local ids=fixture and fixture.rows or C_MountJournal.GetMountIDs()
+    local rows,counts,index={},{0,0,0,0},1
+    st.busy=true
+    if not fixture then render() end
+    local function step()
+        if gen~=st.generation or not ui.root:IsShown() or combat() then return end
+        local start=debugprofilestop and debugprofilestop()
+        while index<=#ids do
+            local id=ids[index]
+            local m=fixture and id or st.cache[id]
+            if not m then
+                m=M.Read(C_MountJournal,id)
+                st.cache[id]=m
+            end
+            index=index+1
+            if m and match(m) then
+                m.tracked=false
+                for _,c in ipairs(st.chars) do
+                    local t=c.mounts.tracks and c.mounts.tracks[m.id]
+                    if t and t.active then m.tracked=true; break end
+                end
+                local flags={true,not m.owned,m.owned,m.tracked}
+                for i=1,4 do if flags[i] then counts[i]=counts[i]+1 end end
+                if flags[st.mode] then
+                    local lo,hi=1,#rows+1
+                    while lo<hi do
+                        local mid=math.floor((lo+hi)/2)
+                        local a,b=sortKey(rows[mid]),sortKey(m)
+                        if a<b or (a==b and rows[mid].key<m.key) then lo=mid+1 else hi=mid end
+                    end
+                    table.insert(rows,lo,m)
+                end
+            end
+            if (start and debugprofilestop()-start>=3) or (not start and not fixture and index%60==0) then C_Timer.After(0,function() safe(step) end); return end
+        end
+        st.rows,st.counts,st.busy=rows,counts,false
+        st.selected=keep and math.max(1,math.min(st.selected,#rows)) or 1
+        st.offset=keep and math.min(st.offset,st.selected-1) or 0
+        render()
+    end
+    if not fixture and C_Timer then C_Timer.After(0,function() safe(step) end) else step() end
+end
+
+function UI.Reload() if not st.fixture then st.cache={}; UI.Refresh(true) end end
+function UI.Query(q)
+    st.query,st.help=q,false
+    ui.search:SetText(q)
+    UI.Refresh()
+end
+function UI.Accept(token)
+    UI.Query(addon.ItemSearch.Apply(st.query,token))
+    ui.search:SetFocus()
+end
+function UI.Scroll(delta)
+    if #st.rows==0 then return end
+    st.selected=math.max(1,math.min(#st.rows,st.selected+delta))
+    st.offset=math.max(st.selected-st.geometry.capacity,math.min(st.offset,st.selected-1))
+    render()
+    speak(st.rows[st.selected].name)
+end
+function UI.Key(self,key)
+    if combat() or ui.search:HasFocus() then return end
+    st.keyboard=true
+    local handled=true
+    if key=="ESCAPE" then UI.Toggle(false)
+    elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
+    elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
+        local back=key=="LEFT" or (key=="TAB" and IsShiftKeyDown and IsShiftKeyDown())
+        st.focus=(st.focus-1+(back and -1 or 1))%#st.controls+1
+        paintFocus(true)
+    elseif key=="ENTER" or key=="SPACE" then st.controls[st.focus].action()
+    elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
+    elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*st.geometry.capacity)
+    elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
+    else handled=false end
+    self:SetPropagateKeyboardInput(not handled)
+end
+function UI.Layout()
+    if combat() or not ui.root or not ui.root:IsShown() then return end
+    local d = addon.DiagnosticAPI.Dimensions(UIParent)
+    local size = read("textSize")
+    local sizes = addon.FontAPI.Scale(size)
+    local placed = addon.Pieces.Place(PIECE, d.viewportWidth, d.viewportHeight, sizes,
+        st.pieces and st.pieces() or {}, { scale = read("interfaceScale"), alpha = read("pieceAlpha") })
+    if not placed then return end
+    local k = placed.scale
+    ui.root:SetScale(k)
+    ui.root:SetAlpha(placed.alpha or 1)
+    local L = addon.WindowLayout.Window(d.viewportWidth / k, d.viewportHeight / k)
+    L.x, L.top, L.width, L.height = placed.left / k, placed.top / k, placed.width / k, placed.height / k
+    local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
+    st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
+    st.typeset = Kit.Typesetter(function() return sizes end)
+    local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE })
+    ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
+    st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
+    st.cache={}
+    ui.search:SetScript("OnEditFocusGained",function()
+        st.help=false
+        render()
+        speak("Buscar montarias. Use Tab para completar uma sugestão.")
+    end)
+    ui.search:SetScript("OnEditFocusLost",function() render() end)
+    ui.search:SetScript("OnTabPressed",function()
+        local token=st.suggestions[st.suggestion]
+        if token then UI.Accept(token) else ui.search:ClearFocus() end
+    end)
+    ui.search:SetScript("OnArrowPressed",function(_,key)
+        if key~="UP" and key~="DOWN" then return end
+        local n=math.min(#st.suggestions,st.geometry.capacity)
+        if n>0 then
+            st.suggestion=(st.suggestion-1+(key=="UP" and -1 or 1))%n+1
+            render()
+            speak(st.suggestions[st.suggestion])
+        end
+    end)
+    UI.Refresh(true)
+end
+function UI.Toggle(force)
+    if not st.settings or not CreateFrame then return false end
+    local open = force
+    if open == nil then open = not (ui.root and ui.root:IsShown()) end
+    if open then
+        if combat() then return false end
+        build()
+        st.keyboard, st.focus = false, st.tab
+        ui.root:Show()
+        if not st.fixture and C_Timer and C_Timer.NewTicker then
+            if st.timer then st.timer:Cancel() end
+            st.timer=C_Timer.NewTicker(30,function(timer)
+                if not ui.root:IsShown() then timer:Cancel(); return end
+                if not st.fixture and not st.busy then safe(UI.Refresh,true) end
+            end)
+        end
+        ui.win.Show()
+        ui.root:EnableKeyboard(true)
+        ui.root:SetPropagateKeyboardInput(true)
+        if not safe(UI.Layout) then
+            addon.FontAPI.Watch(function()
+                addon.FontAPI.Watch(nil, PIECE)
+                safe(UI.Layout)
+            end, PIECE)
+        end
+    elseif ui.root then
+        if st.timer then st.timer:Cancel(); st.timer=nil end
+        st.generation=st.generation+1
+        st.cache={}
+        ui.root:Hide()
+        ui.win.Hide()
+    end
+    return true
+end
+
+function UI.Initialize(settings, options)
+    st.settings, st.pieces = settings, options.Pieces
+
+    settings.Subscribe(function(keys)
+        for _, key in ipairs(keys) do
+            if key == "theme" or key == "themeAuto" or key == "textSize" or key == "interfaceScale" or key == "pieceAlpha"
+                or key == "pieces" or key == "profile" or key == "reduceMotion" or key == "fairyDust" then
+                safe(UI.Layout)
+                return
+            end
+        end
+    end)
+    if not rawget(_G, "CreateFrame") or not rawget(_G, "C_MountJournal") then return end
+    local events = CreateFrame("Frame")
+    for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
+        events:RegisterEvent(name)
+    end
+    events:SetScript("OnEvent", function(_, name)
+        if not ui.root or not ui.root:IsShown() then return end
+        if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
+        else
+            if name == "PLAYER_REGEN_ENABLED" then
+                ui.root:EnableKeyboard(true)
+                ui.root:SetPropagateKeyboardInput(true)
+            end
+            safe(UI.Layout)
+        end
+    end)
+end
+
+
+function UI.UseFixture(data)
+    st.fixture=data
+    st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
+    st.rows,st.chars={},{}
+    if ui.search then ui.search:SetText("") end
+end
+function UI.Surface()
+    if not ui.root then return {} end
+    local parts=ui.win.Parts()
+    return {root=ui.root,window=parts,frame=parts.frame,theme=st.theme and st.theme.key,
+        geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls}
+end
+BINDING_NAME_NERDWOW_COLLECTIONS=TITLE
+function NerdWow_ToggleCollections() return UI.Toggle() end

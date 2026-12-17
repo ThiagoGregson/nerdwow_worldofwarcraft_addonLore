@@ -259,6 +259,7 @@ Wow.RegisterCommand(function(message)
         return
     end
     if argument=="config" then addon.ConfigurationUI.Open(); return end
+    if argument=="colecoes" then addon.CollectionsUI.Toggle(); return end
     if argument=="economia" or argument=="eco" then addon.EconomyUI.Toggle(); return end
     if argument=="editar" then addon.EditMode.Open(); return end
     if argument == "fontes" then
@@ -503,6 +504,8 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             addon.EconomyAPI.Initialize(inventory)
             addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.MountAPI.Initialize(inventory)
+            addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end
         -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).

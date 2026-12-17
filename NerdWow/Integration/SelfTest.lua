@@ -429,6 +429,135 @@ local function guard(on)
 end
 API.Guard = function() return shield end
 
+local bankNotice, bankCovers, bankWatch = nil, {}, nil
+
+local function bankFrames()
+    local frames={}
+    local function include(name,reason)
+        local frame=global(name)
+        local visible=call(frame,"IsVisible")
+        if visible==nil then visible=call(frame,"IsShown") end
+        if visible then frames[frame]=reason end
+    end
+    include("BankFrame","bank_click_bank")
+    include("GuildBankFrame","bank_click_guild")
+    include("NerdWowBankOrganizer","bank_click_bank")
+    include("NerdWowAccountItems","bank_click_bags")
+    include("NerdWowBagWindow","bank_click_bags")
+    for _,name in ipairs(BAGS) do include(name,"bank_click_bags") end
+    return frames
+end
+
+local function bankSelection()
+    local frame=global("BankFrame")
+    local panel=frame and (frame.BankPanel or call(frame,"GetBankPanel"))
+    return call(frame,"GetActiveBankType"),call(panel,"GetSelectedTabID")
+end
+
+local function hideBankGuard()
+    bankWatch=nil
+    if bankNotice then
+        bankNotice:Hide()
+        bankNotice:UnregisterAllEvents()
+    end
+    for _,cover in pairs(bankCovers) do cover:Hide() end
+end
+
+local function updateBankGuard(elapsed)
+    local watch=bankWatch
+    if not watch or not run or run.done then return end
+    if elapsed>0 then
+        local cursor=global("GetCursorInfo")
+        if cursor and plain(cursor())=="item" then return API.Abort("bank_cursor") end
+        if watch.guild then
+            if not run.bankProofActive then
+                local tab=addon.AccountInventoryAPI.CurrentGuildTab()
+                if type(tab)=="number" and tab>0 then
+                    if watch.tab and tab~=watch.tab then return API.Abort("bank_guild_tab") end
+                    watch.tab=tab
+                end
+            end
+        else
+            local kind,tab=bankSelection()
+            if (kind and watch.kind and kind~=watch.kind) or (tab and watch.tab and tab~=watch.tab) then
+                return API.Abort("bank_tab")
+            end
+            watch.kind,watch.tab=kind or watch.kind,tab or watch.tab
+        end
+    end
+    local remaining=math.max(0,math.ceil(watch.duration-elapsed))
+    if watch.remaining~=remaining then
+        watch.remaining=remaining
+        bankNotice.text:SetText(remaining>0 and string.format(addon.Text.selfTestBankNotice,remaining)
+            or addon.Text.selfTestBankWaiting)
+    end
+    local targets=bankFrames()
+    for target,cover in pairs(bankCovers) do
+        if not targets[target] then cover:Hide() end
+    end
+    for target,reason in pairs(targets) do
+        local cover=bankCovers[target]
+        if not cover then
+            cover=CreateFrame("Frame",nil,UIParent)
+            cover:SetAllPoints(target)
+            cover:SetFrameStrata("FULLSCREEN_DIALOG")
+            cover:EnableMouse(true)
+            cover:SetScript("OnMouseDown",function() API.Abort(reason) end)
+            bankCovers[target]=cover
+        end
+        cover:Show()
+    end
+end
+
+local function showBankGuard(guild)
+    local kind,tab=bankSelection()
+    if guild then
+        tab=addon.AccountInventoryAPI.CurrentGuildTab()
+        if type(tab)~="number" or tab<=0 then tab=nil end
+    end
+    local tabs=global("GetNumGuildBankTabs")
+    local duration=guild and math.max(8,4+(tabs and plain(tabs()) or 0)) or 8
+    bankWatch={guild=guild,kind=kind,tab=tab,
+        duration=duration,elapsed=0,nextUpdate=0}
+    if not bankNotice then
+        bankNotice=CreateFrame("Frame","NerdWowBankProofNotice",UIParent)
+        bankNotice:EnableMouse(false)
+        bankNotice:SetFrameStrata("DIALOG")
+        bankNotice:SetPoint("TOP",UIParent,"TOP",0,-95)
+        bankNotice:SetSize(660,40)
+        bankNotice.text=bankNotice:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+        bankNotice.text:SetPoint("CENTER")
+        bankNotice:SetScript("OnUpdate",function(_,elapsed)
+            local watch=bankWatch
+            if not watch then return end
+            watch.elapsed=watch.elapsed+elapsed
+            if watch.elapsed>=watch.nextUpdate then
+                watch.nextUpdate=watch.elapsed+.1
+                updateBankGuard(watch.elapsed)
+            end
+        end)
+        bankNotice:SetScript("OnEvent",function(_,event,region)
+            local watch=bankWatch
+            if not watch then return end
+            if event=="GLOBAL_REGION_MOUSE_DOWN" then
+                local targets=bankFrames()
+                region=plain(region)
+                while region do
+                    if targets[region] then return API.Abort(targets[region]) end
+                    region=call(region,"GetParent")
+                end
+            elseif (event=="GUILDBANKFRAME_CLOSED" and watch.guild) or (event=="BANKFRAME_CLOSED" and not watch.guild) then
+                API.Abort("bank_closed")
+            end
+        end)
+    end
+    bankNotice:RegisterEvent("GLOBAL_REGION_MOUSE_DOWN")
+    bankNotice:RegisterEvent("BANKFRAME_CLOSED")
+    bankNotice:RegisterEvent("GUILDBANKFRAME_CLOSED")
+    bankNotice:Show()
+    updateBankGuard(0)
+end
+
 local function readTaintLog()
     local cvars = global("C_CVar")
     if type(cvars) ~= "table" or type(cvars.GetCVar) ~= "function" then return end
@@ -601,8 +730,9 @@ local function finish(reason)
     run.done = true
     local current = run
     if current.deps.Banks and addon.BankProof then
+        hideBankGuard()
         if not current.bankRecorded then
-            recordBank(current.writer,current.bankKind,current.bankIssue or reason,addon.BankProof.Stop(reason))
+            recordBank(current.writer,current.bankKind,current.bankIssue or reason,current.bankResult or addon.BankProof.Stop(reason))
         end
         if reason then
             for index=(current.bankIndex or 1)+1,#current.bankKinds do
@@ -1778,8 +1908,10 @@ end
 
 local function banksBody()
     local stopped
+    wait(.75)
     for index,kind in ipairs(run.bankKinds) do
         run.bankIndex,run.bankKind,run.bankRecorded=index,kind,false
+        run.bankIssue,run.bankResult=nil,nil
         if index>1 then
             run.info.bankKind=kind
             run.info.startedAt=now()
@@ -1787,6 +1919,7 @@ local function banksBody()
         end
         local reason=stopped and "prova anterior interrompida"
         if not reason then
+            run.bankProofActive=true
             reason=addon.BankProof.Run(wait,function(check,passed,detail)
                 local entry={scene="autoteste_bancos",check=check,detail=detail,passed=passed}
                 if passed==nil then run.writer.Skip(entry) else result(entry) end
@@ -1794,10 +1927,9 @@ local function banksBody()
         end
         run.bankIssue=reason
         local proof=addon.BankProof.Stop(reason)
+        run.bankResult,run.bankProofActive=proof,false
         stopped=stopped or reason and proof and proof.attempted>0
         result({scene="autoteste_bancos",check="estado_final",passed=reason==nil,detail=reason})
-        recordBank(run.writer,kind,reason,proof)
-        run.bankRecorded=true
         if not reason and proof and proof.moves>0 then
             local native=global(kind=="guilda" and "GuildBankFrame" or "BankFrame")
             local tooltip=global("GameTooltip")
@@ -1807,6 +1939,8 @@ local function banksBody()
             shot("autoteste_bancos",nil,native)
             run.variant=nil
         end
+        recordBank(run.writer,kind,reason,proof)
+        run.bankRecorded=true
         if index<#run.bankKinds then
             local status=run.writer.Finish(nil,now())
             run.deps.Report(status,run.writer.Summary())
@@ -1833,8 +1967,7 @@ function API.Start(deps)
     end
     local width, height = GetPhysicalScreenSize()
     -- A prova dos bancos também registra a recusa quando a proteção não pode ser aberta.
-    if not guard(true) then guard(false); return reject("self_test_guard") end
-    -- Daqui em diante a camada está visível: qualquer erro antes de a execução existir a desfaz.
+    if not deps.Banks and not guard(true) then guard(false); return reject("self_test_guard") end
     local started, fault = pcall(function()
         prepareReload()
         local bankKinds=deps.Banks and addon.BankProof.Kinds() or nil
@@ -1862,6 +1995,7 @@ function API.Start(deps)
         run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0,
             pieces = deps.Profiles and deps.Profiles.Pieces() or nil, info=info,bankKinds=bankKinds,bankKind=info.bankKind }
         run.co = coroutine.create(deps.Banks and banksBody or body)
+        if deps.Banks then showBankGuard(bankKinds[1]=="guilda") end
     end)
     if not started then
         if run then finish("internal_error") else guard(false); if deps.Banks then API.BankRefused(deps.Store,"internal_error") end end
@@ -1881,6 +2015,10 @@ function API.Handle(event)
         return
     end
     local reason = INTERRUPTS[event]
+    if run and run.deps.Banks then
+        if event=="PLAYER_LEAVING_WORLD" then reason="bank_closed"
+        elseif event~="PLAYER_REGEN_DISABLED" then reason=nil end
+    end
     if run and reason then API.Abort(reason) end
     if event == "PLAYER_LOGOUT" and contaminatedWriter then
         contaminatedWriter.EndTaintSession(now(), readTaintLog())

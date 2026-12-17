@@ -57,8 +57,9 @@ end
 local function guard(s)
     if InCombatLockdown() then return "combate" end
     if s.stop then return s.stop end
-    if s.guild and (not inventory().GuildOpen() or inventory().CurrentGuildTab()~=s.tab) then return "banco fechado ou aba alterada" end
     if s.guild then
+        if not inventory().GuildOpen() then return "banco fechado" end
+        if inventory().CurrentGuildTab()~=s.tab then return "troca de aba da guilda" end
         if type(s.tab)~="number" then return "aba da guilda indisponível" end
         local frame=G("GuildBankFrame")
         if frame and frame.mode and frame.mode~="bank" then return "abra o modo de itens do banco da guilda" end
@@ -143,7 +144,8 @@ local function move(s,places,a,b,expectedA,expectedB,outA,outB,amount,wait)
         s.slotsChanged=s.slotsChanged+1
         return "diferença antes do movimento"
     end
-    local signal,accountSignal=s.signal,s.accountSignal
+    local signal,pulse=s.signal,s.pulse
+    local initialPulse=pulse
     local started=clock()
     s.attempted=s.attempted+1
     s.settled=false
@@ -156,24 +158,30 @@ local function move(s,places,a,b,expectedA,expectedB,outA,outB,amount,wait)
     if not ok or busyCursor() then return "jogo recusou pôr" end
     s.ownsCursor=false
     s.maxMs=math.max(s.maxMs,clock()-started)
+    local nextRead=clock()+200
     local deadline=clock()+4000
     repeat
         wait(.1)
         reason=guard(s)
         if reason then return reason end
-        local updated,accountUpdated=s.signal~=signal,s.accountSignal~=accountSignal
-        if updated or accountUpdated then
+        local now=clock()
+        local readAgain=s.account and (s.pulse~=pulse or now>=nextRead or now>=deadline) or not s.account and s.signal~=signal
+        if readAgain then
+            local began=clock()
+            pulse,nextRead=s.pulse,now+200
             first,lockedA=read(from,a.slot)
             second,lockedB=read(to,b.slot)
+            s.maxMs=math.max(s.maxMs,clock()-began)
             if not lockedA and not lockedB then
-                s.settled=updated and (not s.account or accountUpdated)
                 local sourceDone,destinationDone=matches(first,outA),matches(second,outB)
-                if sourceDone and destinationDone and s.settled then
+                if sourceDone and destinationDone then
+                    s.settled=true
                     s.moves=s.moves+1
                     return nil
                 end
-                -- Um evento das bolsas pode chegar enquanto a aba do Bando ainda mostra a leitura anterior.
+                -- Cada ponta do Bando pode atualizar num quadro diferente.
                 if not s.account or not (sourceDone or matches(first,expectedA)) or not (destinationDone or matches(second,expectedB)) then
+                    s.settled=true
                     s.slotsChanged=s.slotsChanged+1
                     return "diferença após o movimento"
                 end
@@ -181,11 +189,11 @@ local function move(s,places,a,b,expectedA,expectedB,outA,outB,amount,wait)
         end
     until clock()>=deadline
     if lockedA or lockedB then return "trava sem confirmação" end
-    if s.account and s.accountSignal~=accountSignal then
-        s.slotsChanged=(matches(first,outA) and 0 or 1)+(matches(second,outB) and 0 or 1)
-        return s.slotsChanged>0 and "diferença após a atualização do Bando de Guerra" or "sem confirmação da bolsa"
+    if s.account and (not matches(first,expectedA) or not matches(second,expectedB)) then
+        s.settled=s.pulse~=initialPulse
+        return "mudança incompleta até o prazo"
     end
-    if s.account then return "sem confirmação da aba do Bando de Guerra" end
+    if s.account then return "nenhuma mudança até o prazo" end
     return "servidor sem resposta"
 end
 
@@ -370,7 +378,7 @@ function Proof.Stop(reason)
     active=nil
     if s.ownsCursor and busyCursor() then pcall(ClearCursor) end
     if s.guild then
-        if s.sweeping then inventory().CancelGuildSweep(reason or "cancel") end
+        if s.sweeping then inventory().CancelGuildSweep(reason=="bank_closed" and "closed" or reason or "cancel") end
         inventory().HoldGuildDepositPhotos(false)
     end
     if s.events then
@@ -397,20 +405,25 @@ local function busy()
 end
 
 local function start(guild,tab,account)
-    local s={guild=guild,tab=tab,account=account,attempted=0,moves=0,merges=0,maxMs=0,signal=0,accountSignal=0,slotsChanged=0,countsChanged=0}
+    local s={guild=guild,tab=tab,account=account,attempted=0,moves=0,merges=0,maxMs=0,signal=0,pulse=0,
+        accountSignal=0,slotsChanged=0,countsChanged=0}
     active=s
     local events=CreateFrame("Frame")
     s.events=events
-    for _,event in ipairs({"BAG_UPDATE_DELAYED","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","GUILDBANKBAGSLOTS_CHANGED",
+    for _,event in ipairs({"BAG_UPDATE","BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","PLAYERBANKSLOTS_CHANGED",
+        "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","GUILDBANKBAGSLOTS_CHANGED",
         "BANKFRAME_CLOSED","GUILDBANKFRAME_CLOSED","ADDON_ACTION_FORBIDDEN","ADDON_ACTION_BLOCKED"}) do pcall(events.RegisterEvent,events,event) end
     events:SetScript("OnEvent",function(_,event,owner)
         if (event=="BANKFRAME_CLOSED" and not guild) or (event=="GUILDBANKFRAME_CLOSED" and guild) then s.stop="banco fechado"
         elseif event=="ADDON_ACTION_FORBIDDEN" or event=="ADDON_ACTION_BLOCKED" then
             if owner=="NerdWow" then s.stop="jogo bloqueou a ação" end
-        elseif event=="PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" then s.accountSignal=s.accountSignal+1
-        elseif guild and event=="GUILDBANKBAGSLOTS_CHANGED" or not guild and
-            (event=="BAG_UPDATE_DELAYED" or not s.account and event=="PLAYERBANKSLOTS_CHANGED") then
-            s.signal=s.signal+1
+        else
+            s.pulse=s.pulse+1
+            if event=="PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" then s.accountSignal=s.accountSignal+1
+            elseif guild and event=="GUILDBANKBAGSLOTS_CHANGED" or not guild and
+                (event=="BAG_UPDATE_DELAYED" or not s.account and event=="PLAYERBANKSLOTS_CHANGED") then
+                s.signal=s.signal+1
+            end
         end
     end)
     return s
@@ -555,11 +568,18 @@ function Proof.Run(wait,report,kind)
         local response
         s.sweeping=true
         local started=inv.GuildSweep(function(ok,why,n,total) response={ok=ok,n=n,total=total} end,
-            {stop=function() if active~=s then return "cancel" end; return s.stop end})
+            {stop=function()
+                if active~=s then return "cancel" end
+                return s.stop or busyCursor() and "cursor ocupado"
+            end})
         if not started then return "leitura da guilda indisponível" end
         repeat wait(.1) until response or s.stop
         if response then s.sweeping=false end
         if s.stop then return s.stop end
+        if response.why=="tab_changed" then return "troca de aba da guilda" end
+        if response.why=="closed" then return "banco fechado" end
+        if response.why=="combat" then return "combate" end
+        if response.why=="cursor ocupado" then return response.why end
         local shown,tab=inv.GuildWindowItems()
         report("leitura",response.ok and shown~=nil and shown>0 and tab==s.tab,
             string.format("abas lidas: %d de %d, itens visíveis: %d",response.n or 0,response.total or 0,shown or 0))

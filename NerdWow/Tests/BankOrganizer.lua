@@ -817,6 +817,65 @@ test("prova dos bancos: o Bando espera a atualização da aba após a bolsa",fun
     equal(s.m.bags[0][1],nil)
 end)
 
+test("prova dos bancos: volta ao Bando confirma com um aviso só, ou por releitura",function()
+    for _,notice in ipairs({{"BAG_UPDATE_DELAYED"},{}}) do
+        local s=orgScene()
+        s.setBag(0,2,{})
+        s.setBag(15,2,{[1]={102,2}})
+        s.openBank()
+        local why,report=prove(s,function(scene)
+            scene.m.respond()
+            if #scene.m.calls==2 then return {"PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BAG_UPDATE_DELAYED"} end
+            return notice
+        end,"bando")
+        assert(not why,tostring(why))
+        equal(report.moves,2)
+        equal(report.slotsChanged,0); equal(report.countsChanged,0)
+        equal(s.m.bags[0][1],nil); equal(s.m.bags[15][1].count,2)
+    end
+end)
+
+test("prova dos bancos: evento da aba antecipado e prazo sem mudança",function()
+    for _,unchanged in ipairs({false,true}) do
+        local s=orgScene()
+        s.setBag(0,2,{})
+        s.setBag(15,2,{[1]={102,2}})
+        s.openBank()
+        local info=s.r.env.C_Container.GetContainerItemInfo
+        local bagLate,first=false,true
+        s.r.env.C_Container.GetContainerItemInfo=function(id,slot)
+            if bagLate and id==0 and slot==1 then return nil end
+            return info(id,slot)
+        end
+        local started=s.r.now
+        local why,report=prove(s,function(scene)
+            if first then
+                first=false
+                scene.m.respond()
+                if unchanged then
+                    scene.m.bags[15][1],scene.m.bags[0][1]=scene.m.bags[0][1],nil
+                    return {"BAG_UPDATE"}
+                end
+                bagLate=true
+                scene.m.inFlight=1
+                scene.r.after(.3,function() bagLate=false end)
+                return {"PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED"}
+            end
+            if bagLate then return {} end
+            scene.m.respond()
+            return {"ITEM_LOCK_CHANGED"}
+        end,"bando")
+        if unchanged then
+            equal(why,"nenhuma mudança até o prazo")
+            equal(report.moves,0); equal(#s.m.calls,2)
+            assert(s.r.now-started>=4)
+        else
+            equal(why,nil); equal(report.moves,2)
+        end
+        equal(s.m.bags[0][1],nil); equal(s.m.bags[15][1].count,2)
+    end
+end)
+
 test("prova dos bancos: ler bolsas quase cheias fica no orçamento por quadro",function()
     local s=orgScene()
     local items={}

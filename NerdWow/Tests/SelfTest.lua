@@ -295,7 +295,19 @@ local function selfTestClient(options)
             c.reloadButton=button
             return button
         end
-        local frame=create(kind,name,parent,...)
+        local frame
+        if name=="NerdWowBankProofNotice" then
+            frame={scripts={},events={}}
+            function frame:Hide() self.shown=false end
+            function frame:RegisterEvent(event) self.events[event]=true end
+            function frame:UnregisterAllEvents() self.events={} end
+            function frame:SetSize() end
+            function frame:SetPoint() end
+            function frame:CreateFontString()
+                return {SetPoint=function() end,SetText=function(f,value) f.value=value end}
+            end
+            c.bankNotice=frame
+        else frame=create(kind,name,parent,...) end
         if args[1]=="BackdropTemplate" then
             c.reloadWindow=frame
             for _,method in ipairs({"SetPoint","SetSize","SetBackdrop","SetBackdropColor","SetBackdropBorderColor"}) do
@@ -307,6 +319,7 @@ local function selfTestClient(options)
             frame.scripts=frame.scripts or {}
             function frame:Show() self.shown=true end
             function frame:SetAllPoints(target) self.all=target end
+            function frame:EnableMouse(value) self.mouse=value end
             function frame:SetFrameStrata(value) self.strata=value end
             function frame:EnableMouseWheel(value) self.wheel=value end
             function frame:EnableKeyboard(value) self.keyboard=value end
@@ -317,6 +330,8 @@ local function selfTestClient(options)
             end
             function frame:SetScript(event,callback) self.scripts[event]=callback end
             if options.brokenGuard then frame.SetFrameStrata=nil end
+            c.testFrames=c.testFrames or {}
+            c.testFrames[#c.testFrames+1]=frame
         end
         return frame
     end
@@ -341,6 +356,12 @@ local function selfTestClient(options)
         for _,message in ipairs(c.messages) do if message:find(fragment,1,true) then return message end end
     end
     return c
+end
+
+local function drainBankTest(c)
+    c.drainSelfTest()
+    c.flush()
+    c.drainSelfTest()
 end
 
 test("comando autoteste: ajuda, raiz própria e recusa em combate",function()
@@ -597,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.38.3")
+    equal(run.version,"0.38.4")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -638,12 +659,12 @@ test("autoteste bancos: banco, Bando e guilda mantêm execuções e recusas sepa
     c.namespace.AccountInventoryAPI.GuildOpen=function() return false end
     c.env.GuildBankFrame={IsShown=function() return guildVisible end}
     c.namespace.BankProof.Run=function(_,_,kind) return kind.." recusado na prova" end
-    c.command("autoteste bancos"); c.flush(); c.drainSelfTest()
+    c.command("autoteste bancos"); drainBankTest(c)
     equal(#c.root().runs,2)
     equal(c.root().runs[1].bankKind,"bando")
     equal(c.root().runs[2].bankKind,"banco")
     guildVisible=true
-    c.command("autoteste bancos"); c.drainSelfTest()
+    c.command("autoteste bancos"); drainBankTest(c)
     local runs=c.root().runs
     equal(#runs,3); equal(runs[1].bankKind,"guilda")
     equal(runs[1].bankEvidence[4],"motivo: guilda recusado na prova")
@@ -652,6 +673,91 @@ test("autoteste bancos: banco, Bando e guilda mantêm execuções e recusas sepa
     assert(c.root().sentinel.cases.bank_proof_guild)
     assert(c.root().sentinel.cases.bank_proof_warband)
     assert(c.root().sentinel.cases.bank_proof_bank)
+end)
+
+test("autoteste bancos: aviso local precede a prova sem capturar câmera, roda ou teclas",function()
+    local c=selfTestClient()
+    c.start(); c.flush()
+    local tab
+    c.env.BankFrame={IsShown=function() return true end,BankPanel={GetSelectedTabID=function() return tab end}}
+    local moves=0
+    c.namespace.BankProof.Run=function() moves=moves+1; return "fim simulado" end
+    c.command("autoteste bancos")
+    local notice=assert(c.bankNotice)
+    equal(moves,0)
+    assert(notice.text.value:find("Prova do banco",1,true))
+    assert(notice.text.value:find("8 segundos",1,true))
+    tab=1
+    notice.scripts.OnUpdate(notice,1.1)
+    assert(notice.text.value:find("7 segundos",1,true))
+    equal(notice.mouse,false); equal(notice.scripts.OnKeyDown,nil); equal(notice.scripts.OnMouseWheel,nil)
+    for _,cover in ipairs(c.testFrames) do
+        if cover.all==c.env.BankFrame then
+            equal(cover.keyboard,nil); equal(cover.wheel,nil)
+            assert(cover.scripts.OnMouseDown)
+        end
+    end
+    notice.scripts.OnEvent(notice,"GLOBAL_REGION_MOUSE_DOWN",{},"RightButton")
+    c.fire("QUEST_DETAIL")
+    assert(c.namespace.SelfTestAPI.Running())
+    equal(moves,0)
+    drainBankTest(c)
+    equal(moves,2); equal(notice.shown,false)
+end)
+
+test("autoteste bancos: só interações com banco ou itens interrompem e deixam motivo",function()
+    local cases={
+        {"bank_click_bank","clique na janela do banco"},
+        {"bank_click_bags","clique na janela das bolsas ou dos itens"},
+        {"bank_click_guild","clique na janela do banco da guilda",true},
+        {"bank_guild_tab","troca de aba da guilda",true},
+        {"bank_tab","troca de aba do banco"},
+        {"bank_closed","banco fechado",true},
+        {"bank_cursor","cursor com item"},
+        {"combat","combate iniciado"},
+    }
+    for _,case in ipairs(cases) do
+        local c=selfTestClient()
+        c.start(); c.flush()
+        local tab,cursor=1,nil
+        local frame={IsShown=function() return true end}
+        c.env.BankFrame=frame
+        frame.BankPanel={GetSelectedTabID=function() return tab end}
+        if case[3] then
+            c.env.GuildBankFrame=frame
+            c.env.BankFrame=nil
+            c.namespace.AccountInventoryAPI.CurrentGuildTab=function() return tab end
+        end
+        local bag={IsShown=function() return true end}
+        c.env.NerdWowBagWindow=bag
+        c.env.GetCursorInfo=function() return cursor end
+        local ran=false
+        c.namespace.BankProof.Run=function() ran=true end
+        c.command("autoteste bancos")
+        local notice=assert(c.bankNotice)
+        local code=case[1]
+        if code=="combat" then c.fire("PLAYER_REGEN_DISABLED")
+        elseif code=="bank_closed" then notice.scripts.OnEvent(notice,"GUILDBANKFRAME_CLOSED")
+        elseif code=="bank_cursor" then cursor="item"; notice.scripts.OnUpdate(notice,.2)
+        elseif code=="bank_tab" or code=="bank_guild_tab" then tab=2; notice.scripts.OnUpdate(notice,.2)
+        elseif code=="bank_click_bank" then
+            for _,cover in ipairs(c.testFrames) do
+                if cover.all==frame then cover.scripts.OnMouseDown(cover,"LeftButton"); break end
+            end
+        else
+            local parent=code=="bank_click_bags" and bag or frame
+            notice.scripts.OnEvent(notice,"GLOBAL_REGION_MOUSE_DOWN",{GetParent=function() return parent end},"RightButton")
+        end
+        drainBankTest(c)
+        equal(ran,false); equal(notice.shown,false)
+        local applied
+        for _,entry in ipairs(c.root().runs) do
+            if entry.bankKind==(case[3] and "guilda" or "banco") then applied=entry end
+        end
+        equal(applied.reason,code)
+        equal(applied.bankEvidence[4],"motivo: "..case[2])
+        assert(applied.bankEvidence[1]:find("movimentos tentados: 0",1,true))
+    end
 end)
 
 test("relatório do autoteste: carregamento registra o aparo e confere a abertura",function()
@@ -672,7 +778,7 @@ test("relatório do autoteste: carregamento registra o aparo e confere a abertur
         summary=c.root().runs[1].counts.passed
         return "recusa simulada"
     end
-    c.command("autoteste bancos"); c.flush(); c.drainSelfTest()
+    c.command("autoteste bancos"); drainBankTest(c)
     equal(summary,1)
     assert(c.root().sentinel.cases.bank_proof_warband)
 end)

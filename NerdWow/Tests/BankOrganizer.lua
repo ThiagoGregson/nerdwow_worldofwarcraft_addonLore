@@ -1490,11 +1490,12 @@ test("pôr item na categoria: cursor devolvido ao receber das bolsas, bancos, gu
     equal(s.org.Model().custom[1].plus[1],9906)
     W.SetCategoryForTest("cul")
     assert(drop("banco",9906,"cat.dropHeader").returned)
-    assert(W.Text("cat.putstatus"):find("pertence à categoria personalizada",1,true))
+    assert(W.Text("cat.putstatus"):find("para Culinária",1,true))
+    equal(#s.org.Model().custom[1].plus,0)
     s.combat=true
     assert(drop("guilda",9907,"cat.dropHeader").returned)
     assert(privateMessage:find("Espere o combate acabar",1,true),privateMessage)
-    equal(table.concat(s.org.Model().edits.cul.plus,","),"9901,9902,9903,9904,9905")
+    equal(table.concat(s.org.Model().edits.cul.plus,","),"9901,9902,9903,9904,9905,9906")
     equal(cursor,nil)
     equal(clears,9)
     local returns=0
@@ -1502,6 +1503,14 @@ test("pôr item na categoria: cursor devolvido ao receber das bolsas, bancos, gu
         if entry.code=="organizer_category_cursor_returned" then returns=returns+1 end
     end
     equal(returns,clears); equal(#s.m.calls,0)
+end)
+
+test("organizar Barra de aço pelos três caminhos, sem criar abas ou categorias",function()
+    local s=orgScene()
+    s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizerSteel())
+    local result=s.win.CheckSampleSteel()
+    for _,method in ipairs({"cursor","shift","link","cheia"}) do assert(result[method],method) end
+    equal(#s.m.calls,0)
 end)
 
 test("pôr item na categoria: Shift mais clique mantém o chat e só altera a categoria selecionada",function()
@@ -3338,7 +3347,7 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     W.SetCategoryForTest("her")
     items,empty,used,g=gridState(W)
     equal(g.items,105); equal(g.pages,2); equal(g.total,196); equal(g.page,1); equal(g.empty,0); equal(used,98); equal(#empty,0)
-    assert(W.Text("cat.gcount"):find("105 de 196 espaços (2 abas)",1,true),W.Text("cat.gcount"))
+    assert(W.Text("cat.gcount"):find("105 de 196 espaços do desenho (2 páginas virtuais)",1,true),W.Text("cat.gcount"))
     W.Click("cat.gp2")
     items,empty,used,g=gridState(W)
     equal(g.page,2); equal(g.empty,91); equal(items[99],2098); equal(items[105],2104); equal(#empty,91); equal(empty[1]>=106,true)

@@ -203,10 +203,10 @@ end
 local function paintPill(b,selected,primary)
     local t,p=st.theme,b.box
     if not (t and p) then return end
-    b.bg.Place(0,0,p.w,p.h,p.h/2)
+    b.bg.Place(0,0,p.w,p.h,p.h*.25)
     if primary then b.bg.Color(fx(t,"fx2"),.58,fx(t,"fx1"),.32)
     else Kit.chip(b.bg,t,selected,b.hover) end
-    b.edge.Place(0,0,p.w,p.h,p.h/2,p.px)
+    b.edge.Place(0,0,p.w,p.h,p.h*.25,p.px)
     if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (b.hover and .5 or .28)) end
     if b.disabled then b.bg.Color("ffffff",.03) end
     b:SetAlpha(b.disabled and .5 or 1)
@@ -219,13 +219,19 @@ local function pill(key,label,o)
     b:Show()
     local cw=0
     if o.count then cw=st.ts.line(b.count,tostring(o.count),"winBadge",st.theme.inkSoft); b.count:Show() else b.count:Hide() end
-    local lw=D().fit(st.ts,b.label,label,o.role or "winSegment",st.theme.ink,(o.max or 1e9)-2*padX-(o.count and cw+gap or 0))
+    local lw=D().fit(st.ts,b.label,label,o.role or "winSegment",st.theme.ink,(o.width or o.max or 1e9)-2*padX-(o.count and cw+gap or 0))
     local h=math.ceil(1.75*e)
-    local w=math.ceil(lw+2*padX+(o.count and cw+gap or 0))
+    local w=o.width or math.ceil(lw+2*padX+(o.count and cw+gap or 0))
     if o.art then w=math.max(w,math.ceil(2.2*e)) end
     b:SetSize(w,h)
     Kit.anchor(b.label,b,(w-lw-(o.count and cw+gap or 0))/2,(h-e*Kit.NORMAL)/2)
-    if o.count then Kit.anchor(b.count,b,(w+lw-cw)/2+gap/2,(h-e*Kit.NORMAL)/2) end
+    if o.count then
+        local bx=(w+lw-cw)/2+gap/2
+        if not b.counter then b.counter=Kit.roundRect(b,"ARTWORK",0,1) end
+        b.counter.Place(bx-.2*e,h*.18,cw+.4*e,h*.64,h*.32)
+        b.counter.Color(st.theme.metal,.24); b.counter.SetShown(true)
+        Kit.anchor(b.count,b,bx,(h-e*Kit.NORMAL)/2)
+    elseif b.counter then b.counter.SetShown(false) end
     if o.art then
         if not b.art then b.art=Kit.texture(b,"OVERLAY",1,o.art) end
         local a=h*.6
@@ -430,15 +436,21 @@ function S.mapa(w)
     local visit=openVisit()
     local lead="Cada aba diz o que aceita, na ordem da prioridade. "..(visit=="bank" and "Visita atual: banco do personagem e Bando de Guerra (organizam juntos)."
         or visit=="guild" and "Visita atual: banco da guilda." or "Nenhum banco aberto: o mapa mostra a última foto de cada aba.")
+    lead=lead.." As abas de outra visita aparecem apagadas."
     y=y+text("mapa.lead",lead,"winRowNote",t.inkSoft,0,y,w,true)+.4*e
     if visit then
         local pending=org().PendingTabLooks(visit)
         if #pending>0 then
             local why=lookReason(visit=="guild" and "guild" or "bank")
-            local _,h=pill("mapa.renameall",string.format("Renomear %d no jogo",#pending),{x=0,y=y,primary=true,disabled=why~=nil,
+            local bw,h=pill("mapa.renameall",string.format("Renomear %d no jogo",#pending),{x=-10000,y=y,primary=true,disabled=why~=nil,
                 tip={"Renomear no jogo",why or string.format("%d abas estão com nome ou ícone diferente do escolhido.",#pending)},
                 onClick=function() local n,err=org().ApplyTabLook(visit); st.message=not n and (REASONS[err] or tostring(err)) or nil; relayout() end})
-            y=y+h+.4*e
+            local notice=string.format("%d %s com nome ou ícone diferente do escolhido.",#pending,#pending==1 and "aba está" or "abas estão")
+            local th=text("mapa.renameNotice",notice,"winRowNote","ffcf6a",.5*e,y+.45*e,w-bw-1.5*e,true)
+            local rowH=math.max(h,th+.9*e)
+            rect("mapa.renameBg",0,y,w,rowH,"ffcf6a",.09)
+            Kit.anchor(ui.objs.pill["mapa.renameall"],ui.content,w-bw-.2*e,y+(rowH-h)/2)
+            y=y+rowH+.4*e
         end
     end
     local plan=org().Plan()
@@ -464,11 +476,14 @@ function S.mapa(w)
         local ci=((bi-1)%cols)+1
         local x=(ci-1)*(colW+.8*e)
         local cy=colY[ci]
+        local bankTop=cy
         local live=visitOf(b.kind)==visit
-        tex("mapa.bicon."..b.kind,b.icon,x,cy,1.6*e,1.6*e)
+        tex("mapa.bicon."..b.kind,b.icon,x,cy,1.6*e,1.6*e):SetAlpha(live and 1 or .55)
         text("mapa.bname."..b.kind,b.name,"winRow",live and t.ink or t.inkSoft,x+2*e,cy,colW-2*e)
         local tabs=org().Tabs(b.kind)
-        text("mapa.bsub."..b.kind,(live and "visita atual" or "outra visita").." · ".."14 colunas de 7",
+        local kindLabel=b.kind=="guild" and "Guilda" or b.kind=="warband" and "Conta" or "Personagem"
+        local dimension=b.kind=="guild" and "7 colunas de 14" or "14 colunas de 7"
+        text("mapa.bsub."..b.kind,kindLabel.." · "..dimension.." · "..(live and "visita atual" or "outra visita"),
             "winRowNote",t.inkSoft,x+2*e,cy+st.sizes.winRow*LINE,colW-2*e)
         cy=cy+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.35*e
         cy=cy+text("mapa.owner."..b.kind,"Regras "..ruleOwner(api,b.kind),"winRowNote",t.inkSoft,x,cy,colW,true)+.3*e
@@ -502,7 +517,56 @@ function S.mapa(w)
             local rule=O.TabRule(org().Rules(),tb.key)
             local look=org().TabLook(tb.key)
             local status=bp and tabStatus(bp,tb.key)
-            local cardH=math.ceil(st.sizes.winRow*LINE+2*st.sizes.winRowNote*LINE+.9*e)
+            local key=tb.key
+            local ix=.45*e
+            local tx=x+2.72*e
+            local bodyW=colW-(tx-x)-ix
+            local state,ink
+            if guildOff then state,ink="não mexe",t.inkSoft
+            elseif not live then state,ink="outra visita",t.inkSoft
+            elseif not status then state,ink="veja o plano",t.inkSoft
+            elseif status.wrong>0 then state,ink=status.wrong.." fora do lugar",MARK.out
+            elseif status.moves>0 then state,ink="reordenar "..status.moves,MARK.move
+            else state,ink="organizada",MARK["in"] end
+            local _,tagW=text("mapa.state."..key,state,"winBadge",ink,x,cy+.36*e,colW*.42)
+            local tagX=x+colW-tagW-.76*e
+            Kit.anchor(ui.objs.fs["mapa.state."..key],ui.content,tagX,cy+.36*e)
+            rect("mapa.tag."..key,tagX-.23*e,cy+.23*e,tagW+.46*e,st.sizes.winBadge*LINE+.24*e,ink,.21,.35*e)
+            local nameText=look.wanted.name or tb.gameName or tb.label
+            text("mapa.tname."..key,nameText,"winRow",live and t.ink or t.inkSoft,tx,cy+.25*e,tagX-tx-.35*e)
+            local py=cy+.29*e+st.sizes.winRow*LINE
+            if look.pending then
+                py=py+text("mapa.game."..key,"No jogo: "..tostring(look.game.name or tb.label),"winRowNote",t.inkSoft,tx,py,bodyW)+.15*e
+            end
+            if #rule.accept>0 and not rule.misc then
+                local cx=tx
+                local chipH=st.sizes.winRowNote*LINE+.23*e
+                for i,id in ipairs(rule.accept) do
+                    local cat=catalog().byID[id]
+                    if cat then
+                        local stem="mapa.chip."..key.."."..i
+                        local shade=live and cat.color or t.inkSoft
+                        local _,lw=text(stem,tostring(i).."  "..cat.name,"winRowNote",shade,cx,py,bodyW-1.4*e)
+                        local width=lw+1.45*e
+                        if cx>tx and cx+width>tx+bodyW then cx=tx; py=py+chipH+.12*e end
+                        Kit.anchor(ui.objs.fs[stem],ui.content,cx+1.14*e,py+.09*e)
+                        mark(ui.objs.fs[stem],ui.content,py,chipH)
+                        rect(stem,cx,py,width,chipH,shade,live and .13 or .08,.32*e)
+                        local pic=tex(stem,cat.icon,cx+.16*e,py+.13*e,.8*e,.8*e)
+                        pic:SetAlpha(live and 1 or .55)
+                        cx=cx+width+.22*e
+                    end
+                end
+                py=py+chipH+.16*e
+            else
+                local label=rule.misc and "Diversos · só sobras" or "sem regra: não é organizada"
+                py=py+text("mapa.tcats."..key,label,"winRowNote",t.inkSoft,tx,py,bodyW)+.18*e
+            end
+            local used,slots=tb.count or 0,tb.slots or 98
+            local bw=bodyW*.64
+            local meter=bar("mapa.fill."..key,tx,py+st.sizes.winRowNote*.40,bw,math.max(2,.22*e),used/math.max(1,slots),live and fx(t,"fx1") or t.inkSoft)
+            local countH=text("mapa.tstat."..key,used.." / "..slots,"winRowNote",t.inkSoft,tx+bw+.35*e,py,bodyW-bw-.35*e)
+            local cardH=py-cy+countH+.3*e
             local card=obj("card",tb.key,function()
                 local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp","RightButtonUp"); f:EnableMouse(true)
                 f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1")
@@ -519,28 +583,16 @@ function S.mapa(w)
                 card.edge.Place(0,0,colW,cardH,.45*e,st.L.px); card.edge.Color(card.focused and t.ink or t.metal,card.focused and 1 or .25)
             end
             card.paint()
-            local ix=.4*e
             card.badge=tex("mapa.ticon."..tb.key,look.wanted.icon or tb.gameIcon,x+ix,cy+.45*e,1.9*e,1.9*e)
-            local tx=x+ix+2.4*e
-            local nameText=look.wanted.name or tb.gameName or tb.label
-            text("mapa.tname."..tb.key,nameText..(look.pending and ("  ·  no jogo: "..tostring(look.game.name)) or ""),"winRow",t.ink,tx,cy+.3*e,colW-(tx-x)-.4*e)
-            local cats=W.RuleText(rule) or "sem regra: não é organizada"
-            text("mapa.tcats."..tb.key,cats,"winRowNote",rule.misc and fx(t,"fx2") or t.inkSoft,tx,cy+.3*e+st.sizes.winRow*LINE,colW-(tx-x)-.4*e)
-            local used=tb.count or 0
-            local slots=tb.slots or 98
-            local by=cy+.3*e+st.sizes.winRow*LINE+st.sizes.winRowNote*LINE+.2*e
-            local bw=(colW-(tx-x))*.42
-            card.meter=bar("mapa.fill."..tb.key,tx,by+st.sizes.winRowNote*.45,bw,math.max(3,.3*e),used/slots)
-            local stText=guildOff and "o organizador não mexe" or not live and "outra visita" or (status and (status.wrong>0 and (status.wrong.." fora do lugar") or (status.moves>0 and ("reordenar "..status.moves) or "organizada"))
-                ..((status.waits or 0)>0 and (" · "..status.waits.." esperam a guilda") or ""))
-                or "veja o plano"
-            local stHex=not live and t.inkSoft or (status and (status.wrong>0 and MARK.out or (status.moves>0 and MARK.move or MARK["in"]))) or t.inkSoft
-            text("mapa.tstat."..tb.key,used.." / "..slots.."  ·  "..stText,"winRowNote",stHex,tx+bw+.5*e,by,colW-(tx-x)-bw-.9*e)
+            card.badge:SetAlpha(live and 1 or .55)
+            card.meter=meter
+            local stText=state..(status and status.waits>0 and (" · "..status.waits.." esperam a guilda") or "")
             card.tip={nameText,(W.RuleText(rule) or "Sem regra")..". "..stText..". Clique para editar a aba."}
             focusable(card,{activate=function() st.tab=tb.key; W.SetSection("aba") end,group="cards",
                 label=bankName(b.kind)..", aba "..nameText..". "..(W.RuleText(rule) or "sem regra")..". "..used.." de "..slots.." espaços. "..stText,y=cy,h=cardH,content=true})
             cy=cy+cardH+.35*e
         end
+        rect("mapa.bank."..b.kind,x,bankTop,colW,cy-bankTop,t.cover1,live and .17 or .07,.45*e)
         colY[ci]=cy+.4*e
     end
     local h=y
@@ -765,7 +817,13 @@ end
 -- Categorias: do jogo e personalizadas, origem, incluídas, itens (tirar e pôr), tirados por você, usada nas abas, fica comigo,
 -- ordem guilda e Bando de Guerra, criar, renomear, ícone, cor, apagar (com confirmação) e "O que o NerdWow guarda".
 local function model() return org().Model() end
-local function setModel(m) org().SetModel(m); relayout() end
+local function setModel(m)
+    if not org().SetModel(m) then
+        st.categoryMessage="Não foi possível guardar as categorias agora."
+        if addon.Wow and addon.Wow.Print then addon.Wow.Print(st.categoryMessage) end
+    end
+    relayout()
+end
 -- Itens da conta de uma categoria (membros pela base e pelas personalizadas). Devolve { item(dados), key, count }.
 -- 0.34.0: na ordem em que vão para o banco (ordem manual da categoria, depois a automática: expansão, perícia, nível,
 -- qualidade e nome), guardada por catálogo (o catálogo muda quando o modelo ou a ordem mudam).
@@ -788,6 +846,8 @@ local function accountItems(catID)
 end
 W.AccountItems=accountItems
 local function itemInfoByID(id)
+    local sample=org().Sample()
+    if sample then return sample.info[tostring(id)] or {itemID=id,pending=true} end
     local a=inv()
     for _,g in ipairs(a and a.Groups() or {}) do if g.item.itemID==id then return g.item end end
     return a and a.Info(tostring(id)) or {itemID=id}
@@ -806,7 +866,7 @@ local function categorySearch(value)
     local id,label=itemInput(query)
     local C=G("C_Item")
     if id then
-        if C and C.DoesItemExistByID and not C.DoesItemExistByID(id) then return {} end
+        if not org().Sample() and C and C.DoesItemExistByID and not C.DoesItemExistByID(id) then return {} end
         return {{itemID=id,name=label or itemInfoByID(id).name}}
     end
     if query=="" then return {} end
@@ -873,24 +933,22 @@ local function returnCursor(read,clear,synthetic)
 end
 
 local function addCategoryItem(id,label,synthetic)
-    local function report(message) if not synthetic then feedback(message) end end
+    local function report(message)
+        if synthetic then st.categoryMessage=message else feedback(message) end
+    end
     if combat() then report("Espere o combate acabar para pôr itens na categoria."); return false end
     if not id then report("O jogo não informou o ID do item."); return false end
     local cat=catalog()
     local category=cat.byID[st.cat]
     if not category then return false end
-    local it=synthetic and {itemID=id,name=label,pending=true} or itemInfoByID(id)
+    local it=itemInfoByID(id)
     local name=it.name or label or ("Item "..id)
     local base=cat.owner[id] or O.CategoryOf(cat,it,{})
     if O.Members(cat,base,it,{})[category.id] then
         report(name.." já está em "..category.name..".")
         return false
     end
-    local owner=cat.owner[id] and cat.byID[cat.owner[id]]
-    if owner and owner.custom and owner.id~=category.id then
-        report(name.." pertence à categoria personalizada "..owner.name..". Tire o item de lá antes de pôr em "..category.name..".")
-        return false
-    end
+    local previous=base and cat.byID[base]
     local current=model()
     local changed=O.ModelPut(current,category.id,id,base)
     local target=changed.edits[category.id]
@@ -905,8 +963,9 @@ local function addCategoryItem(id,label,synthetic)
         st.itq=""
         local box=ui.objs.edit and ui.objs.edit["cat.itq"]
         if box then box:SetText("") end
-        report(name.." entrou em "..category.name..".")
     end
+    report((previous and (name.." mudou de "..previous.name.." para "..category.name..".") or
+        (name.." entrou em "..category.name..".")).." Use Ver o plano para recalcular.")
     return true
 end
 
@@ -929,18 +988,75 @@ function W.ReceiveSampleCategoryItem(read,clear)
     if org().Sample() then return receiveCategoryItem(read,clear,true) end
 end
 
-local function categoryLink(link)
+local function receiveCategoryLink(link,modified,read,clear,synthetic)
     if not categoryOpen() then return end
     link=plain(link)
     local id,label=itemInput(link)
     if not id or not link:find("|Hitem:",1,true) then return end
-    local modified=G("IsModifiedClick")
     if not (modified and modified("CHATLINK")) then return end
-    if cursorItem()=="item" and not returnCursor(cursorItem,G("ClearCursor")) then
+    if read()=="item" and not returnCursor(read,clear,synthetic) then
         feedback("O jogo não devolveu o item. Cancele o cursor antes de continuar.")
         return
     end
-    addCategoryItem(id,label)
+    return addCategoryItem(id,label,synthetic)
+end
+local function categoryLink(link) return receiveCategoryLink(link,G("IsModifiedClick"),cursorItem,G("ClearCursor")) end
+
+local function submitCategory(value,synthetic)
+    local hits=categorySearch(value)
+    if #hits==1 then return addCategoryItem(hits[1].itemID,hits[1].name,synthetic) end
+    feedback(#hits==0 and "Nenhum item encontrado. Use o link ou o ID do item." or "Escolha um item nos resultados.")
+end
+function W.ReceiveSampleCategoryLink(link,shift)
+    if not org().Sample() or not categoryOpen() then return end
+    if shift then return receiveCategoryLink(link,function() return true end,function() end,nil,true) end
+    return submitCategory(link,true)
+end
+
+function W.CheckSampleSteel()
+    local api=org()
+    local original=api.Sample()
+    local originalPlan=api.Plan()
+    if not original then return {} end
+    local checks={}
+    local link="|Hitem:3859|h[Barra de aço]|h"
+    for _,method in ipairs({"cursor","shift","link","cheia"}) do
+        local sample=addon.SelfTestFixtures.OrganizerSteel()
+        if method=="cheia" then sample.containers[2].items={{item="2770",count=20},{item="2771",count=20}} end
+        api.UseSampleForTest(sample)
+        W.Open("categorias"); W.SetCategoryForTest("min")
+        local countBefore=#api.Catalog().list
+        local oldScope=api.Scope("warband","organize")
+        local oldPlan=O.Plan(oldScope)
+        api.SetPlanForTest(oldPlan,oldScope)
+        local ok
+        if method=="cursor" then
+            local held=true
+            ok=W.ReceiveSampleCategoryItem(function() if held then return "item",3859,link end end,function() held=false end)
+            ok=ok and not held
+        else ok=W.ReceiveSampleCategoryLink(link,method=="shift") end
+        local staleCleared=api.Plan()==nil
+        local cat=api.Catalog()
+        local scope=api.Scope("warband","organize")
+        local plan=O.Plan(scope)
+        local target=plan.targets[2][1]
+        local source=plan.stackList[1]
+        local expected
+        if method=="cheia" then
+            expected=source.dest==3 and #(source.reasons or {})>0 and
+                table.concat(source.reasons," "):find("Mineração",1,true)~=nil
+        else
+            expected=source.dest==2 and target and target.item=="3859" and target.count==20 and not plan.targets[2][2]
+        end
+        checks[method]=ok==true and oldPlan.stackList[1].dest==1 and staleCleared and expected==true and
+            not plan.failure and #cat.list==countBefore and #api.Tabs("warband")==3 and
+            O.CategoryOf(cat,sample.info["3859"],{})=="min" and
+            (st.categoryMessage or ""):find("mudou de Ferraria para Mineração",1,true)~=nil
+    end
+    api.UseSampleForTest(original)
+    if originalPlan then api.SetPlanForTest(originalPlan,originalPlan.scope) end
+    st.categoryMessage=nil
+    return checks
 end
 
 local function categoryDropArea(key,x,y,w,h)
@@ -1140,8 +1256,8 @@ function S.categorias(w)
     y=y+headH+.2*e
     y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item, ou selecione e use Alt + setas, para pôr na posição que quiser; o desenho vale em todas as abas que usam a categoria.",
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    -- 0.34.1: a grade é uma aba do banco: 14 colunas de 7 (98 espaços), por colunas de cima para baixo, com os espaços vazios
-    -- desenhados. Mais de 98 itens: outras abas de 98 (seletor "Aba N"). Sem largura para as 14 colunas (tela pequena com texto
+    -- O desenho usa páginas virtuais de 14 colunas de 7 (98 espaços), por colunas de cima para baixo.
+    -- Mais de 98 itens ou posições manuais: outras páginas do desenho. Sem largura para as 14 colunas (tela pequena com texto
     -- grande), a grade anda para os lados por colunas inteiras ("Colunas anteriores", "Próximas colunas", Shift + roda do
     -- mouse e o foco do teclado).
     local n=#items
@@ -1186,7 +1302,7 @@ function S.categorias(w)
         local specs={}
         for pg=1,pages do
             local a,b=(pg-1)*SL+1,math.min(n,pg*SL)
-            specs[#specs+1]={"cat.gp"..pg,"Aba "..pg,{selected=pg==page,group="cat.gpage",count=b-a+1,tip={"Aba "..pg.." da grade","Itens "..a.." a "..b.." de "..n.."."},
+            specs[#specs+1]={"cat.gp"..pg,"Página "..pg,{selected=pg==page,group="cat.gpage",count=b-a+1,tip={"Página "..pg.." do desenho da categoria","Itens "..a.." a "..b.." de "..n..". A página é virtual."},
                 onClick=function() st.gridPage[c.id]=pg; relayout() end}}
         end
         y=y+pills(specs,dx,y,dw)+.25*e
@@ -1230,7 +1346,7 @@ function S.categorias(w)
             Kit.anchor(b,ui.content,cx,cy,cell-2,cell-2); b:Show()
             mark(b,ui.content,cy,cell)
             local isSel=it and st.selItem==it.itemID
-            local where=string.format("coluna %d, linha %d%s",col+1,row+1,pages>1 and string.format(", aba %d de %d",page,pages) or "")
+            local where=string.format("coluna %d, linha %d%s",col+1,row+1,pages>1 and string.format(", página %d de %d",page,pages) or "")
             b.paint=function()
                 b.bg.Place(0,0,cell-2,cell-2,.25*e)
                 if it then b.bg.Color(isSel and fx(t,"fx1") or "000000",isSel and .45 or (b.hover and .5 or .38))
@@ -1268,7 +1384,7 @@ function S.categorias(w)
         y=y+h+.2*e
         y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
     end
-    y=y+text("cat.gcount",string.format("%d de %d espaços%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela. No banco, o desenho começa no topo de uma coluna.",n,pages*SL,pages>1 and (" ("..pages.." abas)") or ""),
+    y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela. No banco, o desenho começa no topo de uma coluna.",n,pages*SL,pages>1 and (" ("..pages.." páginas virtuais)") or ""),
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
     st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties}
     if n==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
@@ -1282,7 +1398,7 @@ function S.categorias(w)
         text("cat.seln",tostring(it.name or it.itemID).."  ×"..sel.count,"winRow",Q.Color(it.quality or 1),dx+s_+.4*e,y,dw-s_-.4*e)
         local localSlot=(selIndex-1)%SL
         local where=string.format("coluna %d, linha %d",math.floor(localSlot/RW)+1,localSlot%RW+1)
-        if pages>1 then where=where..string.format(", aba %d de %d",math.ceil(selIndex/SL),pages) end
+        if pages>1 then where=where..string.format(", página %d de %d",math.ceil(selIndex/SL),pages) end
         local details=(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)
             .." · posição "..selIndex.." de "..extent.." · "..where..(plusSet[it.itemID] and " · posto por você" or "")
         local detailHeight=text("cat.seld",details,"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e,true)
@@ -1299,12 +1415,7 @@ function S.categorias(w)
     y=y+text("cat.puthelp","Solte um item no cabeçalho ou na grade, ou use Shift + clique.", "winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
     y=y+edit("cat.itq",st.itq,dx,y,math.min(dw,24*e),{hint="Nome, link ou ID do item",max=700,speak="Pôr item: nome, link ou ID",
         onText=function(v) st.itq=v; st.categoryMessage=nil; relayout() end,
-        onEnter=function(v)
-            local hits=categorySearch(v)
-            if #hits==1 then addCategoryItem(hits[1].itemID,hits[1].name)
-            elseif #hits==0 then feedback("Nenhum item encontrado. Use o link ou o ID do item.")
-            else feedback("Escolha um item nos resultados.") end
-        end})+.25*e
+        onEnter=function(v) submitCategory(v) end})+.25*e
     if st.categoryMessage then y=y+text("cat.putstatus",st.categoryMessage,"winRowNote",t.ink,dx,y,dw,true)+.25*e end
     if (st.itq or "")~="" then
         local sug={}
@@ -1973,23 +2084,25 @@ local function renderHeader(plan,visit)
     local inner=g.innerWidth-2*pad
     local y=.3*e
     -- Abas da janela (setas trocam com o foco nelas; Ctrl+Tab de qualquer lugar).
-    local badges={categorias=#catalog().list,previa=not execution and plan and wrong or nil,exec=not execution and plan and plan.moves or nil}
+    local tabsKnown=#allTabs()
+    local badges={mapa=#W.BANKS,aba=tabsKnown,categorias=#catalog().list,previa=plan and wrong or 0,exec=plan and plan.moves or 0}
     local specs={}
     for _,s in ipairs(W.SECTIONS) do
-        specs[#specs+1]={"sec."..s.key,s.name,{parent=B,selected=st.section==s.key,count=badges[s.key],group="secoes",
+        specs[#specs+1]={"sec."..s.key,s.name,{parent=B,selected=st.section==s.key,count=badges[s.key],role="winNav",group="secoes",
             tip={s.name,"Setas trocam de seção; Ctrl+Tab também."},speak="Seção "..s.name..(st.section==s.key and ", aberta" or ""),
             cycle=function(step) local i=1; for n,x in ipairs(W.SECTIONS) do if x.key==st.section then i=n end end; W.SetSection(W.SECTIONS[((i-1+step)%#W.SECTIONS)+1].key) end,
             onClick=function() W.SetSection(s.key) end}}
     end
     local x,lineH=pad,0
+    local tabGap=.13*e
+    local tabWidth=(inner-(#specs-1)*tabGap)/#specs
     for _,sp in ipairs(specs) do
-        local o=sp[3]; o.x,o.y=-10000,-10000
+        local o=sp[3]; o.x,o.y,o.width=-10000,-10000,tabWidth
         local w,h=pill(sp[1],sp[2],o)
-        if x>pad and x+w>pad+inner then x=pad; y=y+lineH+.3*e; lineH=0 end
         Kit.anchor(ui.objs.pill[sp[1]],B,x,y)
         ui.objs.pill[sp[1]].inContent=false
         st.focusables[#st.focusables].content=false
-        x=x+w+.3*e; lineH=math.max(lineH,h)
+        x=x+w+tabGap; lineH=math.max(lineH,h)
     end
     y=y+lineH+.45*e
     -- Rodapé: resumo e as duas ações do mockup.
@@ -2052,6 +2165,7 @@ function W.Layout(progress)
     end
     -- Rodapé.
     local fy=g.bodyHeight-footH
+    rect("foot.bg",pad,fy-.14*e,inner,footH,t.cover1,.32,.35*e,B)
     local summary=plan and string.format("%s%d fora do lugar · %d movimentos",(#(plan.stranded or {})>0 and (#plan.stranded.." sem destino · ") or ""),wrong,plan.moves)
         or "Sem plano: abra o banco e clique em Ver o plano."
     local runNow=api.Current()
@@ -2071,7 +2185,7 @@ function W.Layout(progress)
         st.focusables[#st.focusables].content=false
         fx_=fx_-.4*e
     end
-    text("foot.sum",summary,"winRowNote",plan and #(plan.stranded or {})>0 and "ff9a8a" or t.inkSoft,pad,fy+(math.ceil(1.75*e)-sizes.winRowNote*LINE)/2,fx_-pad,false,B)
+    text("foot.sum",summary,"winRowNote",plan and #(plan.stranded or {})>0 and "ff9a8a" or t.inkSoft,pad+.35*e,fy+(math.ceil(1.75*e)-sizes.winRowNote*LINE)/2,fx_-pad-.35*e,false,B)
     -- Ordem do foco: abas, conteúdo, rodapé (o rodapé foi desenhado por último).
     hideUnused()
     -- Só o que está inteiro na área visível aparece (como a lista virtualizada da janela Itens da conta).

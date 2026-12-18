@@ -103,9 +103,13 @@ function API.Model()
     return st.options and st.options.Model() or O.EmptyModel()
 end
 function API.SetModel(model)
+    if st.preparing or st.guildAssist or (st.run and not st.run.finished) then return false end
     st.catalog=nil
-    if st.sample then st.sample.model=O.CleanModel(model); notify(); return true end
-    return st.options and st.options.SetModel(model)
+    if st.sample then st.sample.model=O.CleanModel(model)
+    elseif not (st.options and st.options.SetModel(model)) then return false end
+    st.plan,st.scope,st.planError=nil,nil,nil
+    notify()
+    return true
 end
 function API.Learned() return O.DecodeGather(read("orgGather") or "") end
 -- 0.34.0: ordem manual por categoria (orgOrder; na amostra, sample.order).
@@ -233,10 +237,11 @@ function API.GuildTabLabel(tab) return tabNames["g"..tostring(tab)] or ("Aba "..
 function API.Tabs(kind,yield)
     if st.sample then
         local list={}
-        if kind==st.sample.kind then
-            for _,c in ipairs(st.sample.containers) do
+        for _,c in ipairs(st.sample.containers) do
+            local bank=c.bank or (c.guild and "guild") or st.sample.kind
+            if not c.bag and bank==kind then
                 local n=0; for _ in pairs(c.items) do n=n+1 end
-                list[#list+1]={key=c.key,kind=kind,tab=c.tab,id=c.id,label=c.label,live=true,gameName=c.label,gameIcon=c.icon,count=n,slots=c.slots}
+                list[#list+1]={key=c.key,kind=kind,tab=c.tab,id=c.id,label=c.label,live=API.IsOpen(kind),gameName=c.label,gameIcon=c.icon,count=n,slots=c.slots}
             end
         end
         return list
@@ -309,7 +314,9 @@ function API.Tabs(kind,yield)
     return list
 end
 function API.IsOpen(kind)
-    if st.sample then return kind==st.sample.kind end
+    if st.sample then
+        return kind==st.sample.kind or (kind=="bank" or kind=="warband") and (st.sample.kind=="bank" or st.sample.kind=="warband")
+    end
     local a=inv()
     if not a then return false end
     if kind=="guild" then return a.GuildOpen() end
@@ -349,10 +356,13 @@ function API.Scope(kind,mode,yield,guildTabs)
         local containers={}
         local rules=API.Rules()
         for _,c in ipairs(st.sample.containers) do
-            local items={}
-            for slot,e in pairs(c.items) do items[slot]={item=e.item,count=e.count,carry=e.carry} end
-            containers[#containers+1]={id=c.id,tab=c.tab,key=c.key,label=c.label,slots=c.slots,items=items,rule=O.TabRule(rules,c.key),
-                bag=c.bag,reagent=c.reagent,bank=c.bank,guild=c.guild}
+            local bank=c.bank or (c.guild and "guild") or st.sample.kind
+            if c.bag or (bank=="guild")== (kind=="guild") then
+                local items={}
+                for slot,e in pairs(c.items) do items[slot]={item=e.item,count=e.count,carry=e.carry} end
+                containers[#containers+1]={id=c.id,tab=c.tab,key=c.key,label=c.label,slots=c.slots,items=items,rule=O.TabRule(rules,c.key),
+                    bag=c.bag,reagent=c.reagent,bank=bank,guild=c.guild}
+            end
         end
         local info=st.sample.info
         return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=function(key) return info[key] or {pending=true} end,
@@ -1940,6 +1950,7 @@ end
 function API.UseSampleForTest(sample)
     st.sample=sample; st.catalog=nil
     st.plan,st.scope,st.lastResult=nil,nil,nil
+    st.preparing,st.guildAssist,st.guildScan,st.planError=nil,nil,nil,nil
     if st.run and not st.run.finished then st.run.token={}; finish(st.run,"cancel") end
     st.run=nil
     notify()

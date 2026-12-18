@@ -1885,6 +1885,13 @@ local function organizeScene(scene)
         Org.MakePlan("warband", "organize")
         for _, section in ipairs({ "mapa", "aba", "categorias", "previa", "exec" }) do
             local id = "organizador_" .. section
+            local originalPlan
+            if section=="mapa" then
+                originalPlan=Org.Plan()
+                Org.UseSampleForTest(addon.SelfTestFixtures.OrganizeMapSample())
+                local scope=Org.Scope("warband","organize")
+                Org.SetPlanForTest(addon.BankOrganizer.Plan(scope),scope)
+            end
             Win.Open(section); wait(API.SETTLE)
             local w = Win.Surface()
             checkTheme(id, size, w.theme)
@@ -1922,15 +1929,53 @@ local function organizeScene(scene)
                 local p = w.pill["mapa.gmode.tudo"]
                 record(id, size, "organize_guild_mode", p ~= nil and w.used[p] == true and p.selected == true and w.pill["mapa.gmode.nao"] ~= nil,
                     "seletor da guilda ausente no Mapa")
+                local card,chip,state,count=false,false,false,false
+                local function checkCards(surface)
+                    for key,fs in pairs(surface.fs) do
+                        if surface.used[fs] and fs:IsShown() then
+                            card=card or key:find("^mapa%.tname%.")~=nil
+                            chip=chip or key:find("^mapa%.chip%.")~=nil
+                            state=state or key:find("^mapa%.state%.")~=nil
+                            count=count or key:find("^mapa%.tstat%.")~=nil
+                        end
+                    end
+                end
+                checkCards(w)
+                if not (card and chip and state and count) then
+                    local first
+                    for key,fs in pairs(w.fs) do
+                        if w.used[fs] and key:find("^mapa%.chip%.") and (not first or fs.ly<first) then first=fs.ly end
+                    end
+                    if first then
+                        Win.Scroll(math.max(0,first-80)-w.scroll)
+                        checkCards(Win.Surface())
+                        Win.Scroll(-1e6)
+                        w=Win.Surface()
+                    end
+                end
+                record(id,size,"organize_map_cards",card and chip and state and count,"cartão, chip, etiqueta ou ocupação ausente")
+                record(id,size,"organize_map_footer",w.pill["foot.previa"]:IsShown() and w.pill["foot.go"]:IsShown() and
+                    w.fs["foot.sum"]:IsShown(),"rodapé incompleto")
             end
             measure(id, size, w.root, nil, nil, w.window)
             shot(id, size, w.frame)
+            if section=="mapa" then
+                Org.UseSampleForTest(sample)
+                if originalPlan then Org.SetPlanForTest(originalPlan,originalPlan.scope)
+                else Org.MakePlan("warband","organize") end
+            end
         end
         -- 0.34.0: grade da categoria com ordem manual (sem gravar no perfil: a amostra guarda a ordem nela mesma) e o transporte
         -- em "Só listar".
         Win.Open("categorias"); Win.SetCategoryForTest("min"); wait(API.SETTLE)
         if size==addon.SelfTest.TEXT_SIZES[1] then
+            local steel=Win.CheckSampleSteel()
+            for _,method in ipairs({"cursor","shift","link","cheia"}) do
+                record("organizador_categorias",size,"organize_steel_"..method,steel[method],
+                    "Barra de aço: edição, destino ou número de abas incorreto")
+            end
             local before=Org.Model()
+            local beforePlan=Org.Plan()
             local held,returned=true,false
             local accepted=Win.ReceiveSampleCategoryItem(function()
                 if held then return "item",2147483001,"|Hitem:2147483001|h[Item de exemplo]|h" end
@@ -1941,6 +1986,7 @@ local function organizeScene(scene)
             record("organizador_ordem",size,"organize_category_cursor",accepted and returned and not held and found,
                 "o item fictício não entrou na categoria ou ficou no cursor simulado")
             Org.SetModel(before)
+            if beforePlan then Org.SetPlanForTest(beforePlan,beforePlan.scope) end
         end
         local ids = {}
         for _, b in pairs(Win.Surface().objs.gcell or {}) do if Win.Surface().used[b] then ids[b.index] = b.itemID end end

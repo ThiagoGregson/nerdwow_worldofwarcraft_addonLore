@@ -1458,7 +1458,10 @@ function O.Plan(scope)
             if not changed then break end
         end
         for _,s in ipairs(soft) do
-            if s.dest==s.home and not s.inMisc then stay(s,O.REASON.fullShared) end
+            if s.dest==s.home then
+                if s.inMisc then stay(s,string.format(O.REASON.full,catName(s.base)))
+                else stay(s,O.REASON.fullShared) end
+            end
         end
         for _,s in ipairs(hard) do
             if not s.dest then

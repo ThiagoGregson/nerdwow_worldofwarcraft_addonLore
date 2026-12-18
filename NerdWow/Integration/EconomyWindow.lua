@@ -155,7 +155,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     -- Pintura do kit de um botão: chip, primário, plano ou o padrão (realce do tema). Texturas sem pintura são
     -- brancas (WHITE8X8): nenhum botão aparece antes de passar por aqui.
     local function paint(b, focused)
-        if b.accountStyle then Kit.accountPaint(b,st.theme,focused)
+        if b.textOnly then
+            b.bg.Color("ffffff",0)
+            if focused then
+                if not b.textFocus then b.textFocus=Kit.ringRect(b,"BORDER",0,"ring9_1") end
+                b.textFocus.Place(0,0,b:GetWidth(),b:GetHeight(),st.geometry.gap,math.max(1,st.geometry.scale))
+                b.textFocus.Color(st.theme.inkSoft,.65); b.textFocus.SetShown(true)
+            elseif b.textFocus then b.textFocus.SetShown(false) end
+        elseif b.accountStyle then Kit.accountPaint(b,st.theme,focused)
         elseif b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
         elseif b.chip then Kit.chip(b.bg,st.theme,b.selected,focused)
         elseif b.flat and not focused then b.bg.Color("ffffff",.015)
@@ -168,6 +175,8 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         if b.accountPill then b.accountPill.SetShown(false) end
         if b.accountIconBg then b.accountIconBg.SetShown(false) end
         if b.accountBorder then b.accountBorder.SetShown(false) end
+        if b.textFocus then b.textFocus.SetShown(false) end
+        b.textOnly=nil
         b.accountStyle=nil
         b.accountStar=nil
         b.accountDisabled=nil
@@ -436,7 +445,7 @@ local function character(data,g)
     detail("Nível "..(me.level or NA).." · "..describeClass(e),1.21,"winRowNote",st.theme.ink)
     local zone=e.profile and e.profile.zone
     detail(zone and "Em "..zone or "Local indisponível",1.59,"winRowNote",st.theme.inkSoft)
-    if me.level then parts.action(tostring(me.level),x+p+ring*.27,top+p+ring*.79,ring*.48,r*.45,nil,true) end
+    if me.level then parts.tag(tostring(me.level),x+p+ring*.27,top+p+ring*.68,ring*.48,r*.38) end
     local tile=(half-2*p-g.gap*2)/3
     local stats={{"Nível de item",e.itemLevel},
         {"Tempo jogado",duration(e.played and e.played.total)},{"Neste nível",duration(e.played and e.played.level)}}
@@ -489,7 +498,7 @@ local function character(data,g)
         local statusW=st.typeset.line(b.label,status,"winCount")+r*.26
         fit(b.label,rep.name,"winRowNote",half-2*p-h-statusW,st.theme.ink); Kit.anchor(b.label,b,h*.76,0)
         label(status,x+half-p-statusW,partY,statusW,"winCount",st.theme.inkSoft)
-        Kit.meter(b,h*.76,h*.88,half-2*p-h,math.max(1,g.scale),fraction,reputationColor(rep))
+        Kit.meter(b,h*.76,h*.82,half-2*p-h,math.max(2,3.1*g.scale),fraction,reputationColor(rep))
     end
     compactAction("Ver todas as facções ("..factionCount..")",x+p,repY+r*(.70+repRows*.57),half-2*p,r*.49,
         function() native("reputations") end)
@@ -499,7 +508,8 @@ local function character(data,g)
     st.cards[goldCard]=label("OURO DE "..me.name,rx+p,top+r*.19,width,"winGroup",st.theme.inkSoft)
     st.goldLabel=label(coins(e.gold,true),rx+p,top+r*.61,width,"winEconomyGold",GOLD)
     local delta=data.loginGold and e.gold and e.gold-data.loginGold
-    region("variacao",label(delta and ((delta>0 and "+" or "")..coins(delta,math.abs(delta)%COPPER_PER_GOLD~=0).." nesta sessão") or
+    local increase="|TInterface\\AddOns\\NerdWow\\Art\\arrowUp.tga:0|t "
+    region("variacao",label(delta and ((delta>0 and increase or "")..coins(delta,math.abs(delta)%COPPER_PER_GOLD~=0).." nesta sessão") or
         "Variação da sessão indisponível",rx+p,top+r*1.60,width,"winRowNote",
         delta and delta>0 and "9ff5b8" or delta and delta<0 and "ff9a96" or st.theme.inkSoft))
     chart(Economy.History(e,Economy.Day(data.at)),rx+p,top+r*2.0,width,r*1.22)
@@ -635,9 +645,7 @@ local function account(data,g)
         local name=characterName(char)
         local summary={name,char.realm or NA,"Nível "..(char.level or NA)}
         local b=button(name,tx,y+r*.07,nameRoom,r*.51,function() speak(table.concat(summary," · ")) end,active)
-        b.accountStyle=color and "chip" or nil
-        b.accountClass=color
-        b.flat=not color
+        b.textOnly=true
         local fs=b.label
         fit(fs,name,"winNav",nameRoom-g.gap,color or st.theme.ink); fs:SetJustifyH("LEFT")
         Kit.anchor(fs,b,g.gap*.5,0)

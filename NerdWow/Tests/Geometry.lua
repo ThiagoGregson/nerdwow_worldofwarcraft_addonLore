@@ -541,7 +541,7 @@ local function organizerOpen(section)
         local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
         Org.Initialize({Settings=s.settings})
         W.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
-        Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+        Org.UseSampleForTest(section=="mapa" and s.n.SelfTestFixtures.OrganizeMapSample() or s.n.SelfTestFixtures.OrganizeSample())
         assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
         assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
         s.ui.Apply(); s.mm.Apply()
@@ -552,6 +552,7 @@ local function organizerOpen(section)
         local m,id=s.n.BankOrganizer.ModelNew(Org.Model())
         m=s.n.BankOrganizer.ModelInclude(m,id,"min")
         Org.SetModel(m)
+        assert(Org.MakePlan("warband","organize"))
         -- 0.34.0: "ordem" = Categorias com a grade de uma categoria do jogo em ordem manual; "transporte" = Execução com a lista
         -- do que levar para a guilda.
         local trip=section=="pegar" or section=="ir" or section=="guardar"
@@ -598,6 +599,42 @@ local function organizerOpen(section)
         end
         s.nui.Layout()
         local surface=W.Surface()
+        if section=="mapa" then
+            local width
+            for _,sectionSpec in ipairs(W.SECTIONS) do
+                local tab=surface.pill["sec."..sectionSpec.key]
+                assert(tab and surface.used[tab] and tab:IsShown() and tab.count:IsShown(),"aba ou contador ausente")
+                width=width or tab:GetWidth()
+                assert(math.abs(tab:GetWidth()-width)<.1,"largura das abas")
+            end
+            local chip,state=false,false
+            for key,part in pairs(surface.fs) do
+                if surface.used[part] and part:IsShown() then
+                    chip=chip or key:find("^mapa%.chip%.")~=nil
+                    state=state or key:find("^mapa%.state%.")~=nil
+                end
+            end
+            if not (chip and state) then
+                local first
+                for key,part in pairs(surface.fs) do
+                    if surface.used[part] and key:find("^mapa%.chip%.") and (not first or part.ly<first) then first=part.ly end
+                end
+                assert(first,"chip não foi criado")
+                W.Scroll(math.max(0,first-80)-surface.scroll)
+                local shown=W.Surface()
+                assert(shown.scroll>surface.scroll,"chip ou etiqueta ausente na área visível")
+                for key,part in pairs(shown.fs) do
+                    if shown.used[part] and part:IsShown() then
+                        chip=chip or key:find("^mapa%.chip%.")~=nil
+                        state=state or key:find("^mapa%.state%.")~=nil
+                    end
+                end
+                assert(chip and state,"chip ou etiqueta ausente após rolar")
+                W.Scroll(-1e6)
+                surface=W.Surface()
+            end
+            assert(surface.pill["foot.previa"]:IsShown() and surface.pill["foot.go"]:IsShown() and surface.fs["foot.sum"]:IsShown(),"rodapé ausente")
+        end
         return s,surface.root,nil,surface.theme,surface.window.Parts()
     end
 end

@@ -184,7 +184,7 @@ function Fixtures.OrganizeSample()
         local key = "warband:" .. (14 + n)
         local list = {}
         for slot, e in pairs(items) do list[slot] = { item = e[1], count = e[2] } end
-        return { id = 14 + n, tab = n, key = key, label = "Aba " .. n, slots = 98, items = list, rule = rule }
+        return { id = 14 + n, tab = n, key = key, label = "Aba " .. n, bank="warband", slots = 98, items = list, rule = rule }
     end
     local containers = {
         tab(1, { accept = { "her", "alq" }, dir = "asc" }, { [1] = { "210796", 50 }, [3] = { "118", 12 }, [5] = { "210799", 18 }, [8] = { "210796", 150 },
@@ -196,15 +196,60 @@ function Fixtures.OrganizeSample()
         -- nela sai para a aba de Tecidos.
         tab(4, { misc = true, dir = "asc" }, { [1] = { "2592", 5 } }),
     }
+    containers[#containers+1]={id=6,tab=1,bank="bank",key="bank:"..data.chars[1].guid..":6",label="Equipamento",
+        slots=98,items={},rule={accept={"equip"}}}
+    containers[#containers+1]={id=1,tab=1,bank="guild",guild=true,key="guild:"..data.guild.key..":1",label="Mineração",
+        slots=98,items={[1]={item="2770",count=17}},rule={accept={"min"}}}
     local rules = {}
     for _, c in ipairs(containers) do rules[#rules + 1] = { key = c.key, accept = c.rule.accept, misc = c.rule.misc, dir = c.rule.dir } end
     -- 0.31.0: a guilda de exemplo tem uma aba de Mineração (bancos compartilhados primeiro: o minério que está na aba de
     -- Esfolamento espera a guilda, com o motivo "espera a guilda (longo prazo)").
-    rules[#rules + 1] = { key = "guild:" .. data.guild.key .. ":1", accept = { "min" }, dir = "asc" }
     -- 0.34.0: a guilda de exemplo em "Organizar tudo" (o minério espera a guilda) e 12 espaços livres nas bolsas para o
     -- "Separar nas bolsas" (nada é movido: Executar e Separar recusam a amostra).
     return { kind = "warband", containers = containers, rules = addon.BankOrganizer.CleanTabs(rules), info = data.info, guild = data.guild.key,
         guildModes = { [data.guild.key] = "tudo" }, freeBags = 12 }
+end
+
+function Fixtures.OrganizerSteel()
+    return {kind="warband",containers={
+        {key="warband:15",id=15,tab=1,label="Ferraria",slots=2,items={[1]={item="3859",count=2}}},
+        {key="warband:16",id=16,tab=2,label="Mineração",slots=2,items={[1]={item="3859",count=18}}},
+        {key="warband:17",id=17,tab=3,label="Diversos",slots=2,items={}}
+    },rules={{key="warband:15",accept={"fer"}},{key="warband:16",accept={"min"}},{key="warband:17",misc=true}},
+        info={["3859"]={itemID=3859,name="Barra de aço",classID=7,subclassID=7,quality=1,stack=20},
+            ["2770"]={itemID=2770,name="Minério de Cobre",classID=7,subclassID=7,quality=1,stack=20},
+            ["2771"]={itemID=2771,name="Minério de Estanho",classID=7,subclassID=7,quality=1,stack=20}}}
+end
+
+function Fixtures.OrganizeMapSample()
+    local sample=Fixtures.OrganizeSample()
+    local cat=addon.BankOrganizer
+    local slots={
+        {"bank",6,1,"Coleta",{"her","esf"},"Ervas e Couros",{"210796","2318"}},
+        {"bank",7,2,"Pessoal",{"equip"},"Pessoal",{}},
+        {"bank",8,3,"Diversos",nil,nil,{"6948"}},
+        {"warband",15,1,"Mineração",{"min"},nil,{"2770","210796"}},
+        {"warband",16,2,"Ferraria",{"fer"},nil,{}},
+        {"warband",17,3,"Tecidos",{"alf"},nil,{"2589","4306"}},
+        {"warband",18,4,"Consumíveis",{"alq","comida"},"Poções e Comida",{"118"}},
+        {"warband",19,5,"Diversos",nil,nil,{"6948"}},
+        {"guild",1,1,"Forjar",{"min","fer"},"Forjar",{"2770"}},
+        {"guild",2,2,"Alquimia",{"her","alq"},"Ervas e Poções",{"210796","118"}},
+        {"guild",3,3,"Encantos e gemas",{"enc","joa"},"Encantos e Gemas",{}},
+        {"guild",4,4,"Diversos",nil,nil,{"6948"}},
+    }
+    local bankKey=sample.containers[5].key:match("^bank:(.-):6$")
+    sample.containers,sample.rules={},{}
+    for _,spec in ipairs(slots) do
+        local kind,id,tab,name,accept,wanted,itemIDs=spec[1],spec[2],spec[3],spec[4],spec[5],spec[6],spec[7]
+        local key=kind=="warband" and ("warband:"..id) or kind..":"..(kind=="guild" and sample.guild or bankKey)..":"..id
+        local items={}
+        for index,itemID in ipairs(itemIDs) do items[index]={item=itemID,count=1} end
+        sample.containers[#sample.containers+1]={key=key,id=id,tab=tab,bank=kind,guild=kind=="guild",label=name,slots=98,items=items}
+        sample.rules[#sample.rules+1]={key=key,accept=accept,misc=not accept,name=wanted and "pers" or "rec",pName=wanted}
+    end
+    sample.rules=cat.CleanTabs(sample.rules)
+    return sample
 end
 
 -- Monta uma base em memória (AccountInventory) com o exemplo. now: hora do servidor para o "visto em".

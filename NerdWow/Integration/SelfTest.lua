@@ -388,6 +388,10 @@ local function shot(scene, size, frame)
             local fonts,cards=addon.Window.AccountAudit(current)
             result({scene=scene,textSize=size,check="account_font_scale",passed=fonts})
             result({scene=scene,textSize=size,check="account_cards",passed=cards})
+            local sequence,counts,contrast=addon.Window.AccountFlowAudit(current)
+            result({scene=scene,textSize=size,check="account_detail_flow",passed=sequence})
+            result({scene=scene,textSize=size,check="account_counts_fit",passed=counts})
+            result({scene=scene,textSize=size,check="account_chip_contrast",passed=contrast})
         end
     end
     capture(scene, size, frame)

@@ -322,7 +322,9 @@ end
 function Kit.accountPaint(b,t,focused)
     local style=b.accountStyle
     local accent=t.fx2 or t.glow
-    if style=="chip" or style=="tag" then
+    if style=="chip" and b.accountClass then
+        b.bg.Color((b.selected or focused) and "383028" or "211c17",1)
+    elseif style=="chip" or style=="tag" then
         Kit.chip(b.bg,t,b.selected,focused)
     elseif style=="tab" then
         b.bg.Color(accent,b.selected and .13 or focused and .24 or .035)
@@ -352,6 +354,36 @@ function Kit.classIcon(class)
     return class and "Interface\\Icons\\ClassIcon_"..class:lower() or "icon_n_user"
 end
 
+local function luminance(r,g,b)
+    local function linear(c) return c<=.04045 and c/12.92 or ((c+.055)/1.055)^2.4 end
+    return .2126*linear(r)+.7152*linear(g)+.0722*linear(b)
+end
+local function classContrast(color)
+    local r,g,b=Kit.rgb(color)
+    return (luminance(r,g,b)+.05)/(luminance(56/255,48/255,40/255)+.05)
+end
+local function readableClass(color)
+    local r,g,b=Kit.rgb(color)
+    for step=0,20 do
+        local amount=step/20
+        local lighter=("%02x%02x%02x"):format(math.floor((r+(1-r)*amount)*255+.5),
+            math.floor((g+(1-g)*amount)*255+.5),math.floor((b+(1-b)*amount)*255+.5))
+        if classContrast(lighter)>=4.5 then return lighter end
+    end
+end
+
+function Kit.copyLink(link)
+    if not link or not StaticPopup_Show or not StaticPopupDialogs then return end
+    if not StaticPopupDialogs.NERDWOW_ACCOUNT_LINK then
+        StaticPopupDialogs.NERDWOW_ACCOUNT_LINK={text="Copiar link (Ctrl+C)",button1=OKAY or "Fechar",hasEditBox=true,
+            timeout=0,whileDead=true,hideOnEscape=true,OnShow=function(self,data)
+                local edit=self.EditBox or self.editBox
+                edit:SetText(data or self.data or ""); edit:HighlightText(); edit:SetFocus()
+            end}
+    end
+    StaticPopup_Show("NERDWOW_ACCOUNT_LINK",nil,nil,link)
+end
+
 function Kit.AccountComponents(st,ui,button,fit,label,panel)
     local C={}
     local function mark(region,object)
@@ -362,6 +394,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         ui.win.accountRegions={}
         ui.win.accountEmpty=false
         ui.win.accountCards={}
+        ui.win.accountFlow={}
     end
     function C.empty(value,x,y,w,region)
         local fs=label(value,x,y,w,"winRowNote",st.theme.inkSoft)
@@ -411,15 +444,26 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         Kit.anchor(b.label,b,x,y,math.max(1,w),h)
     end
     function C.chip(value,count,x,y,maxWidth,h,action,active,color,icon)
-        local full=value..(count~=nil and "  "..count or "")
+        local full=value..(count~=nil and " "..count or "")
         local b=button(full,x,y,maxWidth,h,action,active,full,icon)
-        local measured=st.typeset.line(b.label,full,"winSegment",color or st.theme.inkSoft)
+        b.accountClass=color and readableClass(color)
+        local ink=b.accountClass or st.theme.inkSoft
         local inset=h*.40
-        local width=math.min(maxWidth,measured+inset*2+(icon and h*.7 or 0))
+        local start=inset+(icon and h*.65 or 0)
+        local measured=st.typeset.line(b.label,value,"winSegment",ink)
+        local number=count~=nil and tostring(count)
+        local countWidth=number and st.typeset.line(b.label,number,"winSegment",ink)+1 or 0
+        local gap=number and h*.13 or 0
+        local width=math.max(start+inset+countWidth+gap+1,
+            math.min(maxWidth,measured+start+inset+countWidth+gap+1))
         Kit.anchor(b,ui.win.body,x,y,width,h)
         style(b,"chip",width,h,h*.5); b.chip=count~=nil
         if icon then Kit.anchor(b.icon,b,inset*.5,h*.21,h*.58,h*.58) end
-        main(b,full,inset+(icon and h*.65 or 0),0,width-inset*2-(icon and h*.65 or 0),h,"winSegment",color or st.theme.inkSoft)
+        main(b,value,start,0,width-start-inset-countWidth-gap,h,"winSegment",ink)
+        if number then
+            text(b,"count",number,width-inset-countWidth,0,countWidth,h,"winSegment",ink,"RIGHT")
+            b.accountCount=number
+        end
         mark("chips",b)
         return width+h*.17,b
     end
@@ -450,7 +494,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     function C.search(x,y,w,h,hint,order,change,help)
         st.typeset.font(ui.search,"winSearch",st.theme.ink)
         Kit.search(ui.search,ui.win,x,y,w*.66,h,st.theme); ui.search:Show()
-        if st.query=="" and not ui.search:HasFocus() then label(hint,x+h,y+h*.18,w*.66-h,"winRowNote",st.theme.inkSoft) end
+        if st.query=="" and not ui.search:HasFocus() then label(hint,x+h,y+h*.14,w*.66-h,"winRow",st.theme.ink) end
         local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
         style(b,"action",w*.26,h); main(b,order.."  ›",h*.25,0,w*.26-h*.5,h,"winButton")
         local helpButton=style(button("?",x+w*.945,y,w*.055,h,help,st.help,"Ajuda da busca"),"action",w*.055,h)
@@ -507,6 +551,16 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         label(name,x,y,w*.25,"winGroup",st.theme.inkSoft)
         return C.tag(value,x+w*.25,y,w*.75,h,action)
     end
+    function C.source(category,value,x,y,w,h,action)
+        label("Fonte",x,y,w*.25,"winGroup",st.theme.inkSoft)
+        C.tag(category,x+w*.25,y,w*.22,h,action)
+        if value~="" then label(value,x+w*.49,y+h*.12,w*.51,"winRowNote",st.theme.ink) end
+    end
+    function C.flow(top,height)
+        local flow=ui.win.accountFlow
+        flow[#flow+1]={top=top,bottom=top+height}
+        return top+height
+    end
     function C.panel(x,y,w,h,kind)
         local bg=panel(x,y,w,h)
         if not bg.accountBorder then
@@ -561,18 +615,40 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
             pill(b,w*.63,h*.06,w*.35,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
             text(b,"state",status,w*.63,0,w*.35,h*.5,"winCount",status=="Livre" and "9ff5b8" or st.theme.inkSoft,"CENTER")
         end
+        if not action then disable(b) end
         return b
     end
-    function C.objective(value,count,done,fraction,x,y,w,h,action)
+    function C.objective(value,count,done,fraction,x,y,w,h,action,textWidth)
         local b=button(value,x,y,w,h,action,done,value.." · "..count,done and "icon_n_check" or "ring9_1")
         style(b,"objective",w,h); b.objective=true
         Kit.tint(b.icon,done and "2bd94f" or st.theme.inkSoft,done and 1 or .6)
-        main(b,value,h*.85,0,w-h*2.1,h*.80,"winRowNote")
-        text(b,"value",count,w-h*1.2,0,h*1.1,h*.80,"winCount",done and "9ff5b8" or st.theme.ink,"RIGHT")
+        local countWidth=st.typeset.line(b.label,count,"winCount")+1
+        local right=(textWidth or w)-h*.12
+        main(b,value,h*.85,0,right-countWidth-h*1.05,h*.80,"winRowNote")
+        text(b,"value",count,right-countWidth,0,countWidth,h*.80,"winCount",done and "9ff5b8" or st.theme.ink,"RIGHT")
+        b.accountCount=count
         Kit.meter(b,h*.85,h*.84,w-h*1.0,math.max(2,h*.065),fraction,done and "2bd94f" or "ffd100")
         return b
     end
     return C
+end
+
+function Window.AccountFlowAudit(w)
+    local flow=w.accountFlow or {}
+    local counts,contrast,sequence,detail=true,true,true,false
+    for _,b in ipairs(w.controls or {}) do
+        local f=b.accountExtras and (b.objective and b.accountExtras.value or b.chip and b.accountExtras.count)
+        if f then
+            counts=counts and f:GetText()==b.accountCount and f:GetUnboundedStringWidth()<=f:GetWidth()+.01
+        end
+        detail=detail or b.detail
+        if b.accountStyle=="chip" and b.accountClass then contrast=contrast and classContrast(b.accountClass)>=4.5 end
+    end
+    for i=2,#flow do
+        local gap=flow[i].top-flow[i-1].bottom
+        sequence=sequence and gap>=-.01 and gap<=(w.accountFlowMargin or 0)+.01
+    end
+    return sequence and (not detail or #flow>=2),counts,contrast
 end
 local windows={}
 local function shown(o)

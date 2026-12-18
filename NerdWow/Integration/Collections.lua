@@ -91,15 +91,23 @@ end
 local function copyLink(m)
     local link=m.achievement and ("https://www.wowhead.com/pt/achievement="..m.achievement) or
         m.item and ("https://www.wowhead.com/pt/item="..m.item) or m.spell and ("https://www.wowhead.com/pt/spell="..m.spell)
-    if not link or not StaticPopup_Show or not StaticPopupDialogs then return end
-    if not StaticPopupDialogs.NERDWOW_COLLECTION_LINK then
-        StaticPopupDialogs.NERDWOW_COLLECTION_LINK={text="Copiar link (Ctrl+C)",button1=OKAY or "Fechar",hasEditBox=true,
-            timeout=0,whileDead=true,hideOnEscape=true,OnShow=function(self,data)
-                local edit=self.EditBox or self.editBox
-                edit:SetText(data or self.data or ""); edit:HighlightText(); edit:SetFocus()
-            end}
+    Kit.copyLink(link)
+end
+
+local function weekly(m,reset)
+    local available,attempts,miss,known=0,0,1,true
+    for _,person in ipairs(st.chars) do
+        local record=person.mounts.tracks and person.mounts.tracks[m.id]
+        attempts=attempts+(record and record.attempts or 0)
+        local state,_,route=M.Status(m,person,st.now)
+        if state=="Livre" then
+            available=available+1
+            local rate=M.Chance(route)
+            if rate then miss=miss*(1-rate/100) else known=false end
+        end
     end
-    StaticPopup_Show("NERDWOW_COLLECTION_LINK",nil,nil,link)
+    local odds=available>0 and known and (" · %.2f%% na semana"):format((1-miss)*100) or ""
+    return "Reinício "..reset.." · "..available.." podem tentar"..odds.." · "..attempts.." tentativas na conta"
 end
 
 local function render()
@@ -109,6 +117,7 @@ local function render()
     local g=st.geometry
     local total=g.height
     local r,p,w=g.row,g.pad,g.w
+    ui.win.accountFlowMargin=p
     local h=g.action
     local left=w*.46
     local x,width=left+2*p,w-left-p
@@ -148,6 +157,7 @@ local function render()
             local rate=M.Chance(d)
             local subtitle=m.achievement and (m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")) or
                 (m.source..(d and d.name and " · "..d.name or "")..(exp and " · "..(shortExp[exp] or exp) or ""))
+            if m.project then subtitle="Projeto · "..subtitle end
             local value=m.achievement and tostring(m.points).." pts" or m.owned and "Coletada" or rate and tostring(rate).."%" or nil
             parts.row({title=m.name,subtitle=subtitle,icon=m.icon or "icon_i_ck_horse",value=value,valueColor=m.owned and "9ff5b8" or nil,
                 color=m.achievement and "ffd100" or addon.ItemQuality.Color(m.quality,"a335ee"),dim=not m.owned,
@@ -180,20 +190,21 @@ local function render()
         end
         local detail=parts.detail(m.name,subtitle,status,m.icon or "icon_i_ck_horse",color,inner,top,content,r*1.6,function() speak(m.name.." · "..status) end)
         detail.itemLink=not fixture and m.link or nil
-        top=top+r*1.7
+        top=parts.flow(top,r*1.6)+g.rowGap
         if m.description and m.description~="" then
             detail.description=detail.description.."\n"..m.description
-            top=top+parts.quote(m.description,inner,top,content,r*1.3,m.achievement and "winRowNote" or "winSubtitle",m.achievement and st.theme.ink or "ffd100")+r*.18
+            local used=parts.quote(m.description,inner,top,content,r*1.3,m.achievement and "winRowNote" or "winSubtitle",m.achievement and st.theme.ink or "ffd100")
+            top=parts.flow(top,used)+g.rowGap
         end
         local actionY=bottom-r*.87
         local c=st.chars[1+(st.who or 0)%math.max(1,#st.chars)]
         if m.achievement then
             line(math.floor(m.fraction*100).."% · "..m.points.." pontos",top)
             Kit.meter(detail,r,r*1.56,content-r,r*.06,m.fraction,"ffd100")
-            top=top+r*.90
+            top=parts.flow(top,r*.90)
             if c then
                 label(m.account and "PROGRESSO COMPARTILHADO NA CONTA" or "PROGRESSO DE CADA PERSONAGEM",inner,top,content,"winGroup",st.theme.inkSoft)
-                top=top+r*.78
+                top=parts.flow(top,r*.78)
                 local step=g.person+g.rowGap
                 local count=math.min(#st.chars,math.max(2,math.floor((actionY-top-r*3.5)/step)*2))
                 local start=math.floor((st.who or 0)/count)*count
@@ -209,15 +220,15 @@ local function render()
                             function() st.who=index; st.page=0; render() end,person==c,Kit.classIcon(person.class))
                     end
                 end
-                top=top+math.ceil(count/2)*step+r*.1
-                if #st.chars>count then parts.action("Mais ›",inner+content*.75,top-r*.45,content*.25,r*.40,function() st.who=(start+count)%#st.chars; st.page=0; render() end) end
+                if #st.chars>count then parts.action("Mais ›",inner+content*.75,top-r*.75,content*.25,r*.40,function() st.who=(start+count)%#st.chars; st.page=0; render() end) end
+                top=parts.flow(top,math.ceil(count/2)*step-g.rowGap)+g.rowGap
             end
             local tab,id=A.Target(m)
             local reward=m.reward~="" and m.reward or m.rewardKind or "Sem recompensa"
             parts.pair("Recompensa",reward,inner,top,content,r*.70,tab and function() UI.SetTab(tab,id) end)
-            top=top+r*.81
+            top=parts.flow(top,r*.70)+g.rowGap
             label("CRITÉRIOS",inner,top,content,"winGroup",st.theme.inkSoft)
-            top=top+r*.78
+            top=parts.flow(top,r*.78)
             local step=g.objective+g.rowGap
             local per=math.max(1,math.floor((actionY-top)/step))
             local pages=math.max(1,math.ceil(#m.criteria/per)); st.page=st.page%pages
@@ -229,27 +240,34 @@ local function render()
                     local v=row and row.values[index]
                     local done=row and (row.done or v==1)
                     local have=done and criterion.need or v and v-1 or 0
-                    parts.objective(criterion.name,have.."/"..criterion.need,done,have/criterion.need,inner,top+(i-1)*step,content,g.objective,function() speak(criterion.name) end)
+                    parts.objective(criterion.name,have.." / "..criterion.need,done,have/criterion.need,inner,top+(i-1)*step,content,g.objective,function() speak(criterion.name) end)
                 end
             end
             if pages>1 then parts.action("Critérios "..(st.page+1).."/"..pages.." ›",inner+content*.60,top-r*.48,content*.40,r*.43,function() st.page=(st.page+1)%pages; render() end) end
+            local visible=math.min(per,#m.criteria-st.page*per)
+            if visible>0 then top=parts.flow(top,visible*step-g.rowGap)+g.rowGap end
         else
             local d=m.drop
             local exp=m.exp or d and d.exp
-            parts.pair("Fonte",m.source..(d and d.name and " · "..d.name or "")..(d and d.place and " · "..d.place or ""),inner,top,content,r*.78,function() UI.Query("fonte:"..m.source) end)
-            top=top+r*.95
+            local source=d and table.concat({d.name or "",d.place or ""}," · "):gsub("^ · ",""):gsub(" · $","") or m.sourceText or ""
+            parts.source(m.source,source,inner,top,content,r*.78,function() UI.Query("fonte:"..m.source) end)
+            top=parts.flow(top,r*.78)+g.rowGap
             local rate=M.Chance(d)
-            if rate then parts.pair("Chance",rate.."% · "..d.reference,inner,top,content,r*.78); top=top+r*.95 end
+            if rate then parts.pair("Chance",rate.."% · "..d.reference,inner,top,content,r*.78); top=parts.flow(top,r*.78)+g.rowGap end
             if exp then
                 parts.pair("Expansão",expansions[exp] or exp,inner,top,content,r*.78,function() UI.Query("exp:"..exp) end)
-                top=top+r*.95
+                top=parts.flow(top,r*.78)+g.rowGap
             end
             if m.kind and d and d.encounter then
                 parts.action("Mostrar no Diário de Aventuras",inner,top,content,r*.68,function() if not fixture then J.Open(m); UI.Toggle(false) end end)
-                top=top+r*.76
+                top=parts.flow(top,r*.68)+g.rowGap
+            end
+            if d then
+                local used=parts.quote(weekly(m,reset),inner,top,content,r*1.75,"winRowNote",st.theme.inkSoft)
+                top=parts.flow(top,used)+g.rowGap
             end
             label("RASTREIO NA CONTA",inner,top,content,"winGroup",st.theme.inkSoft)
-            top=top+r*.75
+            top=parts.flow(top,r*.75)
             local personH=g.person
             local per=math.max(2,math.floor((actionY-top)/(personH+r*.08))*2)
             local pages=math.max(1,math.ceil(#st.chars/per)); st.page=st.page%pages
@@ -258,7 +276,7 @@ local function render()
                 local person=st.chars[st.page*per+i]
                 if person then
                     local t=person.mounts.tracks and person.mounts.tracks[m.id]
-                    local state,untilReset=M.Status(m,person,st.now)
+                    local state=M.Status(m,person,st.now)
                     local note=d and ((t and t.attempts or 0).." tentativas") or (person.class or "")
                     parts.person(person.name,note,state or (tracked(m,person) and "Rastreando" or "Rastrear"),Kit.classColor(person.class),
                         inner+((i-1)%2)*(cellW+p*.35),top+math.floor((i-1)/2)*(personH+r*.08),cellW,personH,
@@ -266,13 +284,16 @@ local function render()
                 end
             end
             if pages>1 then parts.action("Mais "..(st.page+1).."/"..pages.." ›",inner+content*.65,top-r*.45,content*.35,r*.43,function() st.page=(st.page+1)%pages; render() end) end
+            local visible=math.min(per,#st.chars-st.page*per)
+            if visible>0 then top=parts.flow(top,math.ceil(visible/2)*(personH+r*.08)-r*.08)+g.rowGap end
         end
         local actions={{tracked(m,c) and "Rastreando" or "Rastrear",c and function() track(m,c) end,"icon_i_nd_star"},
             {m.achievement and "Abrir no jogo" or "Criar projeto",m.achievement and function() if not fixture then A.Open(m.achievement); UI.Toggle(false) end end},
             {"Copiar link",(m.achievement or m.item or m.spell) and function() copyLink(m) end,"icon_i_ch_copy"},{"QR code",nil}}
         for i,a in ipairs(actions) do
-            parts.action(a[1],inner+(i-1)*content/4,actionY,content/4-r*.12,h,a[2],i==1 and tracked(m,c),a[3],i==2 and not m.achievement)
+            parts.action(a[1],inner+(i-1)*content/4,top,content/4-r*.12,h,a[2],i==1 and tracked(m,c),a[3],i==2 and not m.achievement)
         end
+        parts.flow(top,h)
     else
         parts.empty(st.busy and "Consultando diário…" or "Nenhum resultado",p,y+p,left,"rows")
         parts.empty("Nenhum resultado para mostrar.",inner,y+p,content,"details")

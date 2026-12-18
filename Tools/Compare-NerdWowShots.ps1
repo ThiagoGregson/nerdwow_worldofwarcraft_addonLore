@@ -3,61 +3,27 @@ param(
     [Parameter(Mandatory = $true)][string]$InputFile,
     [string]$OutDir,
     [string]$PairsFile,
-    [string]$ExceptionsFile,
+    [string]$ApprovedFile,
+    [string]$ReferenceDir,
     [string]$CaptureScript,
     [switch]$NoCapture
 )
 
-# Compara cada print do autoteste com a imagem do mockup do mesmo estado (cena, tema, resolução) e grava um
-# relatório HTML local lado a lado, com as diferenças destacadas. Chamado pelo Read-NerdWowSelfTest.ps1; pode
-# rodar sozinho com um arquivo de entrada.
-#
-# Entrada (JSON): { "screenWidth": 3440, "screenHeight": 1440, "shots": [ { "scene", "theme", "textSize",
-#   "variant", "file", "rect": { "left", "top", "width", "height" }, "mockupFile"?, "mockupRect"? } ] }
-# Sem mockupFile, a imagem do mockup vem do Capture-NerdWowMockup.ps1 (cache em <OutDir>\mockup).
-#
-# Métrica (os dois recortes são reduzidos para a mesma grade, até 640 px de largura):
-#   SSIM da luminância L* (janelas de 8 px, passo 4, C1 = (0,01·100)², C2 = (0,03·100)²): estrutura e contraste;
-#   ΔE76 em CIELAB (sRGB, D65): média, percentil 95 e fração de pixels com ΔE > 10 (diferença de cor visível);
-#   diferença de proporção entre os dois recortes.
-# Limites de aprovação (calibração inicial, documentada em Dev/Ambiente-e-Validação.md):
-#   SSIM ≥ 0,85; ΔE médio ≤ 6; pixels com ΔE > 10 ≤ 10 %; proporção com diferença ≤ 3 %.
-# Resultado por par: aprovado, divergente (com ou sem exceção) ou sem par (com o motivo de pairs.json).
-# Temas: só os de pairs.json "themes" são comparados (0.22.0: o Nerdistórias, único aprovado); os demais saem
-# sem par com o motivo "themesPending".
-# Exceções históricas: podem justificar diferenças de cor ou proporção fora das janelas da conta.
-# SSIM abaixo de 0,85, inclusive em uma região, sempre reprova.
-# Saída do processo: 0 sem divergência fora das exceções; 1 com divergência; 2 entrada inválida.
-# Nada é gravado fora de OutDir (padrão %TEMP%\NerdWow-compare\<data>); prints e mockup são só lidos.
-
+# A referência do jogo decide por SSIM regional. A comparação com o mockup é informativa.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$utf8 = New-Object Text.UTF8Encoding($false)
-if ([string]::IsNullOrWhiteSpace($PairsFile)) { $PairsFile = Join-Path $PSScriptRoot 'Compare\pairs.json' }
-if ([string]::IsNullOrWhiteSpace($ExceptionsFile)) { $ExceptionsFile = Join-Path $PSScriptRoot 'Compare\exceptions.json' }
-if ([string]::IsNullOrWhiteSpace($CaptureScript)) { $CaptureScript = Join-Path $PSScriptRoot 'Capture-NerdWowMockup.ps1' }
-if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss'))
-}
-foreach ($file in @($InputFile, $PairsFile, $ExceptionsFile)) {
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Write-Output "COMPARAÇÃO: arquivo ausente '$file'."; exit 2 }
-}
-try {
-    $data = [IO.File]::ReadAllText($InputFile, $utf8) | ConvertFrom-Json
-    $pairs = [IO.File]::ReadAllText($PairsFile, $utf8) | ConvertFrom-Json
-    $exceptions = @(([IO.File]::ReadAllText($ExceptionsFile, $utf8) | ConvertFrom-Json).exceptions)
-} catch {
-    Write-Output "COMPARAÇÃO: JSON inválido ($($_.Exception.Message))."
-    exit 2
-}
-foreach ($rule in $exceptions) {
-    $fields = @('motivo', 'scene', 'theme' | Where-Object { -not $rule.PSObject.Properties[$_] -or -not [string]$rule.PSObject.Properties[$_].Value })
-    if ($fields.Count -gt 0) { Write-Output 'COMPARAÇÃO: exceção sem cena, tema ou motivo.'; exit 2 }
-}
-# Temas aprovados para a comparação (pairs.json, themes). Ausente = todos; um print de outro tema sai sem par.
-$approved = if ($pairs.PSObject.Properties['themes']) { @($pairs.themes | ForEach-Object { [string]$_ }) } else { $null }
-$pending = if ($pairs.PSObject.Properties['themesPending']) { [string]$pairs.themesPending } else { '' }
-$Limits = [ordered]@{ ssim = 0.85; deltaE = 6.0; over = 0.10; aspect = 0.03 }
+. (Join-Path $PSScriptRoot 'Compare\References.ps1')
+$utf8 = [Text.UTF8Encoding]::new($false)
+if (-not $PairsFile) { $PairsFile = Join-Path $PSScriptRoot 'Compare\pairs.json' }
+if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
+if (-not $CaptureScript) { $CaptureScript = Join-Path $PSScriptRoot 'Capture-NerdWowMockup.ps1' }
+if (-not $OutDir) { $OutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff')) }
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+$ReferenceDir = Get-VisualReferenceRoot $ReferenceDir
+$data = [IO.File]::ReadAllText($InputFile, $utf8) | ConvertFrom-Json
+$registry = [IO.File]::ReadAllText($ApprovedFile, $utf8) | ConvertFrom-Json
+if ($registry.schemaVersion -ne 1) { throw 'Versão do registro de referências inválida.' }
+
 
 if (-not ('NerdWowImageCompare' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -182,148 +148,140 @@ public static class NerdWowImageCompare {
 '@
 }
 
-function Test-Pattern([string]$Pattern, [string]$Value) {
-    if ($Pattern -eq '*') { return $true }
-    if ($Pattern.EndsWith('*')) { return $Value.StartsWith($Pattern.Substring(0, $Pattern.Length - 1), [StringComparison]::Ordinal) }
-    return $Pattern -eq $Value
-}
-function Find-Exception([string]$Scene, [string]$Theme) {
-    foreach ($rule in $exceptions) { if ((Test-Pattern $rule.scene $Scene) -and (Test-Pattern $rule.theme $Theme)) { return $rule } }
-    return $null
-}
+
 function Get-Prop($Object, [string]$Name) {
-    if ($null -eq $Object) { return $null }
-    $p = $Object.PSObject.Properties[$Name]
-    if ($p) { return $p.Value } else { return $null }
+    if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name }
 }
 function Get-RectArray($Rect) {
-    if ($null -eq $Rect) { return $null }
-    return [int[]]@([int](Get-Prop $Rect 'left'), [int](Get-Prop $Rect 'top'), [int](Get-Prop $Rect 'width'), [int](Get-Prop $Rect 'height'))
+    if ($null -ne $Rect) { return [int[]]@($Rect.left, $Rect.top, $Rect.width, $Rect.height) }
 }
-$fmt = [Globalization.CultureInfo]::InvariantCulture
-function Format-Num([double]$Value, [string]$Format = '0.000') { return $Value.ToString($Format, $fmt) }
+function Get-Scores($Entry, $Metrics) {
+    $scores = [ordered]@{}
+    if ($Entry.scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_)') {
+        $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
+        foreach ($i in 0..5) { $scores[$names[$i]] = $Metrics[7+$i]*100 }
+    } else { $scores['Janela inteira'] = $Metrics[0]*100 }
+    return $scores
+}
+function Write-Checkpoint([string]$Stage, [string]$Scene, [int]$Index, [string]$Reason) {
+    Write-VisualJson (Join-Path $OutDir 'progresso.json') ([ordered]@{
+        stage=$Stage; scene=$Scene; index=$Index; total=$shots.Count; updatedAt=(Get-Date).ToString('o')
+        reason=$Reason; pairs=$results.ToArray()
+    })
+}
+function Measure-Shot($Shot, [string]$Reference, $Rect, [string]$Prefix) {
+    if (-not (Test-Path -LiteralPath $Reference -PathType Leaf)) { throw "Imagem ausente: '$Reference'." }
+    return [NerdWowImageCompare]::Compare($Shot.file, (Get-RectArray (Get-Prop $Shot 'rect')), $Reference, (Get-RectArray $Rect), $Prefix)
+}
 
-New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-$mockupDir = Join-Path $OutDir 'mockup'
-$screenW = [int](Get-Prop $data 'screenWidth'); $screenH = [int](Get-Prop $data 'screenHeight')
+$shots = @($data.shots | Where-Object { $_ })
 $results = New-Object System.Collections.Generic.List[object]
-$index = 0
-foreach ($shot in @(Get-Prop $data 'shots')) {
-    $index++
-    $scene = [string](Get-Prop $shot 'scene'); $theme = [string](Get-Prop $shot 'theme'); $size = Get-Prop $shot 'textSize'
-    $label = "$scene · tema $theme" + $(if ($null -ne $size) { " · texto $size%" } else { '' })
-    $gameFile = [string](Get-Prop $shot 'file')
-    $printName = if ($gameFile) { Split-Path -Leaf $gameFile } else { $null }
-    $stamp = if ($printName -match '^WoWScrnShot_(\d{6}_\d{6})') { $Matches[1] } else { $null }
-    $entry = [ordered]@{ label = $label; scene = $scene; theme = $theme; textSize = $size; print = $printName; stamp = $stamp;
-        requestedStamp = Get-Prop $shot 'stamp'; verdict = ''; reason = ''; metrics = $null; prefix = $null; ssim = $null; deltaE = $null; regionScores = $null }
-    $account = $scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_)'
-    $entry.regions = ''
-    $m = $null
-    $pair = $pairs.pairs.PSObject.Properties[$scene]
-    if ($null -eq $pair) {
-        $why = $pairs.withoutPair.PSObject.Properties[$scene]
-        $entry.verdict = 'sem par'; $entry.reason = $(if ($why) { [string]$why.Value } else { 'cena sem par em pairs.json' })
-    } elseif ($null -ne $approved -and $approved -notcontains $theme) {
-        $entry.verdict = 'sem par'; $entry.reason = $(if ($pending) { $pending } else { 'tema fora da lista themes de pairs.json' })
-    } elseif (-not $gameFile -or -not (Test-Path -LiteralPath $gameFile -PathType Leaf)) {
-        $entry.verdict = 'sem par'; $entry.reason = 'print do jogo não encontrado'
-    } elseif ($gameFile -match '\.tga$') {
-        $entry.verdict = 'sem par'; $entry.reason = 'print em TGA: configure o jogo para JPG (screenshotFormat jpg)'
-    } else {
-        $mockupFile = [string](Get-Prop $shot 'mockupFile'); $mockupRect = Get-RectArray (Get-Prop $shot 'mockupRect')
-        if (-not $mockupFile) {
-            $width = if ($screenW -gt 0) { $screenW } else { 1920 }; $height = if ($screenH -gt 0) { $screenH } else { 1080 }
-            $name = "mockup-$scene-$theme-${width}x$height"
-            $mockupFile = Join-Path $mockupDir "$name.png"
-            if (-not (Test-Path -LiteralPath $mockupFile) -and -not $NoCapture) {
-                $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $CaptureScript -Scene $scene -Theme $theme -Width $width -Height $height -OutDir $mockupDir -PairsFile $PairsFile 2>&1
-            }
-            $meta = Join-Path $mockupDir "$name.json"
-            if (Test-Path -LiteralPath $meta) { $mockupRect = Get-RectArray ((Get-Prop ([IO.File]::ReadAllText($meta, $utf8) | ConvertFrom-Json) 'rect')) }
+$byKey = @{}
+foreach ($reference in @($registry.scenes | Where-Object { $_ })) {
+    $key = "$($reference.scene)/$($reference.theme)/$($reference.textSize)"
+    if ($byKey.ContainsKey($key)) { throw "Referência duplicada: $key." }
+    $byKey.Add($key, $reference)
+}
+$mockupDir = Join-Path $OutDir 'mockup'
+$width = if ($data.screenWidth -gt 0) { $data.screenWidth } else { 1920 }
+$height = if ($data.screenHeight -gt 0) { $data.screenHeight } else { 1080 }
+$stage = 'referência do jogo'; $scene = ''; $i = 0
+try {
+    foreach ($shot in $shots) {
+        $i++; $scene=$shot.scene; $theme=$shot.theme; $size=Get-Prop $shot 'textSize'
+        Write-Checkpoint $stage $scene $i ''
+        $printName = Split-Path -Leaf $shot.file
+        $entry = [pscustomobject][ordered]@{
+            label="$scene · tema $theme · texto $size%"; scene=$scene; theme=$theme; textSize=$size
+            print=$printName; stamp=$(if ($printName -match '^WoWScrnShot_(\d{6}_\d{6})') { $Matches[1] })
+            requestedStamp=Get-Prop $shot 'stamp'; status='aguardando aprovação'; reason=''; referenceVersion=$null
+            ssim=$null; deltaE=$null; regionScores=$null; regions=''; prefix=$null; mockup=$null
         }
-        if (-not (Test-Path -LiteralPath $mockupFile -PathType Leaf)) {
-            $entry.verdict = 'sem par'; $entry.reason = 'imagem do mockup indisponível (navegador ou página ausente)'
-        } else {
-            $prefix = Join-Path $OutDir ('par{0:D2}' -f $index)
-            $m = $null
-            try { $m = [NerdWowImageCompare]::Compare($gameFile, (Get-RectArray (Get-Prop $shot 'rect')), $mockupFile, $mockupRect, $prefix) }
-            catch {
-                $why = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
-                $entry.verdict = 'sem par'; $entry.reason = 'imagem ilegível: ' + $why
-            }
+        $reference = $byKey["$scene/$theme/$size"]
+        if (-not (Test-Path -LiteralPath $shot.file -PathType Leaf)) {
+            $entry.status='erro'; $entry.reason='Print do jogo não encontrado.'
+        } elseif ($reference) {
+            try {
+                $entry.referenceVersion=$reference.version
+                $name='par{0:D2}' -f $i
+                $m=Measure-Shot $shot (Get-VisualReferencePath $ReferenceDir $reference.file) (Get-Prop $reference 'rect') (Join-Path $OutDir $name)
+                $entry.prefix=$name; $entry.ssim=$m[0]; $entry.deltaE=$m[1]
+                $entry.regionScores=Get-Scores $entry $m
+                $entry.regions=(@(foreach ($region in $entry.regionScores.Keys) { '{0} {1:N1}' -f $region,$entry.regionScores[$region] }) -join ' · ')
+                $failed=@($entry.regionScores.Keys | Where-Object { $entry.regionScores[$_] -lt 85 })
+                $entry.status=if ($failed.Count) { 'reprovado' } else { 'aprovado' }
+                if ($failed.Count) { $entry.reason='Abaixo de 85: ' + ($failed -join ', ') }
+            } catch { $entry.status='erro'; $entry.reason=$_.Exception.Message }
         }
-        if ($null -ne $m) {
-            $entry.metrics = $m; $entry.prefix = Split-Path -Leaf $prefix
-            $entry.ssim = $m[0]; $entry.deltaE = $m[1]
-            $failed = @()
-            $ssimFailed = $m[0] -lt $Limits.ssim
-            if ($ssimFailed) { $failed += "SSIM $(Format-Num $m[0]) < $(Format-Num $Limits.ssim '0.00')" }
-            if ($m[1] -gt $Limits.deltaE) { $failed += "ΔE médio $(Format-Num $m[1] '0.0') > $(Format-Num $Limits.deltaE '0.0')" }
-            if ($m[3] -gt $Limits.over) { $failed += "ΔE>10 em $(Format-Num ($m[3]*100) '0.0')% > $(Format-Num ($Limits.over*100) '0')%" }
-            if ($m[4] -gt $Limits.aspect) { $failed += "proporção difere $(Format-Num ($m[4]*100) '0.0')%" }
-            if ($account) {
-                $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
-                $entry.regionScores = [ordered]@{}
-                $notes = foreach ($i in 0..5) {
-                    $score = $m[7+$i]
-                    $entry.regionScores[$names[$i]] = $score * 100
-                    if ($score -lt $Limits.ssim) { $ssimFailed = $true; $failed += "$($names[$i]) abaixo de 85" }
-                    "$($names[$i]) $(Format-Num ($score*100) '0.0')"
+        $results.Add($entry)
+        Write-Output "  PAR: $($entry.label) → $($entry.status) · $($entry.regions) $($entry.reason)"
+    }
+    Write-VisualJson (Join-Path $OutDir 'notas.json') $results.ToArray()
+    $stage='distância do mockup'; $i=0
+    $captures=@{}
+    $pairError=$null
+    try { $pairs=[IO.File]::ReadAllText($PairsFile, $utf8) | ConvertFrom-Json }
+    catch { $pairError="Configuração do mockup: $($_.Exception.Message)" }
+    foreach ($shot in $shots) {
+        $entry=$results[$i]; $i++; $scene=$shot.scene; $theme=$shot.theme
+        Write-Checkpoint $stage $scene $i ''
+        try {
+            $file=[string](Get-Prop $shot 'mockupFile'); $rect=Get-Prop $shot 'mockupRect'
+            if (-not $file) {
+                if ($pairError) { throw $pairError }
+                if (-not $pairs.pairs.PSObject.Properties[$scene]) {
+                    $why=Get-Prop $pairs.withoutPair $scene
+                    if (-not $why) { $why='Cena sem par no mockup.' }
+                    throw $why
                 }
-                $entry.regions = $notes -join ' · '
-            } else { $entry.regions = "Janela inteira $(Format-Num ($m[0]*100) '0.0')"; $entry.regionScores = @{ 'Janela inteira' = $m[0]*100 } }
-            if ($failed.Count -eq 0) { $entry.verdict = 'aprovado' }
-            else {
-                $rule = if ($account -or $ssimFailed) { $null } else { Find-Exception $scene $theme }
-                $entry.verdict = if ($rule) { 'divergente (exceção)' } else { 'divergente' }
-                $entry.reason = ($failed -join '; ') + $(if ($rule) { ' — exceção: ' + $rule.motivo } else { '' })
+                if ((Get-Prop $pairs 'themes') -and $pairs.themes -notcontains $theme) { throw 'Tema sem par no mockup.' }
+                if ($scene -notmatch '^[a-z0-9_]+$' -or $theme -notmatch '^[a-z0-9_]+$') { throw 'Cena ou tema inválido.' }
+                $name="mockup-$scene-$theme-${width}x$height"
+                $file=Join-Path $mockupDir "$name.png"
+                $meta=Join-Path $mockupDir "$name.json"
+                if (-not (Test-Path -LiteralPath $meta -PathType Leaf) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                    if ($NoCapture) { throw 'Captura do mockup desativada.' }
+                    if (-not $captures.ContainsKey($name)) {
+                        Write-Output "  MOCKUP: capturando $scene/$theme ($i/$($shots.Count))"
+                        $log = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $CaptureScript -Scene $scene -Theme $theme -Width $width -Height $height -OutDir $mockupDir -PairsFile $PairsFile 2>&1)
+                        $captures[$name] = if ($LASTEXITCODE -ne 0) { "Captura do mockup (código $LASTEXITCODE): " + ($log -join ' ') } else { '' }
+                    }
+                    if ($captures[$name]) { throw $captures[$name] }
+                }
+                $rect=Get-Prop ([IO.File]::ReadAllText($meta, $utf8) | ConvertFrom-Json) 'rect'
             }
+            $name='mockup{0:D2}' -f $i
+            $m=Measure-Shot $shot $file $rect (Join-Path $OutDir $name)
+            $entry.mockup=[pscustomobject]@{ ssim=$m[0]; deltaE=$m[1]; regionScores=(Get-Scores $entry $m); prefix=$name }
+        } catch {
+            $entry.mockup=[pscustomobject]@{ reason=$_.Exception.Message }
+            Write-Output "  MOCKUP: $scene/$theme → $($entry.mockup.reason)"
         }
     }
-    if (($account -or ($null -ne $pair -and $gameFile -and (Test-Path -LiteralPath $gameFile -PathType Leaf))) -and
-        $entry.verdict -eq 'sem par' -and ($null -eq $approved -or $approved -contains $theme)) {
-        $entry.verdict = 'divergente'
-        $entry.reason = 'Par obrigatório ausente · ' + $entry.reason
+    $stage='relatório HTML'
+    Write-Checkpoint $stage '' $i ''
+    $htmlRows=foreach ($entry in $results) {
+        $title=[Net.WebUtility]::HtmlEncode("$($entry.label) — $($entry.status)")
+        $detail=[Net.WebUtility]::HtmlEncode("$($entry.regions) $($entry.reason)")
+        $mockupPrefix=Get-Prop $entry.mockup 'prefix'
+        $diagnostic=if ($mockupPrefix) { "SSIM $($entry.mockup.ssim) · ΔE $($entry.mockup.deltaE)" } else { [Net.WebUtility]::HtmlEncode($entry.mockup.reason) }
+        $images=foreach ($pair in @(@($entry.prefix,'Referência do jogo'),@($mockupPrefix,'Mockup'))) {
+            if ($pair[0]) {
+                "<p>$($pair[1])</p><img alt='Jogo' src='$($pair[0])-jogo.png'> <img alt='$($pair[1])' src='$($pair[0])-mockup.png'> <img alt='Diferença' src='$($pair[0])-diferenca.png'>"
+            }
+        }
+        "<section><h2>$title</h2><p>$detail</p><p>Distância do mockup: $diagnostic</p>$images</section>"
     }
-    $entry.status = switch ($entry.verdict) { 'aprovado' { 'aprovado' } 'divergente' { 'reprovado' } 'divergente (exceção)' { 'com exceção' } default { 'sem par' } }
-    $results.Add([pscustomobject]$entry)
+    $report=Join-Path $OutDir 'relatorio.html'
+    [IO.File]::WriteAllText($report, ('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>NerdWow · comparação visual</title><style>img{width:31%;max-width:600px}</style><h1>Referências do jogo · SSIM ≥ 85 por região</h1>' + ($htmlRows -join "`n") + '</html>'), $utf8)
+    Write-VisualJson (Join-Path $OutDir 'notas.json') $results.ToArray()
+    Write-Checkpoint 'concluída' '' $i ''
+    Write-Output "  Relatório: $report"
+    if (@($results | Where-Object status -eq 'erro').Count) { exit 2 }
+    if (@($results | Where-Object status -eq 'reprovado').Count) { exit 1 }
+    exit 0
+} catch {
+    Write-Checkpoint $stage $scene $i $_.Exception.Message
+    Write-Output "COMPARAÇÃO: $stage · $scene ($i/$($shots.Count)) — $($_.Exception.Message)"
+    exit 2
 }
-
-# Relatório HTML: jogo, mockup e mapa de diferença lado a lado.
-function ConvertTo-HtmlText([string]$Text) { return [Net.WebUtility]::HtmlEncode($Text) }
-$rows = foreach ($r in $results) {
-    $class = switch -Wildcard ($r.verdict) { 'aprovado' { 'ok' } 'divergente (exceção)' { 'exc' } 'divergente' { 'bad' } default { 'none' } }
-    $metrics = if ($r.metrics) { "SSIM $(Format-Num $r.metrics[0]) · ΔE médio $(Format-Num $r.metrics[1] '0.0') · ΔE p95 $(Format-Num $r.metrics[2] '0.0') · ΔE&gt;10 $(Format-Num ($r.metrics[3]*100) '0.0')% · proporção $(Format-Num ($r.metrics[4]*100) '0.0')%" } else { '' }
-    $images = if ($r.prefix) { "<div class=imgs><figure><img src='$($r.prefix)-jogo.png'><figcaption>Jogo</figcaption></figure><figure><img src='$($r.prefix)-mockup.png'><figcaption>Mockup</figcaption></figure><figure><img src='$($r.prefix)-diferenca.png'><figcaption>Diferença (vermelho = ΔE alto)</figcaption></figure></div>" } else { '' }
-    $verdict = if ($r.verdict -eq 'divergente') { 'REPROVADO · ' + $r.verdict } else { $r.verdict }
-    "<section class='$class'><h2>$(ConvertTo-HtmlText $r.label) — <b>$(ConvertTo-HtmlText $verdict)</b></h2><p>$metrics</p><p>$($r.regions)</p><p>$(ConvertTo-HtmlText $r.reason)</p>$images</section>"
-}
-$counts = $results | Group-Object verdict | ForEach-Object { "$($_.Name): $($_.Count)" }
-$html = @"
-<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>NerdWow · prints × mockup</title>
-<style>body{font-family:"Noto Sans",Segoe UI,sans-serif;background:#14110d;color:#eadcc0;margin:24px}h1{font-size:20px}
-section{border-left:6px solid #777;background:#1d1812;margin:14px 0;padding:10px 16px}section.ok{border-color:#4caf50}section.bad{border-color:#e53935}
-section.exc{border-color:#f0a020}h2{font-size:16px;margin:4px 0}p{margin:4px 0;font-size:13px}.imgs{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
-figure{margin:0}img{max-width:560px;width:100%;border:1px solid #444}figcaption{font-size:12px;opacity:.8}</style></head><body>
-<h1>NerdWow · prints do autoteste × mockup</h1>
-<p>Limites: SSIM ≥ $(Format-Num $Limits.ssim '0.00'); ΔE médio ≤ $(Format-Num $Limits.deltaE '0.0'); pixels com ΔE &gt; 10 ≤ $(Format-Num ($Limits.over*100) '0')%; proporção ≤ $(Format-Num ($Limits.aspect*100) '0')%.
-$(ConvertTo-HtmlText ([string]$pairs.notReproduced))</p><p>$(ConvertTo-HtmlText ($counts -join ' · '))</p>
-$($rows -join "`n")
-</body></html>
-"@
-[IO.File]::WriteAllText((Join-Path $OutDir 'notas.json'),(ConvertTo-Json -InputObject $results.ToArray() -Depth 5),$utf8)
-$report = Join-Path $OutDir 'relatorio.html'
-[IO.File]::WriteAllText($report, $html, $utf8)
-
-$divergent = 0
-foreach ($r in $results) {
-    $metrics = if ($r.metrics) { " (SSIM $(Format-Num $r.metrics[0] '0.00'), ΔE $(Format-Num $r.metrics[1] '0.0'))" } else { '' }
-    $regions = if ($r.regions) { ' · ' + $r.regions } else { '' }
-    $verdict = if ($r.verdict -eq 'divergente') { ' · REPROVADO' } else { '' }
-    Write-Output ("  PAR: {0} → {1}{2}{3}{4}{5}" -f $r.label, $r.verdict, $metrics, $regions, $verdict, $(if ($r.reason) { ' · ' + $r.reason } else { '' }))
-    if ($r.verdict -eq 'divergente') { $divergent++ }
-}
-Write-Output "  Relatório: $report"
-if ($divergent -gt 0) { exit 1 }
-exit 0

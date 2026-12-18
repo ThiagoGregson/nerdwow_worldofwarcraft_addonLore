@@ -429,6 +429,14 @@ for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog",
         if name=="missoes_busca" then UI.Query("prontas") end
         local v=UI.Surface()
         for _,region in ipairs(v.regions) do assert(region.visible,region.name) end
+        if name=="missoes_registro" then
+            local hasCount=false
+            for _,control in ipairs(v.controls) do
+                if control.objective and control.accountExtras.value:GetText()=="143 / 200" then hasCount=true end
+                if control.accountStyle=="person" and not control.action then assert(control.accountDisabled,"cartão sem ação recebeu foco") end
+            end
+            assert(hasCount,"contagem 143 / 200 ausente")
+        end
         return s,v.root,nil,v.theme,v.window
     end}
 end
@@ -647,6 +655,10 @@ for _,scene in ipairs(scenes) do
                         local fonts,cards=W.AccountAudit(target)
                         assert(fonts,"Tipografia abaixo da proporção do mockup")
                         assert(cards,"Cartão da lista ou detalhe ausente")
+                        local sequence,counts,contrast=W.AccountFlowAudit(target)
+                        assert(sequence,"sequência do detalhe")
+                        assert(counts,"contadores truncados")
+                        assert(contrast,"contraste dos chips")
                     end
                 end
                 if applied==nil then

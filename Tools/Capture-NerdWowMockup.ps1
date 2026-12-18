@@ -104,10 +104,16 @@ function Invoke-Browser([string[]]$Arguments, [string]$Output) {
     $info.StandardOutputEncoding = $utf8
     $process = [Diagnostics.Process]::Start($info)
     $reading = $process.StandardOutput.ReadToEndAsync()
-    $null = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit(90000)) { try { $process.Kill() } catch { }; return $false }
-    if ($reading.Wait(30000)) { [IO.File]::WriteAllText($Output, $reading.Result, $utf8) }
-    return $true
+    $errors = $process.StandardError.ReadToEndAsync()
+    try {
+        if (-not $process.WaitForExit(30000)) {
+            $process.Kill()
+            throw 'O navegador excedeu 30 s para concluir a captura.'
+        }
+        if (-not $reading.Wait(5000) -or -not $errors.Wait(5000)) { throw 'O navegador não fechou os canais de saída.' }
+        if ($process.ExitCode -ne 0) { throw "O navegador saiu com código $($process.ExitCode): $($errors.Result)" }
+        [IO.File]::WriteAllText($Output, $reading.Result, $utf8)
+    } finally { $process.Dispose() }
 }
 
 $made = 0
@@ -135,16 +141,18 @@ try {
                 '--force-prefers-reduced-motion', '--force-device-scale-factor=1', '--allow-file-access-from-files',
                 "--window-size=$Width,$Height", '--virtual-time-budget=6000')
             $dom = Join-Path $work "$name.dom.html"
-            $ok = Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", '--dump-dom', $url)) $dom
+            try { Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", '--dump-dom', $url)) $dom }
+            catch { Write-Output "$sceneName/$themeKey · medir recorte: $($_.Exception.Message)"; continue }
             $rect = $null; $applied = ''
-            if ($ok -and (Test-Path -LiteralPath $dom)) {
+            if (Test-Path -LiteralPath $dom) {
                 $text = [IO.File]::ReadAllText($dom, $utf8)
                 $m = [regex]::Match($text, 'data-nw-rect="(?<r>[^"]*)"')
                 if ($m.Success -and $m.Groups['r'].Value -ne 'none') { $rect = [Net.WebUtility]::HtmlDecode($m.Groups['r'].Value) | ConvertFrom-Json }
                 $t = [regex]::Match($text, 'data-nw-theme="(?<t>[^"]*)"'); if ($t.Success) { $applied = $t.Groups['t'].Value }
             }
-            $ok = Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", "--screenshot=$target", $url)) (Join-Path $work "$name.out.txt")
-            if (-not $ok -or -not (Test-Path -LiteralPath $target -PathType Leaf)) { Write-Output "$sceneName/$themeKey → o navegador não gravou a imagem."; continue }
+            try { Invoke-Browser ($common + @("--user-data-dir=$(Join-Path $work ('perfil-' + [guid]::NewGuid().ToString('N')))", "--screenshot=$target", $url)) (Join-Path $work "$name.out.txt") }
+            catch { Write-Output "$sceneName/$themeKey · gravar imagem: $($_.Exception.Message)"; continue }
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { Write-Output "$sceneName/$themeKey → o navegador não gravou a imagem."; continue }
             $meta = [ordered]@{ scene = $sceneName; theme = $themeKey; appliedTheme = $applied; page = $pair.Value.page; query = $pair.Value.query
                 selector = $pairSelector; click = $pairClick; width = $Width; height = $Height; rect = $rect; textSize = 'não reproduzível'; capturedAt = (Get-Date).ToString('s') }
             [IO.File]::WriteAllText((Join-Path $OutDir "$name.json"), (ConvertTo-Json $meta -Depth 4), $utf8)

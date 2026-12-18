@@ -62,6 +62,7 @@ $RECYCLE.BIN/
 TestResults/
 /Tools/Compare/ultimo-relatorio.md
 /Tools/Compare/ultimo-relatorio.json
+/Tools/Compare/Referencias/
 dist/
 build/
 *.zip

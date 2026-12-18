@@ -226,7 +226,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=39,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=143,total=200},{done=true,have=1,total=1},{done=false,have=0,total=1},{done=false,have=0,total=1}},
             texts={{text="Lacaios do Flagelo destruídos"},{text="Bythius, o Molda-carne"},{text="Urgreth das Mil Tumbas"},{text="Escarnizus"}},
             links={}
@@ -249,7 +248,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=39,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=0,total=1}},
             texts={{text="Artruis, o Nefando"}},
             links={}
@@ -272,7 +270,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=38,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=0,total=1}},
             texts={{text="Invólucro de Norgannon"}},
             links={}
@@ -295,7 +292,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=38,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=true,have=1,total=1},{done=false,have=0,total=1}},
             texts={{text="Trompa dos Picos"},{text="Testemunhar Ajuste de Contas"}},
             links={}
@@ -318,7 +314,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=38,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=0,total=1}},
             texts={{text="História de Thorim ouvida"}},
             links={}
@@ -341,7 +336,6 @@ function Fixtures.AccountQuests()
             complete=true,
             achievement=38,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=true,have=1,total=1}},
             texts={{text="História de Thorim ouvida"}},
             links={}
@@ -364,7 +358,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=36,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=64,total=100},{done=true,have=1,total=1},{done=false,have=0,total=1},{done=false,have=0,total=1}},
             texts={{text="Membros do Flagelo mortos"},{text="Algar, o Escolhido"},{text="Thrym"},{text="Príncipe Navarius"}},
             links={}
@@ -386,7 +379,6 @@ function Fixtures.AccountQuests()
             ready=false,
             complete=false,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=6,total=10},{done=true,have=1,total=1},{done=false,have=0,total=1},{done=true,have=1,total=1}},
             texts={{text="Barra de Elemêntio Encantada"},{text="Essência do Senhor do Fogo"},{text="Grilhões do Perseguidor dos Ventos"},{text="Grilhões do Perseguidor dos Ventos"}},
             links={}
@@ -409,7 +401,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=40,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=0,total=1},{done=true,have=1,total=1}},
             texts={{text="O gambito de Tirion"},{text="Capuz do Sectário Acólito"}},
             links={}
@@ -431,7 +422,6 @@ function Fixtures.AccountQuests()
             ready=false,
             complete=false,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=false,have=37,total=50}},
             texts={{text="Fragmento Sombrigélido"}},
             links={}
@@ -454,7 +444,6 @@ function Fixtures.AccountQuests()
             complete=false,
             achievement=36,
             project=false,
-            reward="Sem recompensa informada",
             objectives={{done=true,have=1,total=1},{done=true,have=1,total=1},{done=false,have=0,total=1},{done=false,have=0,total=1}},
             texts={{text="Tarefa do Capitão Brandão"},{text="Tarefa do Capitão Ruperto"},{text="Tarefa do Capitão Grondel"},{text="Tarefa do Alquimista Bacamarte"}},
             links={}
@@ -470,11 +459,13 @@ function Fixtures.AccountQuests()
         {name="Brontus",class="WARRIOR",classColor="c69b6d",icon="Interface\\Icons\\classicon_warrior"}
     }
     rows.achievementCount=#missionAchievements
-    local names={}
-    for _,achievement in ipairs(missionAchievements) do names[achievement[1]]=achievement[2] end
+    local achievements={}
+    for _,achievement in ipairs(missionAchievements) do achievements[achievement[1]]=achievement end
     for _,row in ipairs(rows) do
-        if row.achievement and names[row.achievement] then
-            row.links={{tab=3,id=row.achievement,title=names[row.achievement]}}
+        if row.reward=="Sem recompensa informada" then row.reward=nil end
+        local achievement=achievements[row.achievement]
+        if achievement then
+            row.links={{tab=3,id=row.achievement,title=achievement[2],chapter=row.chapter,have=#achievement[5],need=#achievement[4]}}
         end
     end
     return rows
@@ -590,6 +581,7 @@ function Fixtures.AccountCollections()
         rows={
             {
                 id=50818,
+                project=true,
                 item=50818,
                 name="Rédeas do Invencível",
                 key="redeas do invencivel",
@@ -780,6 +772,7 @@ function Fixtures.AccountCollections()
             },
             {
                 id=44160,
+                project=true,
                 item=44160,
                 name="Rédeas do Protodraco Vermelho",
                 key="redeas do protodraco vermelho",
@@ -855,6 +848,7 @@ function Fixtures.AccountCollections()
             {
                 id="t:19019",
                 item=19019,
+                project=true,
                 name="Tormentária, Lâmina Sagrada do Perseguidor dos Ventos",
                 key="tormentaria, lamina sagrada do perseguidor dos ventos",
                 icon="Interface\\Icons\\inv_sword_39",

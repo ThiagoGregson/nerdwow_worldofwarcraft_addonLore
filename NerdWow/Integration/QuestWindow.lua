@@ -43,13 +43,13 @@ end
 local function rewards(v)
     if v.reward then return v.reward end
     local list={}
-    if v.money>0 then list[#list+1]=coins(v.money) end
-    if v.xp>0 then list[#list+1]=v.xp.." EXP" end
-    for _,r in ipairs(v.rewards) do
+    if (v.money or 0)>0 then list[#list+1]=coins(v.money) end
+    if (v.xp or 0)>0 then list[#list+1]=v.xp.." EXP" end
+    for _,r in ipairs(v.rewards or {}) do
         local name=Q.RewardName(r)
         list[#list+1]=(r.choice and "Escolha · " or "")..(name or "Carregando…").." × "..r.count
     end
-    return #list>0 and table.concat(list," · ") or "Sem recompensa informada"
+    if #list>0 then return table.concat(list," · ") end
 end
 
 local function summary(v)
@@ -81,6 +81,7 @@ local function render()
     local g=st.geometry
     local total=g.height
     local r,p,w=g.row,g.pad,g.w
+    ui.win.accountFlowMargin=p
     local h=g.action
     local y,bottom=g.questListY,total-r*.80
     local left=w*.46
@@ -107,7 +108,7 @@ local function render()
         local name=names[st.people*6+i]
         if name then
             chipX=chipX+parts.chip(name,stats.people[name],chipX,g.chipY,maxChip,g.personChip,function() person(name) end,
-                st.personFilter==name,Kit.classColor(stats.classes[name]),Kit.classIcon(stats.classes[name]))
+                st.personFilter==name,Kit.classColor(stats.classes[name]) or stats.colors[name],Kit.classIcon(stats.classes[name]))
         end
     end
     if pages>1 then parts.chip("Mais ›",nil,chipX,g.chipY,maxChip,g.personChip,function() st.people=st.people+1; render() end) end
@@ -138,7 +139,11 @@ local function render()
         local info=v.name..(#row.holders>1 and " +"..(#row.holders-1) or "").." · "..(v.chapter or v.type)
         local b,star=parts.row({title=row.title,subtitle=info,icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon",
             color="ffd100",value=v.ready and "Pronta" or math.floor(fraction(v)*100).."%",valueColor=v.ready and "9ff5b8" or nil,
-            fraction=fraction(v),selected=n==st.selected,tracked=v.tracked,select=function() st.selected,st.page,st.who,st.help=n,0,0,false; render() end,
+            fraction=fraction(v),selected=n==st.selected,tracked=v.tracked,select=function()
+                st.selected,st.page,st.linkPage,st.accountPage,st.help=n,0,0,0,false
+                st.detailHolder=nil
+                render()
+            end,
             track=function() watch(v) end},p,top,left,rowH)
         ui.win.questStar=star.icon
         st.visible=st.visible+1
@@ -156,58 +161,96 @@ local function render()
             parts.action(token,inner,y+(i-1)*r,content,h,function() UI.Accept(token) end,i==st.suggestion)
         end
     elseif row then
-        local n=#row.holders
-        st.who=st.who or 0
-        local v=row.holders[st.who%n+1]
+        local v=st.detailHolder or row.holders[1]
+        if v.id~=row.id then v=row.holders[1] end
         local detailY=y+p*.35
         local icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon"
         local detail=parts.detail(row.title,v.area.." · "..v.type.." · "..v.name,summary(v)..(v.tracked and " · rastreada" or ""),icon,"ffd100",inner,detailY,content,r*1.6)
-        detailY=detailY+r*1.65
+        detailY=parts.flow(detailY,r*1.6)+g.rowGap
         local description=v.description or (not st.fixture and Q.Description(v.id))
         if description and description~="" then
             detail.description=detail.description.."\n"..description
             local used=parts.quote(description,inner,detailY,content,r*1.8,"winRowNote",st.theme.ink)
-            detailY=detailY+used+r*.18
+            detailY=parts.flow(detailY,used)+g.rowGap
         elseif not st.fixture then
             label("Texto da missão indisponível no registro ativo",inner,detailY,content,"winRowNote",st.theme.inkSoft)
-            detailY=detailY+r*.55
+            detailY=parts.flow(detailY,r*.55)+g.rowGap
         end
-        local links=v.links or Q.Links(v)
-        local actionY=bottom-r*.84
-        local rewardY=actionY-r*.83
-        local linkY=rewardY-(#links>0 and r*1.42 or 0)
-        local personY=linkY-(n>1 and r*.80 or 0)
-        label("OBJETIVOS",inner,detailY,content,"winGroup",st.theme.inkSoft)
-        detailY=detailY+r*.78
-        local objectiveH=g.objective+g.rowGap
-        local per=math.max(1,math.floor((personY-detailY)/objectiveH))
-        local pages=math.max(1,math.ceil(#v.objectives/per))
+        local linkRows=v.links or Q.AchievementLinks(v)
+        local reward=rewards(v)
+        local gap=g.rowGap
+        local objectiveH=g.objective+gap
+        local personH=g.person+gap
+        local heading=r*.78
+        local roster=st.stats.holders[row.id] or row.holders
+        if st.fixture and st.fixture.people then
+            local known={}
+            local example={}
+            for _,holder in ipairs(roster) do known[holder.name]=holder end
+            for _,person in ipairs(st.fixture.people) do example[#example+1]=known[person.name] or person end
+            roster=example
+        end
+        local linkCount=math.min(#linkRows,math.max(1,math.floor((bottom-detailY-heading*3-objectiveH-personH-h-(reward and r*.8 or 0))/(2*objectiveH))))
+        local slots=math.max(1,math.floor((bottom-detailY-heading*2-(linkCount>0 and heading+linkCount*objectiveH or 0)-personH-h-(reward and r*.8 or 0)-gap*2)/objectiveH))
+        local pages=math.max(1,math.ceil(#v.objectives/slots))
         st.page=st.page%pages
-        for i=1,per do
-            local index=st.page*per+i
-            local o=v.objectives[index]
-            if o then
+        if #v.objectives>0 then
+            label("OBJETIVOS",inner,detailY,content,"winGroup",st.theme.inkSoft)
+            if pages>1 then parts.action("Objetivos "..(st.page+1).."/"..pages.." ›",inner+content*.62,detailY,content*.38,r*.43,function() st.page=(st.page+1)%pages; render() end) end
+            detailY=parts.flow(detailY,heading)
+            for index=st.page*slots+1,math.min((st.page+1)*slots,#v.objectives) do
+                local o=v.objectives[index]
                 local obj=v.texts[index]
                 local title=obj and obj.text or "Carregando…"
-                local count=o.total>0 and o.have.."/"..o.total or (o.done and "Concluído" or "Pendente")
-                parts.objective(title,count,o.done,o.done and 1 or o.have/math.max(1,o.total),inner,detailY+(i-1)*objectiveH,content,g.objective,function() speak(title.." · "..count) end)
+                local count=o.total>0 and o.have.." / "..o.total or (o.done and "Concluído" or "Pendente")
+                parts.objective(title,count,o.done,o.done and 1 or o.have/math.max(1,o.total),inner,detailY,content,g.objective,function() speak(title.." · "..count) end)
+                detailY=parts.flow(detailY,g.objective)+gap
             end
         end
-        if pages>1 then parts.action("Objetivos "..(st.page+1).."/"..pages.." ›",inner+content*.62,detailY-r*.48,content*.38,r*.43,function() st.page=(st.page+1)%pages; render() end) end
-        if n>1 then
-            parts.person(v.name,"Na conta · "..(st.who%n+1).."/"..n,summary(v),Kit.classColor(v.class),inner,personY,content,r*.72,function() st.who=(st.who+1)%n; st.page=0; render() end,true,Kit.classIcon(v.class))
+        if linkCount>0 then
+            local linkPages=math.ceil(#linkRows/linkCount)
+            st.linkPage=(st.linkPage or 0)%linkPages
+            label("CONTA PARA",inner,detailY,content,"winGroup",st.theme.inkSoft)
+            if linkPages>1 then parts.action("Mais ›",inner+content*.75,detailY,content*.25,r*.43,function() st.linkPage=st.linkPage+1; render() end) end
+            detailY=parts.flow(detailY,heading)
+            for index=st.linkPage*linkCount+1,math.min((st.linkPage+1)*linkCount,#linkRows) do
+                local link=linkRows[index]
+                local pct,have,need=Q.LinkProgress(link,v)
+                local open=not st.fixture and function() if Q.Open(link) then UI.Toggle(false) end end
+                local chapter=link.chapter or v.chapter or "Capítulo"
+                parts.objective(chapter,have and have.." / "..need or "Sem leitura",pct==1,pct or 0,inner,detailY,content,g.objective,open or function() speak(link.title) end,content*.58)
+                parts.tag(link.title,inner+content*.59,detailY,content*.39,g.objective*.67,open)
+                detailY=parts.flow(detailY,g.objective)+gap
+            end
         end
-        if #links>0 then
-            label("CONTA PARA",inner,linkY,content,"winGroup",st.theme.inkSoft)
-            st.linkPage=(st.linkPage or 0)%#links
-            local link=links[st.linkPage+1]
-            parts.tag(link.title,inner,linkY+r*.76,#links>1 and content*.78 or content,r*.62,function() if not st.fixture and Q.Open(link) then UI.Toggle(false) end end)
-            if #links>1 then parts.action("Mais ›",inner+content*.8,linkY+r*.76,content*.2,r*.62,function() st.linkPage=st.linkPage+1; render() end) end
+        label("NA CONTA",inner,detailY,content,"winGroup",st.theme.inkSoft)
+        local gridY=parts.flow(detailY,heading)
+        local per=math.max(2,math.floor((bottom-gridY-h-(reward and r*.8 or 0)-gap)/personH)*2)
+        local accountPages=math.max(1,math.ceil(#roster/per))
+        st.accountPage=(st.accountPage or 0)%accountPages
+        if accountPages>1 then parts.action("Mais ›",inner+content*.75,detailY,content*.25,r*.43,function() st.accountPage=st.accountPage+1; render() end) end
+        detailY=gridY
+        local cellW=(content-gap)/2
+        local count=math.min(per,#roster-st.accountPage*per)
+        for i=1,count do
+            local person=roster[st.accountPage*per+i]
+            local pct=person.objectives and math.floor(fraction(person)*100)
+            local state=person.ready and "Pronta" or person.complete and "Concluída" or pct and ("No registro · "..pct.."%") or "Não iniciada"
+            local selectPerson=pct and person~=v and function() st.detailHolder=person; st.page=0; render() end
+            parts.person(person.name,state,pct and pct.."%" or "—",Kit.classColor(person.class) or person.classColor,inner+(i-1)%2*(cellW+gap),
+                detailY+math.floor((i-1)/2)*personH,cellW,g.person,selectPerson,person==v,Kit.classIcon(person.class))
         end
-        local reward=rewards(v)
-        parts.action(reward,inner,rewardY,content,h,function() speak(reward) end,false,"icon_i_ck_cash")
-        parts.action(v.tracked and "Rastreando" or "Rastrear",inner,actionY,content*.43,h,v.current and function() watch(v) end,v.tracked,"icon_i_nd_star",true)
-        parts.action("Mostrar no mapa",inner+content*.45,actionY,content*.55,h,v.current and function() if not st.fixture and Q.Map(v.id) then UI.Toggle(false) end end,false,"icon_i_mmap")
+        detailY=parts.flow(detailY,math.ceil(count/2)*personH-gap)+gap
+        if reward then
+            parts.pair("Recompensa",reward,inner,detailY,content,r*.68)
+            detailY=parts.flow(detailY,r*.68)+gap
+        end
+        local cell=(content-gap*3)/4
+        parts.action(v.tracked and "Rastreando" or "Rastrear",inner,detailY,cell,h,v.current and function() watch(v) end,v.tracked,"icon_i_nd_star",true)
+        parts.action("Copiar link",inner+(cell+gap),detailY,cell,h,function() Kit.copyLink("https://www.wowhead.com/pt/quest="..v.id) end)
+        parts.action("QR code",inner+2*(cell+gap),detailY,cell,h)
+        parts.action("Mostrar no mapa",inner+3*(cell+gap),detailY,cell,h,not st.fixture and v.current and function() if Q.Map(v.id) then UI.Toggle(false) end end)
+        parts.flow(detailY,h)
     else
         parts.empty("Nenhuma missão com estes filtros.",p,y+p,left,"rows")
         parts.empty("Nenhuma missão para mostrar.",inner,y+p,content,"details")
@@ -247,9 +290,10 @@ function UI.Refresh(keep)
             return a.title<b.title
         end)
         st.rows,st.suggestions,st.error,st.busy=rows,suggestions,err and err.message,false
+        st.detailHolder=nil
         st.selected=keep and math.max(1,math.min(st.selected,#rows)) or 1
         st.offset=keep and math.min(st.offset,st.selected-1) or 0
-        if not keep then st.who,st.page=0,0 end
+        if not keep then st.page,st.linkPage,st.accountPage=0,0,0 end
         st.suggestion=1
         render()
     end
@@ -264,7 +308,7 @@ function UI.Query(q)
     ui.search:SetText(q)
     UI.Refresh()
 end
-st.suggestions,st.who={},0
+st.suggestions={}
 addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,read,speak,TITLE,PIECE,nil)
 function UI.Surface()
     if not ui.root then return {} end

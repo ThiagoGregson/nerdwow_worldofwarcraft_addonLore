@@ -10,6 +10,9 @@ param(
     [switch]$NoMockupCapture,
     [string]$CompareOutDir,
     [string]$CompareReportDir,
+    [string]$ApprovedFile,
+    [string]$ReferenceDir,
+    [switch]$SomenteCapturas,
     [switch]$LimparPrintsAntigos
 )
 
@@ -20,7 +23,7 @@ param(
 # (tabelas, textos, números, booleanos); nada dele é executado.
 # Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
 # gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Em seguida, o Compare-NerdWowShots.ps1
-# junta cada print ao mockup do mesmo estado e grava um relatório HTML em %TEMP%. -NoCompare permite uma
+# aplica a régua das referências aprovadas e mede a distância do mockup em separado. -NoCompare permite uma
 # leitura de diagnóstico, mas impede a aprovação de uma execução com prints para comparar.
 # Saída: 0 aprovado, 1 reprovado, 2 relatório ausente, ilegível ou ainda não gravado.
 
@@ -190,24 +193,39 @@ function Format-Time($Epoch) {
 }
 
 # Última comparação legível pelo planejador. Só contém metadados dos pares e as medidas do comparador.
+. (Join-Path $PSScriptRoot 'Compare\References.ps1')
+if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
+$ReferenceDir = Get-VisualReferenceRoot $ReferenceDir
+
 function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs, [string]$Reason) {
     $utf8 = [Text.UTF8Encoding]::new($false)
     $pairs = @()
-    if ($Code -in 0,1) {
-        $pairs = @(([IO.File]::ReadAllText((Join-Path $OutputDir 'notas.json'), $utf8) | ConvertFrom-Json))
+    $checkpointPath = $null
+    $checkpoint = $null
+    if ($OutputDir) {
+        $checkpointPath = Join-Path $OutputDir 'progresso.json'
+        if ([IO.File]::Exists($checkpointPath)) {
+            $checkpoint = [IO.File]::ReadAllText($checkpointPath, $utf8) | ConvertFrom-Json
+            $pairs = @($checkpoint.pairs)
+        }
     }
     $pairs += $MissingPairs
     $status = switch ($Code) { 0 {'aprovado'} 1 {'reprovado'} default {'comparação não concluída'} }
+    if ($Code -eq 0 -and @($pairs | Where-Object status -eq 'aguardando aprovação').Count) { $status = 'aguardando aprovação' }
     if (@($MissingPairs | Where-Object status -eq 'reprovado').Count -gt 0 -and $Code -eq 0) { $status='reprovado' }
     $report = [ordered]@{ schemaVersion = 1; generatedAt = (Get-Date).ToString('o');
         version = Get-Field $Run 'version'; startedAt = Format-Time (Get-Field $Run 'startedAt');
-        status = $status; reason = $Reason; pairs = $pairs }
+        status = $status; reason = $Reason; checkpointFile = $checkpointPath
+        progress = $(if ($checkpoint) { "$($checkpoint.stage) · $($checkpoint.scene) ($($checkpoint.index)/$($checkpoint.total)) · $($checkpoint.updatedAt) $($checkpoint.reason)" })
+        pairs = $pairs }
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('# Último relatório do comparador NerdWow')
     $lines.Add('')
     $lines.Add("Autoteste $($report.version) · $($report.startedAt) · $status")
     $lines.Add("Gerado em $($report.generatedAt)")
     if ($Reason) { $lines.Add("Motivo — $Reason") }
+    if ($report.progress) { $lines.Add("Etapa — $($report.progress)") }
+    if ($checkpointPath) { $lines.Add("Progresso por cena — $checkpointPath") }
     $lines.Add('')
     foreach ($pair in $pairs) {
         $lines.Add("## $($pair.label)")
@@ -216,6 +234,15 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
         $lines.Add("- Condição: $($pair.status) · SSIM $(Format-Number $pair.ssim) · ΔE médio $(Format-Number $pair.deltaE)")
         if ($pair.regions) { $lines.Add("- Regiões (0–100): $($pair.regions)") }
         if ($pair.reason) { $lines.Add("- Motivo: $($pair.reason)") }
+        if ($pair.PSObject.Properties['referenceVersion'] -and $pair.referenceVersion) { $lines.Add("- Referência do jogo: $($pair.referenceVersion)") }
+        if ($pair.PSObject.Properties['mockup'] -and $pair.mockup) {
+            $mockup = $pair.mockup
+            if ($mockup.PSObject.Properties['reason']) { $lines.Add("- Distância do mockup: $($mockup.reason)") }
+            else {
+                $scores = $mockup.regionScores.PSObject.Properties | ForEach-Object { '{0} {1:N1}' -f $_.Name,$_.Value }
+                $lines.Add("- Distância do mockup: SSIM $(Format-Number $mockup.ssim) · ΔE médio $(Format-Number $mockup.deltaE) · $($scores -join ' · ')")
+            }
+        }
         $lines.Add('')
     }
     New-Item -ItemType Directory -Path $ReportDir -Force | Out-Null
@@ -261,6 +288,12 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
     $removed = 0
     $bytes = [int64]0
     $failures = New-Object System.Collections.Generic.List[string]
+    $references = @{}
+    $registrations = [IO.File]::ReadAllText($ApprovedFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ($registrations.schemaVersion -ne 1) { throw 'Versão do registro de referências inválida.' }
+    foreach ($reference in $registrations.scenes) {
+        $references[(Get-VisualReferencePath $ReferenceDir $reference.file)] = $true
+    }
     if (Test-Path -LiteralPath $Directory -PathType Container) {
         $root = Get-Item -LiteralPath $Directory
         if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'A pasta de prints é um ponto de redirecionamento.' }
@@ -270,6 +303,7 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
         foreach ($group in $matches) {
             if ($group.Count -ne 1) { continue }
             $file = $group.Group[0]
+            if ($references.ContainsKey($file.FullName)) { continue }
             if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             try { Remove-Item -LiteralPath $file.FullName -ErrorAction Stop; $removed++; $bytes += $file.Length }
             catch { $failures.Add("$($file.Name) — $($_.Exception.Message)") }
@@ -282,6 +316,7 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
 if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
 $run = $null
 $compareCode = 2
+$comparisonDirUsed = ''
 $reportReason = 'A leitura ainda não chegou à comparação.'
 $missingPairs = New-Object System.Collections.Generic.List[object]
 $problems = New-Object System.Collections.Generic.List[string]
@@ -560,7 +595,6 @@ if ($shots.Count -gt 0) {
     $found = 0
     $lines = New-Object System.Collections.Generic.List[string]
     $pairsInput = New-Object System.Collections.Generic.List[object]
-    $configuredPairs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Compare\pairs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
     $sequence=0
     foreach ($shot in $shots) {
         $sequence++
@@ -585,6 +619,7 @@ if ($shots.Count -gt 0) {
             $lines.Add("  $label → $($match.File.Name)")
             $rect = Get-Field $shot 'rect'
             $entry = [ordered]@{ scene = [string](Get-Field $shot 'scene'); theme = [string](Get-Field $shot 'theme'); file = $match.File.FullName; stamp = $stamp }
+            if ($SomenteCapturas -and $outcome -ne 'ok') { continue }
             if ($null -ne $size) { $entry.textSize = [int64]$size }
             if ($rect -is [hashtable]) {
                 $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
@@ -599,7 +634,7 @@ if ($shots.Count -gt 0) {
             if ($mandatory) {
                 $problems.Add("print obrigatório ausente · $label")
             }
-            if ($configuredPairs.pairs.PSObject.Properties[$scene] -and ($configuredPairs.themes -contains (Get-Field $shot 'theme') -or $mandatory)) {
+            if ($scene -ne 'autoteste_bancos') {
                 $missingPairs.Add([pscustomobject]@{ label=$label; scene=$scene; theme=Get-Field $shot 'theme'; textSize=$size;
                     print=$null; stamp=$null; requestedStamp=$stamp; status=$(if($mandatory){'reprovado'}else{'sem print'});
                     reason=$why; metrics=$null; ssim=$null; deltaE=$null; regions=''; regionScores=$null })
@@ -622,39 +657,53 @@ if ($shots.Count -gt 0) {
         }
     }
     # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
-    if ($pairsInput.Count -gt 0 -and $NoCompare) {
+    if ($SomenteCapturas) {
+        if ($unsaved) { throw 'Há um autoteste mais recente. Grave com /reload antes de aprovar.' }
+        if (-not $CompareOutDir) { throw '-SomenteCapturas requer -CompareOutDir.' }
+        New-Item -ItemType Directory -Path $CompareOutDir -Force | Out-Null
+        Write-VisualJson (Join-Path $CompareOutDir 'entrada.json') ([ordered]@{
+            version=Get-Field $run 'version'; startedAt=Get-Field $run 'startedAt'
+            shots=$pairsInput.ToArray()
+        })
+        $reportReason = 'Leitura dos prints para aprovação.'
+        exit 0
+    } elseif ($pairsInput.Count -gt 0 -and $NoCompare) {
         $reportReason = 'Comparação dispensada nesta leitura diagnóstica (-NoCompare).'
-        $eligible = @($pairsInput | Where-Object { $configuredPairs.pairs.PSObject.Properties[$_.scene] -and
-            $configuredPairs.themes -contains $_.theme })
-        if ($eligible.Count -gt 0) { $problems.Add('comparação visual obrigatória não executada (-NoCompare)') }
+        $problems.Add('comparação visual obrigatória não executada (-NoCompare)')
     } elseif ($pairsInput.Count -gt 0) {
-        $reportReason = 'Comparação iniciada. Se o leitor já encerrou, o processo foi interrompido antes do resultado.'
-        Write-LatestComparison $run 2 '' $CompareReportDir ($missingPairs.ToArray()) $reportReason
+        $reportReason = 'Comparação em andamento. Em caso de interrupção externa, consulte a última etapa no arquivo de progresso.'
         $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'
         if ([string]::IsNullOrWhiteSpace($CompareOutDir)) {
             $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff'))
         }
         New-Item -ItemType Directory -Path $CompareOutDir -Force | Out-Null
         $compareInput = Join-Path $CompareOutDir 'entrada.json'
-        $notesPath = Join-Path $CompareOutDir 'notas.json'
-        $previousNotesTime = [IO.File]::GetLastWriteTimeUtc($notesPath)
+        $checkpointPath = Join-Path $CompareOutDir 'progresso.json'
+        Write-VisualJson $checkpointPath ([ordered]@{stage='inicialização'; scene=''; index=0; total=$pairsInput.Count
+            updatedAt=(Get-Date).ToString('o'); reason=''; pairs=@() })
+        $comparisonDirUsed = $CompareOutDir
+        Write-LatestComparison $run 2 $CompareOutDir $CompareReportDir ($missingPairs.ToArray()) $reportReason
         $payload = [ordered]@{ screenWidth = [int64](Get-Field $run 'screenWidth'); screenHeight = [int64](Get-Field $run 'screenHeight'); shots = $pairsInput.ToArray() }
         [IO.File]::WriteAllText($compareInput, (ConvertTo-Json $payload -Depth 6), (New-Object Text.UTF8Encoding($false)))
-        Write-Output 'Prints × mockup:'
-        $compareArgs = @('-InputFile', $compareInput, '-OutDir', $CompareOutDir)
+        Write-Output 'Prints × referência aprovada do jogo:'
+        $compareArgs = @('-InputFile', $compareInput, '-OutDir', $CompareOutDir, '-ApprovedFile', $ApprovedFile, '-ReferenceDir', $ReferenceDir)
         if ($NoMockupCapture) { $compareArgs += '-NoCapture' }
-        $compareOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compare @compareArgs 2>&1
+        $lastMessage = ''
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compare @compareArgs 2>&1 | ForEach-Object {
+            $lastMessage = [string]$_
+            Write-Output $lastMessage
+        }
         $compareCode = $LASTEXITCODE
-        foreach ($line in $compareOutput) { Write-Output ([string]$line) }
-        if ($compareCode -in 0,1 -and [IO.File]::GetLastWriteTimeUtc($notesPath) -eq $previousNotesTime) {
+        $checkpoint = [IO.File]::ReadAllText($checkpointPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ($compareCode -in 0,1 -and $checkpoint.stage -ne 'concluída') {
             $compareCode = 2
-            $compareOutput += 'O comparador encerrou sem gravar notas desta execução.'
-            Write-Output $compareOutput[-1]
+            $lastMessage = 'O comparador encerrou sem concluir as notas desta execução.'
+            Write-Output $lastMessage
         }
         $reportReason = $null
-        if ($compareCode -eq 1) { $problems.Add('prints divergentes do mockup fora das exceções') }
+        if ($compareCode -eq 1) { $problems.Add('prints divergentes da referência aprovada') }
         elseif ($compareCode -ne 0) {
-            $reportReason = "Comparação visual não concluída (código $compareCode). " + ($compareOutput -join ' ')
+            $reportReason = "Comparação visual não concluída (código $compareCode). $lastMessage"
             $problems.Add('comparação visual não concluída')
         }
     } elseif ($missingPairs.Count -gt 0) {
@@ -833,7 +882,9 @@ if ($null -ne $unsaved) {
     exit 2
 }
 if ($problems.Count -eq 0) {
-    Write-Output 'RESULTADO: APROVADO'
+    if ($compareCode -eq 0 -and @($checkpoint.pairs | Where-Object status -eq 'aguardando aprovação').Count) {
+        Write-Output 'RESULTADO: AUTOTESTE APROVADO · COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO'
+    } else { Write-Output 'RESULTADO: APROVADO' }
     exit 0
 }
 Write-Output ('RESULTADO: REPROVADO — ' + ($problems -join '; '))
@@ -849,7 +900,7 @@ exit 1
         if ($cleanupErrors.Count) { $reportReason = (@($reportReason) + $cleanupErrors | Where-Object { $_ }) -join ' | ' }
     }
     try {
-        Write-LatestComparison $run $compareCode $CompareOutDir $CompareReportDir ($missingPairs.ToArray()) $reportReason
+        Write-LatestComparison $run $compareCode $comparisonDirUsed $CompareReportDir ($missingPairs.ToArray()) $reportReason
     } catch {
         $failure = "Falha ao atualizar os relatórios em '$CompareReportDir' — $($_.Exception.Message)"
         Write-Output $failure

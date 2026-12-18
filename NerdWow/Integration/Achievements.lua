@@ -320,12 +320,15 @@ local function scan(pause,onlyProgress)
     characters[me.guid],account=own,shared
     table.sort(categories)
     A.rows,A.categories=rows,categories
-    A.questLinks,A.questChapters={},{}
+    A.questLinks,A.questChapters,A.questAchievements={},{},{}
     for _,m in ipairs(rows) do
         if m.quests then
             for id,chapter in pairs(m.quests) do
                 A.questLinks[id]=m.achievement
                 A.questChapters[id]=type(chapter)=="string" and chapter or nil
+                local linked=A.questAchievements[id] or {}
+                linked[#linked+1]=m
+                A.questAchievements[id]=linked
             end
         end
         pause()

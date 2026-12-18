@@ -181,14 +181,25 @@ function Q.RewardName(r)
     end
     return name or (items[r.id]==false and "Item #"..r.id or "Carregando…")
 end
-function Q.Links(v)
+function Q.AchievementLinks(v)
     local out={}
+    local A=addon.Achievements
     local ach=Q.Achievement(v)
-    if ach then
+    local linked=A.questAchievements and A.questAchievements[v.id]
+    if linked then
+        for _,m in ipairs(linked) do
+            local chapter=m.quests[v.id]
+            out[#out+1]={tab=3,id=m.achievement,title=m.name,model=m,chapter=type(chapter)=="string" and chapter or nil}
+        end
+    elseif ach then
         local name
         for _,entry in ipairs(addon.Achievements.rows or {}) do if entry.achievement==ach then name=entry.name; break end end
         out[1]={tab=3,id=ach,title=name or "Conquista"}
     end
+    return out
+end
+function Q.Links(v)
+    local out=Q.AchievementLinks(v)
     for _,r in ipairs(v.rewards) do
         local mount=not r.currency and C_MountJournal.GetMountFromItem(r.id)
         if mount and mount>0 then out[#out+1]={tab=1,id=mount,title="Montaria"}
@@ -197,6 +208,20 @@ function Q.Links(v)
         end
     end
     return out
+end
+function Q.LinkProgress(link,v)
+    if link.need then return link.have/link.need,link.have,link.need end
+    if not link.model or not v.guid then return end
+    local A=addon.Achievements
+    local criteria=link.model.criteria
+    local progress=A.Progress(link.model,v)
+    if not progress or #criteria==0 then return end
+    local complete=0
+    for i,criterion in ipairs(criteria) do
+        local count=progress.values[i]
+        if progress.done or count and (count==1 or count-1>=criterion.need) then complete=complete+1 end
+    end
+    return A.Fraction(criteria,progress),complete,#criteria
 end
 function Q.Open(link)
     if not InCombatLockdown() and addon.CollectionsUI.Toggle(true) then
@@ -239,7 +264,7 @@ function Q.List(fixture,query,mode,pause)
     local match,err=Q.Filter(query,mode)
     local baseMatch=Q.Filter(query,1)
     local me=not fixture and addon.AccountInventoryAPI.Me()
-    local stats={all=0,ready=0,tracked=0,ach=0,project=0,people={},names={},classes={},achievements=0,status={0,0,0,0,0}}
+    local stats={all=0,ready=0,tracked=0,ach=0,project=0,people={},names={},classes={},colors={},holders={},achievements=0,status={0,0,0,0,0}}
     local achievements={}
     local function add(v)
         stats.all=stats.all+1
@@ -257,6 +282,9 @@ function Q.List(fixture,query,mode,pause)
         end
         if not stats.people[v.name] then stats.names[#stats.names+1]=v.name end
         stats.people[v.name]=(stats.people[v.name] or 0)+1
+        local holders=stats.holders[v.id] or {}
+        holders[#holders+1]=v
+        stats.holders[v.id]=holders
         if v.class then stats.classes[v.name]=v.class end
         suggest("@"..v.name); suggest("zona:"..slug(v.area)); suggest("tipo:"..slug(v.type))
         if match(v) then
@@ -275,6 +303,7 @@ function Q.List(fixture,query,mode,pause)
                 stats.names[#stats.names+1]=person.name
                 stats.people[person.name]=0
                 stats.classes[person.name]=person.class
+                stats.colors[person.name]=person.classColor
             end
         end
         for _,v in ipairs(fixture) do add(v) end
@@ -284,7 +313,7 @@ function Q.List(fixture,query,mode,pause)
             local char=db.Root().chars[c.guid]
             for _,v in ipairs(Q.Decode(char and char.questLog)) do
                 v.current=me and me.guid==c.guid
-                v.name,v.realm,v.class=c.name,c.realm,c.class
+                v.name,v.realm,v.class,v.guid=c.name,c.realm,c.class,c.guid
                 v.title,v.texts=Q.Text(v.id,#v.objectives)
                 v.area,v.type=Q.Zone(v.zone),Q.Kind(v.kind)
                 v.chapter=addon.Achievements.questChapters and addon.Achievements.questChapters[v.id]

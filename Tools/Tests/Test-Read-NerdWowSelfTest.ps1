@@ -308,19 +308,26 @@ try {
     Write-Fixture (Join-Path $screens "WoWScrnShot_$savedA.jpg") 'jpg'
     Write-Fixture (Join-Path $screens 'WoWScrnShot_010101_000000.jpg') 'antigo'
     $before = Snapshot $screens
-    # Cada print com arquivo vai para o comparador. A falta do mockup de um par impede a aprovação.
+    # Cada print novo sem uma referência fica pendente, inclusive sem captura do mockup.
     $compareDir = Join-Path $fixtureRoot 'comparacao'
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir)) 1 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+    $registry = Join-Path $fixtureRoot 'aprovados.json'
+    Write-Fixture $registry '{"schemaVersion":1,"scenes":[]}'
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
         "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
-        'Prints × mockup:', 'PAR: livro_general · tema nerdistorias · texto 85% → divergente · REPROVADO · Par obrigatório ausente · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
-        'RESULTADO: REPROVADO')
+        'Prints × referência aprovada do jogo:', 'PAR: livro_general · tema nerdistorias · texto 85% → aguardando aprovação', 'Relatório: .*relatorio\.html',
+        'COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
     Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
     $latest = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
-    Assert ($latest.status -eq 'reprovado' -and $latest.pairs[0].status -eq 'reprovado' -and $latest.pairs[0].stamp -eq $savedA -and $latest.pairs[0].requestedStamp -eq $askedA) 'Relatório persistente perdeu veredito ou carimbos'
+    Assert ($latest.status -eq 'aguardando aprovação' -and $latest.pairs[0].status -eq 'aguardando aprovação' -and $latest.pairs[0].stamp -eq $savedA -and $latest.pairs[0].requestedStamp -eq $askedA) 'Relatório persistente perdeu veredito ou carimbos'
     $markdown = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)
-    Assert ($markdown.Contains("WoWScrnShot_$savedA.jpg") -and $markdown.Contains('Condição: reprovado')) 'Resumo Markdown incompleto'
+    Assert ($markdown.Contains("WoWScrnShot_$savedA.jpg") -and $markdown.Contains('Condição: aguardando aprovação') -and $markdown.Contains('Distância do mockup')) 'Resumo Markdown incompleto'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
+    $candidateDir = Join-Path $fixtureRoot 'candidatos'
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-SomenteCapturas','-CompareOutDir',$candidateDir)) 0 @('Último relatório:')
+    $candidate = Get-Content -LiteralPath (Join-Path $candidateDir 'entrada.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($candidate.version -eq $latest.version -and @($candidate.shots).Count -eq 1 -and
+        $candidate.shots[0].file -eq (Join-Path $screens "WoWScrnShot_$savedA.jpg")) 'A candidata à aprovação deve vir da última execução'
     $blockedOutput = Join-Path $fixtureRoot 'saida-bloqueada'
     Write-Fixture $blockedOutput 'arquivo no lugar do diretório'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $blockedOutput)) 2 @('Erro no leitor:', 'Último relatório:')
@@ -347,6 +354,9 @@ try {
     Write-Fixture $account $cleanupRun
     Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('Último relatório:')
     Assert (Test-Path -LiteralPath $oldFile) 'Print histórico removido sem a opção'
+    Write-Fixture $registry ('{{"schemaVersion":1,"scenes":[{{"file":"WoWScrnShot_{0}.jpg"}}]}}' -f $oldStamp)
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos','-ApprovedFile',$registry,'-ReferenceDir',$screens)) 1 @('Limpeza de prints: 0 arquivo\(s\)')
+    Assert (Test-Path -LiteralPath $oldFile) 'A limpeza apagou uma referência aprovada'
     Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos')) 1 @('Limpeza de prints: 1 arquivo\(s\)')
     Assert ((-not (Test-Path -LiteralPath $oldFile)) -and (Test-Path -LiteralPath $unrelated) -and (Test-Path -LiteralPath (Join-Path $screens "WoWScrnShot_$savedA.jpg"))) 'A limpeza deve preservar prints manuais e da última execução'
     $bankShot = ('["taintLog"] = 1, ["bankEvidence"] = {{ "movimentos confirmados: 4", "junções revertidas: 1" }}, ["shots"] = {{ {{ ["scene"] = "autoteste_bancos", ["stamp"] = "{0}", ["outcome"] = "ok" }}, }},') -f $askedA

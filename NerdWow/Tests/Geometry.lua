@@ -446,15 +446,22 @@ local function economyOpen(tab, mode)
         s.settings.Apply({ textSize = math.max(85, math.min(130, percent)), themeAuto = false, theme = theme })
         s.ui.Apply(); s.mm.Apply()
         assert(UI.Toggle(true))
+        if tab==1 then UI.SetTab(2) end
         UI.SetTab(tab)
         if tab == 2 then UI.SetMode(mode) end
         for _,entry in ipairs(s.records) do assert(entry.code~="economy_window_failed",entry.message) end
         local result = UI.Surface()
-        local regions,flow,graph,font=UI.Audit()
+        local regions,flow,graph,font,finish=UI.Audit()
         for _,region in ipairs(regions) do assert(region.visible,region.name) end
         assert(flow,"sequência da economia")
         assert(font,"escala física da economia")
-        if tab==1 then assert(graph,"pontos e segmentos do histórico de ouro") end
+        assert(finish.content,"cartão ou borda sem conteúdo")
+        assert(finish.itemLevel,"nível de item com casas decimais")
+        assert(finish.contrast,"contraste das cores de classe")
+        if tab==1 then
+            assert(graph,"pontos e segmentos do histórico de ouro")
+            assert(finish.gold,"saldo menor que o título")
+        end
         return s, result.root, nil, result.theme, result.window
     end
 end

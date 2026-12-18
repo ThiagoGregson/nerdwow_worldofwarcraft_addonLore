@@ -302,7 +302,7 @@ end
 local ACCOUNT_HEIGHT=902.69
 local ACCOUNT_FONTS={winTitle=18.48,winSubtitle=11.2,winClose=14.7,winSearch=12.88,winSearchHint=12.88,
     winNav=14,winCount=10.5,winGroup=9.8,winRow=12.6,winRowNote=10.22,winSegment=10.64,
-    winButton=11.2,winCardTitle=15.4,winCardNote=10.22,winStat=15.4,winStatNote=9.52}
+    winButton=11.2,winCardTitle=15.4,winCardNote=10.22,winStat=15.4,winStatNote=9.52,winEconomyGold=25}
 function Kit.AccountScale(frame,percent,sizes)
     local k=frame:GetHeight()/ACCOUNT_HEIGHT*percent/100
     local result={}
@@ -358,17 +358,17 @@ local function luminance(r,g,b)
     local function linear(c) return c<=.04045 and c/12.92 or ((c+.055)/1.055)^2.4 end
     return .2126*linear(r)+.7152*linear(g)+.0722*linear(b)
 end
-local function classContrast(color)
+function Kit.classContrast(color)
     local r,g,b=Kit.rgb(color)
     return (luminance(r,g,b)+.05)/(luminance(56/255,48/255,40/255)+.05)
 end
-local function readableClass(color)
+function Kit.readableClass(color)
     local r,g,b=Kit.rgb(color)
     for step=0,20 do
         local amount=step/20
         local lighter=("%02x%02x%02x"):format(math.floor((r+(1-r)*amount)*255+.5),
             math.floor((g+(1-g)*amount)*255+.5),math.floor((b+(1-b)*amount)*255+.5))
-        if classContrast(lighter)>=4.5 then return lighter end
+        if Kit.classContrast(lighter)>=4.5 then return lighter end
     end
 end
 
@@ -447,7 +447,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     function C.chip(value,count,x,y,maxWidth,h,action,active,color,icon)
         local full=value..(count~=nil and " "..count or "")
         local b=button(full,x,y,maxWidth,h,action,active,full,icon)
-        b.accountClass=color and readableClass(color)
+        b.accountClass=color and Kit.readableClass(color)
         local ink=b.accountClass or st.theme.inkSoft
         local inset=h*.40
         local start=inset+(icon and h*.65 or 0)
@@ -676,7 +676,7 @@ function Window.AccountFlowAudit(w)
             counts=counts and f:GetText()==b.accountCount and f:GetUnboundedStringWidth()<=f:GetWidth()+.01
         end
         detail=detail or b.detail
-        if b.accountStyle=="chip" and b.accountClass then contrast=contrast and classContrast(b.accountClass)>=4.5 end
+        if b.accountStyle=="chip" and b.accountClass then contrast=contrast and Kit.classContrast(b.accountClass)>=4.5 end
     end
     for i=2,#flow do
         local gap=flow[i].top-flow[i-1].bottom

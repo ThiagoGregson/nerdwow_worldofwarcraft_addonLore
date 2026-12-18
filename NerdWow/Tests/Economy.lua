@@ -41,6 +41,12 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     local now, tick, money, calls, cooldown = 1800000000, 1, 9000000000, 0, false
     local events, jobs, notified = {}, {}, 0
     local player = { guid = "Player-1", name = "Exemplo", level = 80, realm = "Exemplo", class = "MAGE", faction = "Alliance" }
+    env.GetCurrentTitle=function() return 7 end
+    env.GetTitleName=function(id) equal(id,7); return "Explorador " end
+    env.C_SpecializationInfo={GetSpecialization=function() return 1 end,
+        GetSpecializationInfo=function() return 62,"Arcano" end}
+    env.GetZoneText=function() return "Dornogal" end
+    env.GetMaxLevelForPlayerExpansion=function() return 90 end
     n.AccountInventoryAPI = { Me = function() return player end }
     env.CreateFrame = function()
         return { RegisterEvent = function() end, SetScript = function(_, _, callback) events.dispatch = callback end }
@@ -86,6 +92,7 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     env.C_MajorFactions = { GetMajorFactionData = function(id)
         if id == 2 then return { renownLevel = 10, renownReputationEarned = 2200, renownLevelThreshold = 2500 } end
     end }
+    t.loadModule("Integration/Diagnostics.lua", n, env)
     t.loadModule("Integration/Economy.lua", n, env)
     local api = n.EconomyAPI
     api.Initialize(db); api.Listen(function() notified = notified + 1 end)
@@ -93,6 +100,8 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     equal(calls, 1); equal(registered, true); equal(lines, 0); equal(notified, 1)
     equal(expanded, false)
     local snap = db.Economy(player.guid)
+    equal(snap.profile.title,"Explorador "); equal(snap.profile.spec,"Arcano"); equal(snap.profile.zone,"Dornogal")
+    equal(snap.visited,now); equal(api.Data(false).maxLevel,90)
     equal(snap.gold, money); equal(snap.itemLevel, 642.5); equal(snap.race, "Humano")
     equal(snap.currencies[42].limit, 500); equal(snap.currencies[42].weeklyLimit, 100)
     equal(snap.reputations[1].progress, 5800); equal(snap.reputations[2].level, 10)
@@ -107,6 +116,7 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     equal(notified, 2); equal(db.Economy(player.guid).gold, money)
     local data=api.Data(false)
     equal(data.loginGold,money-25); equal(data.me.economy.gold-data.loginGold,25)
+    equal(data.me.economy.visited,now-10)
     played(); run(.25); equal(lines, 2)
     tick, player.level = 10, 81
     dispatch("PLAYER_LEVEL_UP"); run(.25)
@@ -114,6 +124,12 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     dispatch("PLAYER_LOGOUT")
     equal(db.Economy(player.guid).played.level, 8); equal(db.Character(player.guid).level, 81)
     equal(db.Economy(player.guid).seen, now)
+    equal(db.Economy(player.guid).visited,now)
+    assert(db.SetCharacter("Player-2",{name="Outro personagem da conta"},now))
+    local account=api.Data(true)
+    for _,char in ipairs(account.characters) do
+        if char.guid=="Player-2" then equal(char.economy.profile,nil) end
+    end
     assert(not api.OpenNative("currencies", 42))
     local native, found
     env.ToggleCharacter = function(tab, onlyShow) native = tab; equal(onlyShow, true) end
@@ -156,6 +172,7 @@ end)
 local function scene(width, height)
     local s = t.configuration.accountFixtureScene(width, height)
     local env = s.r.env
+    env.next=next
     t.loadModule("Integration/Economy.lua", s.n, env)
     t.loadModule("Integration/EconomyWindow.lua", s.n, env)
     local UI = s.n.EconomyUI
@@ -164,6 +181,28 @@ local function scene(width, height)
     return s, UI
 end
 t.configuration.economyScene = scene
+
+test("economia: cabeçalho de Ouro alterna a ordem dos saldos",function()
+    local s,UI=scene(3440,1440)
+    assert(UI.Toggle(true))
+    UI.SetTab(2)
+    local function rowY(name)
+        for _,frame in ipairs(s.r.frames) do
+            if frame:IsShown() and frame.description and frame.description:sub(1,#name+3)==name.." ·" then
+                local _,_,_,_,y=frame:GetPoint()
+                return y
+            end
+        end
+    end
+    assert(rowY("Thalyss")>rowY("Brontus"))
+    for _,frame in ipairs(s.r.frames) do
+        if frame:IsShown() and frame.description=="Ouro · maior primeiro" then
+            frame.scripts.OnClick(frame)
+            break
+        end
+    end
+    assert(rowY("Thalyss")<rowY("Brontus"))
+end)
 
 test("economia: geometria nas duas resoluções, escala grande e abas por teclado", function()
     for _, size in ipairs({ {1280, 720}, {2560, 1440} }) do

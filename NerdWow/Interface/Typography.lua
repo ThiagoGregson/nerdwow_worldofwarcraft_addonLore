@@ -48,6 +48,7 @@ local WINDOW={
     winCardTitle={face="semibold",ratio=.46/.48}, -- .tcard b
     winCardNote={face="regular",ratio=.34/.48},   -- .tcard small
     winStat={face="semibold",ratio=.8/.48},       -- indicador (número grande, na altura do h3)
+    winEconomyGold={face="bold",ratio=.94/.48},   -- saldo em destaque na aba Personagem
     winStatNote={face="regular",ratio=.38/.48},   -- legenda do indicador
     winSaved={face="italic",ratio=.4/.48},        -- .cw-saved
     winProfile={face="regular",ratio=.38/.48},    -- .cw-prof
@@ -60,7 +61,7 @@ local WINDOW={
 local ORDER={"title","opening","name","heading","body","speech","italic","note","caption","number","initial"}
 for _,role in ipairs({"winTitle","winSubtitle","winClose","winSearch","winSearchHint","winNavGroup","winNav","winNavCurrent",
     "winCount","winPage","winLead","winGroup","winRow","winRowNote","winBadge","winSegment","winButton","winValue","winStatic",
-    "winCode","winCardTitle","winCardNote","winStat","winStatNote","winSaved","winProfile","winProfileName","winEmpty",
+    "winCode","winCardTitle","winCardNote","winStat","winEconomyGold","winStatNote","winSaved","winProfile","winProfileName","winEmpty",
     "bookStamp","editLabel"}) do ROLES[role]=WINDOW[role]; ORDER[#ORDER+1]=role end
 Typography.STEPS=STEPS
 local function positive(value)

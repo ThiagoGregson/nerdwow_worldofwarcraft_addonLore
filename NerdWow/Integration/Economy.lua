@@ -10,6 +10,8 @@ local EVENTS = {
     UPDATE_FACTION = "reputations", MAJOR_FACTION_RENOWN_LEVEL_CHANGED = "reputations",
     PLAYER_EQUIPMENT_CHANGED = "identity", PLAYER_LEVEL_UP = "identity",
     NEUTRAL_FACTION_SELECT_RESULT = "identity",
+    PLAYER_SPECIALIZATION_CHANGED = "identity", KNOWN_TITLES_UPDATE = "identity",
+    ZONE_CHANGED = "identity", ZONE_CHANGED_NEW_AREA = "identity", ZONE_CHANGED_INDOORS = "identity",
 }
 local st = {}
 
@@ -25,11 +27,27 @@ end
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
-    local ok, a, b, c = pcall(fn, ...)
+    local ok, a, b, c = addon.DiagnosticAPI.Try(fn, ...)
     if ok then return a, b, c end
+    addon.DiagnosticAPI.Record("capture","economy_api_failed",a,{stage="economy"})
 end
 
 local function combat() return InCombatLockdown and InCombatLockdown() == true end
+
+local function identity()
+    local profile = {}
+    local spec = C_SpecializationInfo
+    local index = spec and number(call(spec.GetSpecialization))
+    if index and index > 0 then
+        local _, name = call(spec.GetSpecializationInfo, index)
+        profile.spec = read(name,"string")
+    end
+    local title = number(call(GetCurrentTitle))
+    if title and title > 0 then profile.title = read(call(GetTitleName,title),"string") end
+    local zone = read(call(GetZoneText),"string")
+    if zone and zone~="" then profile.zone=zone end
+    return profile
+end
 
 -- Percorre as listas do jogo mesmo quando o jogador recolheu suas categorias.
 -- Os índices são desfeitos em ordem inversa, inclusive se uma leitura falhar.
@@ -89,13 +107,18 @@ local function reputationRow(info, index)
     local label = _G["FACTION_STANDING_LABEL" .. level] or tostring(level)
     local major = C_MajorFactions and read(call(C_MajorFactions.GetMajorFactionData, id), "table")
     local friend = C_GossipInfo and read(call(C_GossipInfo.GetFriendshipReputation, id), "table")
+    local kind, icon
     if major and number(major.renownLevel) then
+        kind = "renown"
+        local kit = read(major.textureKit,"string")
+        if kit and kit:match("^[%w_%-]+$") then icon="Interface\\Icons\\UI_MajorFaction_"..kit end
         level = major.renownLevel
         label = "Renome " .. level
         limit = number(major.renownLevelThreshold) or 0
         progress = number(major.renownReputationEarned) or 0
         if call(C_MajorFactions.HasMaximumRenown, id) then limit = 0 end
     elseif friend and number(friend.friendshipFactionID) and friend.friendshipFactionID > 0 then
+        kind,icon = "friendship",number(friend.texture)
         local ranks = call(C_GossipInfo.GetFriendshipReputationRanks, id)
         level = type(ranks) == "table" and number(ranks.currentLevel) or level
         label = read(friend.reaction, "string") or label
@@ -103,10 +126,10 @@ local function reputationRow(info, index)
         limit = low and high and math.max(0, high - low) or 0
         progress = low and standing and standing - low or 0
     end
-    return { id = id, name = name, label = label, level = level, limit = limit,
+    return { id = id, name = name, label = label, level = level, limit = limit, kind = kind,
         progress = math.max(0, math.min(limit, progress)), shared = info.isAccountWide == true,
         inactive = call(C_Reputation.IsFactionActive, index) == false,
-        icon = major and number(major.texture) or friend and number(friend.texture) }
+        icon = icon }
 end
 
 local function reputations()
@@ -157,6 +180,9 @@ local function flush(exiting)
     -- Leituras simples são válidas também no logout. Listas exigem expandir categorias fora de combate.
     if dirty.gold or exiting then snapshot.gold = number(call(GetMoney)) end
     if dirty.identity or exiting then
+        local profile=identity()
+        if next(profile) or st.hasProfile then snapshot.profile=profile end
+        st.hasProfile=next(profile)~=nil
         local _, equipped = call(GetAverageItemLevel)
         snapshot.itemLevel = number(equipped)
         snapshot.race = read(call(UnitRace, "player"), "string")
@@ -166,6 +192,7 @@ local function flush(exiting)
         end
         st.lastLevel, st.lastFaction = me.level, me.faction
     end
+    if dirty.enter or exiting then snapshot.visited=at end
     if not combat() then
         if dirty.currencies then snapshot.currencies = currencies() end
         if dirty.reputations then snapshot.reputations = reputations() end
@@ -205,6 +232,7 @@ end
 
 local function event(_, name, first, second)
     if st.flushing then return end
+    if name=="PLAYER_SPECIALIZATION_CHANGED" and first~="player" then return end
     if name == "PLAYER_ENTERING_WORLD" then
         if st.entered then return end
         st.entered, st.requestOnRegen = true, first == true
@@ -255,7 +283,7 @@ function API.Listen(fn) st.listener = fn end
 function API.Data(includeAccount)
     local at = number(call(GetServerTime)) or 0
     local me = addon.AccountInventoryAPI.Me()
-    local data = { characters = {}, at = at, current = me and me.guid }
+    local data = { characters = {}, at = at, current = me and me.guid, maxLevel = number(call(GetMaxLevelForPlayerExpansion)) }
     if not st.store or st.store.ReadOnly() then return data end
     data.warband = st.store.WarbandGold()
     data.total, data.count, data.complete = st.store.GoldSummary()
@@ -265,15 +293,6 @@ function API.Data(includeAccount)
         if char.guid == data.current then
             char.economy = st.store.Economy(char.guid)
             char.economy.played = played() or char.economy.played
-            local spec = C_SpecializationInfo
-            local index = spec and spec.GetSpecialization and spec.GetSpecialization()
-            if index and spec.GetSpecializationInfo then
-                local _, name = spec.GetSpecializationInfo(index)
-                char.specialization = read(name,"string")
-            end
-            local title = GetCurrentTitle and number(GetCurrentTitle())
-            if title and title > 0 and GetTitleName then char.title = read(GetTitleName(title),"string") end
-            char.zone = GetZoneText and read(GetZoneText(),"string")
             data.me = char
         elseif includeAccount then
             -- Só o personagem ativo recebe gravações ao vivo. Reaproveita as outras fotos enquanto a conta estiver aberta.

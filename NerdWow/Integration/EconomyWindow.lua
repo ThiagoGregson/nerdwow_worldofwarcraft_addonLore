@@ -2,7 +2,7 @@ local _, addon = ...
 local UI = { ROOT = "NerdWowEconomy" }
 addon.EconomyUI = UI
 local API, Economy, Kit = addon.EconomyAPI, addon.Economy, addon.Window.Kit
-local st = { tab = 1, mode = 1, offset = 0, column = 1, focus = 1, query = "" }
+local st = { tab = 1, mode = 1, offset = 0, column = 1, focus = 1, query = "", goldAscending = false }
 local ui = {}
 local TABS = { "Personagem", "Conta", "Projetos" }
 local MODES = { "Ouro", "Moedas", "Reputação" }
@@ -88,7 +88,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         if kind == "label" then
             o = Kit.label(body, "OVERLAY")
             o:SetJustifyH("LEFT")
-        elseif kind == "panel" then
+        elseif kind == "panel" or kind == "plainPanel" then
             o = Kit.roundRect(body, "BACKGROUND", 0, 1)
         elseif kind == "bar" then
             o = Kit.texture(body, "ARTWORK", 0)
@@ -144,8 +144,8 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         return fs
     end
 
-    local function panel(x, y, w, h)
-        local bg = object("panel")
+    local function panel(x, y, w, h, plain)
+        local bg = object(plain and "plainPanel" or "panel")
         bg.Place(x, y, w, h, st.geometry.pad * .45)
         Kit.card(bg,st.theme)
         bg.SetShown(true)
@@ -262,6 +262,54 @@ local GOLD="ffd479"
 local COIN="Interface\\MoneyFrame\\UI-GoldIcon"
 local SILVER="Interface\\MoneyFrame\\UI-SilverIcon"
 local COPPER="Interface\\MoneyFrame\\UI-CopperIcon"
+local STANDING_COLORS={"ff7a62","ff7a62","ff9a4a","ffd84a","5ee07a","5ee07a","5ee07a","5ee07a"}
+
+local function reputationColor(rep)
+    if rep.kind=="renown" then return "7fb8ff" end
+    if rep.kind=="friendship" then return "5ee07a" end
+    return STANDING_COLORS[rep.level] or st.theme.glow
+end
+
+local function characterName(char)
+    local title=char.economy.profile and char.economy.profile.title
+    if not title or title=="" then return char.name end
+    if title:match(" $") then return title..char.name end
+    return char.name.." "..title
+end
+
+local function describeClass(e)
+    local profile=e.profile or {}
+    return table.concat({e.race or NA,e.className or NA}," · ")..(profile.spec and " ("..profile.spec..")" or "")
+end
+
+local function itemLevel(value,x,y,w,role)
+    local text=label(value and ("%.0f"):format(value) or NA,x,y,w,role)
+    if value then st.itemLabels[text]=value end
+    return text
+end
+
+local function className(text,color)
+    if color then st.classNames[text]=color end
+    return text
+end
+
+local function relativeSeen(at,now,current)
+    if current then return "Agora" end
+    if not at or now<=0 then return NA end
+    local elapsed=math.max(0,now-at)
+    if elapsed<60 then return "Agora" end
+    local quantity,unit
+    if elapsed<3600 then quantity,unit=math.floor(elapsed/60),"minuto"
+    elseif elapsed<86400 then quantity,unit=math.floor(elapsed/3600),"hora"
+    else quantity,unit=math.floor(elapsed/86400),"dia" end
+    return "Há "..quantity.." "..unit..(quantity==1 and "" or "s")
+end
+
+local function compactAction(value,x,y,w,h,action,selected)
+    local textWidth=st.typeset.line(ui.measure,value,"winButton")
+    ui.measure:Hide()
+    return parts.action(value,x,y,math.min(w,textWidth+h*.36),h,action,selected)
+end
 
 local function coin(value,icon)
     return count(value).." |T"..icon..":0|t"
@@ -285,8 +333,9 @@ local function region(name,part,y,h,column)
 end
 
 local function card(name,x,y,w,h,column)
-    region(name,parts.panel(x,y,w,h,name).c[1],y,h,column)
-    return y+h+st.geometry.gap
+    local bg=parts.panel(x,y,w,h,name)
+    region(name,bg.c[1],y,h,column)
+    return y+h+st.geometry.gap,bg
 end
 
 local function chart(points,x,y,w,h)
@@ -365,37 +414,39 @@ local function character(data,g)
     local e,r,p=me.economy,g.row,g.pad
     local x,rx,half=p,p+g.split+g.gap,g.split
     local top=g.top
-    local y=card("personagem",x,top,half,r*3.05,"left")
+    local y,hero=card("personagem",x,top,half,r*3.05,"left")
     local ring=r*1.64
-    local color=Kit.classColor(me.class) or st.theme.metal
+    local rawColor=Kit.classColor(me.class) or me.classColor
+    local color=rawColor and Kit.readableClass(rawColor)
+    if color then hero.Color("211c17",1) end
     local portrait=icon(me.portrait or (me.class and Kit.classIcon(me.class)) or "icon_n_user",x+p,top+p,ring)
     if not st.fixture and SetPortraitTexture then SetPortraitTexture(portrait,"player") end
     region("retrato",portrait)
     local outline=object("portrait")
     outline.Place(x+p,top+p,ring,ring,ring*.5,math.max(1,g.scale*1.5))
-    outline.Color(color,.95); outline.SetShown(true)
+    outline.Color(color or st.theme.metal,.95); outline.SetShown(true)
     local nameX=x+p+ring+r*.30
     local nameW=x+half-p-nameX
     local function detail(value,offset,role,ink)
         return label(value,nameX,top+r*offset,nameW,role,ink)
     end
-    local name=me.title and me.title~="" and (me.title:find(" $") and me.title..me.name or me.name.." "..me.title) or me.name
-    st.bodyFont=detail(name,.30,"winNav",color)
+    st.bodyFont=className(detail(characterName(me),.30,"winNav",color or st.theme.ink),color)
+    st.cards[hero]=st.bodyFont
     detail((me.guild and "<"..me.guild.."> · " or "")..(me.realm or NA),.82,"winRowNote",st.theme.inkSoft)
-    local identity={"Nível "..(me.level or NA),e.race or NA,e.className or NA}
-    if me.specialization then identity[#identity+1]=me.specialization end
-    detail(table.concat(identity," · "),1.21,"winRowNote",st.theme.ink)
-    detail(me.zone and "Em "..me.zone or "Local indisponível",1.59,"winRowNote",st.theme.inkSoft)
+    detail("Nível "..(me.level or NA).." · "..describeClass(e),1.21,"winRowNote",st.theme.ink)
+    local zone=e.profile and e.profile.zone
+    detail(zone and "Em "..zone or "Local indisponível",1.59,"winRowNote",st.theme.inkSoft)
     if me.level then parts.action(tostring(me.level),x+p+ring*.27,top+p+ring*.79,ring*.48,r*.45,nil,true) end
     local tile=(half-2*p-g.gap*2)/3
-    local stats={{"Nível de item",e.itemLevel and string.format("%.1f",e.itemLevel) or NA},
+    local stats={{"Nível de item",e.itemLevel},
         {"Tempo jogado",duration(e.played and e.played.total)},{"Neste nível",duration(e.played and e.played.level)}}
     for i,stat in ipairs(stats) do
         local tx=x+p+(i-1)*(tile+g.gap)
-        local statCard=panel(tx,top+r*2.10,tile,r*.74)
+        local statCard=panel(tx,top+r*2.10,tile,r*.74,true)
         region("estatistica_"..i,statCard.c[1])
-        label(stat[1],tx+g.gap,top+r*2.11,tile-g.gap*2,"winRowNote",st.theme.inkSoft)
-        label(stat[2],tx+g.gap,top+r*2.55,tile-g.gap*2,"winCount",st.theme.ink)
+        st.cards[statCard]=label(stat[1],tx+g.gap,top+r*2.11,tile-g.gap*2,"winRowNote",st.theme.inkSoft)
+        if i==1 then itemLevel(stat[2],tx+g.gap,top+r*2.55,tile-g.gap*2,"winCount")
+        else label(stat[2],tx+g.gap,top+r*2.55,tile-g.gap*2,"winCount",st.theme.ink) end
     end
 
     local list={}
@@ -411,39 +462,46 @@ local function character(data,g)
     local shown=math.min(6,#list-st.offset*2)
     local currH=r*(1.45+math.max(1,math.ceil(shown/2))*.91)
     local currY=y
-    y=card("moedas",x,y,half,currH,"left")
-    label("MOEDAS",x+p,currY+r*.18,half-2*p,"winGroup",st.theme.inkSoft)
+    local moneyCard
+    y,moneyCard=card("moedas",x,y,half,currH,"left")
+    st.cards[moneyCard]=label("MOEDAS",x+p,currY+r*.18,half-2*p,"winGroup",st.theme.inkSoft)
     if shown<=0 then label("Nenhuma moeda registrada",x+p,currY+r*.80,half-2*p,"winRowNote",st.theme.inkSoft) end
     for i=1,shown do
         currencyCell(list[st.offset*2+i],x+p+(i-1)%2*(slot+g.gap),currY+r*.68+math.floor((i-1)/2)*r*.91,slot,r*.82)
     end
-    parts.action("Ver todas as moedas ("..#list..")",x+p,currY+currH-r*.64,half-2*p,r*.49,function() native("currencies") end)
+    compactAction("Ver todas as moedas ("..#list..")",x+p,currY+currH-r*.64,half-2*p,r*.49,function() native("currencies") end)
 
     local reps={Economy.Closest(e.reputations)}
+    local factionCount=0
+    for _ in pairs(e.reputations or {}) do factionCount=factionCount+1 end
     local repY=y
-    card("reputacao",x,y,half,r*(.82+math.max(1,#reps)*.68),"left")
-    label("REPUTAÇÃO · PRÓXIMO NÍVEL",x+p,repY+r*.15,half*.59-p,"winGroup",st.theme.inkSoft)
-    parts.action("Ver todas as facções",x+half*.60,repY+r*.07,half*.40-p,r*.48,function() native("reputations") end)
+    local repRows=math.max(1,#reps)
+    local _,repCard=card("reputacao",x,y,half,r*(1.27+repRows*.57),"left")
+    st.cards[repCard]=label("REPUTAÇÃO · PRÓXIMO NÍVEL",x+p,repY+r*.15,half-2*p,"winGroup",st.theme.inkSoft)
     if #reps==0 then label("Nenhum progresso registrado",x+p,repY+r*.67,half-2*p,"winRowNote",st.theme.inkSoft) end
     for i,rep in ipairs(reps) do
-        local partY=repY+r*(.63+(i-1)*.68)
+        local partY=repY+r*(.63+(i-1)*.57)
         local fraction=rep.progress/rep.limit
-        local h=r*.59
-        local b=parts.action(rep.name,x+p,partY,half-2*p,h,function() native("reputations",rep.id) end,false,rep.icon or "icon_i_mm_ach")
+        local h=r*.53
+        local b=parts.action(rep.name,x+p,partY,half-2*p,h,function() native("reputations",rep.id) end,false,rep.icon or "icon_n_user")
+        if rep.icon and b.icon.GetTexture and not b.icon:GetTexture() then Kit.symbol(b.icon,"icon_n_user") end
         local status=rep.label.." · "..math.floor(fraction*100+.5).."%"
         local statusW=st.typeset.line(b.label,status,"winCount")+r*.26
         fit(b.label,rep.name,"winRowNote",half-2*p-h-statusW,st.theme.ink); Kit.anchor(b.label,b,h*.76,0)
         label(status,x+half-p-statusW,partY,statusW,"winCount",st.theme.inkSoft)
-        Kit.meter(b,h*.76,h*.88,half-2*p-h,math.max(1,g.scale),fraction,st.theme.glow)
+        Kit.meter(b,h*.76,h*.88,half-2*p-h,math.max(1,g.scale),fraction,reputationColor(rep))
     end
+    compactAction("Ver todas as facções ("..factionCount..")",x+p,repY+r*(.70+repRows*.57),half-2*p,r*.49,
+        function() native("reputations") end)
 
-    local ry=card("ouro",rx,top,half,r*4.79,"right")
+    local ry,goldCard=card("ouro",rx,top,half,r*4.79,"right")
     local width=half-2*p
-    label("OURO DE "..me.name,rx+p,top+r*.19,width,"winGroup",st.theme.inkSoft)
-    label(coins(e.gold,true),rx+p,top+r*.68,width,"winStat",GOLD)
+    st.cards[goldCard]=label("OURO DE "..me.name,rx+p,top+r*.19,width,"winGroup",st.theme.inkSoft)
+    st.goldLabel=label(coins(e.gold,true),rx+p,top+r*.61,width,"winEconomyGold",GOLD)
     local delta=data.loginGold and e.gold and e.gold-data.loginGold
-    region("variacao",label(delta and ((delta>0 and "+" or "")..coins(delta,true).." nesta sessão") or "Variação da sessão indisponível",
-        rx+p,top+r*1.34,width,"winRowNote",delta and delta<0 and "ff9a96" or "9ff5b8"))
+    region("variacao",label(delta and ((delta>0 and "+" or "")..coins(delta,math.abs(delta)%COPPER_PER_GOLD~=0).." nesta sessão") or
+        "Variação da sessão indisponível",rx+p,top+r*1.60,width,"winRowNote",
+        delta and delta>0 and "9ff5b8" or delta and delta<0 and "ff9a96" or st.theme.inkSoft))
     chart(Economy.History(e,Economy.Day(data.at)),rx+p,top+r*2.0,width,r*1.22)
     local totals={{"Banco do Bando de Guerra",data.warband},{"Total da conta"..(data.total and not data.complete and " · parcial" or ""),data.total}}
     for i,entry in ipairs(totals) do
@@ -453,8 +511,8 @@ local function character(data,g)
         Kit.anchor(value,ui.win.body,rx+p+width-value:GetWidth(),rowY)
         region(i==1 and "banco" or "total",value)
     end
-    card("projetos",rx,ry,half,r*1.37,"right")
-    label("PROJETO MAIS PERTO",rx+p,ry+r*.20,width,"winGroup",st.theme.inkSoft)
+    local _,projects=card("projetos",rx,ry,half,r*1.37,"right")
+    st.cards[projects]=label("PROJETO MAIS PERTO",rx+p,ry+r*.20,width,"winGroup",st.theme.inkSoft)
     label("Nenhum projeto ainda",rx+p,ry+r*.70,width,"winRowNote",st.theme.inkSoft)
     return maxOffset
 end
@@ -462,15 +520,21 @@ end
 local function account(data,g)
     local mode,r=KEYS[st.mode],g.row
     local chars,filtered=data.characters,{}
+    local maxed=0
     local query=addon.ItemSearch.Fold(st.query)
     for _,char in ipairs(chars) do
-        local name=table.concat({char.name,char.realm or "",char.economy.className or char.class or "",char.economy.race or ""}," ")
+        if data.maxLevel and char.level==data.maxLevel then maxed=maxed+1 end
+        local name=table.concat({characterName(char),char.realm or "",describeClass(char.economy)}," ")
         if query=="" or addon.ItemSearch.Fold(name):find(query,1,true) then filtered[#filtered+1]=char end
     end
     if mode=="gold" then
         table.sort(filtered,function(a,b)
-            local x,y=a.economy.gold or -1,b.economy.gold or -1
-            if x~=y then return x>y end
+            local x,y=a.economy.gold,b.economy.gold
+            if x~=y then
+                if x==nil or y==nil then return y==nil end
+                if st.goldAscending then return x<y end
+                return x>y
+            end
             if a.name==b.name then return a.guid<b.guid end
             return a.name<b.name
         end)
@@ -478,46 +542,59 @@ local function account(data,g)
     local x,y,w,p=g.pad,g.top,g.w,g.pad
     local tile=(w-2*g.gap)/3
     local summaries={{"Ouro da conta"..(data.total and not data.complete and " · parcial" or ""),coins(data.total)},
-        {"Bando de Guerra",coins(data.warband)},{"Personagens",tostring(data.count or #chars)}}
+        {"Bando de Guerra",coins(data.warband)},
+        {"Personagens",(data.count or #chars).." · "..(data.maxLevel and tostring(maxed) or NA).." no nível máximo"}}
     for i,entry in ipairs(summaries) do
         local left=x+(i-1)*(tile+g.gap)
         local bg=parts.panel(left,y,tile,r*1.06,"resumo"..i)
         if i==1 then region("total",bg.c[1],y,r*1.06,"left") else
             region(i==2 and "banco" or "resumo",bg.c[1])
         end
-        label(entry[1],left+p,y+r*.13,tile-2*p,"winGroup",st.theme.inkSoft)
+        st.cards[bg]=label(entry[1],left+p,y+r*.13,tile-2*p,"winGroup",st.theme.inkSoft)
         label(entry[2],left+p,y+r*.49,tile-2*p,"winNav",i<=2 and GOLD or st.theme.ink)
     end
     y=y+r*1.06+g.gap
-    local size=r*.76
-    local searchW=w*.40
-    st.typeset.font(ui.search,"winRow",st.theme.ink); Kit.search(ui.search,ui.win,x,y,searchW,size,st.theme)
+    local size=r*.70
+    local nextX=x
+    local segment=panel(x,y,w*.4,size,true)
+    for i,name in ipairs(MODES) do
+        local control=compactAction(name,nextX,y,w*.14,size,function() UI.SetMode(i) end,i==st.mode)
+        if i==1 then st.cards[segment]=control.label end
+        nextX=nextX+control:GetWidth()
+    end
+    segment.Place(x,y,nextX-x,size,size*.28)
+    local searchX=nextX+g.gap*2
+    local searchW=math.min(w*.52,x+w-searchX)
+    st.typeset.font(ui.search,"winRow",st.theme.ink); Kit.search(ui.search,ui.win,searchX,y,searchW,size,st.theme)
     if st.query=="" and not ui.search:HasFocus() then
-        label("Buscar personagem, classe ou reino…",x+size,y+r*.16,searchW-size,"winRowNote",st.theme.ink)
+        label("Buscar personagem, classe ou reino…",searchX+size,y+r*.12,searchW-size,"winRowNote",st.theme.ink)
     end
     region("busca",ui.search,y,size,"left")
-    local navW=(w-searchW-g.gap*3)/3
-    for i,name in ipairs(MODES) do
-        parts.action(name,x+searchW+i*g.gap+(i-1)*navW,y,navW,size,function() UI.SetMode(i) end,i==st.mode)
-    end
-
     if not st.columns[mode] then st.columns[mode]=Economy.Columns(chars,mode) end
     local cols=st.columns[mode]
     local visibleCols=math.min(3,#cols)
     st.maxColumn=math.max(1,#cols-visibleCols+1)
     st.column=math.min(st.column,st.maxColumn)
-    local nameW=mode=="gold" and w*.43 or w*.37
+    local nameW=w*.36
     local rest=w-nameW
     local colW=rest/math.max(1,visibleCols)
     y=y+size+g.gap
     local head=parts.panel(x,y,w,r*.70,"tabela")
     region("personagens",head.c[1],y,r*.70,"left")
-    label("PERSONAGEM",x+p,y+r*.13,nameW-p,"winGroup",st.theme.inkSoft)
+    st.cards[head]=label("PERSONAGEM",x+p,y+r*.13,nameW-p,"winGroup",st.theme.inkSoft)
+    local levelX,itemX,realmX,goldX,seenX=x+w*.36,x+w*.435,x+w*.515,x+w*.695,x+w*.88
     if mode=="gold" then
-        for i,headText in ipairs({"Nível · item","Ouro","Último acesso"}) do
-            local offsets={0,rest*.24,rest*.62}
-            label(headText,x+nameW+offsets[i],y+r*.14,rest-offsets[i],"winGroup",st.theme.inkSoft)
-        end
+        label("NÍVEL",levelX,y+r*.14,itemX-levelX,"winGroup",st.theme.inkSoft)
+        label("ITEM",itemX,y+r*.14,realmX-itemX,"winGroup",st.theme.inkSoft)
+        label("REINO",realmX,y+r*.14,goldX-realmX,"winGroup",st.theme.inkSoft)
+        local arrow=st.goldAscending and "arrowUp" or "arrowDown"
+        local sort=compactAction("Ouro |TInterface\\AddOns\\NerdWow\\Art\\"..arrow..".tga:0|t",goldX,y+r*.06,seenX-goldX,r*.55,function()
+            st.goldAscending=not st.goldAscending
+            st.offset=0
+            UI.Refresh()
+        end,true)
+        sort.description=st.goldAscending and "Ouro · menor primeiro" or "Ouro · maior primeiro"
+        label("VISTO",seenX,y+r*.14,x+w-seenX,"winGroup",st.theme.inkSoft)
     else
         for n=1,visibleCols do
             local col=cols[st.column+n-1]
@@ -539,11 +616,14 @@ local function account(data,g)
     if #filtered==0 or #cols==0 then
         label(#filtered==0 and "Nenhum personagem encontrado." or "Sem dados por personagem.",x+p,y,w-2*p,"winRowNote")
     end
+    local badgeWidth=st.typeset.line(ui.measure,"Você","winSegment")+r*.25
+    ui.measure:Hide()
     for i=1,math.min(capacity,#filtered-st.offset) do
         local char=filtered[st.offset+i]
         local e=char.economy
-        local at=e.seen or char.updated
-        local color=Kit.classColor(char.class) or st.theme.ink
+        local at=e.visited or e.seen or char.updated
+        local rawColor=Kit.classColor(char.class) or char.classColor
+        local color=rawColor and Kit.readableClass(rawColor)
         local row=parts.panel(x,y,w,step-g.gap,"personagem"..i)
         if i==1 then region("registros",row.c[1],y,step-g.gap,"left") else
             local flow=st.flow.left; flow[#flow+1]={top=y,bottom=y+step-g.gap}
@@ -551,29 +631,36 @@ local function account(data,g)
         if char.class then icon(Kit.classIcon(char.class),x+p,y+r*.18,r*.68) end
         local tx=x+p+r*.83
         local active=char.guid==data.current
-        local nameRoom=nameW-p-r*.86-(active and r*1.15 or 0)
-        local summary={char.name,char.realm or NA,"Nível "..(char.level or NA)}
-        local b=button(char.name,tx,y+r*.07,nameRoom,r*.51,function() speak(table.concat(summary," · ")) end,active)
-        b.flat=true
+        local nameRoom=nameW-p-r*.86-(active and badgeWidth+2*g.gap or 0)
+        local name=characterName(char)
+        local summary={name,char.realm or NA,"Nível "..(char.level or NA)}
+        local b=button(name,tx,y+r*.07,nameRoom,r*.51,function() speak(table.concat(summary," · ")) end,active)
+        b.accountStyle=color and "chip" or nil
+        b.accountClass=color
+        b.flat=not color
         local fs=b.label
-        fit(fs,char.name,"winNav",nameRoom,color); fs:SetJustifyH("LEFT")
-        Kit.anchor(fs,b,0,0)
+        fit(fs,name,"winNav",nameRoom-g.gap,color or st.theme.ink); fs:SetJustifyH("LEFT")
+        Kit.anchor(fs,b,g.gap*.5,0)
+        st.cards[row]=className(fs,color)
         if i==1 then st.bodyFont=fs end
-        if active then parts.tag("Você",x+nameW-r*1.15,y+r*.16,r,r*.46) end
-        label(table.concat({char.realm or NA,e.className or NA}," · "),tx,y+r*.59,nameW-p-r*.86,"winRowNote",st.theme.inkSoft)
+        if active then parts.tag("Você",x+nameW-badgeWidth-g.gap,y+r*.11,badgeWidth,r*.46) end
+        label(describeClass(e),tx,y+r*.59,nameRoom,"winRowNote",st.theme.inkSoft)
         if mode=="gold" then
             summary[#summary+1]=e.gold and (count(math.floor(e.gold/COPPER_PER_GOLD)).." ouro") or "Ouro indisponível"
-            if at then summary[#summary+1]="Último acesso "..date("%d/%m/%Y",at) end
-            label(tostring(char.level or NA).." · "..(e.itemLevel and string.format("%.1f",e.itemLevel) or NA),
-                x+nameW,y+r*.17,rest*.23,"winCount")
-            local gx=x+nameW+rest*.24
-            label(coins(e.gold),gx,y+r*.13,rest*.36,"winNav",GOLD)
+            local seen=relativeSeen(at,data.at,active)
+            summary[#summary+1]="Visto: "..seen
+            label(tostring(char.level or NA),levelX,y+r*.17,itemX-levelX-g.gap,"winCount")
+            itemLevel(e.itemLevel,itemX,y+r*.17,realmX-itemX-g.gap,"winCount")
+            label(char.realm or NA,realmX,y+r*.13,goldX-realmX-g.gap,"winCount")
+            if e.profile and e.profile.zone then label(e.profile.zone,realmX,y+r*.59,goldX-realmX-g.gap,"winRowNote",st.theme.inkSoft) end
+            local goldW=seenX-goldX-g.gap
+            label(coins(e.gold),goldX,y+r*.13,goldW,"winNav",GOLD)
             local peak=cols[1].best
             if e.gold and peak and peak>0 then
-                bar(gx,y+r*.77,rest*.33,math.max(1,g.scale*1.5),st.theme.inkSoft,.22)
-                bar(gx,y+r*.77,rest*.33*e.gold/peak,math.max(1,g.scale*1.5),GOLD,.85)
+                bar(goldX,y+r*.77,goldW,math.max(1,g.scale*1.5),st.theme.inkSoft,.22)
+                bar(goldX,y+r*.77,goldW*e.gold/peak,math.max(1,g.scale*1.5),GOLD,.85)
             end
-            label(at and date("%d/%m/%Y",at) or NA,x+nameW+rest*.62,y+r*.19,rest*.37,"winCount",st.theme.inkSoft)
+            label(seen,seenX,y+r*.19,x+w-seenX-p,"winCount",st.theme.inkSoft)
         else
             for n=1,visibleCols do
                 local col=cols[st.column+n-1]
@@ -588,7 +675,8 @@ local function account(data,g)
                     local limit=value.limit
                     if limit>0 then
                         bar(valueX,y+r*.76,colW-p,math.max(1,g.scale*1.5),st.theme.inkSoft,.22)
-                        bar(valueX,y+r*.76,(colW-p)*math.min(1,have/limit),math.max(1,g.scale*1.5),st.theme.glow,.90)
+                        local color=mode=="reputations" and reputationColor(value) or st.theme.glow
+                        bar(valueX,y+r*.76,(colW-p)*math.min(1,have/limit),math.max(1,g.scale*1.5),color,.90)
                     end
                 end
             end
@@ -608,6 +696,8 @@ local function render()
     parts.begin()
     st.regions,st.flow={}, {left={},right={}}
     st.chartPoints,st.chartLines,st.bodyFont={},{},nil
+    st.cards,st.itemLabels,st.classNames,st.goldLabel={},{},{},nil
+    if not ui.measure then ui.measure=Kit.label(ui.win.body) end
     local g = st.geometry
     local data=st.data
     local me=data.me
@@ -620,7 +710,7 @@ local function render()
     st.maxOffset = (st.tab == 1 and character or account)(st.data, g) or 0
     for kind, list in pairs(ui.objects) do
         for i = (ui.used[kind] or 0) + 1, #list do
-            if kind == "panel" or kind=="portrait" then list[i].SetShown(false) else list[i]:Hide() end
+            if kind=="panel" or kind=="plainPanel" or kind=="portrait" then list[i].SetShown(false) else list[i]:Hide() end
         end
     end
     paintFocus(false)
@@ -771,9 +861,11 @@ end
 function UI.UseFixture(data)
     if data then
         if not st.fixture then
-            st.beforeFixture = { query = st.query, tab = st.tab, mode = st.mode, offset = st.offset, column = st.column }
+            st.beforeFixture = { query = st.query, tab = st.tab, mode = st.mode, offset = st.offset, column = st.column,
+                goldAscending = st.goldAscending }
         end
         st.query, st.tab, st.mode, st.offset, st.column = "", 1, 1, 0, 1
+        st.goldAscending=false
     elseif st.beforeFixture then
         for key, value in pairs(st.beforeFixture) do st[key] = value end
         st.beforeFixture = nil
@@ -818,7 +910,36 @@ function UI.Audit()
     local header=ui.win.accountRegions.header or {}
     local font=W.AccountFontAtLeast(ui.win,header[1],"winTitle") and W.AccountFontAtLeast(ui.win,header[2],"winSubtitle") and
         W.AccountFontAtLeast(ui.win,st.bodyFont,"winNav")
-    return regions,flow,graph,font
+    local integers=(st.tab==2 and st.mode~=1) or next(st.itemLabels)~=nil
+    local content,contrast=true,next(st.classNames)~=nil
+    for _,kind in ipairs({"panel","plainPanel"}) do
+        for _,bg in ipairs(ui.objects[kind] or {}) do
+            local caption=st.cards[bg]
+            local border=bg.accountBorder and bg.accountBorder.c[1]
+            if visible(bg.c[1]) then
+                content=content and visible(caption) and caption:GetText():find("%S")~=nil
+            end
+            if visible(border) then
+                local _,_,_,bgX,bgY=bg.c[1]:GetPoint()
+                local _,_,_,borderX,borderY=border:GetPoint()
+                content=content and visible(bg.c[1]) and bgX==borderX and bgY==borderY
+            end
+        end
+    end
+    for part,value in pairs(st.itemLabels) do
+        integers=integers and visible(part) and part:GetText()==("%.0f"):format(value)
+    end
+    for part,color in pairs(st.classNames) do
+        local r,g,b=part:GetTextColor()
+        local painted=("%02x%02x%02x"):format(math.floor(r*255+.5),math.floor(g*255+.5),math.floor(b*255+.5))
+        contrast=contrast and visible(part) and painted==color and Kit.classContrast(painted)>=4.5
+    end
+    local function physicalSize(part)
+        local _,size=part:GetFont()
+        return size*part:GetEffectiveScale()
+    end
+    local gold=visible(st.goldLabel) and physicalSize(st.goldLabel)>physicalSize(header[1])
+    return regions,flow,graph,font,{content=content==true,itemLevel=integers,contrast=contrast==true,gold=gold==true}
 end
 
 function UI.Surface()

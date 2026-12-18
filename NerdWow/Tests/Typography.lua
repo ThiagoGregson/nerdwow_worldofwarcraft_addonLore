@@ -60,8 +60,8 @@ end)
 
 test("papéis tipográficos são definidos num só lugar com face e degrau válidos",function()
     local n=t.core(); local faces={regular=true,italic=true,semibold=true,bold=true,medium=true}
-    -- 11 papéis da escala, 28 da janela (win*, razões da Tela 2) e 2 do carimbo e do modo de edição.
-    local roles=n.Typography.Roles(); equal(#roles,41)
+    -- 11 papéis da escala, 29 das janelas e 2 do carimbo e do modo de edição.
+    local roles=n.Typography.Roles(); equal(#roles,42)
     for _,spec in ipairs(roles) do
         assert(faces[spec.face],spec.role)
         if spec.ratio then assert(spec.ratio>0 and spec.ratio<2,spec.role); equal(spec.step,nil) else assert(n.Typography.STEPS[spec.step],spec.role) end

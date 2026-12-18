@@ -133,7 +133,7 @@ end
 -- Esfolamento e Mineração) e uma pedra sem categoria. Itens e nomes fictícios do inventário de exemplo; nada do banco real
 -- é lido nem movido.
 function Fixtures.Economy()
-    local data={at=1796572800,current="example-1",warband=3500*10000,characters={},count=6,complete=true}
+    local data={at=1796572800,current="example-1",warband=3500*10000,characters={},count=6,complete=true,maxLevel=80}
     local characters={
         {"Lunaris","DRUID","Druida","Elfa Noturna","Equilíbrio","Azralon",80,639,239104512,0,"Luaprata"},
         {"Thalyss","HUNTER","Caçador","Worgen","Domínio das Feras","Azralon",80,632,412801280,2,"Luaprata"},
@@ -150,24 +150,27 @@ function Fixtures.Economy()
         {1166,"Insígnia Transtemporal","pvecurrency-justice",2275,0}}
     local day=addon.Economy.Day(data.at)
     data.total=data.warband
+    local classColors={"ff7c0a","aad372","ffffff","c41e3a","3fc7eb","c69b6d"}
     for i,char in ipairs(characters) do
         local e={gold=char[9],className=char[3],race=char[4],itemLevel=char[8],goldDays={},currencies={},reputations={},
-            seen=data.at-char[10]*86400,played={total=3564000,level=266400}}
+            visited=data.at-char[10]*86400,played={total=3564000,level=266400},
+            profile={spec=char[5],zone=char[11]}}
         for j,c in ipairs(currencies) do
             e.currencies[c[1]]={id=c[1],name=c[2],icon=INV_ICON..c[3],quantity=math.floor(c[4]/i),
                 limit=c[5],weekly=0,weeklyLimit=0,order=j,shared=j==5}
         end
-        for j,rep in ipairs({{"A Tecelã","Colega",76},{"Ventobravo","Reverenciado",73},{"Assembleia das Profundezas","Renome 21",69}}) do
+        for j,rep in ipairs({{"A Tecelã","Colega",76,"friendship","ui_majorfactions_web"},{"Ventobravo","Reverenciado",73},
+            {"Assembleia das Profundezas","Renome 21",69,"renown","ui_majorfactions_candle"}}) do
             e.reputations[j]={id=j,name=rep[1],progress=rep[3]-(i-1)*4,limit=100,level=j==3 and 21 or 6,
-                label=rep[2],shared=j==3}
+                label=rep[2],shared=j==3,kind=rep[4],icon=rep[5] and INV_ICON..rep[5]}
         end
-        data.characters[i]={guid="example-"..i,name=char[1],class=char[2],specialization=char[5],realm=char[6],
-            level=char[7],zone=char[11],economy=e}
+        data.characters[i]={guid="example-"..i,name=char[1],class=char[2],classColor=classColors[i],realm=char[6],
+            level=char[7],economy=e}
         data.total=data.total+e.gold
     end
     data.me=data.characters[1]
     data.me.guild="Nerdistórias"
-    data.me.title="Embaixatriz "
+    data.me.economy.profile.title="Embaixatriz "
     data.loginGold=data.me.economy.gold-1284*10000
     for i,gold in ipairs({19850,20410,20120,21730,22340,22626,23910}) do
         data.me.economy.goldDays[day-7+i]=i==7 and data.me.economy.gold or gold*10000

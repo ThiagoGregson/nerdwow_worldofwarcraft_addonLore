@@ -621,7 +621,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.49.0")
+    equal(run.version,"0.49.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -1227,7 +1227,7 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
         SetTab=function(value) tab=value end,
         SetMode=function(value) equal(tab,2); mode=value end,
         Audit=function()
-            return {{name="header",visible=true}},true,true,true
+            return {{name="header",visible=true}},true,true,true,{content=true,itemLevel=true,contrast=true,gold=true}
         end,
         Surface=function()
             assert(fixture)

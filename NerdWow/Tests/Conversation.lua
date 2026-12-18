@@ -394,6 +394,7 @@ local function renderer(n,asynchronous)
         function f:SetAllPoints(target) self.all=target or self.parent end
         function f:ClearAllPoints() self.points={}; self.all=nil end
         function f:GetNumPoints() return #(self.points or {}) end
+        function f:GetPoint(index) return unpack((self.points or {})[index or 1] or {}) end
         function f:GetParent() return self.parent end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
         function f:SetAlpha(value) self.alpha=value end
@@ -543,6 +544,7 @@ local function renderer(n,asynchronous)
         end
         function f:GetText() return self.text end
         function f:SetTextColor(...) self.textColor={...} end
+        function f:GetTextColor() return unpack(self.textColor or {1,1,1,1}) end
         function f:SetShadowColor(...) self.shadow={...} end
         function f:SetShadowOffset(...) self.shadowOffset={...} end
         function f:SetJustifyH(value) self.justifyH=value end

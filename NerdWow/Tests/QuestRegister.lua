@@ -18,6 +18,30 @@ local function moneyFixture(Q)
     for _,v in ipairs(rows) do v.reward=nil; v.money=132000; v.xp=25000; v.rewards={} end
     return rows
 end
+
+t.test("registro: proporção da fonte em pixels com escala baixa e alta",function()
+    for _,scale in ipairs({.5,1.15}) do
+        local s,U=scene(3440,1440)
+        s.r.simulateEffectiveScale=scale
+        U.UseFixture(s.n.SelfTestFixtures.AccountQuests())
+        assert(U.Toggle(true))
+        local v=U.Surface()
+        local win=s.n.Window.Isolate(v.frame)
+        local function ratio(part)
+            local _,size=part:GetFont()
+            return size*part:GetEffectiveScale()/(v.frame:GetHeight()*v.frame:GetEffectiveScale())
+        end
+        assert(math.abs(ratio(v.window.title)-18.48/902.69)<.0001)
+        local row
+        for _,control in ipairs(v.controls) do if control.row then row=control; break end end
+        assert(math.abs(ratio(row.label)-14/902.69)<.0001)
+        assert(s.n.Window.AccountAudit(win))
+        v.window.title:SetScale(.5)
+        assert(not s.n.Window.AccountAudit(win),"Auditoria aceitou título com metade da escala efetiva")
+        U.Layout()
+        assert(s.n.Window.AccountAudit(win),"Diagramação não compensou a escala da fonte")
+    end
+end)
 t.configuration.questMoneyFixture=moneyFixture
 -- Fundos dos botões visíveis sem a pintura do kit (texturas WHITE8X8 sem degradê = faixa branca).
 local function unpainted(controls)

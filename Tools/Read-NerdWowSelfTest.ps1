@@ -9,13 +9,14 @@ param(
     [switch]$NoCompare,
     [switch]$NoMockupCapture,
     [string]$CompareOutDir,
-    [string]$CompareReportDir
+    [string]$CompareReportDir,
+    [switch]$LimparPrintsAntigos
 )
 
 # Lê o resultado de /nerdwow autoteste e do sentinela passivo. O WoW grava o relatório no próximo /reload
 # ou ao sair do personagem; o leitor avisa quando há prints mais novos que a última gravação (relatório
-# ainda não gravado). Só lê os arquivos do jogo: não abre o jogo, não envia teclas, não toca na memória do
-# processo e não grava nada na pasta do jogo. O arquivo de SavedVariables é interpretado como literal Lua
+# ainda não gravado). Por padrão, só lê os arquivos do jogo. -LimparPrintsAntigos remove capturas históricas
+# comprovadas. O arquivo de SavedVariables é interpretado como literal Lua
 # (tabelas, textos, números, booleanos); nada dele é executado.
 # Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
 # gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Em seguida, o Compare-NerdWowShots.ps1
@@ -189,7 +190,7 @@ function Format-Time($Epoch) {
 }
 
 # Última comparação legível pelo planejador. Só contém metadados dos pares e as medidas do comparador.
-function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs) {
+function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs, [string]$Reason) {
     $utf8 = [Text.UTF8Encoding]::new($false)
     $pairs = @()
     if ($Code -in 0,1) {
@@ -200,12 +201,13 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     if (@($MissingPairs | Where-Object status -eq 'reprovado').Count -gt 0 -and $Code -eq 0) { $status='reprovado' }
     $report = [ordered]@{ schemaVersion = 1; generatedAt = (Get-Date).ToString('o');
         version = Get-Field $Run 'version'; startedAt = Format-Time (Get-Field $Run 'startedAt');
-        status = $status; pairs = $pairs }
+        status = $status; reason = $Reason; pairs = $pairs }
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('# Último relatório do comparador NerdWow')
     $lines.Add('')
     $lines.Add("Autoteste $($report.version) · $($report.startedAt) · $status")
     $lines.Add("Gerado em $($report.generatedAt)")
+    if ($Reason) { $lines.Add("Motivo — $Reason") }
     $lines.Add('')
     foreach ($pair in $pairs) {
         $lines.Add("## $($pair.label)")
@@ -233,9 +235,57 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     } finally {
         foreach ($temp in @($jsonTemp,$markdownTemp)) { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
     }
+    Write-Output "  Execução lida: $($report.version) · $($report.startedAt) · $status"
     Write-Output "  Último relatório: $markdownFile e $jsonFile"
 }
 
+function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
+    $latestStart = Get-Field $Latest 'startedAt'
+    if ($latestStart -isnot [double] -or $latestStart -le 0) { throw 'Horário da execução mais recente inválido para limpeza.' }
+    $protected = @{}
+    foreach ($shot in @(Get-List (Get-Field $Latest 'shots'))) { $protected[[string](Get-Field $shot 'stamp')] = $true }
+    $older = @{}
+    foreach ($previous in $Runs) {
+        $start = Get-Field $previous 'startedAt'
+        $end = Get-Field $previous 'finishedAt'
+        if ($start -isnot [double] -or $end -isnot [double] -or $start -ge $latestStart -or $end -ge $latestStart) { continue }
+        foreach ($shot in @(Get-List (Get-Field $previous 'shots'))) {
+            $stamp = [string](Get-Field $shot 'stamp')
+            $at = Get-Field $shot 'at'
+            if ($stamp -notmatch '^\d{6}_\d{6}$' -or $protected.ContainsKey($stamp) -or (Get-Field $shot 'outcome') -ne 'ok' -or
+                $at -isnot [double] -or $at -lt $start -or $at -gt $end) { continue }
+            $expected = [DateTimeOffset]::FromUnixTimeSeconds([int64]$at).ToLocalTime().ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture)
+            if ($stamp -eq $expected) { $older[$stamp] = $true }
+        }
+    }
+    $removed = 0
+    $bytes = [int64]0
+    $failures = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $Directory -PathType Container) {
+        $root = Get-Item -LiteralPath $Directory
+        if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'A pasta de prints é um ponto de redirecionamento.' }
+        $matches = Get-ChildItem -LiteralPath $root.FullName -File | Where-Object {
+            $_.Name -match '^WoWScrnShot_(\d{6}_\d{6})\.(jpg|jpeg|tga|png)$' -and $older.ContainsKey($Matches[1])
+        } | Group-Object { $_.BaseName }
+        foreach ($group in $matches) {
+            if ($group.Count -ne 1) { continue }
+            $file = $group.Group[0]
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            try { Remove-Item -LiteralPath $file.FullName -ErrorAction Stop; $removed++; $bytes += $file.Length }
+            catch { $failures.Add("$($file.Name) — $($_.Exception.Message)") }
+        }
+    }
+    Write-Output ('Limpeza de prints: {0} arquivo(s), {1:N2} MB liberados.' -f $removed, ($bytes / 1MB))
+    if ($failures.Count) { throw ($failures -join ' | ') }
+}
+
+if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
+$run = $null
+$compareCode = 2
+$reportReason = 'A leitura ainda não chegou à comparação.'
+$missingPairs = New-Object System.Collections.Generic.List[object]
+$problems = New-Object System.Collections.Generic.List[string]
+try {
 # Arquivos -------------------------------------------------------------------------------------
 $retail = [IO.Path]::GetFullPath($RetailPath)
 if ([string]::IsNullOrWhiteSpace($SavedVariablesFile)) {
@@ -246,7 +296,8 @@ if ([string]::IsNullOrWhiteSpace($SavedVariablesFile)) {
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
         ForEach-Object { Get-Item -LiteralPath $_ } | Sort-Object LastWriteTime -Descending)
     if ($found.Count -eq 0) {
-        Write-Output "RELATÓRIO AUSENTE: nenhum WTF\Account\*\SavedVariables\NerdWow.lua em '$retail'."
+        $reportReason = "RELATÓRIO AUSENTE: nenhum WTF\Account\*\SavedVariables\NerdWow.lua em '$retail'."
+        Write-Output $reportReason
         exit 2
     }
     if ($found.Count -gt 1) { Write-Output "Aviso: $($found.Count) contas com NerdWow; usando a gravada por último. Escolha outra com -Account." }
@@ -262,7 +313,8 @@ if (Test-Path -LiteralPath $AddOnTocFile -PathType Leaf) {
 }
 
 if (-not (Test-Path -LiteralPath $SavedVariablesFile -PathType Leaf)) {
-    Write-Output "RELATÓRIO AUSENTE: '$SavedVariablesFile' não existe."
+    $reportReason = "RELATÓRIO AUSENTE: '$SavedVariablesFile' não existe."
+    Write-Output $reportReason
     exit 2
 }
 $savedItem = Get-Item -LiteralPath $SavedVariablesFile
@@ -303,7 +355,8 @@ try {
     $selfTest = Read-LuaRoot $content 'NerdWow_SelfTest'
     $diagnostics = Read-LuaRoot $content 'NerdWow_Diagnostics'
 } catch {
-    Write-Output "RELATÓRIO ILEGÍVEL: $($_.Exception.Message)"
+    $reportReason = "RELATÓRIO ILEGÍVEL: $($_.Exception.Message)"
+    Write-Output $reportReason
     exit 2
 }
 # Sentinela passivo (0.20.0): casos observados no jogo real e os que ainda aguardam acontecer.
@@ -412,13 +465,21 @@ function Write-Sentinel($Root) {
 $runs = @(Get-List (Get-Field $selfTest 'runs'))
 if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $runs.Count -eq 0) {
     if ($null -ne $selfTest -and (Get-Field $selfTest 'schemaVersion') -eq 1) { Write-Sentinel $selfTest }
-    Write-Output 'RELATÓRIO AUSENTE: NerdWow_SelfTest sem execução gravada. Rode /nerdwow autoteste; o relatório é gravado no próximo /reload ou ao sair do personagem.'
+    $reportReason = 'RELATÓRIO AUSENTE: NerdWow_SelfTest sem execução gravada. Rode /nerdwow autoteste e grave com /reload ou ao sair do personagem.'
+    Write-Output $reportReason
     exit 2
 }
 
 # Autoteste ------------------------------------------------------------------------------------
-$problems = New-Object System.Collections.Generic.List[string]
 $run = $runs[0]
+$reportReason = 'A execução gravada não tem prints para comparar.'
+if ($LimparPrintsAntigos) {
+    if ($unsaved) { Write-Output 'Limpeza de prints: 0 arquivos, 0 MB liberados. Há uma execução ainda não gravada.' }
+    else {
+        try { Remove-OlderTestShots $runs $run $ScreenshotsPath }
+        catch { $problems.Add("falha na limpeza de prints: $($_.Exception.Message)") }
+    }
+}
 $bankKinds = @{ banco = 'Banco do personagem'; bando = 'Bando de Guerra'; guilda = 'Banco da guilda' }
 $seenBankProofs = @{}
 foreach ($entry in $runs) {
@@ -499,7 +560,6 @@ if ($shots.Count -gt 0) {
     $found = 0
     $lines = New-Object System.Collections.Generic.List[string]
     $pairsInput = New-Object System.Collections.Generic.List[object]
-    $missingPairs = New-Object System.Collections.Generic.List[object]
     $configuredPairs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Compare\pairs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
     $sequence=0
     foreach ($shot in $shots) {
@@ -563,16 +623,21 @@ if ($shots.Count -gt 0) {
     }
     # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
     if ($pairsInput.Count -gt 0 -and $NoCompare) {
+        $reportReason = 'Comparação dispensada nesta leitura diagnóstica (-NoCompare).'
         $eligible = @($pairsInput | Where-Object { $configuredPairs.pairs.PSObject.Properties[$_.scene] -and
             $configuredPairs.themes -contains $_.theme })
         if ($eligible.Count -gt 0) { $problems.Add('comparação visual obrigatória não executada (-NoCompare)') }
     } elseif ($pairsInput.Count -gt 0) {
+        $reportReason = 'Comparação iniciada. Se o leitor já encerrou, o processo foi interrompido antes do resultado.'
+        Write-LatestComparison $run 2 '' $CompareReportDir ($missingPairs.ToArray()) $reportReason
         $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'
         if ([string]::IsNullOrWhiteSpace($CompareOutDir)) {
-            $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+            $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff'))
         }
         New-Item -ItemType Directory -Path $CompareOutDir -Force | Out-Null
         $compareInput = Join-Path $CompareOutDir 'entrada.json'
+        $notesPath = Join-Path $CompareOutDir 'notas.json'
+        $previousNotesTime = [IO.File]::GetLastWriteTimeUtc($notesPath)
         $payload = [ordered]@{ screenWidth = [int64](Get-Field $run 'screenWidth'); screenHeight = [int64](Get-Field $run 'screenHeight'); shots = $pairsInput.ToArray() }
         [IO.File]::WriteAllText($compareInput, (ConvertTo-Json $payload -Depth 6), (New-Object Text.UTF8Encoding($false)))
         Write-Output 'Prints × mockup:'
@@ -581,15 +646,19 @@ if ($shots.Count -gt 0) {
         $compareOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compare @compareArgs 2>&1
         $compareCode = $LASTEXITCODE
         foreach ($line in $compareOutput) { Write-Output ([string]$line) }
+        if ($compareCode -in 0,1 -and [IO.File]::GetLastWriteTimeUtc($notesPath) -eq $previousNotesTime) {
+            $compareCode = 2
+            $compareOutput += 'O comparador encerrou sem gravar notas desta execução.'
+            Write-Output $compareOutput[-1]
+        }
+        $reportReason = $null
         if ($compareCode -eq 1) { $problems.Add('prints divergentes do mockup fora das exceções') }
-        elseif ($compareCode -ne 0) { $problems.Add('comparação visual não concluída') }
-        if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
-        try { Write-LatestComparison $run $compareCode $CompareOutDir $CompareReportDir $missingPairs.ToArray() }
-        catch { $problems.Add("falha ao gravar relatório da comparação: $($_.Exception.Message)") }
-    } elseif (-not $NoCompare -and $missingPairs.Count -gt 0) {
-        if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
-        try { Write-LatestComparison $run 2 '' $CompareReportDir $missingPairs.ToArray() }
-        catch { $problems.Add("falha ao gravar relatório da comparação: $($_.Exception.Message)") }
+        elseif ($compareCode -ne 0) {
+            $reportReason = "Comparação visual não concluída (código $compareCode). " + ($compareOutput -join ' ')
+            $problems.Add('comparação visual não concluída')
+        }
+    } elseif ($missingPairs.Count -gt 0) {
+        $reportReason = 'Os prints registrados para a comparação não foram encontrados.'
     }
 }
 
@@ -759,6 +828,7 @@ foreach ($item in $sentinelProblems) { $problems.Add($item) }
 
 Write-Output ''
 if ($null -ne $unsaved) {
+    $reportReason = "Há uma execução mais recente ainda não gravada. $unsaved"
     Write-Output "RESULTADO: RELATÓRIO NÃO GRAVADO — $unsaved. Rode /reload ou saia do personagem e leia de novo."
     exit 2
 }
@@ -768,3 +838,23 @@ if ($problems.Count -eq 0) {
 }
 Write-Output ('RESULTADO: REPROVADO — ' + ($problems -join '; '))
 exit 1
+} catch {
+    $compareCode = 2
+    $reportReason = "Erro no leitor: $($_.Exception.Message)"
+    Write-Output $reportReason
+    exit 2
+} finally {
+    if ($null -ne $problems) {
+        $cleanupErrors = @($problems | Where-Object { $_ -like 'falha na limpeza de prints:*' })
+        if ($cleanupErrors.Count) { $reportReason = (@($reportReason) + $cleanupErrors | Where-Object { $_ }) -join ' | ' }
+    }
+    try {
+        Write-LatestComparison $run $compareCode $CompareOutDir $CompareReportDir ($missingPairs.ToArray()) $reportReason
+    } catch {
+        $failure = "Falha ao atualizar os relatórios em '$CompareReportDir' — $($_.Exception.Message)"
+        Write-Output $failure
+        try { Write-LatestComparison $run 2 '' $CompareReportDir ($missingPairs.ToArray()) $failure }
+        catch { Write-Output "Falha ao gravar o motivo no relatório — $($_.Exception.Message)" }
+        exit 2
+    }
+}

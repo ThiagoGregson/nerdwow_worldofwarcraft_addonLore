@@ -374,6 +374,9 @@ local function renderer(n,asynchronous)
         local f={kind=kind,parent=parent,shown=true,scripts={},alpha=1}
         function f:GetObjectType() return self.kind end
         function f:GetEffectiveScale()
+            if state.simulateEffectiveScale then
+                return (self.parent and self.parent:GetEffectiveScale() or state.simulateEffectiveScale)*(self.scale or 1)
+            end
             return (state.uiScale or 1)*768/(state.parent:GetHeight()*(state.uiScale or 1))
         end
         function f:SetSize(w,h) self.width,self.height=w,h end

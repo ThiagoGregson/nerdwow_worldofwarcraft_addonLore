@@ -154,10 +154,14 @@ function Kit.ringRect(parent,layer,sub,ring)
     return o
 end
 -- Texto pelos papéis tipográficos: sizes() devolve a tabela de Typography.Build (FontAPI.Scale).
-function Kit.Typesetter(sizes)
+function Kit.Typesetter(sizes,frame)
     local ts={}
     function ts.font(object,role,hex,alpha)
-        local _,ready=addon.FontAPI.Apply(object,role,sizes()[role])
+        local size=sizes()[role]
+        if frame and object.GetEffectiveScale then
+            size=size*frame:GetEffectiveScale()/object:GetEffectiveScale()
+        end
+        local _,ready=addon.FontAPI.Apply(object,role,size)
         if not ready then error("font_pending",0) end
         if hex then Kit.ink(object,hex,alpha) end
         object:SetShadowOffset(0,0)
@@ -299,8 +303,8 @@ local ACCOUNT_HEIGHT=902.69
 local ACCOUNT_FONTS={winTitle=18.48,winSubtitle=11.2,winClose=14.7,winSearch=12.88,winSearchHint=12.88,
     winNav=14,winCount=10.5,winGroup=9.8,winRow=12.6,winRowNote=10.22,winSegment=10.64,
     winButton=11.2,winCardTitle=15.4,winCardNote=10.22,winStat=15.4,winStatNote=9.52}
-function Kit.AccountScale(height,percent,sizes)
-    local k=height/ACCOUNT_HEIGHT*percent/100
+function Kit.AccountScale(frame,percent,sizes)
+    local k=frame:GetHeight()/ACCOUNT_HEIGHT*percent/100
     local result={}
     for role,value in pairs(sizes) do result[role]=value end
     for role,px in pairs(ACCOUNT_FONTS) do result[role]=px*k end
@@ -468,7 +472,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
         local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
         local room=math.max(1,w-star-left-right-h*.12)
-        main(b,spec.title,left,h*.04,room,h*.49,"winRow",spec.color)
+        main(b,spec.title,left,h*.04,room,h*.49,"winNav",spec.color)
         text(b,"sub",spec.subtitle or "",left,h*.58,room,h*.27,"winCardNote",st.theme.inkSoft)
         if spec.value then
             pill(b,w-star-right,h*.25,right-h*.10,h*.48,spec.valueColor or st.theme.metal)
@@ -630,12 +634,12 @@ function Window.AccountRegions(w)
     return results
 end
 function Window.AccountAudit(w)
-    local k=w.accountTextSize and w.frame:GetHeight()/ACCOUNT_HEIGHT*w.accountTextSize/100
-    if not k or k<=0 then return false,false end
+    local height=w.frame:GetHeight()*w.frame:GetEffectiveScale()
+    if not w.accountTextSize or height<=0 then return false,false end
     local function fontAtLeast(part,reference)
-        if not shown(part) or not part.GetFont then return false end
+        if not shown(part) or not part.GetFont or not part.GetEffectiveScale then return false end
         local _,size=part:GetFont()
-        return type(size)=="number" and size>=reference*k-.5
+        return type(size)=="number" and size*part:GetEffectiveScale()/height>=.9*reference/ACCOUNT_HEIGHT*w.accountTextSize/100
     end
     local header=w.accountRegions and w.accountRegions.header or {}
     local fonts=fontAtLeast(header[1],ACCOUNT_FONTS.winTitle) and fontAtLeast(header[2],ACCOUNT_FONTS.winSubtitle)
@@ -643,7 +647,7 @@ function Window.AccountAudit(w)
     local quoteRequired=false
     for _,b in ipairs(w.controls or {}) do
         if b.row then
-            fonts=fonts and fontAtLeast(b.label,ACCOUNT_FONTS.winRow) and fontAtLeast(b.accountExtras and b.accountExtras.sub,ACCOUNT_FONTS.winRowNote)
+            fonts=fonts and fontAtLeast(b.label,ACCOUNT_FONTS.winNav) and fontAtLeast(b.accountExtras and b.accountExtras.sub,ACCOUNT_FONTS.winRowNote)
             cards=cards and b.accountBorder and painted(b.accountBorder.c[1]) or false
         elseif b.detail then quoteRequired=quoteRequired or b.description:find("\n",1,true)~=nil end
     end
@@ -1071,6 +1075,12 @@ function Window.New(parent,options)
         local glass=theme.glass==true
         local px=L.px
         frame:ClearAllPoints(); frame:SetPoint("TOPLEFT",parent,"TOPLEFT",L.x,-L.top); frame:SetSize(width,height)
+        local accountScale
+        if spec.accountTextSize then
+            sizes,accountScale=Kit.AccountScale(frame,spec.accountTextSize,sizes)
+            ts=Kit.Typesetter(function() return sizes end,frame)
+            w.accountTextSize=spec.accountTextSize
+        end
         -- Sombra: 0 .7uo 2.2uo rgba(0,0,0,.7) (Nerdistórias: .5 e um halo lilás de 2,6uo a .2).
         local a=ART.coverShadow
         local f=L.uo/(19.2*px)*px
@@ -1181,10 +1191,12 @@ function Window.New(parent,options)
         if theme.crestWide then crestWidth,crestHeight,crestFlow=L.crestWide,L.crest,L.crest-.6*L.uo
         else crestWidth,crestHeight,crestFlow=L.crest,L.crest,L.crest end
         local leftPad=L.headLeft+(theme.crestWide and -.5*L.uo or 0)
+        if accountScale then crestWidth,crestHeight,crestFlow=35*accountScale,35*accountScale,35*accountScale end
         local titleText=spec.title or ""
         local tw,th=ts.line(ui.title,glass and Kit.IridescentText(theme,titleText) or titleText,"winTitle",theme.ink)
         local subtitleHeight=0
         local textLeft=leftPad+crestWidth+L.headGap+(theme.crestWide and -.3*L.uo or 0)
+        if accountScale then textLeft=leftPad+crestWidth+10.5*accountScale end
         local closeRole=spec.closeRole or "winClose"
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
@@ -1209,6 +1221,9 @@ function Window.New(parent,options)
         -- Linha do título: a altura medida do texto (o line-height 1,15 do mockup encostaria a tinta do título no
         -- subtítulo, que o jogo desenha com a altura natural da Noto Sans), com uma folga de 5%.
         local titleLine=th*1.05
+        if accountScale then
+            titleLine=math.max(titleLine,ui.title:GetHeight(),ui.title:GetStringHeight())+1.12*accountScale
+        end
         local block=titleLine+subtitleHeight
         local inner=math.max(crestFlow,block,spec.slotHeight or 0,sizes.winClose*NORMAL)
         local headHeight=L.headTop+inner+L.headBottom
@@ -1255,12 +1270,13 @@ function Window.New(parent,options)
                 ui.emblem=Kit.texture(head,"OVERLAY",1,emblems[w.id])
                 ui.badge=Kit.roundRect(head,"BACKGROUND",1,1)
             end
-            local size=crestHeight*.9
+            local size=accountScale and crestHeight or crestHeight*.9
             local x0=leftPad+(crestWidth-size)/2
             ui.crest:Hide(); ui.crestShadow:Hide()
             ui.badge.Place(x0,centerY-size/2,size,size,size*.28)
             ui.badge.Color(theme.fx1 or theme.glow,.32,theme.cover1,.36)
-            Kit.anchor(ui.emblem,head,x0+size*.16,centerY-size*.34,size*.68,size*.68)
+            local iconRatio=accountScale and .62 or .68
+            Kit.anchor(ui.emblem,head,x0+size*(1-iconRatio)/2,centerY-size*iconRatio/2,size*iconRatio,size*iconRatio)
             Kit.tint(ui.emblem,theme.fx2 or theme.glow,1)
             w.emblem=ui.emblem
             if not spec.slotWidth then
@@ -1334,6 +1350,7 @@ function Window.New(parent,options)
         if not glass or not st.dustOn or not st.motion then hideDust() end
         run()
         return {headHeight=headHeight,bodyTop=bodyTop,bodyHeight=bodyHeight,footTop=ih-footHeight,innerWidth=iw,innerHeight=ih,
+            accountScale=accountScale,typesetter=ts,
             innerX=ix,innerY=iy,slotX=right}
     end
     -- Abertura: deslocamento vertical e opacidade da janela inteira (sombra e efeitos juntos).

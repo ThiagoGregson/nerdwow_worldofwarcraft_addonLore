@@ -172,7 +172,10 @@ try {
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
         'Verificações: 120; aprovadas 117; reprovadas 2; ignoradas 1')
     Assert ((Snapshot $retail) -eq $before) 'O leitor alterou arquivos lidos'
-    Assert (@(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -File).Count -eq 2) 'O leitor criou arquivos'
+    Assert (@(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -File).Count -eq 4) 'O leitor deve criar apenas os dois relatórios'
+    $reportPath = Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'
+    $firstReport = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($firstReport.version -eq '0.15.0' -and $firstReport.reason -match 'não tem prints') 'Execução sem prints não atualizou o relatório'
     $passed++
 
     $trimNotice = @"
@@ -318,6 +321,11 @@ try {
     $markdown = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)
     Assert ($markdown.Contains("WoWScrnShot_$savedA.jpg") -and $markdown.Contains('Condição: reprovado')) 'Resumo Markdown incompleto'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
+    $blockedOutput = Join-Path $fixtureRoot 'saida-bloqueada'
+    Write-Fixture $blockedOutput 'arquivo no lugar do diretório'
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $blockedOutput)) 2 @('Erro no leitor:', 'Último relatório:')
+    $failureReport = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($failureReport.status -eq 'comparação não concluída' -and $failureReport.version -eq '0.15.0' -and $failureReport.reason -match '^Erro no leitor:') 'O relatório deve identificar a falha de preparação'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('RESULTADO: REPROVADO.*comparação visual obrigatória não executada')
     Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
     # Um arquivo ausente não desloca os pares seguintes.
@@ -328,6 +336,19 @@ try {
     $latest = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
     $missing = $latest.pairs | Where-Object scene -eq 'missoes_busca'
     Assert ($missing.status -eq 'reprovado' -and $null -eq $missing.print -and $missing.requestedStamp -eq $askedA) 'Print obrigatório ausente não registrado'
+    $oldAt = $started - 90
+    $oldStamp = [DateTimeOffset]::FromUnixTimeSeconds($oldAt).ToLocalTime().ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture)
+    $oldFile = Join-Path $screens "WoWScrnShot_$oldStamp.jpg"
+    $unrelated = Join-Path $screens ('WoWScrnShot_' + [DateTimeOffset]::FromUnixTimeSeconds($oldAt + 1).ToLocalTime().ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture) + '.jpg')
+    Write-Fixture $oldFile 'autoteste anterior'
+    Write-Fixture $unrelated 'print manual'
+    $olderRun = ('{{["startedAt"]={0},["finishedAt"]={1},["shots"]={{{{["stamp"]="{2}",["at"]={3},["outcome"]="ok"}},}},}},' -f ($oldAt-10),($oldAt+10),$oldStamp,$oldAt)
+    $cleanupRun = (Saved 'passed' '' $oldError $shotsField).Replace('}, -- [2]', "}, -- [2]"+[Environment]::NewLine+$olderRun)
+    Write-Fixture $account $cleanupRun
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('Último relatório:')
+    Assert (Test-Path -LiteralPath $oldFile) 'Print histórico removido sem a opção'
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos')) 1 @('Limpeza de prints: 1 arquivo\(s\)')
+    Assert ((-not (Test-Path -LiteralPath $oldFile)) -and (Test-Path -LiteralPath $unrelated) -and (Test-Path -LiteralPath (Join-Path $screens "WoWScrnShot_$savedA.jpg"))) 'A limpeza deve preservar prints manuais e da última execução'
     $bankShot = ('["taintLog"] = 1, ["bankEvidence"] = {{ "movimentos confirmados: 4", "junções revertidas: 1" }}, ["shots"] = {{ {{ ["scene"] = "autoteste_bancos", ["stamp"] = "{0}", ["outcome"] = "ok" }}, }},') -f $askedA
     Write-Fixture $account (Saved 'passed' '' $oldError $bankShot)
     $bankResult = Invoke-Reader @('-RetailPath', $retail)
@@ -411,6 +432,8 @@ try {
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n"
     Write-Fixture $account ("NerdWow_SelfTest = {`n[`"schemaVersion`"] = 1,`n" + $onlyPassed + "[`"runs`"] = {`n},`n}`n")
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 33', 'sem execução gravada')
+    $lastReport = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($null -eq $lastReport.version -and $lastReport.reason -match 'sem execução gravada') 'Falha manteve dados do relatório anterior'
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

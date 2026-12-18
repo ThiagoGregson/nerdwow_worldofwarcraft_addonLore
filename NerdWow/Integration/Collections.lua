@@ -501,16 +501,13 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         ui.root:SetAlpha(placed.alpha or 1)
         local L = addon.WindowLayout.Window(d.viewportWidth / k, d.viewportHeight / k)
         L.x, L.top, L.width, L.height = placed.left / k, placed.top / k, placed.width / k, placed.height / k
-        local contentScale
-        sizes,contentScale=Kit.AccountScale(L.height,size,sizes)
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
-        st.typeset = Kit.Typesetter(function() return sizes end)
         local subtitle=PIECE=="qlog" and "000 missões nos registros de 00 personagens · 00 conquistas de missão ligadas" or "0000 montarias · 00 personagens rastreados · reinício semanal: terça, 00/00, 00:00 (Brasília)"
-        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle = subtitle })
+        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, accountTextSize=size, title = TITLE,subtitle = subtitle })
+        st.typeset=layout.typesetter
         ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
-        st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow,contentScale)
-        ui.win.accountTextSize=size
+        st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow,layout.accountScale)
         st.cache={}
         ui.search:SetScript("OnTextChanged",function(self,user)
             if user and not combat() then st.target=nil; st.query=self:GetText(); if st.query:find("@",1,true) then st.personFilter=nil end; UI.Refresh() end

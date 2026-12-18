@@ -480,6 +480,7 @@ local function renderer(n,asynchronous)
             if value~=nil and state.missingTextures and state.missingTextures[value] then self.texture=nil; return false end
             self.texture=value; return true
         end
+        function f:GetTexture() return self.texture end
         function f:SetAtlas(value) self.atlas=value end
         function f:SetRotation(value) self.rotation=value end
         function f:SetShown(value) if value then self:Show() else self:Hide() end end

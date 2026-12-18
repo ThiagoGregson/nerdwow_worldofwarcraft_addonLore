@@ -188,7 +188,7 @@ local function bar(key,x,y,w,h,p,hex)
     return b
 end
 -- Pílula (botão). o = { x, y, max, selected, primary, disabled, tip = {título, texto}, speak, onClick(botão), cycle(passo),
--- group, count, art ("arrowUp" | "arrowDown"), parent }. Devolve largura e altura.
+-- group, count, icon, art ("arrowUp" | "arrowDown"), parent }. Devolve largura e altura.
 local function pillFrame(parent)
     local b=CreateFrame("Button",nil,parent); b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b.bg=Kit.roundRect(b,"BACKGROUND",0,1); b.edge=Kit.ringRect(b,"BORDER",0,"ring9_1")
@@ -215,24 +215,32 @@ end
 local function pill(key,label,o)
     local parent=o.parent or ui.content
     local b=obj("pill",key,function() return pillFrame(parent) end)
+    ui.win.organizerButtons=ui.objs.pill
     local e=st.e
-    local padX,gap=.7*e,.4*e
-    b:Show()
-    local cw=0
-    if o.count then cw=st.ts.line(b.count,tostring(o.count),"winBadge",st.theme.inkSoft); b.count:Show() else b.count:Hide() end
-    local lw=D().fit(st.ts,b.label,label,o.role or "winSegment",st.theme.ink,(o.width or o.max or 1e9)-2*padX-(o.count and cw+gap or 0))
     local h=math.ceil(1.75*e)
-    local w=o.width or math.ceil(lw+2*padX+(o.count and cw+gap or 0))
+    local padX,gap=.7*e,h*.20
+    b:Show()
+    local countSpace,iconSpace=0,o.icon and h*.77 or 0
+    local badge
+    if o.count then
+        badge=Kit.counterWidth(st.ts.line(b.count,tostring(o.count),"winBadge",st.theme.inkSoft),h)
+        countSpace=badge+gap
+    else b.count:Hide() end
+    local fixed=2*padX+countSpace+iconSpace
+    local lw=D().fit(st.ts,b.label,label,o.role or "winSegment",st.theme.ink,math.max(1,(o.width or o.max or 1e9)-fixed))
+    local w=math.max(fixed+1,o.width or math.ceil(lw+fixed))
     if o.art then w=math.max(w,math.ceil(2.2*e)) end
     b:SetSize(w,h)
-    Kit.anchor(b.label,b,(w-lw-(o.count and cw+gap or 0))/2,(h-e*Kit.NORMAL)/2)
-    if o.count then
-        local bx=(w+lw-cw)/2+gap/2
-        if not b.counter then b.counter=Kit.roundRect(b,"ARTWORK",0,1) end
-        b.counter.Place(bx-.2*e,h*.18,cw+.4*e,h*.64,h*.32)
-        b.counter.Color(st.theme.metal,.24); b.counter.SetShown(true)
-        Kit.anchor(b.count,b,bx,(h-e*Kit.NORMAL)/2)
-    elseif b.counter then b.counter.SetShown(false) end
+    local start=(w-lw-countSpace-iconSpace)/2
+    Kit.anchor(b.label,b,start+iconSpace,(h-e*Kit.NORMAL)/2)
+    if badge then
+        Kit.placeCounter(b,b.count,start+iconSpace+lw+gap,badge,h,st.theme.metal,.24)
+    elseif b.counterBadge then b.counterBadge.SetShown(false); b.counterLabel=nil end
+    if o.icon then
+        if not b.tabIcon then b.tabIcon=Kit.texture(b,"ARTWORK",1) end
+        b.tabIcon:SetTexture(iconPath(o.icon))
+        Kit.anchor(b.tabIcon,b,start,h*.22,h*.56,h*.56); b.tabIcon:Show()
+    elseif b.tabIcon then b.tabIcon:Hide() end
     if o.art then
         if not b.art then b.art=Kit.texture(b,"OVERLAY",1,o.art) end
         local a=h*.6
@@ -433,6 +441,7 @@ local function ruleOwner(api,kind)
 end
 function S.mapa(w)
     local e,t=st.e,st.theme
+    local categories=catalog()
     local y=0
     local visit=openVisit()
     local lead="Cada aba diz o que aceita, na ordem da prioridade. "..(visit=="bank" and "Visita atual: banco do personagem e Bando de Guerra (organizam juntos)."
@@ -543,7 +552,7 @@ function S.mapa(w)
                 local cx=tx
                 local chipH=st.sizes.winRowNote*LINE+.23*e
                 for i,id in ipairs(rule.accept) do
-                    local cat=catalog().byID[id]
+                    local cat=categories.byID[id]
                     if cat then
                         local stem="mapa.chip."..key.."."..i
                         local shade=live and cat.color or t.inkSoft
@@ -584,7 +593,7 @@ function S.mapa(w)
                 card.edge.Place(0,0,colW,cardH,.45*e,st.L.px); card.edge.Color(card.focused and t.ink or t.metal,card.focused and 1 or .25)
             end
             card.paint()
-            card.badge=tex("mapa.ticon."..tb.key,look.wanted.icon or tb.gameIcon,x+ix,cy+.45*e,1.9*e,1.9*e)
+            card.badge=tex("mapa.ticon."..tb.key,O.TabDisplayIcon(rule,categories),x+ix,cy+.45*e,1.9*e,1.9*e)
             card.badge:SetAlpha(live and 1 or .55)
             card.meter=meter
             local stText=state..(status and status.waits>0 and (" · "..status.waits.." esperam a guilda") or "")
@@ -1221,6 +1230,7 @@ end
 function S.categorias(w)
     local e,t=st.e,st.theme
     local cat=catalog()
+    local rules=org().Rules()
     local c=cat.byID[st.cat] or cat.list[1]
     st.cat=c.id
     local two=w>=34*e
@@ -1398,7 +1408,7 @@ function S.categorias(w)
             local name=tb.gameName or tb.label
             local ordinal="Aba "..tb.tab
             local title=(name==ordinal and name or ordinal.." · "..name).." · "..bankName(tb.kind).." · "..drawing.counts[pg].."/98"
-            specs[#specs+1]={"cat.gp"..pg,title,{selected=pg==page,group="cat.gpage",tip={title,"Clique para mostrar a aba; solte um item do desenho para mudar de aba."},
+            specs[#specs+1]={"cat.gp"..pg,title,{selected=pg==page,group="cat.gpage",max=dw,icon=O.TabDisplayIcon(O.TabRule(rules,tb.key),cat),tip={title,"Clique para mostrar a aba; solte um item do desenho para mudar de aba."},
                 onClick=function() if st.gridDrag then W.DropOn({page=pg}) else st.gridPage[c.id]=pg; relayout() end end}}
         end
         y=y+pills(specs,dx,y,dw)+.25*e
@@ -1557,7 +1567,7 @@ function S.categorias(w)
     -- Usada nas abas.
     local used={}
     for _,tb in ipairs(allTabs()) do
-        local r=O.TabRule(org().Rules(),tb.key)
+        local r=O.TabRule(rules,tb.key)
         for _,id in ipairs(r.accept) do if id==c.id then used[#used+1]={"cat.used."..tb.key,bankName(tb.kind).." › "..(org().TabLook(tb.key).wanted.name or tb.label),{group="cat.used",
             tip={"Editar a aba"},onClick=function() st.tab=tb.key; W.SetSection("aba") end}} end end
     end
@@ -2235,9 +2245,18 @@ local function renderHeader(plan,visit)
     end
     local x,lineH=pad,0
     local tabGap=.13*e
-    local tabWidth=(inner-(#specs-1)*tabGap)/#specs
-    for _,sp in ipairs(specs) do
-        local o=sp[3]; o.x,o.y,o.width=-10000,-10000,tabWidth
+    local minimum,preferred={},{}
+    local h=math.ceil(1.75*e)
+    if not ui.tabMeasure then ui.tabMeasure=Kit.label(B); ui.tabMeasure:Hide() end
+    for i,sp in ipairs(specs) do
+        local value=sp[3].count
+        minimum[i]=1.4*e+1+Kit.counterWidth(ts.line(ui.tabMeasure,tostring(value),"winBadge",t.inkSoft),h)+h*.20
+        preferred[i]=minimum[i]+ts.line(ui.tabMeasure,sp[2],"winNav",t.ink)
+    end
+    ui.tabMeasure:Hide()
+    local widths=Kit.tabWidths(inner-(#specs-1)*tabGap,minimum,preferred)
+    for i,sp in ipairs(specs) do
+        local o=sp[3]; o.x,o.y,o.width=-10000,-10000,widths[i]
         local w,h=pill(sp[1],sp[2],o)
         Kit.anchor(ui.objs.pill[sp[1]],B,x,y)
         ui.objs.pill[sp[1]].inContent=false
@@ -2609,6 +2628,25 @@ function W.Surface()
         scroll=st.scroll[st.section] or 0,maxScroll=st.maxScroll,contentH=st.contentH,viewH=st.viewH,view=ui.view,content=ui.content,
         message=st.message,spoken=st.spoken,lines=st.execLines,theme=st.theme and st.theme.key,progressAt=st.progressAt,
         transportY=st.transportY,tasks=st.execTasks,tasksY=st.tasksY,gridY=st.gridY,grid=st.gridInfo}
+end
+function W.IconAudit()
+    local count=0
+    local function valid(texture)
+        local icon=texture and texture:GetTexture()
+        if not icon or O.IsQuestionIcon(icon) then return false end
+        count=count+1
+        return true
+    end
+    if st.section=="mapa" then
+        for _,card in pairs(ui.objs.card or {}) do
+            if ui.used[card] and not valid(card.badge) then return false,count end
+        end
+    elseif st.section=="categorias" then
+        for _,b in pairs(ui.objs.pill or {}) do
+            if ui.used[b] and b.drawingPage and not valid(b.tabIcon) then return false,count end
+        end
+    end
+    return true,count
 end
 function W.Text(key) local fs=ui.objs.fs and ui.objs.fs[key]; return fs and ui.used[fs] and fs:GetText() or nil end
 function W.Click(key,button)

@@ -172,6 +172,8 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     local function button(value, x, y, w, h, action, selected, description, icon)
         local b = object("button")
         if b.accountExtras then for _,part in pairs(b.accountExtras) do part:Hide() end end
+        if b.counterBadge then b.counterBadge.SetShown(false) end
+        b.counterLabel=nil
         if b.accountPill then b.accountPill.SetShown(false) end
         if b.accountIconBg then b.accountIconBg.SetShown(false) end
         if b.accountBorder then b.accountBorder.SetShown(false) end

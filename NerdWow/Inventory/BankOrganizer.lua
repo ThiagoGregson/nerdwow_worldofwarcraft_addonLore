@@ -867,6 +867,17 @@ end
 -- ainda acima, o curto da primeira e "+N". Ícone da primeira categoria. Diversos: "Diversos" com o ponto de interrogação. Sem
 -- categoria: o que a aba já tem no jogo.
 O.MISC_ICON="INV_Misc_QuestionMark"
+function O.IsQuestionIcon(icon)
+    return tostring(icon)=="134400" or (type(icon)=="string" and icon:lower():find("questionmark",1,true)~=nil)
+end
+function O.TabDisplayIcon(rule,cat)
+    if rule.pIcon and not O.IsQuestionIcon(rule.pIcon) then return rule.pIcon end
+    for _,id in ipairs(rule.accept or {}) do
+        local category=cat.byID[id]
+        if category and category.icon and not O.IsQuestionIcon(category.icon) then return category.icon end
+    end
+    return "INV_Misc_Bag_10"
+end
 function O.RecommendedLook(rule,cat,game)
     game=game or {}
     if rule.misc then return {name=O.MISC_NAME,icon=O.MISC_ICON} end

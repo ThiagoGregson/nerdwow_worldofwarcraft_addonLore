@@ -384,6 +384,14 @@ local function shot(scene, size, frame)
     if current and current.id~="aboutWindow" and current.id~="bookWindow" then
         local ok,why=addon.Window.Audit(current)
         result({scene=scene,textSize=size,check="window_structure",passed=ok,detail=why})
+        if current.id=="bankOrganizer" or current.id=="mounts" or current.id=="qlog" or current.id=="economy" or current.id=="accountItems" then
+            local counters,count=addon.Window.CounterAudit(current)
+            result({scene=scene,textSize=size,check="counter_pills_inside",passed=counters and count>0,detail=tostring(count).." pílulas"})
+        end
+        if current.id=="bankOrganizer" then
+            local icons,count=addon.BankOrganizerWindow.IconAudit()
+            result({scene=scene,textSize=size,check="organizer_tab_icons",passed=icons and (scene~="organizador_mapa" or count>0),detail=tostring(count).." ícones de aba"})
+        end
         if current.id=="mounts" or current.id=="qlog" then
             local fonts,cards=addon.Window.AccountAudit(current)
             result({scene=scene,textSize=size,check="account_font_scale",passed=fonts})

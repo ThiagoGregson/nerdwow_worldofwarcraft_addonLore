@@ -384,6 +384,42 @@ function Kit.copyLink(link)
     StaticPopup_Show("NERDWOW_ACCOUNT_LINK",nil,nil,link)
 end
 
+function Kit.counterWidth(textWidth,height)
+    return textWidth+height*.34
+end
+
+function Kit.placeCounter(button,label,x,width,height,color,alpha)
+    local badge=button.counterBadge
+    if not badge then badge=Kit.roundRect(button,"ARTWORK",0,1); button.counterBadge=badge end
+    local h=height*.64
+    badge.Place(x,(height-h)/2,width,h,h/2)
+    badge.Color(color,alpha); badge.SetShown(true)
+    label:SetJustifyH("CENTER"); label:SetJustifyV("MIDDLE")
+    Kit.anchor(label,button,x,0,width,height)
+    label:Show()
+    button.counterLabel=label
+end
+
+-- Distribui a largura da barra, reservando primeiro espaço para contadores e margens.
+function Kit.tabWidths(total,minimum,preferred)
+    local widths={}
+    local equal=total/#minimum
+    local fits=true
+    for i,value in ipairs(preferred) do widths[i]=equal; if value>equal then fits=false end end
+    if fits then return widths end
+    local remaining=total
+    for i,value in ipairs(minimum) do widths[i]=value; remaining=remaining-value end
+    local need=0
+    for i,value in ipairs(preferred) do need=need+math.max(0,value-widths[i]) end
+    if need>0 then
+        local fraction=math.max(0,math.min(1,remaining/need))
+        for i,value in ipairs(preferred) do widths[i]=widths[i]+math.max(0,value-widths[i])*fraction end
+        remaining=remaining-need*fraction
+    end
+    for i=1,#widths do widths[i]=widths[i]+math.max(0,remaining)/#widths end
+    return widths
+end
+
 function Kit.AccountComponents(st,ui,button,fit,label,panel)
     local C={}
     local function mark(region,object)
@@ -469,27 +505,36 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         return width+h*.17,b
     end
     function C.tabs(tabs,x,y,w,h,active,motion)
-        local width=w/#tabs
-        Kit.tab(ui.win,x+width*(active-1),y,width-2,h,st.theme,motion)
+        local gap,pad=h*.20,h*.20
+        local buttons,natural,counts,minimum,preferred={},{},{},{},{}
         for i,tab in ipairs(tabs) do
-            local b=button(tab.title,x+(i-1)*width,y,width-2,h,tab.action,i==active,tab.title..(tab.count and " · "..tab.count or ""))
-            style(b,"tab",width-2,h,h*.28)
-            local titleW=st.typeset.line(b.label,tab.title,"winNav",st.theme.ink)
-            local badge=0
+            local b=button(tab.title,x,y,w/#tabs-2,h,tab.action,i==active,tab.title..(tab.count and " · "..tab.count or ""))
+            buttons[i]=b
+            natural[i]=st.typeset.line(b.label,tab.title,"winNav",st.theme.ink)
+            minimum[i]=2*pad+1
             if tab.count then
-                local countText=text(b,"count",tostring(tab.count),0,0,width,h,"winCount",st.theme.inkSoft,"CENTER")
-                badge=math.min(width*.5,countText:GetUnboundedStringWidth()+h*.34)
+                local counter=text(b,"count",tostring(tab.count),0,0,w,h,"winCount",st.theme.inkSoft,"CENTER")
+                counts[i]=Kit.counterWidth(counter:GetUnboundedStringWidth(),h)
+                minimum[i]=minimum[i]+counts[i]+gap
             end
-            local gap=tab.count and h*.20 or 0
-            titleW=math.min(titleW,width-h*.4-badge-gap)
-            local start=math.max(h*.15,(width-titleW-badge-gap)/2)
+            preferred[i]=minimum[i]+natural[i]
+        end
+        local widths=Kit.tabWidths(w-2*#tabs,minimum,preferred)
+        for i,tab in ipairs(tabs) do
+            local b,width=buttons[i],widths[i]
+            Kit.anchor(b,ui.win.body,x,y,width,h)
+            style(b,"tab",width,h,h*.28)
+            if i==active then Kit.tab(ui.win,x,y,width,h,st.theme,motion) end
+            local reserve=counts[i] and counts[i]+gap or 0
+            local titleW=math.max(1,math.min(natural[i],width-2*pad-reserve))
+            local start=(width-titleW-reserve)/2
             main(b,tab.title,start,0,titleW,h,"winNav",tab.action and st.theme.ink or st.theme.inkSoft)
-            if tab.count then
-                pill(b,start+titleW+gap,h*.18,badge,h*.64,st.theme.fx2 or st.theme.glow)
-                text(b,"count",tostring(tab.count),start+titleW+gap,h*.1,badge,h*.8,"winCount",st.theme.inkSoft,"CENTER")
+            if counts[i] then
+                Kit.placeCounter(b,b.accountExtras.count,start+titleW+gap,counts[i],h,st.theme.fx2 or st.theme.glow,.12)
             end
             if not tab.action then b.action=function() end; b.description=tab.title.." · Em breve"; disable(b) end
             mark("tabs",b)
+            x=x+width+2
         end
     end
     function C.search(x,y,w,h,hint,order,change,help)
@@ -690,6 +735,29 @@ local function shown(o)
 end
 local function painted(tex)
     return shown(tex) and (not tex.GetTexture or tex:GetTexture()~=nil) and tex:GetWidth()>0
+end
+function Window.CounterAudit(w)
+    local count=0
+    for _,b in pairs(w and (w.organizerButtons or w.accountTabs or w.controls) or {}) do
+        local label=b.counterLabel
+        if shown(b) and shown(label) then
+            count=count+1
+            local badge=b.counterBadge
+            local first,last=badge.c[1],badge.c[4]
+            local _,_,_,left,top=first:GetPoint()
+            local _,_,_,right,bottom=last:GetPoint()
+            local _,_,_,textX,textY=label:GetPoint()
+            right=right+last:GetWidth()
+            bottom=bottom-last:GetHeight()
+            if not painted(first) or not painted(last) or left<=0 or right>=b:GetWidth()
+                or top>=0 or bottom<=-b:GetHeight() or math.abs(top+bottom+b:GetHeight())>.1
+                or textX~=left or math.abs(textY-label:GetHeight()/2+b:GetHeight()/2)>.1
+                or math.abs(label:GetWidth()-(right-left))>.1 or label:GetUnboundedStringWidth()>=label:GetWidth() then
+                return false,count
+            end
+        end
+    end
+    return true,count
 end
 function Window.Audit(w)
     if not w or not painted(w.emblem) then return false,"Emblema ausente" end

@@ -605,13 +605,15 @@ local function organizerOpen(section)
         s.nui.Layout()
         local surface=W.Surface()
         if section=="mapa" then
-            local width
             for _,sectionSpec in ipairs(W.SECTIONS) do
                 local tab=surface.pill["sec."..sectionSpec.key]
                 assert(tab and surface.used[tab] and tab:IsShown() and tab.count:IsShown(),"aba ou contador ausente")
-                width=width or tab:GetWidth()
-                assert(math.abs(tab:GetWidth()-width)<.1,"largura das abas")
             end
+            local icons,count=W.IconAudit(); assert(icons and count>0,"ícone de aba ausente ou interrogação")
+            local own=Org.Tabs("bank")
+            assert(surface.objs.card[own[1].key].badge:GetTexture()=="Interface\\Icons\\INV_Pick_02","o cartão deve mostrar o ícone escolhido")
+            assert(surface.objs.card[own[2].key].badge:GetTexture()=="Interface\\Icons\\INV_Chest_Plate06","o cartão deve usar a primeira categoria")
+            assert(W.Text("mapa.renameNotice"),"divergência de ícone ausente no aviso")
             local chip,state=false,false
             for key,part in pairs(surface.fs) do
                 if surface.used[part] and part:IsShown() then
@@ -724,6 +726,10 @@ for _,scene in ipairs(scenes) do
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))
                     assert(W.Audit(target))
+                    local pills,count=W.CounterAudit(target)
+                    assert(pills,"pílula fora dos limites do botão")
+                    assert(count>0,"pílulas ausentes")
+                    if scene.id:match("^organizador_") then assert(s.n.BankOrganizerWindow.IconAudit(),"ícone de aba inválido") end
                     for _,frame in ipairs(s.r.frames) do
                         if frame.scripts.OnUpdate then
                             local parent=frame

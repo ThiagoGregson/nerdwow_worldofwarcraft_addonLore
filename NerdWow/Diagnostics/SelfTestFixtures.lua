@@ -272,8 +272,9 @@ function Fixtures.OrganizeMapSample()
         local key=kind=="warband" and ("warband:"..id) or kind..":"..(kind=="guild" and sample.guild or bankKey)..":"..id
         local items={}
         for index,itemID in ipairs(itemIDs) do items[index]={item=itemID,count=1} end
-        sample.containers[#sample.containers+1]={key=key,id=id,tab=tab,bank=kind,guild=kind=="guild",label=name,slots=98,items=items}
-        sample.rules[#sample.rules+1]={key=key,accept=accept,misc=not accept,name=wanted and "pers" or "rec",pName=wanted}
+        local chosen=kind=="bank" and tab==1 and "INV_Pick_02" or nil
+        sample.containers[#sample.containers+1]={key=key,id=id,tab=tab,bank=kind,guild=kind=="guild",label=name,icon=134400,slots=98,items=items}
+        sample.rules[#sample.rules+1]={key=key,accept=accept,misc=not accept,name=wanted and "pers" or "rec",pName=wanted,pIcon=chosen}
     end
     sample.rules=cat.CleanTabs(sample.rules)
     return sample

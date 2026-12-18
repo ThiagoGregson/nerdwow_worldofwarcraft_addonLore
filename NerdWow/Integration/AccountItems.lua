@@ -174,6 +174,7 @@ local function build()
     ui.who,ui.saved,ui.chips={},{},{}
     -- 0.28.0: abas do mockup (Itens, Bolsas, Organizar), como as da janela Bolsas e profissões.
     ui.tabs={}
+    win.accountTabs=ui.tabs
     for i,spec in ipairs(UI.TABS) do
         local b=pill(body)
         b:SetScript("OnClick",function() safe(function() UI.SetTab(spec.key) end,"account_items_tab")() end)
@@ -224,17 +225,21 @@ local function paintPill(b,t,selected,primary)
     b.edge.Place(0,0,p.w,p.h,p.h/2,p.px); b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (hover and .5 or .28))
 end
 -- Pílula com rótulo (e contagem opcional), medida pelo texto.
-local function layoutPill(b,ts,t,text,count,role,e,max)
+local function layoutPill(b,ts,t,text,count,role,e,max,counter)
     b:Show() -- texto de quadro escondido mede 0 no cliente: mostra antes de medir (quem não couber esconde depois).
     local padX,gap=.7*e,.4*e
+    local h=math.ceil(1.75*e)
     local cw=0
     if count then cw=ts.line(b.count,tostring(count),"winBadge",t.inkSoft); b.count:Show() else b.count:Hide() end
+    if count and counter then cw=Kit.counterWidth(cw,h) end
     local lw=fit(ts,b.label,text,role or "winSegment",t.ink,(max or 1e9)-2*padX-(count and cw+gap or 0))
-    local h=math.ceil(1.75*e)
     local w=math.ceil(lw+2*padX+(count and cw+gap or 0))
     b:SetSize(w,h)
     Kit.anchor(b.label,b,padX,(h-e*Kit.NORMAL)/2)
-    if count then Kit.anchor(b.count,b,padX+lw+gap,(h-e*Kit.NORMAL)/2) end
+    if count then
+        if counter then Kit.placeCounter(b,b.count,padX+lw+gap,cw,h,t.metal,.24)
+        else Kit.anchor(b.count,b,padX+lw+gap,(h-e*Kit.NORMAL)/2) end
+    end
     b.box={w=w,h=h,px=st.L.px}
     return w,h
 end
@@ -359,7 +364,7 @@ function UI.Layout()
         local b=ui.tabs[i]
         local count
         if spec.key=="items" then count=#(st.groups or {}) end
-        local tw,th=layoutPill(b,ts,t,spec.name,count,"winSegment",e)
+        local tw,th=layoutPill(b,ts,t,spec.name,count,"winSegment",e,nil,true)
         b.selected=st.tab==spec.key
         b.paint=function() paintPill(b,t,b.selected,b.selected) end; b.paint()
         b.tip={spec.name,spec.tip.."\nCtrl+Tab troca de aba."}

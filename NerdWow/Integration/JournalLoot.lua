@@ -419,6 +419,6 @@ function J.Read(key,routes,counts)
     if d.difficulty and GetDifficultyInfo then details=details.." · "..(GetDifficultyInfo(d.difficulty) or d.difficulty) end
     if quest then details=counts[d.frag].."/"..d.need.." fragmentos · "..details end
     return {id="t:"..key,item=id,link=addon.AccountInventory.Link(key),key=addon.ItemSearch.Fold(info.name),
-        name=info.name,icon=info.icon,owned=info.appearance=="tenho",kind=kind,classes=d.classes or allowed(key),
+        name=info.name,icon=info.icon,quality=info.quality,owned=info.appearance=="tenho",kind=kind,classes=d.classes or allowed(key),
         source=quest and "missão" or "chefe",sourceText=details,drop=d,routes=routes}
 end

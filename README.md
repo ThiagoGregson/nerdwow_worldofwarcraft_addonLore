@@ -195,7 +195,7 @@ O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, 
 - **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.
 - Combate, uma conversa real ou troca de mapa também interrompem. Suas configurações voltam como estavam e nada é gravado no diário.
 - O arrasto do modo de edição e a roda do mouse na bolsa são simulados pelo próprio addon, sem usar o seu mouse ou teclado.
-- O relatório é gravado no próximo `/reload`, logout ou fechamento do jogo. O botão **Recarregar** da janela do autoteste é só um atalho para isso (e sai da sessão de teste); **Fechar** dispensa a janela. O leitor `Tools\Read-NerdWowSelfTest.ps1` compara o relatório, os logs e os prints com o mockup, e avisa se o relatório ainda não foi gravado. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
+- O relatório é gravado no próximo `/reload`, logout ou fechamento do jogo. O botão **Recarregar** da janela do autoteste é só um atalho para isso (e sai da sessão de teste); **Fechar** dispensa a janela. O leitor `Tools\Read-NerdWowSelfTest.ps1` compara o relatório, os logs e os prints com o mockup, e avisa se o relatório ainda não foi gravado. O fechamento exige a comparação visual dos pares configurados, com nota SSIM mínima de 85 por região. O resumo e o relatório HTML exibem as notas; uma região abaixo de 85 reprova o par. `-NoCompare` serve para diagnóstico e impede a aprovação quando há prints para comparar. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
 
 ## O seu diário e a sua privacidade
 

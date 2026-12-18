@@ -292,6 +292,222 @@ function Kit.tab(win,x,y,w,h,t,motion)
     end
     a:SetScript("OnUpdate",move); move(a,0)
 end
+
+-- Miolo comum das janelas da conta. As peças usam o mesmo pool de controles, foco e tipos do quadro.
+function Kit.accountPaint(b,t,focused)
+    local style=b.accountStyle
+    local accent=t.fx2 or t.glow
+    if style=="chip" or style=="tag" then
+        Kit.chip(b.bg,t,b.selected,focused)
+    elseif style=="tab" then
+        b.bg.Color(accent,b.selected and .13 or focused and .24 or .035)
+    elseif style=="row" then
+        b.bg.Color(b.selected and accent or "ffffff",focused and .24 or b.selected and .18 or .035,"ffffff",.035)
+    elseif style=="person" or style=="objective" then
+        b.bg.Color(b.selected and accent or "000000",focused and .28 or b.selected and .18 or .24)
+    elseif style=="action" then
+        b.bg.Color(accent,b.selected and .30 or focused and .22 or .09)
+    else
+        b.bg.Color("ffffff",focused and .10 or .025)
+    end
+end
+
+function Kit.classColor(class)
+    local colors=rawget(_G,"RAID_CLASS_COLORS")
+    local color=colors and colors[class]
+    return color and color.colorStr and color.colorStr:sub(-6) or nil
+end
+function Kit.classIcon(class)
+    return class and "Interface\\Icons\\ClassIcon_"..class:lower() or "icon_n_user"
+end
+
+function Kit.AccountComponents(st,ui,button,fit,label,panel)
+    local C={}
+    local function mark(region,object)
+        local regions=ui.win.accountRegions
+        local list=regions[region] or {}; regions[region]=list; list[#list+1]=object
+    end
+    function C.begin()
+        ui.win.accountRegions={}
+        ui.win.accountEmpty=false
+    end
+    function C.empty(value,x,y,w,region)
+        local fs=label(value,x,y,w,"winRowNote",st.theme.inkSoft)
+        mark(region,fs)
+        ui.win.accountEmpty=true
+    end
+    local function pill(b,x,y,w,h,color)
+        if not b.accountPill then b.accountPill=Kit.roundRect(b,"ARTWORK",0,1) end
+        b.accountPill.Place(x,y,w,h,h*.5); b.accountPill.Color(color or "ffffff",.12); b.accountPill.SetShown(true)
+    end
+    local function iconFrame(b,x,y,size,color)
+        if not b.accountIconBg then b.accountIconBg=Kit.roundRect(b,"BACKGROUND",1,1) end
+        b.accountIconBg.Place(x-1,y-1,size+2,size+2,size*.12)
+        b.accountIconBg.Color(color or st.theme.metal,.8); b.accountIconBg.SetShown(true)
+        Kit.anchor(b.icon,b,x,y,size,size)
+    end
+    local function text(b,key,value,x,y,w,h,role,color,align)
+        b.accountExtras=b.accountExtras or {}
+        local f=b.accountExtras[key]
+        if not f then f=Kit.label(b,"OVERLAY"); b.accountExtras[key]=f end
+        fit(f,value,role,w,color or st.theme.ink)
+        f:SetJustifyH(align or "LEFT"); f:SetJustifyV("MIDDLE")
+        Kit.anchor(f,b,x,y,math.max(1,w),h)
+        f:Show()
+        return f
+    end
+    local function style(b,kind,w,h,radius)
+        b.accountStyle=kind
+        b.bg.Place(0,0,w,h,radius or h*.18)
+        Kit.accountPaint(b,st.theme,false)
+        return b
+    end
+    local function disable(b)
+        b.accountDisabled=true
+        if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+        if b.SetEnabled then b:SetEnabled(false) end
+    end
+    local function main(b,value,x,y,w,h,role,color)
+        fit(b.label,value,role,w,color or st.theme.ink)
+        b.label:SetJustifyH("LEFT")
+        Kit.anchor(b.label,b,x,y,math.max(1,w),h)
+    end
+    function C.chip(value,count,x,y,maxWidth,h,action,active,color,icon)
+        local full=value..(count~=nil and "  "..count or "")
+        local b=button(full,x,y,maxWidth,h,action,active,full,icon)
+        local measured=st.typeset.line(b.label,full,"winSegment",color or st.theme.inkSoft)
+        local inset=h*.40
+        local width=math.min(maxWidth,measured+inset*2+(icon and h*.7 or 0))
+        Kit.anchor(b,ui.win.body,x,y,width,h)
+        style(b,"chip",width,h,h*.5); b.chip=count~=nil
+        if icon then Kit.anchor(b.icon,b,inset*.5,h*.21,h*.58,h*.58) end
+        main(b,full,inset+(icon and h*.65 or 0),0,width-inset*2-(icon and h*.65 or 0),h,"winSegment",color or st.theme.inkSoft)
+        mark("chips",b)
+        return width+h*.17,b
+    end
+    function C.tabs(tabs,x,y,w,h,active,motion)
+        local width=w/#tabs
+        Kit.tab(ui.win,x+width*(active-1),y,width-2,h,st.theme,motion)
+        for i,tab in ipairs(tabs) do
+            local b=button(tab.title,x+(i-1)*width,y,width-2,h,tab.action,i==active,tab.title..(tab.count and " · "..tab.count or ""))
+            style(b,"tab",width-2,h,h*.28)
+            local badge=tab.count and math.min(width*.33,h*1.7) or 0
+            main(b,tab.title,h*.43,0,width-h*.65-badge,h,"winButton",tab.action and st.theme.ink or st.theme.inkSoft)
+            if tab.count then
+                pill(b,width-badge-h*.20,h*.18,badge-h*.2,h*.64,st.theme.fx2 or st.theme.glow)
+                text(b,"count",tostring(tab.count),width-badge-h*.20,h*.1,badge-h*.2,h*.8,"winCount",st.theme.inkSoft,"CENTER")
+            end
+            if not tab.action then b.action=function() end; b.description=tab.title.." · Em breve"; disable(b) end
+            mark("tabs",b)
+        end
+    end
+    function C.search(x,y,w,h,hint,order,change,help)
+        st.typeset.font(ui.search,"winRow",st.theme.ink)
+        Kit.search(ui.search,ui.win,x,y,w*.66,h,st.theme); ui.search:Show()
+        if st.query=="" and not ui.search:HasFocus() then label(hint,x+h,y+h*.18,w*.66-h,"winRowNote",st.theme.inkSoft) end
+        local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
+        style(b,"action",w*.26,h); main(b,order.."  ›",h*.25,0,w*.26-h*.5,h,"winButton")
+        local helpButton=style(button("?",x+w*.945,y,w*.055,h,help,st.help,"Ajuda da busca"),"action",w*.055,h)
+        mark("search",ui.search); mark("search",b); mark("search",helpButton)
+    end
+    function C.group(title,count,icon,x,y,w,h)
+        local b=button(title.."  "..count,x,y,w,h,function() end,false,title.." · "..count,icon)
+        style(b,"flat",w,h)
+        main(b,title:upper().."  "..count,h*(icon and .83 or .2),0,w-h,h,"winGroup",st.theme.inkSoft)
+        disable(b)
+        return b
+    end
+    function C.row(spec,x,y,w,h)
+        local star=h*.8
+        local b=button(spec.title,x,y,w-star,h,spec.select,spec.selected,spec.title.." · "..(spec.subtitle or "").." · "..(spec.value or ""),spec.icon)
+        style(b,"row",w-star,h); b.row=true
+        local iconSize=h*.78
+        iconFrame(b,h*.12,h*.11,iconSize,spec.color)
+        if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
+        local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
+        local room=math.max(1,w-star-left-right-h*.12)
+        main(b,spec.title,left,h*.04,room,h*.49,"winButton",spec.color)
+        text(b,"sub",spec.subtitle or "",left,h*.58,room,h*.27,"winCardNote",st.theme.inkSoft)
+        if spec.value then
+            pill(b,w-star-right,h*.25,right-h*.10,h*.48,spec.valueColor or st.theme.metal)
+            text(b,"value",spec.value,w-star-right,h*.15,right-h*.13,h*.65,"winCount",spec.valueColor or st.theme.inkSoft,"CENTER")
+        end
+        Kit.meter(b,left,h*.88,room,math.max(2,h*.055),spec.fraction or 0,spec.color or st.theme.glow)
+        local toggle=button("",x+w-star,y,star,h,spec.track,spec.tracked,spec.tracked and "Parar rastreio" or "Rastrear","icon_i_nd_star")
+        style(toggle,"flat",star,h); Kit.tint(toggle.icon,spec.tracked and "ffd100" or st.theme.inkSoft,spec.tracked and 1 or .55)
+        -- A estrela pertence ao controle de rastreio, que recebe clique e teclado próprios.
+        b.accountStar=toggle.icon
+        mark("rows",b); mark("rows",toggle)
+        return b,toggle
+    end
+    function C.detail(title,subtitle,status,icon,color,x,y,w,h,action)
+        local b=button(title,x,y,w,h,action or function() end,false,title.." · "..subtitle.." · "..status,icon)
+        style(b,"flat",w,h); b.detail=true
+        local iconSize=h*.88
+        iconFrame(b,h*.05,h*.05,iconSize,color)
+        main(b,title,h,h*.02,w-h*1.08,h*.38,"winCardTitle",color)
+        text(b,"sub",subtitle,h,h*.39,w-h*1.08,h*.28,"winRowNote",st.theme.inkSoft)
+        text(b,"state",status,h,h*.67,w-h*1.08,h*.30,"winSegment",st.theme.ink)
+        mark("details",b)
+        return b
+    end
+    function C.tag(value,x,y,w,h,action,color)
+        local b=button(value,x,y,w,h,action or function() end,false,value)
+        style(b,"tag",w,h,h*.30); main(b,value,h*.22,0,w-h*.44,h,"winSegment",color)
+        if not action then disable(b) end
+        return b
+    end
+    function C.pair(name,value,x,y,w,h,action)
+        label(name,x,y,w*.25,"winGroup",st.theme.inkSoft)
+        return C.tag(value,x+w*.25,y,w*.75,h,action)
+    end
+    function C.quote(value,x,y,w,maxHeight,role,color)
+        local fs=label("",x,y,w,role or "winRowNote",color or st.theme.ink)
+        local height=st.typeset.text(fs,value,role or "winRowNote",w)
+        if height+2>maxHeight then
+            local words={}
+            for word in value:gmatch("%S+") do words[#words+1]=word end
+            local low,high=0,#words
+            while low<high do
+                local mid=math.floor((low+high+1)/2)
+                if st.typeset.text(fs,table.concat(words," ",1,mid).."…",role or "winRowNote",w)+2<=maxHeight then low=mid else high=mid-1 end
+            end
+            height=st.typeset.text(fs,table.concat(words," ",1,low).."…",role or "winRowNote",w)
+        end
+        Kit.anchor(fs,ui.win.body,x,y,w,height+2)
+        return height+2
+    end
+    function C.action(value,x,y,w,h,action,active,icon)
+        local b=button(value,x,y,w,h,action or function() end,active,action and value or value.." · Em breve",icon)
+        style(b,"action",w,h)
+        local inset=icon and h*.8 or h*.2
+        main(b,value,inset,0,w-inset-h*.1,h,"winButton",action and st.theme.ink or st.theme.inkSoft)
+        if not action then disable(b) end
+        return b
+    end
+    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon)
+        local b=button(name,x,y,w,h,action,active,name.." · "..subtitle.." · "..status,icon or "icon_n_user")
+        style(b,"person",w,h); Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
+        local room=w-h*.78
+        main(b,name,h*.75,0,math.max(1,w*.61-h*.75),h*.5,"winSegment",color)
+        text(b,"sub",subtitle,h*.75,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
+        if status~="" then
+            pill(b,w*.63,h*.06,w*.35,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
+            text(b,"state",status,w*.63,0,w*.35,h*.5,"winCount",status=="Livre" and "9ff5b8" or st.theme.inkSoft,"CENTER")
+        end
+        return b
+    end
+    function C.objective(value,count,done,fraction,x,y,w,h,action)
+        local b=button(value,x,y,w,h,action,done,value.." · "..count,done and "icon_n_check" or "ring9_1")
+        style(b,"objective",w,h); b.objective=true
+        Kit.tint(b.icon,done and "2bd94f" or st.theme.inkSoft,done and 1 or .6)
+        main(b,value,h*.85,0,w-h*2.1,h*.80,"winRowNote")
+        text(b,"value",count,w-h*1.2,0,h*1.1,h*.80,"winCount",done and "9ff5b8" or st.theme.ink,"RIGHT")
+        Kit.meter(b,h*.85,h*.84,w-h*1.0,math.max(2,h*.065),fraction,done and "2bd94f" or "ffd100")
+        return b
+    end
+    return C
+end
 local windows={}
 local function shown(o)
     return o and (o.IsVisible and o:IsVisible() or not o.IsVisible and o.IsShown and o:IsShown())
@@ -318,7 +534,7 @@ function Window.Audit(w)
     for _,b in ipairs(w.controls or {}) do
         local text=b.label:GetText() or ""
         if text:find("%[[xX ]%]") then return false,"Marca de texto no lugar do ícone" end
-        if b.row and w.id=="mounts" and not painted(b.star) then return false,"Estrela ausente" end
+        if b.row and (w.id=="mounts" or w.id=="qlog") and not painted(b.accountStar or b.star) then return false,"Estrela ausente" end
         if b.row or b.detail or b.objective then
             if not painted(b.icon) then return false,"Ícone ausente" end
             if b.row then rows=rows+1 end
@@ -334,12 +550,22 @@ function Window.Audit(w)
             chips=chips+1
         end
     end
-    if w.id=="qlog" and not painted(w.questStar) then return false,"Rastreio ausente" end
+    if w.id=="qlog" and not w.accountEmpty and not painted(w.questStar) then return false,"Rastreio ausente" end
     if w.id=="qlog" or w.id=="mounts" then
-        if rows<1 or details<1 or chips<3 then return false,"Linhas, detalhes ou filtros incompletos" end
-        if w.id=="qlog" and (bars==0 or objectives==0) then return false,"Objetivos ou barras ausentes" end
+        if chips<3 or not w.accountEmpty and (rows<1 or details<1) then return false,"Linhas, detalhes ou filtros incompletos" end
+        if w.id=="qlog" and not w.accountEmpty and (bars==0 or objectives==0) then return false,"Objetivos ou barras ausentes" end
     end
     return true
+end
+function Window.AccountRegions(w)
+    local results={}
+    for _,name in ipairs({"header","tabs","search","chips","rows","details"}) do
+        local regions=w.accountRegions and w.accountRegions[name]
+        local ok=regions and #regions>0 or false
+        for _,part in ipairs(regions or {}) do if not shown(part) or part:GetWidth()<=0 then ok=false end end
+        results[#results+1]={name=name,visible=ok}
+    end
+    return results
 end
 -- Isolamento dos prints do autoteste. Só as raízes próprias das janelas registradas e da bolsa entram: nunca o
 -- UIParent, a interface fixa (cantos, olho, minimapa, notificações, bloco central), a janela testada nem uma raiz
@@ -880,7 +1106,10 @@ function Window.New(parent,options)
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
         local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
-        if emblems[w.id] and not spec.slotWidth then spec.slotHeight=math.max(sizes.winRow*1.65,crestFlow) end
+        if emblems[w.id] and not spec.slotWidth then
+            spec.slotHeight=math.max(sizes.winRow*1.65,crestFlow)
+            if w.id=="mounts" or w.id=="qlog" then spec.slotHeight=math.max(spec.slotHeight,(sizes.winStat+sizes.winStatNote)*NORMAL+sizes.winStatNote*.6) end
+        end
         local right=iw-L.headRight-closeBox-(slotWidth>0 and L.headGap or 0)-slotWidth
         local textRoom=math.max(1,right-L.headGap-textLeft)
         if spec.subtitle and spec.subtitle~="" then
@@ -957,6 +1186,23 @@ function Window.New(parent,options)
                     Kit.anchor(ui.total,slot,math.max(0,(slotWidth-size)/2),(h-sizes.winStatNote*1.4)/2)
                 end
                 w.Total(spec.total or "")
+                if w.id=="mounts" or w.id=="qlog" then
+                    if not ui.totalCaption then ui.totalCaption=Kit.label(slot) end
+                    function w.AccountHeading(summary,count)
+                        ts.text(ui.subtitle,summary,"winSubtitle",textRoom)
+                        Kit.ink(ui.subtitle,theme.inkSoft)
+                        Kit.anchor(ui.subtitle,head,textLeft,centerY-block/2+titleLine)
+                        local captionWidth,captionHeight=ts.line(ui.totalCaption,"Rastreando","winStatNote",theme.inkSoft)
+                        local numberWidth,numberHeight=ts.line(ui.total,tostring(count),"winStat",theme.ink)
+                        local gap=sizes.winStatNote*.3
+                        local top=math.max(0,(h-captionHeight-numberHeight-gap)/2)
+                        Kit.anchor(ui.totalCaption,slot,(slotWidth-captionWidth)/2,top,captionWidth,captionHeight)
+                        Kit.anchor(ui.total,slot,math.max(0,(slotWidth-numberWidth)/2),top+captionHeight+gap,numberWidth,numberHeight)
+                        ui.totalCaption:Show()
+                        w.accountRegions=w.accountRegions or {}
+                        w.accountRegions.header={ui.title,ui.subtitle,ui.totalCaption,ui.total}
+                    end
+                end
             end
         end
         Kit.anchor(ui.title,head,textLeft,textTop)
@@ -1010,7 +1256,7 @@ function Window.New(parent,options)
     function w.Parts()
         return {frame=frame,content=content,head=head,body=body,foot=foot,slot=slot,close=close,title=ui.title,subtitle=ui.subtitle,
             crest=ui.crest,sheenMask=ui.sheenMask,corners=ui.corners,band=ui.band,stars=ui.stars,dust=st.dust,under=under,fx=fx,seam=seam,
-            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost}
+            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost,total=ui.total,totalCaption=ui.totalCaption}
     end
     windows[#windows+1]=w
     w.frame,w.content,w.head,w.body,w.foot,w.slot,w.close=frame,content,head,body,foot,slot,close

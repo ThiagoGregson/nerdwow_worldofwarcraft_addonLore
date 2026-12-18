@@ -1643,7 +1643,14 @@ local function accountScene(collections,quests)
         shown.cornerRight.shown = true
         profiles.SetPieces(shown)
     end
-    UI.UseFixture(quests and addon.QuestRegister.Fixture() or collections and addon.MountAPI.Fixture() or addon.SelfTestFixtures.Economy())
+    local fixture=quests and addon.SelfTestFixtures.AccountQuests() or collections and addon.SelfTestFixtures.AccountCollections() or addon.SelfTestFixtures.Economy()
+    UI.UseFixture(fixture)
+    local function accountRegions(scene,size,surface)
+        for _,region in ipairs(surface.regions or {}) do
+            result({scene=scene,textSize=size,check="region_"..region.name,passed=region.visible==true})
+        end
+        result({scene=scene,textSize=size,check="regions_count",passed=surface.regions and #surface.regions==6})
+    end
     run.economyOpened = UI
     local function click(button)
         if button and button:IsVisible() then button:Click("LeftButton") end
@@ -1671,9 +1678,11 @@ local function accountScene(collections,quests)
                 UI.Query(i==2 and "prontas" or "")
                 wait(API.SETTLE)
                 local s=UI.Surface()
-                local ok=visible and s.rows and #s.rows==4-i
+                local expected=i==2 and 0 or 5
+                local ok=visible and s.rows and #s.rows==expected and (i==2 or s.rows[s.selected] and s.rows[s.selected].title=="Reivindicação")
                 result({scene=scene,textSize=size,check="quest_filter",passed=ok==true})
                 if ok then
+                    accountRegions(scene,size,s)
                     checkTheme(scene,size,s.theme)
                     measure(scene,size,s.root,nil,nil,s.window)
                     shot(scene,size,s.frame)
@@ -1685,9 +1694,16 @@ local function accountScene(collections,quests)
                 UI.Query(i==2 and "fonte:chefe" or "")
                 wait(API.SETTLE)
                 local s=UI.Surface()
-                local ok=visible and s.rows and #s.rows==(i==4 and 2 or 4-i) and (i<3 or s.tab==i-1)
+                local expected=i==4 and #fixture.ach or i==3 and #fixture.tmog or #fixture.rows
+                if i==2 then
+                    expected=0
+                    for _,mount in ipairs(fixture.rows) do if mount.source=="chefe" then expected=expected+1 end end
+                end
+                local title=i==4 and "Uma horda de cascos" or i==3 and "Glaive de Guerra de Azzinoth" or "Cabeça de Mimiron"
+                local ok=visible and s.rows and #s.rows==expected and (i<3 or s.tab==i-1) and s.rows[s.selected] and s.rows[s.selected].name==title
                 result({scene=scene,textSize=size,check="mount_filter",passed=ok==true})
                 if ok then
+                    accountRegions(scene,size,s)
                     checkTheme(scene,size,s.theme)
                     measure(scene,size,s.root,nil,nil,s.window)
                     shot(scene,size,s.frame)

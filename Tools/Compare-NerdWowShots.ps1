@@ -25,7 +25,8 @@ param(
 # Resultado por par: aprovado, divergente (com ou sem exceção) ou sem par (com o motivo de pairs.json).
 # Temas: só os de pairs.json "themes" são comparados (0.22.0: o Nerdistórias, único aprovado); os demais saem
 # sem par com o motivo "themesPending".
-# Exceções: Tools/Compare/exceptions.json, versionado, cada uma com motivo. Divergente com exceção não reprova.
+# Exceções históricas: podem justificar diferenças de cor ou proporção fora das janelas da conta.
+# SSIM abaixo de 0,85, inclusive em uma região, sempre reprova.
 # Saída do processo: 0 sem divergência fora das exceções; 1 com divergência; 2 entrada inválida.
 # Nada é gravado fora de OutDir (padrão %TEMP%\NerdWow-compare\<data>); prints e mockup são só lidos.
 
@@ -252,7 +253,8 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
         if ($null -ne $m) {
             $entry.metrics = $m; $entry.prefix = Split-Path -Leaf $prefix
             $failed = @()
-            if ($m[0] -lt $Limits.ssim) { $failed += "SSIM $(Format-Num $m[0]) < $(Format-Num $Limits.ssim '0.00')" }
+            $ssimFailed = $m[0] -lt $Limits.ssim
+            if ($ssimFailed) { $failed += "SSIM $(Format-Num $m[0]) < $(Format-Num $Limits.ssim '0.00')" }
             if ($m[1] -gt $Limits.deltaE) { $failed += "ΔE médio $(Format-Num $m[1] '0.0') > $(Format-Num $Limits.deltaE '0.0')" }
             if ($m[3] -gt $Limits.over) { $failed += "ΔE>10 em $(Format-Num ($m[3]*100) '0.0')% > $(Format-Num ($Limits.over*100) '0')%" }
             if ($m[4] -gt $Limits.aspect) { $failed += "proporção difere $(Format-Num ($m[4]*100) '0.0')%" }
@@ -260,20 +262,21 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
                 $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
                 $notes = foreach ($i in 0..5) {
                     $score = $m[7+$i]
-                    if ($score -lt .85) { $failed += "$($names[$i]) abaixo de 85" }
+                    if ($score -lt $Limits.ssim) { $ssimFailed = $true; $failed += "$($names[$i]) abaixo de 85" }
                     "$($names[$i]) $(Format-Num ($score*100) '0.0')"
                 }
                 $entry.regions = $notes -join ' · '
-            }
+            } else { $entry.regions = "Janela inteira $(Format-Num ($m[0]*100) '0.0')" }
             if ($failed.Count -eq 0) { $entry.verdict = 'aprovado' }
             else {
-                $rule = if ($account) { $null } else { Find-Exception $scene $theme }
+                $rule = if ($account -or $ssimFailed) { $null } else { Find-Exception $scene $theme }
                 $entry.verdict = if ($rule) { 'divergente (exceção)' } else { 'divergente' }
                 $entry.reason = ($failed -join '; ') + $(if ($rule) { ' — exceção: ' + $rule.motivo } else { '' })
             }
         }
     }
-    if ($account -and $entry.verdict -eq 'sem par' -and ($null -eq $approved -or $approved -contains $theme)) {
+    if (($account -or ($null -ne $pair -and $gameFile -and (Test-Path -LiteralPath $gameFile -PathType Leaf))) -and
+        $entry.verdict -eq 'sem par' -and ($null -eq $approved -or $approved -contains $theme)) {
         $entry.verdict = 'divergente'
         $entry.reason = 'Par obrigatório ausente · ' + $entry.reason
     }
@@ -286,7 +289,8 @@ $rows = foreach ($r in $results) {
     $class = switch -Wildcard ($r.verdict) { 'aprovado' { 'ok' } 'divergente (exceção)' { 'exc' } 'divergente' { 'bad' } default { 'none' } }
     $metrics = if ($r.metrics) { "SSIM $(Format-Num $r.metrics[0]) · ΔE médio $(Format-Num $r.metrics[1] '0.0') · ΔE p95 $(Format-Num $r.metrics[2] '0.0') · ΔE&gt;10 $(Format-Num ($r.metrics[3]*100) '0.0')% · proporção $(Format-Num ($r.metrics[4]*100) '0.0')%" } else { '' }
     $images = if ($r.prefix) { "<div class=imgs><figure><img src='$($r.prefix)-jogo.png'><figcaption>Jogo</figcaption></figure><figure><img src='$($r.prefix)-mockup.png'><figcaption>Mockup</figcaption></figure><figure><img src='$($r.prefix)-diferenca.png'><figcaption>Diferença (vermelho = ΔE alto)</figcaption></figure></div>" } else { '' }
-    "<section class='$class'><h2>$(ConvertTo-HtmlText $r.label) — <b>$(ConvertTo-HtmlText $r.verdict)</b></h2><p>$metrics</p><p>$($r.regions)</p><p>$(ConvertTo-HtmlText $r.reason)</p>$images</section>"
+    $verdict = if ($r.verdict -eq 'divergente') { 'REPROVADO · ' + $r.verdict } else { $r.verdict }
+    "<section class='$class'><h2>$(ConvertTo-HtmlText $r.label) — <b>$(ConvertTo-HtmlText $verdict)</b></h2><p>$metrics</p><p>$($r.regions)</p><p>$(ConvertTo-HtmlText $r.reason)</p>$images</section>"
 }
 $counts = $results | Group-Object verdict | ForEach-Object { "$($_.Name): $($_.Count)" }
 $html = @"
@@ -308,7 +312,9 @@ $report = Join-Path $OutDir 'relatorio.html'
 $divergent = 0
 foreach ($r in $results) {
     $metrics = if ($r.metrics) { " (SSIM $(Format-Num $r.metrics[0] '0.00'), ΔE $(Format-Num $r.metrics[1] '0.0'))" } else { '' }
-    Write-Output ("  PAR: {0} → {1}{2}{3}" -f $r.label, $r.verdict, $metrics, $(if ($r.reason) { ' · ' + $r.reason } else { '' }))
+    $regions = if ($r.regions) { ' · ' + $r.regions } else { '' }
+    $verdict = if ($r.verdict -eq 'divergente') { ' · REPROVADO' } else { '' }
+    Write-Output ("  PAR: {0} → {1}{2}{3}{4}{5}" -f $r.label, $r.verdict, $metrics, $regions, $verdict, $(if ($r.reason) { ' · ' + $r.reason } else { '' }))
     if ($r.verdict -eq 'divergente') { $divergent++ }
 }
 Write-Output "  Relatório: $report"

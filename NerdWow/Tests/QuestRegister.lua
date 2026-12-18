@@ -90,6 +90,19 @@ t.test("registro: filtros sem acento, ajuda, agrupamento e teclado",function()
     U.Key(v.root,"ESCAPE"); assert(not v.root:IsShown())
 end)
 
+t.test("registro: composição da Identidade, filtros e regiões visíveis",function()
+    local s,U=scene(2560,1440)
+    U.UseFixture(s.n.SelfTestFixtures.AccountQuests())
+    assert(U.Toggle(true))
+    local v=U.Surface()
+    equal(#v.rows,5); equal(v.rows[v.selected].title,"Reivindicação")
+    equal(#v.regions,6)
+    for _,region in ipairs(v.regions) do assert(region.visible,region.name) end
+    U.Query("prontas")
+    v=U.Surface(); equal(#v.rows,0)
+    for _,region in ipairs(v.regions) do assert(region.visible,region.name) end
+end)
+
 t.test("registro: leitura, eventos agrupados, atualização e texto assíncrono",function()
     local s,U,Q,e=scene()
     local db=s.n.AccountInventory.Open({})

@@ -129,6 +129,22 @@ function Q.Text(id,need)
     end
     return t.title or (pending[id]==false and "Missão #"..id or "Carregando…"),t.objectives or {}
 end
+function Q.Description(id)
+    local t=cache[id]
+    if t and t.description then return t.description end
+    local log=C_QuestLog
+    local index=log and log.GetLogIndexForQuestID and log.GetLogIndexForQuestID(id)
+    if index and index>0 and GetQuestLogQuestText then
+        local description=GetQuestLogQuestText(index)
+        if type(description)=="string" and description~="" then
+            t=t or {}; cache[id]=t; t.description=description
+            return description
+        end
+    end
+end
+function Q.Achievement(v)
+    return v.achievement or (addon.Achievements.questLinks and addon.Achievements.questLinks[v.id])
+end
 function Q.Zone(id)
     local map=id>0 and C_Map.GetMapInfo(id)
     return map and map.name or "Zona não informada"
@@ -167,8 +183,12 @@ function Q.RewardName(r)
 end
 function Q.Links(v)
     local out={}
-    local ach=addon.Achievements.questLinks and addon.Achievements.questLinks[v.id]
-    if ach then out[1]={tab=3,id=ach,title="Conquista"} end
+    local ach=Q.Achievement(v)
+    if ach then
+        local name
+        for _,entry in ipairs(addon.Achievements.rows or {}) do if entry.achievement==ach then name=entry.name; break end end
+        out[1]={tab=3,id=ach,title=name or "Conquista"}
+    end
     for _,r in ipairs(v.rewards) do
         local mount=not r.currency and C_MountJournal.GetMountFromItem(r.id)
         if mount and mount>0 then out[#out+1]={tab=1,id=mount,title="Montaria"}
@@ -198,7 +218,8 @@ function Q.Filter(query,mode)
     end
     local tree,err=S.Parse(table.concat(words," "))
     return function(v)
-        if err or (ready or mode==2) and not v.ready or mode==3 and not v.tracked then return false end
+        if err or (ready or mode==2) and not v.ready or mode==3 and not v.tracked or
+            mode==4 and not Q.Achievement(v) or mode==5 and not v.project then return false end
         if who and not S.Fold(v.name):find(who,1,true) then return false end
         if zone and not slug(v.area):find(zone,1,true) then return false end
         if kind and not slug(v.type):find(kind,1,true) then return false end
@@ -216,14 +237,27 @@ function Q.List(fixture,query,mode,pause)
     end
     suggest("prontas"); suggest("zona:"); suggest("tipo:")
     local match,err=Q.Filter(query,mode)
+    local baseMatch=Q.Filter(query,1)
     local me=not fixture and addon.AccountInventoryAPI.Me()
-    local stats={all=0,ready=0,tracked=0,people={},names={}}
+    local stats={all=0,ready=0,tracked=0,ach=0,project=0,people={},names={},classes={},achievements=0,status={0,0,0,0,0}}
+    local achievements={}
     local function add(v)
         stats.all=stats.all+1
         if v.ready then stats.ready=stats.ready+1 end
         if v.tracked then stats.tracked=stats.tracked+1 end
+        local ach=Q.Achievement(v)
+        if ach then
+            stats.ach=stats.ach+1
+            if not achievements[ach] then stats.achievements=stats.achievements+1; achievements[ach]=true end
+        end
+        if v.project then stats.project=stats.project+1 end
+        if baseMatch(v) then
+            local flags={true,v.tracked,v.ready,ach~=nil,v.project}
+            for i=1,5 do if flags[i] then stats.status[i]=stats.status[i]+1 end end
+        end
         if not stats.people[v.name] then stats.names[#stats.names+1]=v.name end
         stats.people[v.name]=(stats.people[v.name] or 0)+1
+        if v.class then stats.classes[v.name]=v.class end
         suggest("@"..v.name); suggest("zona:"..slug(v.area)); suggest("tipo:"..slug(v.type))
         if match(v) then
             local row=group[v.id]
@@ -235,15 +269,25 @@ function Q.List(fixture,query,mode,pause)
         end
         pause()
     end
-    if fixture then for _,v in ipairs(fixture) do add(v) end
+    if fixture then
+        if fixture.people then
+            for _,person in ipairs(fixture.people) do
+                stats.names[#stats.names+1]=person.name
+                stats.people[person.name]=0
+                stats.classes[person.name]=person.class
+            end
+        end
+        for _,v in ipairs(fixture) do add(v) end
+        if fixture.achievementCount then stats.achievements=fixture.achievementCount end
     elseif not db.ReadOnly() then
         for _,c in ipairs(db.Characters()) do
             local char=db.Root().chars[c.guid]
             for _,v in ipairs(Q.Decode(char and char.questLog)) do
                 v.current=me and me.guid==c.guid
-                v.name,v.realm=c.name,c.realm
+                v.name,v.realm,v.class=c.name,c.realm,c.class
                 v.title,v.texts=Q.Text(v.id,#v.objectives)
                 v.area,v.type=Q.Zone(v.zone),Q.Kind(v.kind)
+                v.chapter=addon.Achievements.questChapters and addon.Achievements.questChapters[v.id]
                 local text={}
                 for _,o in ipairs(v.texts) do text[#text+1]=o.text end
                 v.hay=table.concat(text," ")

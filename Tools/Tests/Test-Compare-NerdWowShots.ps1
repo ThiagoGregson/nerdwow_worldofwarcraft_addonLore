@@ -86,9 +86,15 @@ try {
     $brush.Dispose()
     $band.Save((Join-Path $images 'busca.png'),[Drawing.Imaging.ImageFormat]::Png)
     $band.Dispose()
+    $blank = [Drawing.Bitmap]::new(520,340)
+    $graphics = [Drawing.Graphics]::FromImage($blank)
+    $graphics.Clear([Drawing.Color]::White)
+    $graphics.Dispose()
+    $blank.Save((Join-Path $images 'branco.png'),[Drawing.Imaging.ImageFormat]::Png)
+    $blank.Dispose()
     $before = Snapshot $images
     $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' 'busca.png')) 'regiao'
-    Expect $result 1 @('Busca abaixo de 85')
+    Expect $result 1 @('Cabeçalho .*Abas .*Busca .*Chips .*Linhas .*Detalhes .*REPROVADO', 'Busca abaixo de 85')
     $html=[IO.File]::ReadAllText((Join-Path $root 'saida-regiao\relatorio.html'),$utf8)
     Assert ($html -match 'Cabeçalho .*Abas .*Busca .*Chips .*Linhas .*Detalhes ') 'Notas regionais ausentes'
     $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' $null)) 'ausente'
@@ -107,6 +113,10 @@ try {
     # Par diferente: divergente, com os limites violados; reprova (código 1).
     $result = Run-Case @((Shot 'teste_diferente' 'jogo.png' 'diferente.png')) 'diferente'
     Expect $result 1 @('teste_diferente .* → divergente \(SSIM', 'ΔE médio|ΔE>10|SSIM 0')
+    # A exceção histórica não permite aprovar um SSIM abaixo do limite.
+    $result = Run-Case @((Shot 'teste_excecao' 'jogo.png' 'branco.png')) 'excecao-ssim'
+    Expect $result 1 @('teste_excecao .* → divergente \(SSIM', 'Janela inteira .*REPROVADO', 'SSIM .* < 0\.85')
+    Assert ($result.Text -notmatch 'divergente \(exceção\)') 'Exceção aprovou SSIM abaixo do limite'
 
     # Recorte: a janela do print (deslocada) contra a do mockup (em outro lugar) dá o mesmo desenho.
     $rect = @{ left = 300; top = 200; width = 520; height = 340 }

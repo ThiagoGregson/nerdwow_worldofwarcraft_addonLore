@@ -140,6 +140,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         local fs = object("label")
         fit(fs, value, role or "winRow", width, color or st.theme.ink)
         Kit.anchor(fs, ui.win.body, x, y)
+        return fs
     end
 
     local function panel(x, y, w, h)
@@ -152,7 +153,8 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     -- Pintura do kit de um botão: chip, primário, plano ou o padrão (realce do tema). Texturas sem pintura são
     -- brancas (WHITE8X8): nenhum botão aparece antes de passar por aqui.
     local function paint(b, focused)
-        if b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
+        if b.accountStyle then Kit.accountPaint(b,st.theme,focused)
+        elseif b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
         elseif b.chip then Kit.chip(b.bg,st.theme,b.selected,focused)
         elseif b.flat and not focused then b.bg.Color("ffffff",.015)
         else b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .48 or (b.selected and .2 or .045)) end
@@ -160,6 +162,13 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
 
     local function button(value, x, y, w, h, action, selected, description, icon)
         local b = object("button")
+        if b.accountExtras then for _,part in pairs(b.accountExtras) do part:Hide() end end
+        if b.accountPill then b.accountPill.SetShown(false) end
+        if b.accountIconBg then b.accountIconBg.SetShown(false) end
+        b.accountStyle=nil
+        b.accountStar=nil
+        b.accountDisabled=nil
+        if b.SetEnabled then b:SetEnabled(true) end
         b.objective=nil
         b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail=nil,nil,nil,nil,nil,nil
         if b.track then b.track:Hide(); b.fill:Hide() end
@@ -183,10 +192,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
             textLeft = inset * 2 + size
         end
         local textWidth = w - textLeft - inset
-        fit(b.label, value, "winRow", textWidth, st.theme.ink)
-        b.label:SetJustifyH(icon and "LEFT" or "CENTER")
-        b.label:SetJustifyV("MIDDLE")
-        Kit.anchor(b.label, b, textLeft, 0, textWidth, h)
+        if value=="" or textWidth<=0 then
+            b.label:SetText(""); b.label:Hide()
+        else
+            fit(b.label, value, "winRow", textWidth, st.theme.ink)
+            b.label:SetJustifyH(icon and "LEFT" or "CENTER")
+            b.label:SetJustifyV("MIDDLE")
+            Kit.anchor(b.label, b, textLeft, 0, textWidth, h)
+        end
         b:Show()
         return b
     end

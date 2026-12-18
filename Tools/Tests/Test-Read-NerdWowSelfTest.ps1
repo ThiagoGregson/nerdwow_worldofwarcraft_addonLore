@@ -305,16 +305,16 @@ try {
     Write-Fixture (Join-Path $screens "WoWScrnShot_$savedA.jpg") 'jpg'
     Write-Fixture (Join-Path $screens 'WoWScrnShot_010101_000000.jpg') 'antigo'
     $before = Snapshot $screens
-    # 0.20.0: cada print com arquivo vai para o comparador com o retângulo da cena; sem captura, o par fica sem mockup.
+    # Cada print com arquivo vai para o comparador. A falta do mockup de um par impede a aprovação.
     $compareDir = Join-Path $fixtureRoot 'comparacao'
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir)) 1 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
         "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
-        'Prints × mockup:', 'PAR: livro_general · tema nerdistorias · texto 85% → sem par · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
-        'RESULTADO: APROVADO')
+        'Prints × mockup:', 'PAR: livro_general · tema nerdistorias · texto 85% → divergente · REPROVADO · Par obrigatório ausente · imagem do mockup indisponível', 'Relatório: .*relatorio\.html',
+        'RESULTADO: REPROVADO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
     Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('RESULTADO: APROVADO')
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('RESULTADO: REPROVADO.*comparação visual obrigatória não executada')
     Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
     # Um arquivo ausente não desloca os pares seguintes.
     $adjacent=$shotsField.Replace($askedB,$savedA).Replace('livro_general','missoes_busca').Replace('edicao','missoes_registro').Replace('timeout','ok')

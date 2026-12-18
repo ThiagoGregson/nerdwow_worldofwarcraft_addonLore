@@ -1,5 +1,5 @@
 {
-  "about": "Divergências aceitas na comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Um par divergente coberto por uma entrada sai como divergente com exceção e não reprova o leitor.",
+  "about": "Exceções históricas da comparação print × mockup. Cada entrada precisa de motivo. scene e theme aceitam * no fim (prefixo) ou * sozinho (qualquer); as versionadas nomeiam a cena e o tema aprovado (pairs.json, themes). Aplicam-se a divergências de cor e proporção fora das janelas da conta. SSIM abaixo de 85 sempre reprova.",
   "exceptions": [
     {
       "scene": "livro_fosco_leve",

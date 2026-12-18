@@ -69,182 +69,222 @@ local function progress()
     end
 end
 
+local parts=Kit.AccountComponents(st,ui,button,fit,label,panel)
+local expansions={classic="Clássico",tbc="The Burning Crusade",wotlk="Wrath of the Lich King",cata="Cataclysm",mop="Mists of Pandaria"}
+local shortExp={classic="Clássico",tbc="TBC",wotlk="WotLK",cata="Cata",mop="MoP"}
+
+local function track(m,c)
+    if not c then return end
+    if m.achievement then A.Track(m,c) else M.Track(c.mounts,m.id) end
+    UI.Refresh(true)
+end
+local function tracked(m,c)
+    if not c then return false end
+    if m.achievement then return A.Tracked(m,c) end
+    local t=c.mounts.tracks and c.mounts.tracks[m.id]
+    return t and t.active
+end
+local function activeCharacter()
+    local me=not st.fixture and addon.AccountInventoryAPI.Me()
+    for _,c in ipairs(st.chars) do if me and c.guid==me.guid then return c end end
+    return st.chars[1]
+end
+local function copyLink(m)
+    local link=m.achievement and ("https://www.wowhead.com/pt/achievement="..m.achievement) or
+        m.item and ("https://www.wowhead.com/pt/item="..m.item) or m.spell and ("https://www.wowhead.com/pt/spell="..m.spell)
+    if not link or not StaticPopup_Show or not StaticPopupDialogs then return end
+    if not StaticPopupDialogs.NERDWOW_COLLECTION_LINK then
+        StaticPopupDialogs.NERDWOW_COLLECTION_LINK={text="Copiar link (Ctrl+C)",button1=OKAY or "Fechar",hasEditBox=true,
+            timeout=0,whileDead=true,hideOnEscape=true,OnShow=function(self,data)
+                local edit=self.EditBox or self.editBox
+                edit:SetText(data or self.data or ""); edit:HighlightText(); edit:SetFocus()
+            end}
+    end
+    StaticPopup_Show("NERDWOW_COLLECTION_LINK",nil,nil,link)
+end
+
 local function render()
     if not st.geometry or not ui.root:IsShown() or combat() then return end
     ui.used,st.controls={},{}
+    parts.begin()
     local g=st.geometry
-    local r,p,w=g.row,g.pad,g.w
-    local left=w*.42
+    local total=(g.capacity+4)*g.row
+    local r,p,w=math.min(g.row,total/14),g.pad,g.w
+    local h=r*.75
+    local left=w*.46
     local x,width=left+2*p,w-left-p
-    local h=r*.9
-    local tabs={0,.25,.61}
-    Kit.tab(ui.win,p+w*tabs[st.tab],0,w*({.24,.35,.39})[st.tab],h,st.theme,read("reduceMotion")~=true)
-    ui.win.Total(#st.rows.." resultados")
-    button("Montarias",p,0,w*.24,h,function() UI.SetTab(1) end,st.tab==1)
-    button("Transmog",p+w*.25,0,w*.35,h,function() UI.SetTab(2) end,st.tab==2)
-    button("Conquistas",p+w*.61,0,w*.39,h,function() UI.SetTab(3) end,st.tab==3)
-    st.typeset.font(ui.search,"winRow",st.theme.ink)
-    Kit.search(ui.search,ui.win,p*2,r,w*.56,h,st.theme)
-    ui.search:Show()
-    if st.query=="" and not ui.search:HasFocus() then label(st.tab==1 and "Buscar montarias  /" or st.tab==2 and "Buscar aparências  /" or "Buscar conquistas  /",p*2+h,r*1.16,w*.54-h,"winStatNote") end
-    button("?",w*.6+p,r,r,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
+    local y,bottom=r*3.35,total-r*.55
+    local inner,content=x+p,width-2*p
+    local fixture=st.fixture
+    local totals=st.tabTotals or {}
+    local count=fixture and (fixture.mountCount or #fixture.rows) or totals[1] or 0
+    local reset=fixture and fixture.resetText or st.week and date("%d/%m %H:%M",st.week) or "não informado"
+    local trackCount=st.trackCount or 0
+    ui.win.AccountHeading(count.." montarias · "..#st.chars.." personagens rastreados · reinício semanal: "..reset,trackCount)
+    parts.tabs({{title="Montarias",count=fixture and #fixture.rows or count,action=function() UI.SetTab(1) end},
+        {title="Transmog",count=fixture and #fixture.tmog or totals[2] or (#(J.List())+#J.questKeys),action=function() UI.SetTab(2) end},
+        {title="Conquistas",count=fixture and #fixture.ach or totals[3] or #A.rows,action=function() UI.SetTab(3) end}},p,0,w,h,st.tab,read("reduceMotion")~=true)
     local orders=st.tab==3 and achSort or sorts
-    button("Ordem · "..orders[st.sort],w*.7+p,r,w*.3,h,function()
+    parts.search(p,r*.90,w,h,st.tab==3 and "Buscar… @nome  cat:  -palavra  /" or "Buscar… @nome  fonte:  exp:  chance<2  /",fixture and fixture.visual and st.tab~=3 and st.sort==1 and "Faltando primeiro" or orders[st.sort],function()
         st.sort=st.sort%#orders+1; UI.Refresh()
-    end)
+    end,function() st.help=not st.help; render() end)
+    local chipX=p
     for i,title in ipairs(chips) do
         if st.tab==3 and i==3 then title="Concluídas" end
-        button(title.." "..(st.counts and st.counts[i] or ""),p+(i-1)*w/4,r*2,w/4-3,h,function()
-            st.mode=i; UI.Refresh()
-        end,i==st.mode).chip=true
+        local mode=i
+        chipX=chipX+parts.chip(title,st.counts and st.counts[i] or 0,chipX,r*1.78,w/4-r*.15,h*.83,function()
+            st.mode=mode; UI.Refresh()
+        end,i==st.mode,nil,i==4 and "icon_i_nd_star" or nil)
     end
-    local y=3*r
-    panel(x,y,width,g.capacity*r)
-    local stride=st.tab==3 and 1.65 or 1
-    st.visible=math.floor(g.capacity/stride)
+    label(#st.rows.." resultados",p+w*.85,r*2.58,w*.15,"winRowNote",st.theme.inkSoft)
+    panel(x,y,width,bottom-y)
+    local rowH=r*1.35
+    st.visible=math.max(1,math.floor((bottom-y)/(rowH+r*.09)))
     for i=1,st.visible do
         local n=st.offset+i
         local m=st.rows[n]
-        if m and m.achievement then
-            local top=y+(i-1)*r*stride
-            local desc=m.points.." pts · "..m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")
-            local b=button(m.name,p,top,left,h,function()
-                st.selected=n; st.help=false; st.page=0; render()
-            end,n==st.selected,m.name.." · "..desc,m.icon or "icon_i_ck_horse")
-            Kit.row(b,left,h,m.tracked,st.theme)
-            fit(b.label,m.name,"winRow",math.max(1,left-2*h),m.owned and st.theme.ink or st.theme.inkSoft)
-            b.label:SetWidth(math.max(1,left-2*h))
-            Kit.meter(b,h,h*.95,left-2*h,math.max(1,h*.05),m.fraction or (m.owned and 1 or 0),st.theme.fx2 or st.theme.glow)
-            label(desc,p,top+h,left,"winStatNote")
-
-        elseif m then
-            local b=button(m.name,p,y+(i-1)*r,left,h,function()
-                st.selected=n; st.help=false; st.page=0; render()
-            end,n==st.selected,m.name.." · "..m.source..(m.owned and " · Coletada" or " · Faltando"),m.icon or "icon_i_ck_horse")
-            Kit.row(b,left,h,m.tracked,st.theme)
-            fit(b.label,m.name,"winRow",math.max(1,left-2*h),m.owned and st.theme.ink or st.theme.inkSoft)
-            b.label:SetWidth(math.max(1,left-2*h))
-            Kit.meter(b,h,h*.95,left-2*h,math.max(1,h*.05),m.fraction or (m.owned and 1 or 0),st.theme.fx2 or st.theme.glow)
+        if m then
+            local d=m.drop
+            local exp=m.exp or d and d.exp
+            local rate=M.Chance(d)
+            local subtitle=m.achievement and (m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")) or
+                (m.source..(d and d.name and " · "..d.name or "")..(exp and " · "..(shortExp[exp] or exp) or ""))
+            local value=m.achievement and tostring(m.points).." pts" or m.owned and "Coletada" or rate and tostring(rate).."%" or nil
+            parts.row({title=m.name,subtitle=subtitle,icon=m.icon or "icon_i_ck_horse",value=value,valueColor=m.owned and "9ff5b8" or nil,
+                color=m.achievement and "ffd100" or addon.ItemQuality.Color(m.quality,"a335ee"),dim=not m.owned,
+                fraction=m.fraction or (m.owned and 1 or 0),tracked=m.tracked,selected=n==st.selected,
+                select=function() st.selected,st.page,st.help=n,0,false; render() end,
+                track=function() track(m,activeCharacter()) end},p,y+(i-1)*(rowH+r*.09),left,rowH)
         end
     end
     local m=st.rows[st.selected]
-    local function line(text,i)
-        label(text,x+p,y+r*(i+.14),width-2*p,"winStatNote")
-    end
-    if st.help and st.tab==3 then
-        for i,v in ipairs({"@nome · falta para o personagem","cat:montarias · categoria","-palavra · excluir","Tab · completar sugestão","Setas · navegar","Enter · ativar"}) do line(v,i-1) end
-    elseif st.help then
-        for i,v in ipairs({"@nome · livre nesta semana","fonte:chefe · vendedor · missão","exp:tbc · expansão conhecida",
-            "chance<2 · só com fonte registrada","-palavra · excluir","tipo:arma · tipo:armadura"}) do line(v,i-1) end
+    local function line(value,top) label(value,inner,top,content,"winRowNote",st.theme.inkSoft) end
+    if st.help then
+        local tips=st.tab==3 and {"@nome · falta para o personagem","cat:montarias · categoria","-palavra · excluir","Tab · completar sugestão","Setas · navegar","Enter · ativar"} or
+            {"@nome · livre nesta semana","fonte:chefe · vendedor · missão","exp:tbc · expansão conhecida","chance<2 · só com fonte registrada","-palavra · excluir","tipo:arma · tipo:armadura"}
+        for i,v in ipairs(tips) do line(v,y+(i-.85)*r) end
     elseif ui.search:HasFocus() and #st.suggestions>0 then
-        for i=1,math.min(g.capacity,#st.suggestions) do
+        for i=1,math.min(st.visible,#st.suggestions) do
             local token=st.suggestions[i]
-            button(token,x,y+(i-1)*r,width,h,function() UI.Accept(token) end,i==st.suggestion)
-        end
-    elseif m and m.achievement then
-        local shared=m.account and "Conta" or "Por personagem"
-        local faction=m.faction=="Horde" and "Horda" or m.faction=="Alliance" and "Aliança" or "Facção não informada"
-        local summary=m.name.." · "..shared.." · "..faction
-        button(m.description~="" and m.description or m.name,x,y,width,h,function() speak(summary.." "..m.description) end,
-            true,summary.."\n"..m.description,m.icon or "icon_i_mm_ach").detail=true
-        line(shared.." · "..faction,1)
-        button("Abrir no jogo",x,y+2*r,width*.4,h,function()
-            if not st.fixture then A.Open(m.achievement); UI.Toggle(false) end
-        end)
-        local tab,id=A.Target(m)
-        local reward=m.reward~="" and m.reward or m.rewardKind or "Sem recompensa"
-        button(reward..(tab and " ›" or ""),x+width*.41,y+2*r,width*.59,h,function()
-            if tab then UI.SetTab(tab,id) else speak(reward) end
-        end,false,reward..(tab and (tab==1 and " · Montarias" or " · Transmog") or ""))
-        local count=#st.chars
-        local c=st.chars[1+(st.who or 0)%math.max(1,count)]
-        local row=c and A.Progress(m,c)
-        if c then
-            button(c.name.." ›",x,y+r*3,width*.5,h,function()
-                st.who=((st.who or 0)+1)%count; st.page=0; render()
-            end,false,c.name.." · "..(c.realm or "").." · próximo personagem")
-            button(A.Tracked(m,c) and "Parar rastreio" or "Rastrear",x+width*.51,y+3*r,width*.49,h,function()
-                A.Track(m,c); UI.Refresh(true)
-            end,A.Tracked(m,c))
-        end
-        local per=g.capacity-5
-        local pages=math.max(1,math.ceil(#m.criteria/per))
-        st.page=st.page%pages
-        local state=not row and "Sem leitura" or row.done and "Concluída" or math.floor(A.Fraction(m.criteria,row)*100).."%"
-        button("Critérios · "..state.." · "..(st.page+1).."/"..pages,x,y+r*4,width,h,function()
-            st.page=(st.page+1)%pages; render()
-        end,false,"Próxima página de critérios · "..state)
-        for i=1,per do
-            local index=st.page*per+i
-            local criterion=m.criteria[index]
-            if criterion then
-                local v=row and row.values[index]
-                local done=row and (row.done or v==1)
-                local detail=
-                    (not done and row and criterion.need>1 and ((v and v-1 or 0).."/"..criterion.need.." ") or "")..criterion.name
-                button(detail,x,y+r*(4+i),width,h,function() speak(detail) end,done,detail,done and "icon_n_check" or "icon_i_mm_ach")
-            end
+            parts.action(token,inner,y+(i-1)*r,content,h,function() UI.Accept(token) end,i==st.suggestion)
         end
     elseif m then
-        local d=m.drop
-        local status=(m.owned and "Coletada" or "Faltando").." · "..(m.kind or (m.usable and "Utilizável" or "Indisponível"))
-        if m.faction then status=status.." · "..(m.faction=="Horde" and "Horda" or "Aliança") end
-        if m.class then
-            local names=rawget(_G,"LOCALIZED_CLASS_NAMES_MALE") or {}
-            status=status.." · "..(names[m.class] or m.class)
+        local color=m.achievement and "ffd100" or addon.ItemQuality.Color(m.quality,"a335ee")
+        local top=y+p*.35
+        local subtitle,status
+        if m.achievement then
+            subtitle=m.category.." · "..(m.account and "progresso ligado à conta" or "por personagem")
+            status=m.owned and "Concluída" or "Em andamento · "..math.floor(m.fraction*100).."%"
+        else
+            subtitle=m.kindLabel or m.kind or (m.usable and "Montaria · utilizável" or "Montaria")
+            status=m.owned and "Coletada" or "Não coletada"
         end
-        local itemButton=button(m.name,x,y,width,h,function() speak(m.name.." "..status.." "..m.sourceText) end,true,
-            m.name.." · "..status.."\n"..m.sourceText.."\n"..M.Rate(d)..(m.origin and "\n"..m.origin or ""),m.icon or "icon_i_ck_horse")
-        itemButton.detail=true; itemButton.itemLink=not st.fixture and m.link or nil
-        line(M.Rate(d).." · "..status,1)
-        line(m.kind and m.sourceText or d and (d.name.." · "..d.place) or (m.source.." · "..m.sourceText:gsub("[\n\r]"," ")),2)
-        local top=4
-        if m.kind and d.encounter then
-            top=5
-            button("Mostrar no Diário de Aventuras",x,y+3*r,width,h,function()
-                if not st.fixture then J.Open(m); UI.Toggle(false) end
-            end)
+        local detail=parts.detail(m.name,subtitle,status,m.icon or "icon_i_ck_horse",color,inner,top,content,r*1.6,function() speak(m.name.." · "..status) end)
+        detail.itemLink=not fixture and m.link or nil
+        top=top+r*1.7
+        if m.description and m.description~="" then
+            detail.description=detail.description.."\n"..m.description
+            top=top+parts.quote(m.description,inner,top,content,r*1.3,m.achievement and "winRowNote" or "winSubtitle",m.achievement and st.theme.ink or "ffd100")+r*.18
         end
-        local per=g.capacity-top
-        local pages=math.max(1,math.ceil(#st.chars/per))
-        st.page=st.page%pages
-        button((m.kind and "Rastrear   " or "Rastrear · Tentativas   ")..(st.page+1).."/"..pages,x,y+(top-1)*r,width,h,function()
-            st.page=(st.page+1)%pages; render()
-        end,false,"Próxima página de personagens")
-        for i=1,per do
-            local c=st.chars[st.page*per+i]
-            if c then
-                local t=c.mounts.tracks and c.mounts.tracks[m.id]
-                local state,reset,route=M.Status(m,c,st.now)
-                local value=c.name.." · "..(state or "Rastrear")
-                if route and route.difficulty and not st.fixture then
-                    local difficulty=GetDifficultyInfo and GetDifficultyInfo(route.difficulty)
-                    if difficulty then value=value.." · "..difficulty end
+        local actionY=bottom-r*.87
+        local c=st.chars[1+(st.who or 0)%math.max(1,#st.chars)]
+        if m.achievement then
+            line(math.floor(m.fraction*100).."% · "..m.points.." pontos",top)
+            Kit.meter(detail,r,r*1.56,content-r,r*.06,m.fraction,"ffd100")
+            top=top+r*.90
+            if c and not m.account then
+                label("PROGRESSO DE CADA PERSONAGEM",inner,top,content,"winGroup",st.theme.inkSoft)
+                top=top+r*.78
+                local count=math.min(#st.chars,math.max(2,math.floor((actionY-top-r*2.5)/(r*.85))*2))
+                local start=math.floor((st.who or 0)/count)*count
+                local cellW=(content-p*.35)/2
+                for i=1,count do
+                    local person=st.chars[start+i]
+                    if person then
+                        local index=start+i-1
+                        local progress=A.Progress(m,person)
+                        local pct=math.floor(A.Fraction(m.criteria,progress)*100)
+                        parts.person(person.name,progress and tostring(pct).."% dos critérios" or "Sem leitura",pct==100 and "Concluída" or "",Kit.classColor(person.class),
+                            inner+((i-1)%2)*(cellW+p*.35),top+math.floor((i-1)/2)*r*.88,cellW,r*.80,
+                            function() st.who=index; st.page=0; render() end,person==c,Kit.classIcon(person.class))
+                    end
                 end
-                if d and not m.kind then value=value.." · "..(t and t.attempts or 0) end
-                button(value,x,y+(top-1+i)*r,width,h,function()
-                    M.Track(c.mounts,m.id); UI.Refresh(true)
-                end,t and t.active,value.." "..(c.realm or "")..(reset and date(" · %d/%m %H:%M",reset) or ""),"icon_i_nd_star")
+                top=top+math.ceil(count/2)*r*.88+r*.1
+                if #st.chars>count then parts.action("Mais ›",inner+content*.75,top-r*.45,content*.25,r*.40,function() st.who=(start+count)%#st.chars; st.page=0; render() end) end
             end
+            local tab,id=A.Target(m)
+            local reward=m.reward~="" and m.reward or m.rewardKind or "Sem recompensa"
+            parts.pair("Recompensa",reward,inner,top,content,r*.70,tab and function() UI.SetTab(tab,id) end)
+            top=top+r*.81
+            label("CRITÉRIOS",inner,top,content,"winGroup",st.theme.inkSoft)
+            top=top+r*.78
+            local per=math.max(1,math.floor((actionY-top)/(.82*r)))
+            local pages=math.max(1,math.ceil(#m.criteria/per)); st.page=st.page%pages
+            local row=c and A.Progress(m,c)
+            for i=1,per do
+                local index=st.page*per+i
+                local criterion=m.criteria[index]
+                if criterion then
+                    local v=row and row.values[index]
+                    local done=row and (row.done or v==1)
+                    local have=done and criterion.need or v and v-1 or 0
+                    parts.objective(criterion.name,have.."/"..criterion.need,done,have/criterion.need,inner,top+(i-1)*r*.82,content,r*.76,function() speak(criterion.name) end)
+                end
+            end
+            if pages>1 then parts.action("Critérios "..(st.page+1).."/"..pages.." ›",inner+content*.60,top-r*.48,content*.40,r*.43,function() st.page=(st.page+1)%pages; render() end) end
+        else
+            local d=m.drop
+            local exp=m.exp or d and d.exp
+            parts.pair("Fonte",m.source..(d and d.name and " · "..d.name or "")..(d and d.place and " · "..d.place or ""),inner,top,content,r*.78,function() UI.Query("fonte:"..m.source) end)
+            top=top+r*.95
+            local rate=M.Chance(d)
+            if rate then parts.pair("Chance",rate.."% · "..d.reference,inner,top,content,r*.78); top=top+r*.95 end
+            if exp then
+                parts.pair("Expansão",expansions[exp] or exp,inner,top,content,r*.78,function() UI.Query("exp:"..exp) end)
+                top=top+r*.95
+            end
+            if m.kind and d and d.encounter then
+                parts.action("Mostrar no Diário de Aventuras",inner,top,content,r*.68,function() if not fixture then J.Open(m); UI.Toggle(false) end end)
+                top=top+r*.76
+            end
+            label("RASTREIO NA CONTA",inner,top,content,"winGroup",st.theme.inkSoft)
+            top=top+r*.75
+            local personH=r*.88
+            local per=math.max(2,math.floor((actionY-top)/(personH+r*.08))*2)
+            local pages=math.max(1,math.ceil(#st.chars/per)); st.page=st.page%pages
+            local cellW=(content-p*.35)/2
+            for i=1,per do
+                local person=st.chars[st.page*per+i]
+                if person then
+                    local t=person.mounts.tracks and person.mounts.tracks[m.id]
+                    local state,untilReset=M.Status(m,person,st.now)
+                    local note=d and ((t and t.attempts or 0).." tentativas") or (person.class or "")
+                    parts.person(person.name,note,state or (tracked(m,person) and "Rastreando" or "Rastrear"),Kit.classColor(person.class),
+                        inner+((i-1)%2)*(cellW+p*.35),top+math.floor((i-1)/2)*(personH+r*.08),cellW,personH,
+                        function() track(m,person) end,tracked(m,person),Kit.classIcon(person.class))
+                end
+            end
+            if pages>1 then parts.action("Mais "..(st.page+1).."/"..pages.." ›",inner+content*.65,top-r*.45,content*.35,r*.43,function() st.page=(st.page+1)%pages; render() end) end
         end
-    else line(st.busy and "Consultando diário…" or (st.tab==1 and "Nenhuma montaria" or st.tab==2 and "Nenhuma aparência" or "Nenhuma conquista"),0) end
-    local reset=st.tab~=3 and st.week and date(" · Reinício semanal %d/%m %H:%M",st.week) or ""
-    ui.progress=nil
-    if st.tab~=3 and not st.fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then
-        ui.progress,ui.progressText=object("label"),nil
-        Kit.anchor(ui.progress,ui.win.body,p,y+r*(g.capacity+.12))
-        ui.fill,ui.spark=object("bar"),object("bar")
-        for _,tex in ipairs({ui.fill,ui.spark}) do
-            tex:SetColorTexture(1,1,1,1)
-            tex:Show()
+        local actions={{tracked(m,c) and "Rastreando" or "Rastrear",c and function() track(m,c) end,"icon_i_nd_star"},
+            {m.achievement and "Abrir no jogo" or "Criar projeto",m.achievement and function() if not fixture then A.Open(m.achievement); UI.Toggle(false) end end},
+            {"Copiar link",(m.achievement or m.item or m.spell) and function() copyLink(m) end,"icon_i_ch_copy"},{"QR code",nil}}
+        for i,a in ipairs(actions) do
+            parts.action(a[1],inner+(i-1)*content/4,actionY,content/4-r*.12,h,a[2],i==1 and tracked(m,c),a[3])
         end
-        Kit.tint(ui.fill,st.theme.fx2 or st.theme.glow,.75)
-        Kit.tint(ui.spark,st.theme.ink,.95)
-        progress()
     else
-        label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"..reset),p,
-            y+r*(g.capacity+.1),w,"winStatNote")
+        parts.empty(st.busy and "Consultando diário…" or "Nenhum resultado",p,y+p,left,"rows")
+        parts.empty("Nenhum resultado para mostrar.",inner,y+p,content,"details")
     end
+    ui.progress=nil
+    if st.tab~=3 and not fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then
+        ui.progress,ui.progressText=object("label"),nil
+        Kit.anchor(ui.progress,ui.win.body,p,bottom+r*.05)
+        ui.fill,ui.spark=object("bar"),object("bar")
+        for _,tex in ipairs({ui.fill,ui.spark}) do tex:SetColorTexture(1,1,1,1); tex:Show() end
+        Kit.tint(ui.fill,st.theme.fx2 or st.theme.glow,.75); Kit.tint(ui.spark,st.theme.ink,.95)
+        progress()
+    else label(st.error or (st.busy and "Buscando…" or #st.rows.." resultados · Setas selecionar · / buscar"),p,bottom+r*.05,w,"winStatNote") end
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
             if kind=="panel" then list[i].SetShown(false) else list[i]:Hide() end
@@ -255,6 +295,7 @@ end
 
 local function sortKey(m)
     if m.achievement then return A.SortKey(m,st.sort) end
+    if st.sort==1 and st.fixture and st.fixture.visual then return m.owned and 1 or 0 end
     if st.sort==2 then return m.source end
     if st.sort==3 then return -(M.Chance(m.drop) or -1) end
     if st.sort==4 then return m.exp or m.drop and m.drop.exp or "~" end
@@ -316,6 +357,20 @@ function UI.Refresh(keep)
         end)
     end
     local total=#ids+(items and #J.questKeys or 0)
+    st.tabTotals=st.tabTotals or {}
+    if not st.target then st.tabTotals[st.tab]=total end
+    local trackedIDs={}
+    for _,c in ipairs(st.chars) do
+        for id,t in pairs(c.mounts.tracks or {}) do if t.active then trackedIDs[id]=true end end
+    end
+    local trackCount=0
+    for _ in pairs(trackedIDs) do trackCount=trackCount+1 end
+    if fixture then
+        for _,m in ipairs(fixture.ach or {}) do
+            for _,c in ipairs(st.chars) do if A.Tracked(m,c) then trackCount=trackCount+1; break end end
+        end
+    else trackCount=trackCount+A.TrackingCount(st.chars) end
+    st.trackCount=trackCount
     local rows,counts,index={},{0,0,0,0},1
     local sorted
     st.busy=true
@@ -386,7 +441,7 @@ function UI.Reload() if st.tab~=3 and not st.fixture then st.cache={}; UI.Refres
 function UI.SetTab(tab,target)
     st.sort,st.who,st.target=1,0,target
     st.cache={}
-    st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and not target and 2 or 1,0,1,0
+    st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and not target and not (st.fixture and st.fixture.visual) and 2 or 1,0,1,0
     st.rows,st.counts={},nil
     UI.Query("",true)
 end
@@ -420,9 +475,12 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         elseif key=="SLASH" or key=="/" then ui.search:SetFocus()
         elseif key=="TAB" or key=="LEFT" or key=="RIGHT" then
             local back=key=="LEFT" or (key=="TAB" and IsShiftKeyDown and IsShiftKeyDown())
-            st.focus=(st.focus-1+(back and -1 or 1))%#st.controls+1
+            for _=1,#st.controls do
+                st.focus=(st.focus-1+(back and -1 or 1))%#st.controls+1
+                if not st.controls[st.focus].accountDisabled then break end
+            end
             paintFocus(true)
-        elseif key=="ENTER" or key=="SPACE" then st.controls[st.focus].action()
+        elseif key=="ENTER" or key=="SPACE" then local b=st.controls[st.focus]; if b and not b.accountDisabled then b.action() end
         elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
         elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or st.geometry.capacity))
         elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
@@ -445,12 +503,13 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
         st.typeset = Kit.Typesetter(function() return sizes end)
-        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle = PIECE=="qlog" and "Registro de todos os personagens" or "Montarias, aparências e conquistas" })
+        local subtitle=PIECE=="qlog" and "000 missões nos registros de 00 personagens · 00 conquistas de missão ligadas" or "0000 montarias · 00 personagens rastreados · reinício semanal: terça, 00/00, 00:00 (Brasília)"
+        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle = subtitle })
         ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
         st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
         st.cache={}
         ui.search:SetScript("OnTextChanged",function(self,user)
-            if user and not combat() then st.target=nil; st.query=self:GetText(); UI.Refresh() end
+            if user and not combat() then st.target=nil; st.query=self:GetText(); if st.query:find("@",1,true) then st.personFilter=nil end; UI.Refresh() end
         end)
         ui.search:SetScript("OnEditFocusGained",function()
             st.help=false
@@ -550,6 +609,8 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         st.cache={}
         st.tab,st.target,st.who=1,nil,0
         st.fixture=data
+        st.personFilter=data and data.defaultWho or nil
+        st.trackCount,st.tabTotals=nil,nil
         st.selected,st.offset,st.mode,st.sort,st.page,st.query,st.help=1,0,1,1,0,"",false
         st.rows,st.chars={},{}
         if ui.search then ui.search:SetText("") end
@@ -560,7 +621,7 @@ function UI.Surface()
     if not ui.root then return {} end
     local parts=ui.win.Parts()
     return {root=ui.root,window=parts,frame=parts.frame,theme=st.theme and st.theme.key,
-        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls}
+        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls,regions=addon.Window.AccountRegions(ui.win)}
 end
 BINDING_NAME_NERDWOW_COLLECTIONS=TITLE
 function NerdWow_ToggleCollections() return UI.Toggle() end

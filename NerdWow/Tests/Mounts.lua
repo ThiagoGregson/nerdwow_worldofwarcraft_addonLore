@@ -85,6 +85,23 @@ t.test("montarias: janela virtualizada, busca, seleção e geometria",function()
     end
 end)
 
+t.test("coleções: composição da Identidade e regiões visíveis nas três abas",function()
+    local s,U=t.configuration.mountScene(2560,1440)
+    local fixture=s.n.SelfTestFixtures.AccountCollections()
+    U.UseFixture(fixture)
+    assert(U.Toggle(true))
+    local function check(tab,expected,count)
+        local surface=U.Surface()
+        equal(surface.tab,tab); equal(#surface.rows,count); equal(surface.rows[surface.selected].name,expected)
+        equal(#surface.regions,6)
+        for _,region in ipairs(surface.regions) do assert(region.visible,region.name) end
+    end
+    check(1,"Cabeça de Mimiron",#fixture.rows)
+    U.Query("fonte:chefe"); equal(U.Surface().rows[1].name,"Cabeça de Mimiron")
+    U.SetTab(2); check(2,"Glaive de Guerra de Azzinoth",#fixture.tmog)
+    U.SetTab(3); check(3,"Uma horda de cascos",#fixture.ach)
+end)
+
 t.test("montarias: busca fatiada cancela consulta anterior e limita controles",function()
     local s,M,A=scene(1280,720)
     local U,env=s.n.CollectionsUI,s.r.env
@@ -100,7 +117,8 @@ t.test("montarias: busca fatiada cancela consulta anterior e limita controles",f
     while #queue>0 do table.remove(queue,1)() end
     local v=U.Surface()
     equal(#v.rows,2998)
-    assert(#v.controls<=2*v.geometry.capacity+10)
+    -- Duas ações por linha (selecionar e rastrear), mais os controles de detalhe e cabeçalho.
+    assert(#v.controls<=2*math.max(14,v.geometry.capacity+4)+24)
     U.Key(v.root,"END"); equal(U.Surface().selected,2998)
 end)
 

@@ -410,6 +410,28 @@ for _,name in ipairs({"missoes_registro","missoes_busca"}) do
         return s,v.root,nil,v.theme,v.window
     end}
 end
+-- As capturas do cliente usam exatamente estes dados da Identidade, inclusive a busca vazia de Prontas.
+for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas","missoes_registro","missoes_busca"}) do
+    scenes[#scenes+1]={id=name.."_identidade",screens={{1280,720},{3440,1440}},open=function(width,height,percent,theme)
+        local s,UI
+        if name:find("^missoes_") then
+            s,UI=t.configuration.questScene(width,height)
+            UI.UseFixture(s.n.SelfTestFixtures.AccountQuests())
+        else
+            s,UI=t.configuration.mountScene(width,height)
+            UI.UseFixture(s.n.SelfTestFixtures.AccountCollections())
+        end
+        s.settings.Apply({textSize=math.max(85,math.min(130,percent)),themeAuto=false,theme=theme})
+        s.ui.Apply(); s.mm.Apply(); assert(UI.Toggle(true))
+        if name=="colecoes_conquistas" then UI.SetTab(3) end
+        if name=="colecoes_transmog" then UI.SetTab(2) end
+        if name=="colecoes_busca" then UI.Query("fonte:chefe") end
+        if name=="missoes_busca" then UI.Query("prontas") end
+        local v=UI.Surface()
+        for _,region in ipairs(v.regions) do assert(region.visible,region.name) end
+        return s,v.root,nil,v.theme,v.window
+    end}
+end
 local function economyOpen(tab, mode)
     return function(width, height, percent, theme)
         local s, UI = t.configuration.economyScene(width, height)

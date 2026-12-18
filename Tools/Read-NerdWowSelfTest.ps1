@@ -18,7 +18,8 @@ param(
 # (tabelas, textos, números, booleanos); nada dele é executado.
 # Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
 # gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Em seguida, o Compare-NerdWowShots.ps1
-# junta cada print ao mockup do mesmo estado e grava um relatório HTML em %TEMP% (-NoCompare pula essa etapa).
+# junta cada print ao mockup do mesmo estado e grava um relatório HTML em %TEMP%. -NoCompare permite uma
+# leitura de diagnóstico, mas impede a aprovação de uma execução com prints para comparar.
 # Saída: 0 aprovado, 1 reprovado, 2 relatório ausente, ilegível ou ainda não gravado.
 
 $ErrorActionPreference = 'Stop'
@@ -503,7 +504,12 @@ if ($shots.Count -gt 0) {
         }
     }
     # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
-    if ($pairsInput.Count -gt 0 -and -not $NoCompare) {
+    if ($pairsInput.Count -gt 0 -and $NoCompare) {
+        $configuredPairs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Compare\pairs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+        $eligible = @($pairsInput | Where-Object { $configuredPairs.pairs.PSObject.Properties[$_.scene] -and
+            $configuredPairs.themes -contains $_.theme })
+        if ($eligible.Count -gt 0) { $problems.Add('comparação visual obrigatória não executada (-NoCompare)') }
+    } elseif ($pairsInput.Count -gt 0) {
         $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'
         if ([string]::IsNullOrWhiteSpace($CompareOutDir)) {
             $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss'))

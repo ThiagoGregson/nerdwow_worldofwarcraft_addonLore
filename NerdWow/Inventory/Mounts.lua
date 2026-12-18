@@ -31,13 +31,13 @@ local exceptions={
 function M.Read(j,id)
     local name,spell,icon,_,usable,source,_,specific,faction,hide,owned = j.GetMountInfoByID(id)
     if not name or (hide and not owned) then return end
-    local _,_,text = j.GetMountInfoExtraByID(id)
+    local _,description,text = j.GetMountInfoExtraByID(id)
     local routes=M.drops[id]
     local drop=routes and routes[1]
     if drop and addon.JournalLoot then addon.JournalLoot.Describe(drop) end
     local extra=not drop and exceptions[id]
     if extra and extra.spell~=spell then extra=nil end
-    return {id=id,name=name,class=classes[spell],spell=spell,icon=icon,usable=usable,sourceType=source,sourceText=text or "",
+    return {id=id,name=name,class=classes[spell],spell=spell,icon=icon,usable=usable,sourceType=source,sourceText=text or "",description=description,
         origin=extra and extra.origin,exp=extra and extra.exp,
         source=drop and "chefe" or extra and extra.source or sources[source] or "outra",faction=specific and (faction==0 and "Horde" or "Alliance") or nil,
         owned=owned,routes=routes,drop=drop,key=Search.Fold(name)}

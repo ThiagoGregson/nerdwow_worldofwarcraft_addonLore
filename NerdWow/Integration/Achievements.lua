@@ -95,6 +95,13 @@ function A.Tracked(m,c)
     local set=m.example and m.example.tracks or tracking[c.guid]
     return set and set[m.achievement]~=nil
 end
+function A.TrackingCount(chars)
+    local ids={}
+    for _,c in ipairs(chars) do for id in pairs(tracking[c.guid] or {}) do ids[id]=true end end
+    local count=0
+    for _ in pairs(ids) do count=count+1 end
+    return count
+end
 function A.Track(m,c)
     local char=snapshot(c.guid)
     if not m.example and not char then return end
@@ -223,7 +230,7 @@ function A.Read(id,category,path,includeAll)
         local title,kindID,complete,quantity,need,_,_,asset=GetAchievementCriteriaInfo(id,i)
         if kindID==27 and asset then
             m.quests=m.quests or {}
-            m.quests[asset]=true
+            m.quests[asset]=title or true
         end
         if title then
             text[#text+1]=title
@@ -313,9 +320,14 @@ local function scan(pause,onlyProgress)
     characters[me.guid],account=own,shared
     table.sort(categories)
     A.rows,A.categories=rows,categories
-    A.questLinks={}
+    A.questLinks,A.questChapters={},{}
     for _,m in ipairs(rows) do
-        if m.quests then for id in pairs(m.quests) do A.questLinks[id]=m.achievement end end
+        if m.quests then
+            for id,chapter in pairs(m.quests) do
+                A.questLinks[id]=m.achievement
+                A.questChapters[id]=type(chapter)=="string" and chapter or nil
+            end
+        end
         pause()
     end
     if A.changed then A.changed() end

@@ -5,7 +5,6 @@ local Q,Kit=addon.QuestRegister,addon.Window.Kit
 local TITLE,PIECE="Missões","qlog"
 local st={tab=1,selected=1,focus=1,query="",offset=0,mode=1,sort=1,page=0,rows={},chars={},generation=0}
 local ui={}
-local chips={"Todas","Prontas para entregar","Rastreadas"}
 local function combat() return InCombatLockdown and InCombatLockdown() == true end
 local function read(key) return st.settings.Read(key) end
 local function speak(value) addon.Window.SpeakFocus(read("orgSpeak"), value) end
@@ -73,144 +72,147 @@ local function watch(v)
     elseif Q.Watch(v.id) then speak("Rastreio atualizado") else speak("Rastreio indisponível") end
 end
 
+local parts=Kit.AccountComponents(st,ui,button,fit,label,panel)
+
 local function render()
     if not ui.root or not ui.root:IsShown() or not st.geometry or combat() then return end
     ui.used,st.controls={},{}
+    parts.begin()
     local g=st.geometry
-    local r,p,w=math.min(g.row,(g.capacity+4)*g.row/14),g.pad,g.w
-    local cap=math.floor((g.capacity+4)*g.row/r)-5
-    local h,y,left=r*.9,r*4,w*.48
+    local total=(g.capacity+4)*g.row
+    local r,p,w=math.min(g.row,total/14),g.pad,g.w
+    local h=r*.75
+    local y,bottom=r*4.1,total-r*.55
+    local left=w*.46
     local x,width=left+2*p,w-left-p
-    local stats=st.stats or {all=0,ready=0,tracked=0,names={},people={}}
-    ui.win.Total("Rastreando  "..stats.tracked)
-    Kit.tab(ui.win,p,0,w*.33,h,st.theme,false)
-    button("Registro  "..stats.all,p,0,w*.33,h,function() st.mode=1; UI.Query("") end,true,"Registro · limpar filtros")
-    for i,name in ipairs({"Histórias","Conta"}) do
-        local pos=p+w*(.34+(i-1)*.33)
-        label(name.." · Em breve",pos+p,r*.15,w*.32-p,"winStatNote",st.theme.inkSoft)
-    end
-    st.typeset.font(ui.search,"winRow",st.theme.ink)
-    Kit.search(ui.search,ui.win,p,r,w*.68,h,st.theme)
-    ui.search:Show()
-    if st.query=="" and not ui.search:HasFocus() then label("Buscar…  @nome  zona:  tipo:  /",p+h,r*1.16,w*.68-h,"winStatNote") end
-    button(st.sort==1 and "Por zona" or "Por nome",p+w*.69,r,w*.23,h,function()
+    local stats=st.stats or {all=0,ready=0,tracked=0,ach=0,project=0,names={},people={},classes={},achievements=0}
+    ui.win.AccountHeading(stats.all.." missões nos registros de "..#stats.names.." personagens · "..stats.achievements.." conquistas de missão ligadas",stats.tracked)
+    parts.tabs({{title="Registro",count=stats.all,action=function() st.mode=1; UI.Query("") end},
+        {title="Histórias",count="Em breve"},{title="Conta",count="Em breve"}},p,0,w,h,1,read("reduceMotion")~=true)
+    parts.search(p,r*.88,w,h,"Buscar…  @nome  zona:  tipo:  /",st.sort==1 and "Por zona" or "Por nome",function()
         st.sort=3-st.sort; UI.Refresh()
-    end)
-    button("?",p+w*.93,r,w*.07,h,function() st.help=not st.help; render() end,st.help,"Ajuda da busca")
+    end,function() st.help=not st.help; render() end)
     local names=stats.names
-    local limit=math.min(4,#names)
-    local pages=math.max(1,math.ceil(#names/4))
+    local pages=math.max(1,math.ceil(#names/6))
     st.people=(st.people or 0)%pages
-    local chipW=w/(1+limit+(pages>1 and 1 or 0))
     local function person(name)
-        UI.Query(((st.query.." "):gsub("@%S+%s*",""):gsub("%s+$",""))..(name and " @"..name or ""))
+        st.personFilter=name
+        UI.Refresh()
     end
-    button("Todas  "..stats.all,p,r*2,chipW-3,h,function() person() end,not st.query:find("@")).chip=true
-    for i=1,limit do
-        local name=names[st.people*4+i]
+    local chipX=p
+    local slots=math.min(6,#names)+1+(pages>1 and 1 or 0)
+    local maxChip=w/slots-r*.13
+    chipX=chipX+parts.chip("Todos",stats.all,chipX,r*1.77,maxChip,h*.82,function() person() end,not st.personFilter)
+    for i=1,math.min(6,#names) do
+        local name=names[st.people*6+i]
         if name then
-            button(name.."  "..stats.people[name],p+i*chipW,r*2,chipW-3,h,function() person(name) end,
-                st.query:find("@"..name,1,true),name.." · "..stats.people[name],"icon_n_user").chip=true
+            chipX=chipX+parts.chip(name,stats.people[name],chipX,r*1.77,maxChip,h*.82,function() person(name) end,
+                st.personFilter==name,Kit.classColor(stats.classes[name]),Kit.classIcon(stats.classes[name]))
         end
     end
-    if pages>1 then button("Mais ›",p+5*chipW,r*2,chipW-3,h,function() st.people=st.people+1; render() end) end
-    local counts={stats.all,stats.ready,stats.tracked}
-    for i,name in ipairs(chips) do
-        button(name.."  "..counts[i],p+(i-1)*w/3,r*3,w/3-3,h,function() st.mode=i; UI.Refresh() end,i==st.mode).chip=true
+    if pages>1 then parts.chip("Mais ›",nil,chipX,r*1.77,maxChip,h*.82,function() st.people=st.people+1; render() end) end
+    chipX=p
+    local counts=stats.status or {stats.all,stats.tracked,stats.ready,stats.ach,stats.project}
+    local filters={{"Todas",counts[1],1},{"Rastreadas",counts[2],3},{"Prontas",counts[3],2},{"Com conquista",counts[4],4},{"Com projeto",counts[5],5}}
+    for _,entry in ipairs(filters) do
+        local mode=entry[3]
+        chipX=chipX+parts.chip(entry[1],entry[2],chipX,r*2.49,w/5-r*.13,h*.8,function() st.mode=mode; UI.Refresh() end,st.mode==mode,nil,mode==3 and "icon_i_nd_star" or nil)
     end
-    panel(x,y,width,cap*r)
-    local stride=st.sort==1 and 2.65 or 1.92
-    st.visible=math.max(1,math.floor(cap/stride))
-    ui.win.questStar=nil
+    label(#st.rows.." missões",p+w*.85,r*3.3,w*.15,"winRowNote",st.theme.inkSoft)
+    panel(x,y,width,bottom-y)
+    local groups={}
+    for _,row in ipairs(st.rows) do local area=row.holders[1].area; groups[area]=(groups[area] or 0)+1 end
     local last,top=nil,y
-    for i=1,st.visible do
-        local n=st.offset+i
+    st.visible=0
+    ui.win.questStar=nil
+    local rowH=r*1.35
+    for n=st.offset+1,#st.rows do
         local row=st.rows[n]
-        if row then
-            local v=row.holders[1]
-            if st.sort==1 and v.area~=last then
-                label(v.area,p,top,left,"winStatNote",st.theme.fx2 or st.theme.glow)
-                last=v.area
-                top=top+r*.78
-            end
-            local info=v.name..(#row.holders>1 and " +"..(#row.holders-1) or "").." · "..v.type
-            local b=button(row.title,p,top,left-r,h,function()
-                st.selected,st.page,st.who,st.help=n,0,0,false; render()
-            end,n==st.selected,row.title.." · "..info.." · "..summary(v),v.ready and "icon_n_check" or "icon_i_mm_quest")
-            b.row=true
-            fit(b.label,row.title,"winRow",left-2*h-r*2.8,"ffd100")
-            b.label:SetWidth(math.max(1,left-2*h-r*2.8))
-            label(v.ready and "Pronta" or math.floor(fraction(v)*100).."%",p+left-r*3.6,top+r*.1,r*2.55,"winStatNote",v.ready and "67efae" or st.theme.ink)
-            local star=button("",p+left-r,top,r,h,function() watch(v) end,v.tracked,v.tracked and "Parar rastreio" or "Rastrear","icon_i_nd_star")
-            ui.win.questStar=star.icon
-            Kit.tint(star.icon,v.tracked and "ffd100" or st.theme.inkSoft,v.tracked and 1 or .55)
-            label(info,p+h,top+h,left-h,"winStatNote")
-            Kit.meter(b,h,r*1.71,left-h-r,math.max(2,r*.07),fraction(v),"ffd100")
-            top=top+r*1.86
+        local v=row.holders[1]
+        local group=st.sort==1 and v.area~=last
+        if top+rowH+(group and r*.53 or 0)>bottom then break end
+        if group then
+            parts.group(v.area,groups[v.area],v.zoneIcon or "icon_i_mmap",p,top,left,r*.50)
+            last=v.area; top=top+r*.55
         end
+        local info=v.name..(#row.holders>1 and " +"..(#row.holders-1) or "").." · "..(v.chapter or v.type)
+        local b,star=parts.row({title=row.title,subtitle=info,icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon",
+            color="ffd100",value=v.ready and "Pronta" or math.floor(fraction(v)*100).."%",valueColor=v.ready and "9ff5b8" or nil,
+            fraction=fraction(v),selected=n==st.selected,tracked=v.tracked,select=function() st.selected,st.page,st.who,st.help=n,0,0,false; render() end,
+            track=function() watch(v) end},p,top,left,rowH)
+        ui.win.questStar=star.icon
+        st.visible=st.visible+1
+        top=top+rowH+r*.09
     end
     local row=st.rows[st.selected]
+    local inner=x+p; local content=width-p*2
     if st.help then
         for i,v in ipairs({"@nome · personagem","zona:vale ou z:vale","tipo:campanha ou t:campanha","-palavra · excluir","prontas · para entregar","Tab · completar sugestão"}) do
-            label(v,x+p,y+r*(i-.85),width-p*2,"winStatNote")
+            label(v,inner,y+r*(i-.85),content,"winRowNote")
         end
     elseif ui.search:HasFocus() and #st.suggestions>0 then
-        for i=1,math.min(cap,#st.suggestions) do
+        for i=1,math.min(math.floor((bottom-y)/r),#st.suggestions) do
             local token=st.suggestions[i]
-            button(token,x,y+(i-1)*r,width,h,function() UI.Accept(token) end,i==st.suggestion)
+            parts.action(token,inner,y+(i-1)*r,content,h,function() UI.Accept(token) end,i==st.suggestion)
         end
     elseif row then
         local n=#row.holders
+        st.who=st.who or 0
         local v=row.holders[st.who%n+1]
-        local names={}
-        for _,c in ipairs(row.holders) do names[#names+1]=c.name.." · "..summary(c) end
-        local who=table.concat(names,"\n")
+        local detailY=y+p*.35
+        local icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon"
+        local detail=parts.detail(row.title,v.area.." · "..v.type.." · "..v.name,summary(v)..(v.tracked and " · rastreada" or ""),icon,"ffd100",inner,detailY,content,r*1.6)
+        detailY=detailY+r*1.65
+        local description=v.description or (not st.fixture and Q.Description(v.id))
+        if description and description~="" then
+            detail.description=detail.description.."\n"..description
+            local used=parts.quote(description,inner,detailY,content,r*1.8,"winRowNote",st.theme.ink)
+            detailY=detailY+used+r*.18
+        elseif not st.fixture then
+            label("Texto da missão indisponível no registro ativo",inner,detailY,content,"winRowNote",st.theme.inkSoft)
+            detailY=detailY+r*.55
+        end
         local links=v.links or Q.Links(v)
-        local header=button(row.title,x,y,width,h,function() speak(row.title.." · "..v.area.." · "..summary(v)) end,
-            false,row.title,v.ready and "icon_n_check" or "icon_i_mm_quest")
-        header.detail=true
-        Kit.ink(header.label,"ffd100")
-        label(v.area.." · "..v.type,x+p,y+r,width-2*p,"winStatNote")
-        button(v.name.." · "..summary(v).."  "..(st.who%n+1).."/"..n.." ›",x,y+1.85*r,width,h,function()
-            st.who=(st.who+1)%n; st.page=0; render()
-        end,true,"Na conta · alternar personagem\n"..who,"icon_n_user")
-        local per=cap-6
-        local pages=math.max(1,math.ceil((#v.objectives+#links)/per))
+        local actionY=bottom-r*.84
+        local rewardY=actionY-r*.83
+        local linkY=rewardY-(#links>0 and r*1.42 or 0)
+        local personY=linkY-(n>1 and r*.80 or 0)
+        label("OBJETIVOS",inner,detailY,content,"winGroup",st.theme.inkSoft)
+        detailY=detailY+r*.78
+        local objectiveH=r*.86
+        local per=math.max(1,math.floor((personY-detailY)/objectiveH))
+        local pages=math.max(1,math.ceil(#v.objectives/per))
         st.page=st.page%pages
-        button("Objetivos e ligações · "..(st.page+1).."/"..pages,x,y+2.85*r,width,h,function()
-            st.page=(st.page+1)%pages; render()
-        end,false,"Próxima página de objetivos e ligações").flat=true
-        local text=rewards(v)
-        button(text,x,y+(cap-2)*r,width,h,function() speak(text) end,false,text,"icon_i_ck_cash")
-        if v.current then
-            button(v.tracked and "Rastreando" or "Rastrear",x,y+(cap-1)*r,width*.45,h,function() watch(v) end,
-                v.tracked,nil,"icon_i_nd_star")
-            button("Mostrar no mapa",x+width*.46,y+(cap-1)*r,width*.54,h,function()
-                if not st.fixture and Q.Map(v.id) then UI.Toggle(false) end
-            end,false,nil,"icon_i_mmap").primary=true
-        else label("Ações no personagem ativo",x+p,y+(cap-1)*r,width-2*p,"winStatNote",st.theme.inkSoft) end
         for i=1,per do
             local index=st.page*per+i
-            local o,link=v.objectives[index],links[index-#v.objectives]
-            local top=y+(3+i)*r
+            local o=v.objectives[index]
             if o then
                 local obj=v.texts[index]
                 local title=obj and obj.text or "Carregando…"
-                local detail=(o.total>0 and o.have.."/"..o.total.." · " or "")..title
-                local b=button(detail,x,top,width,h,function() speak(detail) end,o.done,
-                    (o.done and "Concluído · " or "Pendente · ")..detail,o.done and "icon_n_check" or "icon_i_mm_quest")
-                b.objective=true
-                Kit.tint(b.icon,o.done and "67efae" or st.theme.inkSoft,1)
-                Kit.meter(b,h,h*.95,width-h-p,math.max(1,r*.055),o.done and 1 or o.have/math.max(1,o.total),"ffd100")
-            elseif link then
-                button("Coleções › "..link.title,x,top,width,h,function()
-                    if not st.fixture and Q.Open(link) then UI.Toggle(false) end
-                end)
+                local count=o.total>0 and o.have.."/"..o.total or (o.done and "Concluído" or "Pendente")
+                parts.objective(title,count,o.done,o.done and 1 or o.have/math.max(1,o.total),inner,detailY+(i-1)*objectiveH,content,objectiveH*.94,function() speak(title.." · "..count) end)
             end
         end
+        if pages>1 then parts.action("Objetivos "..(st.page+1).."/"..pages.." ›",inner+content*.62,detailY-r*.48,content*.38,r*.43,function() st.page=(st.page+1)%pages; render() end) end
+        if n>1 then
+            parts.person(v.name,"Na conta · "..(st.who%n+1).."/"..n,summary(v),Kit.classColor(v.class),inner,personY,content,r*.72,function() st.who=(st.who+1)%n; st.page=0; render() end,true,Kit.classIcon(v.class))
+        end
+        if #links>0 then
+            label("CONTA PARA",inner,linkY,content,"winGroup",st.theme.inkSoft)
+            st.linkPage=(st.linkPage or 0)%#links
+            local link=links[st.linkPage+1]
+            parts.tag(link.title,inner,linkY+r*.76,#links>1 and content*.78 or content,r*.62,function() if not st.fixture and Q.Open(link) then UI.Toggle(false) end end)
+            if #links>1 then parts.action("Mais ›",inner+content*.8,linkY+r*.76,content*.2,r*.62,function() st.linkPage=st.linkPage+1; render() end) end
+        end
+        local reward=rewards(v)
+        parts.action(reward,inner,rewardY,content,h,function() speak(reward) end,false,"icon_i_ck_cash")
+        parts.action(v.tracked and "Rastreando" or "Rastrear",inner,actionY,content*.43,h,v.current and function() watch(v) end,v.tracked,"icon_i_nd_star")
+        parts.action("Mostrar no mapa",inner+content*.45,actionY,content*.55,h,v.current and function() if not st.fixture and Q.Map(v.id) then UI.Toggle(false) end end,false,"icon_i_mmap")
+    else
+        parts.empty("Nenhuma missão com estes filtros.",p,y+p,left,"rows")
+        parts.empty("Nenhuma missão para mostrar.",inner,y+p,content,"details")
     end
-    label(st.error or (st.busy and "Buscando…" or #st.rows.." missões · Setas selecionar · / buscar"),p,
-        y+r*(cap+.1),w,"winStatNote")
+    label(st.error or (st.busy and "Buscando…" or #st.rows.." missões · Setas selecionar · / buscar"),p,bottom+r*.05,w,"winStatNote")
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
             if kind=="panel" then list[i].SetShown(false) else list[i]:Hide() end
@@ -225,7 +227,8 @@ function UI.Refresh(keep)
     local gen=st.generation
     local start
     local job=coroutine.create(function()
-        return Q.List(st.fixture,st.query,st.mode,function()
+        local query=st.query..(st.personFilter and " @"..st.personFilter or "")
+        return Q.List(st.fixture,query,st.mode,function()
             if not st.fixture and debugprofilestop()-start>=2 then coroutine.yield() end
         end)
     end)
@@ -238,7 +241,8 @@ function UI.Refresh(keep)
         if not rows then C_Timer.After(0,function() safe(step) end); return end
         st.stats=stats
         table.sort(rows,function(a,b)
-            if st.sort==1 and a.holders[1].area~=b.holders[1].area then return a.holders[1].area<b.holders[1].area end
+            if st.sort==1 and a.holders[1].area~=b.holders[1].area then return (a.holders[1].areaOrder or a.holders[1].area)<(b.holders[1].areaOrder or b.holders[1].area) end
+            if st.sort==1 and st.fixture and st.fixture.defaultWho and a.holders[1].tracked~=b.holders[1].tracked then return a.holders[1].tracked end
             if st.sort==1 and a.holders[1].current~=b.holders[1].current then return a.holders[1].current==true end
             return a.title<b.title
         end)
@@ -256,6 +260,7 @@ function UI.Reload()
 end
 function UI.Query(q)
     st.query,st.help=q,false
+    if q:find("@",1,true) then st.personFilter=nil end
     ui.search:SetText(q)
     UI.Refresh()
 end
@@ -265,7 +270,7 @@ function UI.Surface()
     if not ui.root then return {} end
     local parts=ui.win.Parts()
     return {root=ui.root,window=parts,frame=parts.frame,theme=st.theme and st.theme.key,
-        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls}
+        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls,regions=addon.Window.AccountRegions(ui.win)}
 end
 BINDING_NAME_NERDWOW_QUESTS=TITLE
 function NerdWow_ToggleQuests() return UI.Toggle() end

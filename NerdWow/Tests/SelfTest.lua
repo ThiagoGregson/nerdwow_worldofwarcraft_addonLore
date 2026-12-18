@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.46.1")
+    equal(run.version,"0.47.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -1229,13 +1229,19 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
         end,
     }
     local query
+    local regions={}
+    for _,name in ipairs({"header","tabs","search","chips","rows","details"}) do regions[#regions+1]={name=name,visible=true} end
     c.namespace.QuestWindow={
         UseFixture=function(value) fixture=value end,
         Toggle=function(value) shown=value end,
         Query=function(q) query=q end,
         Surface=function()
-            assert(fixture and fixture[1].name=="Aurora")
-            return {frame=frame,root=frame,theme="nerdistorias",rows=query=="prontas" and {1,2} or {1,2,3}}
+            assert(fixture and fixture.defaultWho=="Lunaris")
+            local rows={}
+            if query~="prontas" then
+                rows={{title="Reivindicação"},{},{},{},{}}
+            end
+            return {frame=frame,root=frame,theme="nerdistorias",rows=rows,selected=1,regions=regions}
         end,
     }
     local collectionTab=1
@@ -1245,8 +1251,16 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
         Toggle=function(value) shown=value end,
         Query=function(q) query=q end,
         Surface=function()
-            assert(fixture and fixture.chars[1].name=="Aurora")
-            return {frame=frame,root=frame,theme="nerdistorias",tab=collectionTab,rows=collectionTab==3 and fixture.ach or collectionTab==2 and {1} or query=="fonte:chefe" and {1,2} or fixture.rows}
+            assert(fixture and fixture.chars[1].name=="Lunaris")
+            local source=collectionTab==3 and fixture.ach or collectionTab==2 and fixture.tmog or fixture.rows
+            local rows,selected={},1
+            local title=collectionTab==3 and "Uma horda de cascos" or collectionTab==2 and "Glaive de Guerra de Azzinoth" or "Cabeça de Mimiron"
+            for _,m in ipairs(source) do
+                if query~="fonte:chefe" or m.source=="chefe" then
+                    rows[#rows+1]=m; if m.name==title then selected=#rows end
+                end
+            end
+            return {frame=frame,root=frame,theme="nerdistorias",tab=collectionTab,rows=rows,selected=selected,regions=regions}
         end,
     }
     c.command("autoteste"); c.drainSelfTest()

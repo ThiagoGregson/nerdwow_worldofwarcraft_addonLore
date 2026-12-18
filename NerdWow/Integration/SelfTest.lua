@@ -881,6 +881,30 @@ local function measure(scene, size, root, paper, expect, window)
     end
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
+    if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
+        or scene=="economia_personagem" or scene=="itens_conta_bolsas" then
+        local active=0
+        local function audit(frame)
+            if call(frame,"IsVisible")==false then return end
+            if call(frame,"GetScript","OnUpdate") then active=active+1 end
+            for _,child in ipairs(list(frame,"GetChildren")) do audit(child) end
+        end
+        local clock=rawget(_G,"debugprofilestop")
+        local start=clock and clock()
+        audit(root)
+        local elapsed=start and clock()-start or 0
+        local organizer=scene:find("^organizador_") and addon.BankOrganizerWindow
+        local cost,layouts,budget=0,0,.2
+        if organizer and organizer.BeginIdleAudit and clock then
+            organizer.BeginIdleAudit()
+            for _=1,10 do wait(0) end
+            local measured=organizer.EndIdleAudit()
+            cost,layouts,budget=measured.totalMs/10,measured.layouts,organizer.IDLE_BUDGET_MS
+            active=0; audit(root)
+        end
+        result({scene=scene,textSize=size,check="idle_budget",passed=active==0 and layouts==0 and cost<budget,
+            detail=string.format("%d OnUpdate visíveis; %d redesenhos; %.3f ms/quadro (orçamento %.1f); inspeção %.3f ms",active,layouts,cost,budget,elapsed)})
+    end
 end
 
 -- Usa as mesmas preferências da prévia ao vivo e a mesma proteção de chat, nomes e placas dos demais prints.
@@ -1974,6 +1998,10 @@ local function organizeScene(scene)
                 record("organizador_categorias",size,"organize_steel_"..method,steel[method],
                     "Barra de aço: edição, destino ou número de abas incorreto")
             end
+            local pages=Win.CheckSamplePages()
+            for _,name in ipairs({"two","migration","iron","plan","drag","shortcut","single","full","empty"}) do
+                record("organizador_categorias",size,"organize_pages_"..name,pages[name],"desenho por aba real: "..name)
+            end
             local before=Org.Model()
             local beforePlan=Org.Plan()
             local held,returned=true,false
@@ -2017,6 +2045,7 @@ local function organizeScene(scene)
         shot("organizador_desenho", size, drawn.frame)
         Win.Scroll(-1e6)
         Org.ResetOrder("min")
+        Org.MakePlan("warband","organize")
         -- 0.34.1: a grade da categoria é uma aba do banco: 14 colunas de 7 (98 espaços), com os espaços vazios desenhados.
         Win.SetCategoryForTest("alq"); wait(API.SETTLE)
         local wg = Win.Surface()

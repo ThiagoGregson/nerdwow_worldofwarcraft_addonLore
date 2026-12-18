@@ -656,7 +656,11 @@ test("organizar no jogo: executa um passo por vez, espera as travas e confere o 
     local me="Player-1-AAA"
     assert(setRule(s,"bank:"..me..":6","her","asc")); assert(setRule(s,"bank:"..me..":7","alf","asc"))
     assert(s.root.organizer.characters[me]:match("^[%w_]+$"))
-    local plan=assert(s.org.MakePlan("bank","organize"))
+    local plan,why=s.org.MakePlan("bank","organize")
+    if not plan then
+        local messages={}; for _,e in ipairs(s.records) do messages[#messages+1]=tostring(e.code)..": "..tostring(e.message or e.detail) end
+        error(tostring(why).." / "..tostring(s.org.PlanError()).." / "..table.concat(messages," | "))
+    end
     equal(plan.merges,2); equal(#plan.stranded,1)
     -- Nada se mexe antes do clique em Executar.
     equal(#s.m.calls,0)
@@ -1369,6 +1373,7 @@ test("organizar na tela: categorias (pôr, tirar, devolver, fica comigo, ordem, 
     s.setBag(6,8,{[1]={100,5},[2]={102,3}})
     s.setBag(7,8,{[1]={200,7}})
     s.openBank()
+    assert(s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}}))
     local W=s.win
     assert(W.Open("categorias"))
     W.SetCategoryForTest("her")
@@ -1505,11 +1510,120 @@ test("pôr item na categoria: cursor devolvido ao receber das bolsas, bancos, gu
     equal(returns,clears); equal(#s.m.calls,0)
 end)
 
+test("organizador parado: custo da janela e lote de eventos",function()
+    local s=orgScene()
+    s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+    s.settings.Set("themeAuto",false); s.settings.Set("theme","nerdistorias")
+    s.settings.Set("reduceMotion",false)
+    s.win.Open("categorias"); s.win.SetCategoryForTest("min")
+    s.r.advance(1)
+    local root=s.win.Surface().root
+    local function visible(f)
+        while f do if f.IsShown and not f:IsShown() then return false end; f=f:GetParent() end
+        return true
+    end
+    local function belongs(f)
+        while f do if f==root then return true end; f=f:GetParent() end
+    end
+    local updates,ms,maxFrame=0,0,0
+    local clock=function() return os.clock()*1000 end
+    s.r.env.debugprofilestop=clock
+    for _,f in ipairs(s.r.frames) do if not f.IsMouseOver then f.IsMouseOver=function() return false end end end
+    for _=1,600 do
+        local start=clock()
+        for _,f in ipairs(s.r.frames) do
+            local fn=f.scripts.OnUpdate
+            if fn and belongs(f) and visible(f) then updates=updates+1; fn(f,1/60) end
+        end
+        local elapsed=clock()-start; ms=ms+elapsed; maxFrame=math.max(maxFrame,elapsed)
+    end
+    local layouts=0
+    local layout=s.win.Layout
+    s.win.Layout=function(...) layouts=layouts+1; return layout(...) end
+    local start=clock()
+    for _=1,10 do s.invEvents.scripts.OnEvent(s.invEvents,"BAG_UPDATE_DELAYED"); s.n.AccountInventoryAPI.Invalidate() end
+    s.r.advance(1)
+    t.orgIdleBench=string.format("Organizador parado: %d OnUpdate/600 quadros, %.3f ms/quadro (máximo %.3f), 20 avisos, %d layouts, %.3f ms/aviso.",updates,ms/600,maxFrame,layouts,(clock()-start)/20)
+    assert(updates==0,"OnUpdate ativo com a janela parada")
+    assert(ms/600<.2,"orçamento de .2 ms/quadro")
+    assert(layouts<=2,t.orgIdleBench)
+end)
+
+test("organizador parado: eventos de bolsas e banco agrupados, foto igual não redesenha",function()
+    local s=orgScene()
+    s.setBag(6,98,{[1]={100,1}}); s.openBank()
+    assert(s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}}))
+    s.win.Open("categorias"); s.win.SetCategoryForTest("her"); s.r.advance(1)
+    local layouts=0
+    local old=s.win.Layout
+    s.win.Layout=function(...) layouts=layouts+1; return old(...) end
+    local function burst()
+        for _=1,10 do
+            s.orgEvent("BAG_UPDATE",6)
+            s.orgEvent("BAG_UPDATE_DELAYED")
+            s.invEvents.scripts.OnEvent(s.invEvents,"BAG_UPDATE_DELAYED")
+            s.invEvents.scripts.OnEvent(s.invEvents,"PLAYERBANKSLOTS_CHANGED",1)
+        end
+        s.r.advance(1)
+    end
+    burst(); equal(layouts,0)
+    s.setBag(6,98,{[1]={100,1},[2]={102,1}})
+    local frames=#s.r.frames
+    burst(); equal(layouts,1)
+    equal(s.win.Surface().grid.items,2)
+    -- O desenho usa as células já existentes; só objetos de conteúdo que aparecem pela primeira vez podem ser alocados.
+    local warmed=#s.r.frames
+    assert(warmed>=frames)
+    burst(); equal(layouts,1); equal(#s.r.frames,warmed)
+    s.setBag(6,98,{[1]={100,2},[2]={102,1}})
+    burst(); equal(layouts,2); equal(#s.r.frames,warmed)
+end)
+
 test("organizar Barra de aço pelos três caminhos, sem criar abas ou categorias",function()
     local s=orgScene()
     s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizerSteel())
     local result=s.win.CheckSampleSteel()
     for _,method in ipairs({"cursor","shift","link","cheia"}) do assert(result[method],method) end
+    equal(#s.m.calls,0)
+end)
+
+test("organizar páginas reais: Barra de ferro, migração, arraste, falta de espaço e atalho",function()
+    local s=orgScene()
+    s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizerPages(false))
+    local checks=s.win.CheckSamplePages()
+    for _,name in ipairs({"two","migration","iron","plan","drag","shortcut","single","full","empty"}) do assert(checks[name],name) end
+    s.win.Open("categorias"); s.win.SetCategoryForTest("min")
+    local sample=s.org.Sample()
+    assert(s.win.ReceiveSampleCategoryLink("|Hitem:3575|h[Barra de ferro]|h"))
+    s.r.env.IsAltKeyDown=function() return true end
+    s.shift=true
+    s.win.FocusGridForTest(2)
+    s.win.Key(nil,"RIGHT")
+    equal(s.org.PageTargets().min[3575],"warband:16")
+    local index
+    for _,b in pairs(s.win.Surface().objs.gcell) do if s.win.Surface().used[b] and b.itemID==3575 then index=b.index end end
+    s.win.FocusGridForTest(index)
+    s.win.Key(nil,"LEFT")
+    equal(s.org.PageTargets().min[3575],"warband:15")
+    equal(#s.m.calls,0)
+end)
+
+test("organizar páginas reais: desenho legado migra uma vez e destino sobrevive ao recarregar",function()
+    local s=orgScene()
+    s.setBag(6,98,{[1]={100,1},[2]={102,1}}); s.setBag(7,98,{})
+    s.openBank()
+    for _,tab in ipairs(s.org.Tabs("bank")) do assert(s.org.SetRule(tab.key,{accept={"her"}})) end
+    local legacy={102}; for i=2,249 do legacy[i]=0 end; legacy[250]=100
+    assert(s.org.SetOrder({her=legacy}))
+    s.win.Open("categorias"); s.win.SetCategoryForTest("her")
+    equal(s.root.organizer.pagesMigrated.her,1)
+    equal(s.org.Order().her[99],100)
+    local original=s.root.organizer.order
+    s.win.SetCategoryForTest("her"); equal(s.root.organizer.order,original)
+    assert(s.win.MoveToPage(102,2))
+    local owner=assert(s.n.OrganizerSettings.Open(s.root,s.settings))
+    equal(owner.PageTargets().her[102],s.org.Tabs("bank")[2].key)
+    equal(owner.DrawingMigrated("her"),true)
     equal(#s.m.calls,0)
 end)
 
@@ -2987,6 +3101,7 @@ test("organizar desenho: arrastar, trocar, clicar e cancelar sem pegar item do j
     local s=orgScene()
     s.setBag(6,4,{[1]={100,5},[2]={102,3}})
     s.openBank()
+    assert(s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}}))
     local W=s.win
     assert(W.Open("categorias"))
     W.SetCategoryForTest("her")
@@ -3159,6 +3274,7 @@ test("organizar na tela: grade da categoria (arrastar, setas, Alt + setas, ordem
     local s=orgScene()
     s.setBag(6,8,{[1]={100,5},[2]={102,3},[3]={104,2}})
     s.openBank()
+    s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}})
     s.r.env.IsAltKeyDown=function() return s.alt==true end
     local W=s.win
     assert(W.Open("categorias"))
@@ -3281,10 +3397,11 @@ local function gridState(W)
     return items,empty,used,su.grid
 end
 test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mais de 98), soltar no vazio e setas pelos espaços",function()
-    -- Vazia: os 98 espaços desenhados.
+    -- Vazia: uma aba real ligada, com 98 espaços desenhados.
     local s=orgScene()
     s.setBag(6,8,{})
     s.openBank()
+    s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}})
     local W=s.win
     assert(W.Open("categorias"))
     W.SetCategoryForTest("her")
@@ -3298,6 +3415,7 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     local bag={}; for i=1,8 do bag[i]={1000+i-1,1} end
     s.setBag(6,16,bag)
     s.openBank()
+    s.org.SetRule(s.org.Tabs("bank")[1].key,{accept={"her"}})
     s.r.env.IsAltKeyDown=function() return s.alt==true end
     W=s.win
     assert(W.Open("categorias"))
@@ -3342,12 +3460,13 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     for i=99,105 do b7[i-98]={2000+i-1,1} end
     s.setBag(6,98,b6); s.setBag(7,98,b7)
     s.openBank()
+    for _,tab in ipairs(s.org.Tabs("bank")) do s.org.SetRule(tab.key,{accept={"her"}}) end
     W=s.win
     assert(W.Open("categorias"))
     W.SetCategoryForTest("her")
     items,empty,used,g=gridState(W)
     equal(g.items,105); equal(g.pages,2); equal(g.total,196); equal(g.page,1); equal(g.empty,0); equal(used,98); equal(#empty,0)
-    assert(W.Text("cat.gcount"):find("105 de 196 espaços do desenho (2 páginas virtuais)",1,true),W.Text("cat.gcount"))
+    assert(W.Text("cat.gcount"):find("105 de 196 espaços do desenho (2 abas reais)",1,true),W.Text("cat.gcount"))
     W.Click("cat.gp2")
     items,empty,used,g=gridState(W)
     equal(g.page,2); equal(g.empty,91); equal(items[99],2098); equal(items[105],2104); equal(#empty,91); equal(empty[1]>=106,true)

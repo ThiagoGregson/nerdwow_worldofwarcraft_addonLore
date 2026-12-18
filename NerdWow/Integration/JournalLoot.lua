@@ -311,7 +311,8 @@ function J.Start(db)
     local function step()
         if current~=dbmap then return end
         if InCombatLockdown() or (EncounterJournal and EncounterJournal:IsShown()) then
-            p.paused=true; last=nil; C_Timer.After(.5,step); return
+            if not p.paused then p.paused=true; addon.CollectionsUI.UpdateProgress() end
+            last=nil; C_Timer.After(.5,step); return
         end
         p.paused=false
         local now=clock()
@@ -346,6 +347,7 @@ function J.Start(db)
                 local completed=current.cursor-initial
                 if completed>0 then p.eta=math.ceil(p.elapsed*(#queue-current.cursor)/completed) end
                 phase,job="scan",coroutine.create(instanceJob)
+                addon.CollectionsUI.UpdateProgress()
                 if current.cursor%12==0 and addon.CollectionsUI.Partial then addon.CollectionsUI.Partial() end
             end
         end

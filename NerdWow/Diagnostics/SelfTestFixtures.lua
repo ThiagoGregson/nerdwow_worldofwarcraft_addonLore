@@ -221,6 +221,33 @@ function Fixtures.OrganizerSteel()
             ["2771"]={itemID=2771,name="Minério de Estanho",classID=7,subclassID=7,quality=1,stack=20}}}
 end
 
+function Fixtures.OrganizerPages(full)
+    local sample={kind="warband",drawingItems=true,containers={
+        {key="warband:15",id=15,tab=1,label="Mineração antiga",slots=98,items={}},
+        {key="warband:16",id=16,tab=2,label="Mineração nova",slots=98,items={}},
+        {key="warband:17",id=17,tab=3,label="Ferraria",slots=98,items={[1]={item="3575",count=1}}},
+        {key="warband:18",id=18,tab=4,label="Diversos",slots=98,items={}}
+    },rules={{key="warband:15",accept={"min"}},{key="warband:16",accept={"min"}},
+        {key="warband:17",accept={"fer"}},{key="warband:18",misc=true}},
+        info={["3575"]={itemID=3575,name="Barra de ferro",classID=7,subclassID=7,expansion=0,stack=20}},
+        model={edits={min={plus={}}}}}
+    -- Um desenho antigo com um item muito além da última página, apesar de haver espaço na primeira.
+    for i=1,(full and 98 or 2) do
+        local id=919000+i; local key=tostring(id)
+        sample.info[key]={itemID=id,name="Minério de exemplo "..i,classID=7,subclassID=7,expansion=0,stack=20}
+        sample.model.edits.min.plus[i]=id
+        sample.containers[1].items[i]={item=key,count=20}
+    end
+    if full then sample.rules[2].accept={"her"}
+    else
+        sample.order={min={919001}}
+        for i=2,249 do sample.order.min[i]=0 end
+        sample.order.min[250]=919002
+    end
+    sample.model=addon.BankOrganizer.CleanModel(sample.model)
+    return sample
+end
+
 function Fixtures.OrganizeMapSample()
     local sample=Fixtures.OrganizeSample()
     local cat=addon.BankOrganizer

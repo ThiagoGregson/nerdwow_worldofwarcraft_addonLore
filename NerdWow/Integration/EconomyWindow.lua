@@ -746,7 +746,7 @@ function UI.Layout()
     local layout = ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,
         subtitle="Ouro, moedas e reputação",accountCaption=caption,accountValueColor=GOLD})
     st.typeset=layout.typesetter
-    ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
+    ui.win.SetMotion(false, false)
     st.geometry = UI.Geometry(layout.innerWidth,layout.bodyHeight,layout.accountScale,size)
     st.columns = {}
     render()

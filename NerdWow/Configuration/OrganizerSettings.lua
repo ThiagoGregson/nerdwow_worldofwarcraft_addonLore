@@ -220,6 +220,18 @@ function Owner.Open(root,settings)
     function h.SetOrder(value)
         data.order=O.EncodeOrder(value); settings.Emit({"orgOrder"}); return true
     end
+    function h.PageTargets() return O.DecodePageTargets(data.pageTargets) end
+    function h.DrawingMigrated(id) return data.pagesMigrated and data.pagesMigrated[id]==1 end
+    function h.SaveDrawing(id,order,targets,migration)
+        local all=h.Order(); all[id]=order
+        local encoded=O.EncodeOrder(all)
+        local decoded=O.DecodeOrder(encoded)[id] or {}
+        if #decoded~=#(order or {}) then return false end
+        local pages=h.PageTargets(); pages[id]=targets
+        data.order,data.pageTargets=encoded,O.EncodePageTargets(pages)
+        data.pagesMigrated=data.pagesMigrated or {}; data.pagesMigrated[id]=1
+        if not migration then settings.Emit({"orgOrder"}) end; return true
+    end
     function h.Rules(guid,guild)
         local scope=effective(guid,guild)
         local list=O.DecodeTabs(data.characters[guid])

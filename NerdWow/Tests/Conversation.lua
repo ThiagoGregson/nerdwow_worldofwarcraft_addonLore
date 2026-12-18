@@ -600,7 +600,7 @@ local function renderer(n,asynchronous)
     end
     local parent=make("UIParent"); parent:SetSize(1280,720)
     state.parent=parent
-    local env={type=type,pairs=pairs,ipairs=ipairs,math=math,string=string,tonumber=tonumber,tostring=tostring,
+    local env={type=type,pairs=pairs,ipairs=ipairs,next=next,math=math,string=string,tonumber=tonumber,tostring=tostring,
         pcall=pcall,error=error,assert=assert,UIParent=parent,GameFontNormal={},xpcall=xpcall,unpack=unpack,select=select,setmetatable=setmetatable,table=table,
         debugstack=function() return debug.traceback("stack",2) end,
         CreateColor=function(...) local color={...}; color.kind="Color"; return color end,

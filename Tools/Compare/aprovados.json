@@ -234,6 +234,162 @@
                                     "width":  1658,
                                     "height":  876
                                 }
+                   },
+                   {
+                       "scene":  "economia_personagem",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.50.0",
+                       "file":  "economia_personagem-nerdistorias-85-0.50.0-8d5dc44c6c52404f9225086b5ba66199.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  324,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_personagem",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.50.0",
+                       "file":  "economia_personagem-nerdistorias-100-0.50.0-9643c0c4b99746dfbb12c06cc65f702d.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  327,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_personagem",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.50.0",
+                       "file":  "economia_personagem-nerdistorias-130-0.50.0-d49c14b270f14a359d6cfe49fc992876.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  332,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.50.0",
+                       "file":  "economia_conta-nerdistorias-85-0.50.0-a9eea30dfd444a6094004017826cc53d.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  324,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.50.0",
+                       "file":  "economia_conta-nerdistorias-100-0.50.0-6b4763a4f7634151983fd81ba25de0f5.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  327,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.50.0",
+                       "file":  "economia_conta-nerdistorias-130-0.50.0-7d40cb82ee41453582144226a4fdce1a.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  332,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_moedas",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.50.0",
+                       "file":  "economia_moedas-nerdistorias-85-0.50.0-8e54a249b2654ca59fc43a460bd8ea3d.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  324,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_moedas",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.50.0",
+                       "file":  "economia_moedas-nerdistorias-100-0.50.0-c6b60689d7444ad5b52fa6702e11f804.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  327,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_moedas",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.50.0",
+                       "file":  "economia_moedas-nerdistorias-130-0.50.0-f4b680c404064aca995f34dd87af34a8.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  332,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_reputacao",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.50.0",
+                       "file":  "economia_reputacao-nerdistorias-85-0.50.0-9d93c8bb0d8d44349eb103e8f0ddc767.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  324,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_reputacao",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.50.0",
+                       "file":  "economia_reputacao-nerdistorias-100-0.50.0-59dae6d43bfd4bea83f570a9d4f1a06c.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  327,
+                                    "width":  1300,
+                                    "height":  783
+                                }
+                   },
+                   {
+                       "scene":  "economia_reputacao",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.50.0",
+                       "file":  "economia_reputacao-nerdistorias-130-0.50.0-129ff85119314e95939d7f13313541ae.jpg",
+                       "rect":  {
+                                    "left":  2064,
+                                    "top":  332,
+                                    "width":  1300,
+                                    "height":  783
+                                }
                    }
                ]
 }

@@ -61,7 +61,10 @@ local function notifyNow(kind)
     -- 0.33.0: o redesenho dentro do quadro de um tique conta como a etapa "janela".
     local run=st.run
     local f=G("debugprofilestop"); local t0=f and f() or 0
-    for _,fn in pairs(st.listeners) do pcall(fn,kind) end
+    for _,fn in pairs(st.listeners) do
+        local ok,fault=addon.DiagnosticAPI.Try(fn,kind)
+        if not ok then addon.DiagnosticAPI.Record("interface","organizer_listener_failed",fault,{stage="organizer_notify"}) end
+    end
     if run and run.parts and f then run.parts["janela"]=(run.parts["janela"] or 0)+(f()-t0) end
 end
 local function notify(kind)
@@ -117,6 +120,26 @@ function API.Order()
     if st.sample then return O.CleanOrder(st.sample.order) end
     return st.options and st.options.Order() or {}
 end
+function API.PageTargets()
+    if st.sample then return st.sample.pageTargets or {} end
+    return st.options and st.options.PageTargets() or {}
+end
+function API.DrawingMigrated(id)
+    if st.sample then return st.sample.pagesMigrated and st.sample.pagesMigrated[id] end
+    return st.options and st.options.DrawingMigrated(id)
+end
+function API.SaveDrawing(id,order,targets,migration)
+    if st.preparing or st.guildAssist or (st.run and not st.run.finished) then return false end
+    if st.sample then
+        local all=API.Order(); all[id]=order
+        st.sample.order=O.CleanOrder(all)
+        st.sample.pageTargets=st.sample.pageTargets or {}; st.sample.pageTargets[id]=targets
+        st.sample.pagesMigrated=st.sample.pagesMigrated or {}; st.sample.pagesMigrated[id]=true
+    elseif not (st.options and st.options.SaveDrawing(id,order,targets,migration)) then return false end
+    st.catalog=nil; st.plan,st.scope,st.planError=nil,nil,nil
+    if not migration then notify() end
+    return true
+end
 function API.SetOrder(order)
     st.catalog=nil
     if st.sample then st.sample.order=O.CleanOrder(order); notify(); return true end
@@ -130,7 +153,7 @@ function API.Reorder(catID,list,itemID,to)
     if not changed then return false end
     return API.SetOrder(order)
 end
-function API.ResetOrder(catID) return API.SetOrder(O.ResetOrder(API.Order(),catID)) end
+function API.ResetOrder(catID) return API.SaveDrawing(catID,nil,nil,false) end
 function API.HasManualOrder(catID) return API.Order()[catID]~=nil end
 -- Catálogo pronto para o plano e a tela; refeito quando o modelo, a tabela de coleta, a ordem manual ou a amostra mudam.
 -- A chave inclui o texto bruto da conta (sem decodificar a cada redesenho); na amostra, quem muda o modelo ou a ordem
@@ -143,6 +166,8 @@ function API.Catalog()
     local model=API.Model()
     local vocab=inv() and inv().Vocab() or {chars={}}
     st.catalog=O.Catalog(model,vocab,API.Learned(),API.Order())
+    local targets=API.PageTargets()
+    st.catalog.pageTargets=next(targets) and targets or nil
     st.catalogKey=key
     return st.catalog
 end
@@ -153,8 +178,12 @@ function API.Rules()
 end
 -- rule = { accept, misc, dir } (campos ausentes mantêm o atual).
 function API.SetRule(key,rule)
-    if st.sample then st.sample.rules=O.SetTabRule(st.sample.rules,key,rule); notify(); return true end
-    return st.options and st.options.SetRule(character(),API.GuildKey(),key,rule)
+    local changesPlan=rule.accept~=nil or rule.misc~=nil or rule.dir~=nil
+    if changesPlan and (st.preparing or st.guildAssist or (st.run and not st.run.finished)) then return false end
+    if st.sample then st.sample.rules=O.SetTabRule(st.sample.rules,key,rule)
+    elseif not (st.options and st.options.SetRule(character(),API.GuildKey(),key,rule)) then return false end
+    if changesPlan then st.plan,st.scope,st.planError=nil,nil,nil end
+    notify(); return true
 end
 -- Organizador da guilda por guilda (0.34.0) ---------------------------------------------------------------------------------
 -- O mesmo escopo da regra da aba vale para o modo da guilda.
@@ -287,12 +316,25 @@ function API.Tabs(kind,yield)
             for tab=1,math.min(call(G("GetNumGuildBankTabs")) or 0,Acc.MAX_TABS) do
                 local name,icon=call(G("GetGuildBankTabInfo"),tab)
                 if type(name)=="string" and name~="" then tabNames["g"..tab]=name; tabIcons["g"..tab]=icon end
+                if me and me.guild then
+                    local found=false; for _,t in ipairs(list) do if t.tab==tab then found=true; break end end
+                    if not found then list[#list+1]={key=O.TabKey(kind,me.guild,tab),kind=kind,tab=tab,id=tab,label=name or ("Aba "..tab)} end
+                end
             end
         else
             local bank=G("C_Bank")
             local bankType=enum("BankType",kind=="bank" and "Character" or "Account",kind=="bank" and 0 or 2)
             for _,d in ipairs(bank and call(bank.FetchPurchasedBankTabData,bankType) or {}) do
                 if type(d)=="table" and type(d.ID)=="number" and type(d.name)=="string" and d.name~="" then tabNames[d.ID]=d.name; tabIcons[d.ID]=plain(d.icon) end
+            end
+            local purchased=bank and call(bank.FetchPurchasedBankTabIDs,bankType)
+            if type(purchased)=="table" and me then
+                local known={}; for _,t in ipairs(list) do known[t.id]=t end
+                list={}
+                for _,id in ipairs(purchased) do
+                    local tab=id-(kind=="bank" and Acc.BANK_FIRST or Acc.WARBAND_FIRST)+1
+                    list[#list+1]=known[id] or {key=O.TabKey(kind,me.guid,id),kind=kind,tab=tab,id=id,label=tabNames[id] or ("Aba "..tab)}
+                end
             end
         end
     end
@@ -312,6 +354,21 @@ function API.Tabs(kind,yield)
         end
     end
     return list
+end
+function API.DrawingPages(catID)
+    local tabs={}
+    for _,kind in ipairs({"bank","warband","guild"}) do
+        for _,tab in ipairs(API.Tabs(kind)) do tabs[#tabs+1]=tab end
+    end
+    return O.DrawingPages(tabs,API.Rules(),catID,API.Model().order[catID]==O.ORDER_WARBAND)
+end
+local function drawingTabs()
+    local tabs={}
+    local rules=API.Rules()
+    for _,kind in ipairs({"bank","warband","guild"}) do
+        for _,tab in ipairs(API.Tabs(kind)) do tab.rule=O.TabRule(rules,tab.key); tabs[tab.key]=tab end
+    end
+    return tabs
 end
 function API.IsOpen(kind)
     if st.sample then
@@ -365,7 +422,7 @@ function API.Scope(kind,mode,yield,guildTabs)
             end
         end
         local info=st.sample.info
-        return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),info=function(key) return info[key] or {pending=true} end,
+        return {kind=kind,mode=mode or "organize",containers=containers,catalog=API.Catalog(),pageTabs=drawingTabs(),info=function(key) return info[key] or {pending=true} end,
             guildCats=kind~="guild" and API.GuildCats(rules,st.sample.guild) or nil,guildMode=kind=="guild" and API.GuildMode(st.sample.guild) or nil}
     end
     local a=inv()
@@ -457,7 +514,8 @@ function API.Scope(kind,mode,yield,guildTabs)
         end
         return true
     end
-    return {kind=kind,mode=mode or "organize",containers=containers,markRoom=addon.AccountInventory.MAX_CARRY-#carried,catalog=API.Catalog(),info=a.Info,allowed=allowed,
+    local catalog=API.Catalog()
+    return {kind=kind,mode=mode or "organize",containers=containers,markRoom=addon.AccountInventory.MAX_CARRY-#carried,catalog=catalog,pageTabs=(next(catalog.pageTargets or {}) or next(catalog.manual or {})) and drawingTabs() or nil,info=a.Info,allowed=allowed,
         guildCats=kind~="guild" and API.GuildCats(rules,me.guild) or nil,guildMode=kind=="guild" and API.GuildMode(me.guild) or nil}
 end
 local function stateOf(scope)
@@ -906,7 +964,7 @@ function API.CarryMarks(yield)
         else changed=true end
     end
     if changed and not (store.ReadOnly and store.ReadOnly()) then store.SetCarry(me.guid,out) end
-    return out
+    return out,changed
 end
 local function confirmTransport(run,step,expect)
     if step.type=="merge" then run.merges=(run.merges or 0)+1 end
@@ -1900,6 +1958,8 @@ function API.Initialize(options)
     if not pcall(events.RegisterUnitEvent,events,"UNIT_SPELLCAST_SUCCEEDED","player") then pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED") end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
     events:SetScript("OnEvent",function(_,event,a1,a2,a3)
+        local active=st.run and not st.run.finished and not st.run.paused
+        if (event=="BAG_UPDATE" or event=="ITEM_LOCK_CHANGED" or event=="GUILDBANK_ITEM_LOCK_CHANGED") and not active then return end
         safe(function()
             if event=="UNIT_SPELLCAST_SUCCEEDED" then if plain(a1)=="player" then API.SpellCast(plain(a3)) end; return end
             if event=="LOOT_OPENED" then API.LearnFromLoot(plain(a2)==true); return end
@@ -1932,7 +1992,15 @@ function API.Initialize(options)
                 return
             end
             -- 0.34.0: marcas "a caminho da guilda" conferidas com as bolsas quando nada está em execução.
-            if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) then API.CarryMarks(); if st.plan and st.plan.counts and (st.plan.counts.guild or 0)>0 then notify() end end
+            if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) and not st.carryQueued then
+                st.carryQueued=true
+                after(.1,safe(function()
+                    st.carryQueued=nil
+                    if st.run and not st.run.finished then return end
+                    local _,changed=API.CarryMarks()
+                    if changed then notify() end
+                end,"organize_carry_refresh"))
+            end
             -- Travas e respostas do servidor: o próximo passo sai assim que tudo destravar. Na guilda, o sinal vale em qualquer
             -- modo (a troca de aba e a confirmação seguem sozinhas também no "um clique por passo").
             if run and not run.finished and not run.paused then
@@ -1948,6 +2016,7 @@ end
 -- Amostra fictícia (autoteste e geometria): o banco de SelfTestFixtures.OrganizeSample faz as vezes do banco aberto. Só o
 -- plano e a tela; Executar recusa ("sample"). nil volta ao banco real.
 function API.UseSampleForTest(sample)
+    if sample then sample.rules=O.CleanTabs(sample.rules) end
     st.sample=sample; st.catalog=nil
     st.plan,st.scope,st.lastResult=nil,nil,nil
     st.preparing,st.guildAssist,st.guildScan,st.planError=nil,nil,nil,nil

@@ -85,9 +85,12 @@ end
 local function slotsOf(bags) local n=0; local C=G("C_Container"); for _,b in ipairs(bags) do n=n+(C and call(C.GetContainerNumSlots,b) or 0) end; return n end
 
 -- Fotos ---------------------------------------------------------------------------------------------------------------
-local function notify()
+local function notify(changed)
     st.version=st.version+1
-    for _,fn in pairs(st.listeners) do pcall(fn) end
+    for _,fn in pairs(st.listeners) do
+        local ok,fault=addon.DiagnosticAPI.Try(fn,changed)
+        if not ok then addon.DiagnosticAPI.Record("interface","inventory_listener_failed",fault,{stage="inventory_notify"}) end
+    end
 end
 local function photographed(place,slots,ms)
     if st.photographed[place] then return end
@@ -97,12 +100,13 @@ local function photographed(place,slots,ms)
 end
 local function measure(place,fn)
     local t0=clock()
-    local slots=fn()
+    local slots,changed=fn()
     local ms=clock()-t0
     local p=st.perf
     p.scans=p.scans+1; p.totalMs=p.totalMs+ms; if ms>p.maxMs then p.maxMs=ms end
     p.last={place=place,ms=ms,slots=slots}
     photographed(place,slots,ms)
+    return changed
 end
 -- Base que recebe as fotos: sempre a da conta (no autoteste a consulta usa uma base de exemplo; as fotos reais não
 -- vão para ela).
@@ -116,15 +120,15 @@ local function scanCharacter()
 end
 local SCANS={}
 function SCANS.bags(me)
-    measure("bags",function()
+    return measure("bags",function()
         local t=now()
-        photos().SetTab(me.guid,"bags",1,(function() local l={}; for b=0,4 do bagEntries(b,l) end; return l end)(),t)
-        photos().SetTab(me.guid,"bags",2,bagEntries(5,{}),t)
-        return slotsOf({0,1,2,3,4,5})
+        local first=photos().SetTab(me.guid,"bags",1,(function() local l={}; for b=0,4 do bagEntries(b,l) end; return l end)(),t)
+        local second=photos().SetTab(me.guid,"bags",2,bagEntries(5,{}),t)
+        return slotsOf({0,1,2,3,4,5}),first or second
     end)
 end
 function SCANS.equip(me)
-    measure("equip",function()
+    return measure("equip",function()
         local list={}
         local Loc,item=G("ItemLocation"),G("C_Item")
         for slot=1,19 do
@@ -135,8 +139,7 @@ function SCANS.equip(me)
                 list[#list+1]={item=link,count=1,bound=bound}
             end
         end
-        photos().SetTab(me.guid,"equip",1,list,now())
-        return 19
+        return 19,photos().SetTab(me.guid,"equip",1,list,now())
     end)
 end
 local function bankTabs(kind)
@@ -149,30 +152,32 @@ local function bankTabs(kind)
 end
 function SCANS.bank(me)
     if not st.bankOpen then return end
+    local changed=false
     local ids=bankTabs("Character")
     if ids then
-        measure("bank",function()
-            local keep,t,slots={},now(),0
+        changed=measure("bank",function()
+            local keep,t,slots,updated={},now(),0,false
             for _,bag in ipairs(ids) do
                 local tab=bag-Acc.BANK_FIRST+1
-                if tab>=1 and tab<=Acc.MAX_TABS then keep[tab]=true; photos().SetTab(me.guid,"bank",tab,bagEntries(bag,{}),t); slots=slots+slotsOf({bag}) end
+                if tab>=1 and tab<=Acc.MAX_TABS then keep[tab]=true; updated=photos().SetTab(me.guid,"bank",tab,bagEntries(bag,{}),t) or updated; slots=slots+slotsOf({bag}) end
             end
-            photos().KeepTabs(me.guid,"bank",keep)
-            return slots
+            updated=photos().KeepTabs(me.guid,"bank",keep) or updated
+            return slots,updated
         end)
     end
     local account=bankTabs("Account")
     if account then
-        measure("warband",function()
-            local keep,t,slots={},now(),0
+        changed=measure("warband",function()
+            local keep,t,slots,updated={},now(),0,false
             for _,bag in ipairs(account) do
                 local tab=bag-Acc.WARBAND_FIRST+1
-                if tab>=1 and tab<=Acc.MAX_TABS then keep[tab]=true; photos().SetTab("warband","warband",tab,bagEntries(bag,{}),t); slots=slots+slotsOf({bag}) end
+                if tab>=1 and tab<=Acc.MAX_TABS then keep[tab]=true; updated=photos().SetTab("warband","warband",tab,bagEntries(bag,{}),t) or updated; slots=slots+slotsOf({bag}) end
             end
-            photos().KeepTabs("warband","warband",keep)
-            return slots
-        end)
+            updated=photos().KeepTabs("warband","warband",keep) or updated
+            return slots,updated
+        end) or changed
     end
+    return changed
 end
 
 -- Fila: cada lugar sujo é fotografado depois de API.SETTLE s; em combate espera o fim dele.
@@ -182,12 +187,13 @@ local function flush()
     if combat() then st.waitingCombat=true; return end
     local me=scanCharacter()
     if not me then return end
-    local changed=false
+    local changed,scanned=st.forceNotify==true,false
+    st.forceNotify=nil
     for place in pairs(st.dirty) do
         st.dirty[place]=nil
-        if SCANS[place] then SCANS[place](me); changed=true end
+        if SCANS[place] then changed=SCANS[place](me) or changed; scanned=true end
     end
-    if changed then API.Invalidate() end
+    if scanned then API.Invalidate(changed==true) end
 end
 -- 0.30.0: durante a organização dos bancos, cada movimento dispara BAG_UPDATE_DELAYED; a foto inteira do banco a cada um
 -- deles pesava no quadro. Hold(lugar, true) adia as fotos do lugar; Hold(lugar, false) tira uma só no fim.
@@ -831,7 +837,7 @@ function API.Vocab()
     for _,c in ipairs(API.Characters()) do chars[#chars+1]={key=c.guid,name=c.name,description=(c.realm or "")..(c.level and (" · nível "..c.level) or "")} end
     return {chars=chars}
 end
-function API.Invalidate() notify() end
+function API.Invalidate(changed) notify(changed) end
 function API.Listen(key,fn) st.listeners[key]=fn end
 function API.Version() return st.version end
 function API.Perf() return st.perf end
@@ -899,15 +905,15 @@ function API.Initialize(options)
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
     events:SetScript("OnEvent",function(_,event,a,b)
         safe(function()
-            if event=="PLAYER_ENTERING_WORLD" then local me=API.Me(); st.me=me and me.guid; mark("bags"); mark("equip"); return end
+            if event=="PLAYER_ENTERING_WORLD" then local me=API.Me(); st.me=me and me.guid; st.forceNotify=true; mark("bags"); mark("equip"); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
             if event=="PLAYER_REGEN_ENABLED" then st.combat=false; if st.waitingCombat then st.waitingCombat=false; mark("bags") end; return end
             if event=="BAG_UPDATE_DELAYED" then mark("bags"); if st.bankOpen then mark("bank") end; return end
             if event=="PLAYER_EQUIPMENT_CHANGED" then mark("equip"); return end
-            if event=="BANKFRAME_OPENED" then st.bankOpen=true; mark("bank"); return end
+            if event=="BANKFRAME_OPENED" then st.bankOpen=true; st.forceNotify=true; mark("bank"); return end
             if event=="BANKFRAME_CLOSED" then st.bankOpen=false; API.Invalidate(); return end
             if event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" or event=="BANK_TABS_CHANGED" then
-                if st.bankOpen then mark("bank") end; return end
+                if st.bankOpen then if event=="BANK_TABS_CHANGED" then st.forceNotify=true end; mark("bank") end; return end
             if event=="GUILDBANKFRAME_OPENED" then st.guildEvent=event; guildOpened(); return end
             if event=="GUILDBANKFRAME_CLOSED" then guildClosed(); return end
             if event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and readable(a)==guildBanker then st.guildEvent="interaction_show"; guildOpened(); return end
@@ -916,7 +922,7 @@ function API.Initialize(options)
             if event=="GUILDBANKBAGSLOTS_CHANGED" then guildSlotsChanged(); return end
             if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a)); return end
             if event:find("^TRANSMOG_COLLECTION_") then appearanceChanged(); return end
-            if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then mark("equip") end
+            if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then st.forceNotify=true; mark("equip") end
         end,"inventory_event")()
     end)
     st.events=events

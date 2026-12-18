@@ -57,21 +57,22 @@ local function safe(fn,stage)
 end
 local function relayout(progress)
     st.soon=nil
-    if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")(progress==true) end
+    if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")(progress) end
 end
 -- Redesenho no quadro seguinte (um só, por mais avisos que cheguem antes).
-function W.RelayoutSoon()
-    if st.soon then return end
+function W.RelayoutSoon(dataOnly)
+    if st.soon then if not dataOnly then st.soonData=false end; return end
     local timer=G("C_Timer")
     if not (timer and timer.After) then relayout(); return end
     local token={}
     st.soon=token
+    st.soonData=dataOnly==true
     timer.After(0,function()
         if st.soon~=token then return end
         local run=org().Current()
         local clock=G("debugprofilestop")
         local started=clock and clock()
-        relayout(true)
+        relayout(st.soonData and "data" or true)
         if run and run.depositTabs and started then org().FrameNote(run,clock()-started,"janela da execução") end
     end)
 end
@@ -601,7 +602,10 @@ function S.mapa(w)
 end
 
 -- Editar a aba: lista ordenada, Diversos, direção, regras, nome e ícone e a prévia da grade com legenda.
-local function setRule(key,rule) org().SetRule(key,rule); relayout() end
+local function setRule(key,rule)
+    if not org().SetRule(key,rule) then st.message="Não foi possível alterar a regra da aba." end
+    relayout()
+end
 local function copy(list) local out={}; for i,v in ipairs(list or {}) do out[i]=v end; return out end
 local ICONS={{"INV_Hammer_09","martelo forja"},{"INV_Pick_02","picareta mineração"},{"INV_Ore_Copper_01","minério cobre"},{"INV_Ingot_Thorium","barra lingote"},
     {"Trade_Mining","mineração"},{"Trade_BlackSmithing","ferraria bigorna"},{"INV_Misc_Herb_01","erva planta"},{"INV_Misc_Flower_02","flor planta"},
@@ -827,17 +831,50 @@ end
 -- Itens da conta de uma categoria (membros pela base e pelas personalizadas). Devolve { item(dados), key, count }.
 -- 0.34.0: na ordem em que vão para o banco (ordem manual da categoria, depois a automática: expansão, perícia, nível,
 -- qualidade e nome), guardada por catálogo (o catálogo muda quando o modelo ou a ordem mudam).
+local itemInfoByID
 local function accountItems(catID)
     local a=inv()
     local cat=catalog()
     if st.itemsFor==cat and st.itemsCache[catID] then return st.itemsCache[catID] end
     if st.itemsFor~=cat then st.itemsFor,st.itemsCache=cat,{} end
-    local list={}
-    for _,g in ipairs(a and a.Groups() or {}) do
+    local list,seen={},{}
+    local sample=org().Sample()
+    local groups=a and a.Groups() or {}
+    if sample and sample.drawingItems then
+        groups={}
+        for _,container in ipairs(sample.containers) do
+            for _,entry in pairs(container.items) do
+                groups[#groups+1]={item=sample.info[entry.item],key=entry.item,holders={{count=entry.count,tabKey=container.key}}}
+            end
+        end
+    end
+    for _,g in ipairs(groups) do
         local base=O.CategoryOf(cat,g.item,g.holders and g.holders[1])
         if base and O.Members(cat,base,g.item,g.holders and g.holders[1])[catID] then
             local n=0; for _,h in ipairs(g.holders or {}) do n=n+(h.count or 0) end
-            list[#list+1]={item=g.item,count=n,base=base,key=g.key}
+            local existing=seen[g.item.itemID]
+            if existing then existing.count=existing.count+n
+            else
+                local holderTabs={}
+                for _,h in ipairs(g.holders or {}) do
+                    local kind=h.kind=="char" and h.place=="bank" and "bank" or h.kind
+                    local id=kind=="guild" and h.tab or (kind=="bank" or kind=="warband") and Acc.BagIndexOf(kind,h.tab)
+                    local key=h.tabKey or (id and O.TabKey(kind,h.owner,id))
+                    if key then holderTabs[key]=true end
+                end
+                local entry={item=g.item,count=n,base=base,key=g.key,holderTabs=holderTabs}
+                list[#list+1]=entry
+                if g.item.itemID then seen[g.item.itemID]=entry end
+            end
+        end
+    end
+    local model_=cat.model
+    local edit=model_.edits[catID]
+    for _,custom in ipairs(model_.custom) do if custom.id==catID then edit=custom; break end end
+    for _,id in ipairs(edit and edit.plus or {}) do
+        if not seen[id] then
+            local it=itemInfoByID(id)
+            list[#list+1]={item=it,count=0,base=catID,key=tostring(id)}; seen[id]=true
         end
     end
     O.SortMembers(cat,catID,list)
@@ -845,7 +882,7 @@ local function accountItems(catID)
     return list
 end
 W.AccountItems=accountItems
-local function itemInfoByID(id)
+itemInfoByID=function(id)
     local sample=org().Sample()
     if sample then return sample.info[tostring(id)] or {itemID=id,pending=true} end
     local a=inv()
@@ -958,7 +995,15 @@ local function addCategoryItem(id,label,synthetic)
     local included=false
     for _,entry in ipairs(target and target.plus or {}) do if entry==id then included=true; break end end
     if not included then report("A categoria atingiu o limite de itens postos."); return false end
+    local selectedPage=st.gridCat==category.id and st.gridInfo and st.gridInfo.page
     if not org().SetModel(changed) then report("Não foi possível guardar a categoria."); return false end
+    if selectedPage and selectedPage>0 and st.gridPages and st.gridPages[selectedPage] then
+        local currentPage
+        for i,savedID in ipairs(st.gridIDs or {}) do if savedID==id then currentPage=math.ceil(i/GRID.slots); break end end
+        if currentPage and currentPage~=selectedPage and st.gridDrawing.counts[selectedPage]<GRID.slots then
+            W.MoveToPage(id,selectedPage)
+        end
+    end
     if not synthetic then
         st.itq=""
         local box=ui.objs.edit and ui.objs.edit["cat.itq"]
@@ -1059,6 +1104,52 @@ function W.CheckSampleSteel()
     return checks
 end
 
+function W.CheckSamplePages()
+    local api=org()
+    local original,originalPlan=api.Sample(),api.Plan()
+    if not original then return {} end
+    local checks={}
+    local sample=addon.SelfTestFixtures.OrganizerPages(false)
+    api.UseSampleForTest(sample)
+    st.gridPage=st.gridPage or {}; st.gridPage.min=1
+    W.Open("categorias"); W.SetCategoryForTest("min")
+    local surface=W.Surface()
+    local grid=surface.grid
+    checks.two=grid.pages==2 and grid.pageTabs[1].label=="Mineração antiga" and grid.pageTabs[2].label=="Mineração nova"
+        and surface.pill["cat.gp1"].tip[1]:find("Mineração antiga",1,true)~=nil
+        and surface.pill["cat.gp2"].tip[1]:find("Mineração nova",1,true)~=nil
+    local migrated=api.Order().min
+    checks.migration=api.DrawingMigrated("min")==true and migrated and migrated[1]==919001 and migrated[99]==919002 and #migrated==99
+    local link="|Hitem:3575|h[Barra de ferro]|h"
+    checks.iron=W.ReceiveSampleCategoryLink(link)==true and st.gridIDs[2]==3575 and st.gridInfo.pages==2
+    local function ironDestination()
+        local scope=api.Scope("warband","organize")
+        local plan=O.Plan(scope)
+        for _,entry in ipairs(plan.stackList) do if entry.key=="3575" then return entry.dest,entry end end
+    end
+    checks.plan=ironDestination()==1
+    local cell=ui.objs.gcell["cat.g2"]
+    checks.drag=W.PickGridItem(cell) and W.DropOn({page=2}) and api.PageTargets().min[3575]=="warband:16" and ironDestination()==2
+    checks.shortcut=W.MoveToPage(3575,1) and api.PageTargets().min[3575]=="warband:15" and ironDestination()==1
+    sample=addon.SelfTestFixtures.OrganizerPages(false)
+    sample.rules[2].accept={"her"}
+    api.UseSampleForTest(sample); W.SetCategoryForTest("min")
+    checks.single=W.ReceiveSampleCategoryLink(link)==true and st.gridInfo.pages==1
+        and st.gridIDs[1]==919001 and st.gridIDs[2]==919002 and st.gridIDs[3]==3575
+    sample=addon.SelfTestFixtures.OrganizerPages(true)
+    api.UseSampleForTest(sample); W.SetCategoryForTest("min")
+    local added=W.ReceiveSampleCategoryLink(link)
+    local dest,entry=ironDestination()
+    checks.full=added==true and st.gridInfo.pages==1 and st.gridInfo.overflow==1 and W.Text("cat.overflow")~=nil and dest==4
+        and entry and table.concat(entry.reasons or {}," "):find("Mineração",1,true)~=nil and ui.used[ui.objs.pill["cat.linkTab"]]==true
+    sample.rules[1].accept={"her"}; W.SetCategoryForTest("min")
+    checks.empty=st.gridInfo.pages==0 and W.Text("cat.nopage")~=nil and ui.used[ui.objs.pill["cat.linkTab"]]==true
+    api.UseSampleForTest(original)
+    if originalPlan then api.SetPlanForTest(originalPlan,originalPlan.scope) end
+    st.categoryMessage=nil
+    return checks
+end
+
 local function categoryDropArea(key,x,y,w,h)
     local f=obj("categoryDrop",key,function()
         local frame=CreateFrame("Frame",nil,ui.content)
@@ -1069,12 +1160,9 @@ local function categoryDropArea(key,x,y,w,h)
         local function receive() safe(W.ReceiveCategoryItem,"category_item")() end
         frame:SetScript("OnReceiveDrag",receive)
         frame:SetScript("OnMouseUp",function(_,button) if button=="LeftButton" then receive() end end)
-        frame:SetScript("OnUpdate",function(self,elapsed)
-            self.elapsed=(self.elapsed or 0)+elapsed
-            if self.elapsed<.05 then return end
-            self.elapsed=0
-            self.glow:SetShown(categoryOpen() and ui.view:IsMouseOver() and self:IsMouseOver() and cursorItem()=="item")
-        end)
+        frame:SetScript("OnEnter",function(self) self.glow:SetShown(categoryOpen() and cursorItem()=="item") end)
+        frame:SetScript("OnLeave",function(self) self.glow:Hide() end)
+        frame:SetScript("OnHide",function(self) self.glow:Hide() end)
         return frame
     end)
     f:SetFrameLevel(ui.content:GetFrameLevel()+1)
@@ -1103,6 +1191,12 @@ function W.StoreText()
     local order=org().Order()
     local ids={}; for id in pairs(order) do ids[#ids+1]=id end; table.sort(ids)
     for _,id in ipairs(ids) do L[#L+1]=string.format("  ordem manual de %s: {%s}",id,table.concat(order[id],", ")) end
+    for id,targets in pairs(org().PageTargets()) do
+        for item,key in pairs(targets) do
+            local kind,_,tab=O.ParseTabKey(key)
+            if kind then L[#L+1]=string.format("  %s: item %d em %s, aba %d",id,item,bankName(kind),tab) end
+        end
+    end
     if #L==1 then L[#L+1]="  nada: tudo como o padrão" end
     local api=org()
     local rules=api.Rules()
@@ -1254,26 +1348,25 @@ function S.categorias(w)
         headH=math.max(headH,ph)
     end
     y=y+headH+.2*e
-    y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item, ou selecione e use Alt + setas, para pôr na posição que quiser; o desenho vale em todas as abas que usam a categoria.",
+    y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item ou use Alt + setas. Alt + Shift + esquerda/direita muda de aba real.",
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    -- O desenho usa páginas virtuais de 14 colunas de 7 (98 espaços), por colunas de cima para baixo.
-    -- Mais de 98 itens ou posições manuais: outras páginas do desenho. Sem largura para as 14 colunas (tela pequena com texto
-    -- grande), a grade anda para os lados por colunas inteiras ("Colunas anteriores", "Próximas colunas", Shift + roda do
-    -- mouse e o foco do teclado).
+    -- Cada página de 98 casas corresponde a uma aba existente que aceita a categoria.
     local n=#items
-    local ids,layout={},{}
-    local positions={}
-    for i,id in ipairs(org().Order()[c.id] or {}) do ids[i]=id; if id~=0 then positions[id]=i end end
-    for _,entry in ipairs(items) do
-        local id=entry.item.itemID
-        local i=positions[id] or #ids+1
-        ids[i],layout[i]=id,entry
+    local pageTabs=org().DrawingPages(c.id)
+    local old=org().Order()[c.id]
+    local targets=org().PageTargets()[c.id] or {}
+    local drawing=O.DrawPages(pageTabs,old,items,targets)
+    if old and not org().DrawingMigrated(c.id) and #pageTabs>0 then
+        if not org().SaveDrawing(c.id,drawing.saved,targets,true) then
+            addon.DiagnosticAPI.Record("interface","organizer_drawing_migration",{message="Não foi possível migrar o desenho de "..c.id},{stage="category_drawing"})
+        end
     end
+    local ids,layout=drawing.ids,drawing.layout
     local extent=#ids
     if st.gridDrag and st.gridDrag.cat~=c.id then W.CancelGridDrag() end
-    st.gridIDs,st.gridCat=ids,c.id
+    st.gridIDs,st.gridCat,st.gridPages,st.gridDrawing,st.gridTargets=ids,c.id,pageTabs,drawing,targets
     local SL,RW,CL=GRID.slots,GRID.rows,GRID.cols
-    local pages=math.max(1,math.ceil(extent/SL))
+    local pages=#pageTabs
     st.gridPage=st.gridPage or {}; st.gridColOf=st.gridColOf or {}
     local page=math.min(pages,math.max(1,st.gridPage[c.id] or 1))
     local cell=math.floor(math.min(2.3*e,dw/CL))
@@ -1297,21 +1390,27 @@ function S.categorias(w)
     end
     if st.gridDrag and not heldVisible then W.CancelGridDrag() end
     st.selIndex=selIndex
-    -- Seletor de abas da grade.
-    if pages>1 then
+    -- Cabeçalhos clicáveis (também recebem o arraste de um item do desenho).
+    if pages>0 then
         local specs={}
         for pg=1,pages do
-            local a,b=(pg-1)*SL+1,math.min(n,pg*SL)
-            specs[#specs+1]={"cat.gp"..pg,"Página "..pg,{selected=pg==page,group="cat.gpage",count=b-a+1,tip={"Página "..pg.." do desenho da categoria","Itens "..a.." a "..b.." de "..n..". A página é virtual."},
-                onClick=function() st.gridPage[c.id]=pg; relayout() end}}
+            local tb=pageTabs[pg]
+            local name=tb.gameName or tb.label
+            local ordinal="Aba "..tb.tab
+            local title=(name==ordinal and name or ordinal.." · "..name).." · "..bankName(tb.kind).." · "..drawing.counts[pg].."/98"
+            specs[#specs+1]={"cat.gp"..pg,title,{selected=pg==page,group="cat.gpage",tip={title,"Clique para mostrar a aba; solte um item do desenho para mudar de aba."},
+                onClick=function() if st.gridDrag then W.DropOn({page=pg}) else st.gridPage[c.id]=pg; relayout() end end}}
         end
         y=y+pills(specs,dx,y,dw)+.25*e
+        for pg=1,pages do ui.objs.pill["cat.gp"..pg].drawingPage=pg end
+    else
+        y=y+text("cat.nopage","Nenhuma aba real aceita "..c.name..".","winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
     end
     -- Espaços da aba mostrada (por colunas de 7, como a aba do banco).
     st.gridY=y
-    categoryDropArea("cat.dropGrid",dx,y,fitCols*cell,RW*cell)
+    categoryDropArea("cat.dropGrid",dx,y,fitCols*cell,pages>0 and RW*cell or cell)
     local empties=0
-    for k=1,SL do
+    for k=1,pages>0 and SL or 0 do
         local col=math.floor((k-1)/RW)
         local row=(k-1)%RW
         local index=(page-1)*SL+k
@@ -1376,17 +1475,30 @@ function S.categorias(w)
             end
         end
     end
-    y=y+RW*cell+.3*e
+    y=y+(pages>0 and RW*cell or cell)+.3*e
     -- Rolagem para os lados (só quando as 14 colunas não cabem).
-    if fitCols<CL then
+    if pages>0 and fitCols<CL then
         local h=pills({{"cat.gleft","Colunas anteriores",{disabled=firstCol==0,group="cat.gscroll",tip={"Colunas anteriores","Também com Shift + roda do mouse sobre a janela."},onClick=function() W.GridScroll(-1) end}},
             {"cat.gright","Próximas colunas",{disabled=firstCol+fitCols>=CL,group="cat.gscroll",tip={"Próximas colunas","Também com Shift + roda do mouse sobre a janela."},onClick=function() W.GridScroll(1) end}}},dx,y,dw)
         y=y+h+.2*e
         y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
     end
-    y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela. No banco, o desenho começa no topo de uma coluna.",n,pages*SL,pages>1 and (" ("..pages.." páginas virtuais)") or ""),
+    y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela.",n-#drawing.overflow,pages*SL,pages>1 and (" ("..pages.." abas reais)") or ""),
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties}
+    if pages==0 or #drawing.overflow>0 then
+        if #drawing.overflow>0 then
+            y=y+text("cat.overflow","Sem espaço: ligue outra aba a "..c.name.." ("..#drawing.overflow.." sem lugar).","winRow",MARK.out,dx,y,dw,true)+.25*e
+            local names={}; for _,entry in ipairs(drawing.overflow) do names[#names+1]=entry.item.name or tostring(entry.item.itemID) end
+            y=y+text("cat.overflowNames","Sem lugar: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
+        end
+        local _,h=pill("cat.linkTab","Ligar uma aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba existente e acrescente a categoria."},onClick=function() W.SetSection("aba") end})
+        y=y+h+.3*e
+    end
+    if #drawing.missing>0 then
+        local names={}; for _,id in ipairs(drawing.missing) do names[#names+1]=itemInfoByID(id).name or tostring(id) end
+        y=y+text("cat.savedWithoutPlace","Desenho salvo, sem lugar atualmente: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
+    end
+    st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties,pageTabs=pageTabs,overflow=#drawing.overflow}
     if n==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
     -- Item escolhido: expansão, perícia, nível e posição; tirar da categoria e "fica comigo".
     if sel then
@@ -1462,15 +1574,42 @@ end
 -- Ordem manual na grade (0.34.0): o item vai para a posição to (1 = primeira) da lista mostrada; grava a categoria inteira.
 function W.MoveGridItem(itemID,to)
     local ids=st.gridIDs
-    if not ids or not st.gridCat then return false end
-    local ok=org().Reorder(st.gridCat,ids,itemID,to)
+    if not ids or not st.gridCat or not to or to<1 or to>#st.gridPages*GRID.slots then return false end
+    local from
+    for i,id in ipairs(ids) do if id==itemID then from=i; break end end
+    if not from then return false end
+    local fromPage,toPage=math.ceil(from/GRID.slots),math.ceil(to/GRID.slots)
+    if fromPage~=toPage and ids[to] and ids[to]~=0 then return false end
+    local order,changed=O.Reorder({},st.gridCat,ids,itemID,to)
+    if not changed then return false end
+    local saved=order[st.gridCat]
+    for i=#ids+1,#st.gridDrawing.saved do saved[#saved+1]=st.gridDrawing.saved[i] end
+    local targets={}; for id,key in pairs(st.gridTargets) do targets[id]=key end
+    if fromPage~=toPage then targets[itemID]=st.gridPages[toPage].key end
+    local ok=org().SaveDrawing(st.gridCat,saved,targets,false)
+    if not ok then feedback("Não foi possível guardar o desenho."); return false end
     st.selItem=itemID
     st.gridWantID=itemID
     relayout()
     return ok
 end
+function W.MoveToPage(itemID,page)
+    if not st.gridPages or not st.gridPages[page] then return false end
+    for index,id in ipairs(st.gridIDs) do
+        if id==itemID and math.ceil(index/GRID.slots)==page then return false end
+    end
+    for i=(page-1)*GRID.slots+1,page*GRID.slots do
+        if not st.gridIDs[i] or st.gridIDs[i]==0 then return W.MoveGridItem(itemID,i) end
+    end
+    feedback("Sem espaço nesta aba.")
+    return false
+end
 function W.CellUnderMouse()
     if ui.view.IsMouseOver and not ui.view:IsMouseOver() then return nil end
+    for pg=1,#(st.gridPages or {}) do
+        local b=ui.objs.pill["cat.gp"..pg]
+        if b and ui.used[b] and b:IsShown() and b.IsMouseOver and b:IsMouseOver() then return {page=pg} end
+    end
     for _,b in pairs(ui.objs.gcell or {}) do if ui.used[b] and b:IsShown() and b.IsMouseOver and b:IsMouseOver() then return b end end
 end
 local function moveGridIcon(x,y)
@@ -1499,7 +1638,7 @@ end
 function W.CancelGridDrag()
     local held=st.gridDrag
     st.gridDrag=nil
-    if ui.gridGhost then ui.gridGhost:Hide() end
+    if ui.gridGhost then ui.gridGhost:SetScript("OnUpdate",nil); ui.gridGhost:Hide() end
     return held~=nil
 end
 function W.PickGridItem(cell)
@@ -1511,6 +1650,7 @@ function W.PickGridItem(cell)
     st.selItem=cell.itemID
     ui.gridGhost.icon:SetTexture(cell.itemIcon)
     moveGridIcon()
+    ui.gridGhost:SetScript("OnUpdate",function() moveGridIcon() end)
     ui.gridGhost:Show()
     return true
 end
@@ -1525,6 +1665,7 @@ function W.DropOn(target)
     local held=st.gridDrag
     W.CancelGridDrag()
     if combat() or not held or not target or held.cat~=st.gridCat or target.itemID==held.id then return false end
+    if target.page then return W.MoveToPage(held.id,target.page) end
     return W.MoveGridItem(held.id,target.index)
 end
 -- Rolagem da grade para os lados, por colunas (só quando as 14 colunas não cabem).
@@ -1997,7 +2138,6 @@ local function build()
     ghost:SetFrameStrata("HIGH"); ghost:SetFrameLevel(100)
     ghost:SetSize(28,28); ghost:EnableMouse(false)
     ghost.icon=Kit.texture(ghost,"OVERLAY",0); ghost.icon:SetAllPoints(ghost)
-    ghost:SetScript("OnUpdate",function() moveGridIcon() end)
     ghost:Hide()
     ui.gridGhost=ghost
     root:SetScript("OnHide",W.CancelGridDrag)
@@ -2076,7 +2216,7 @@ local function renderHeader(plan,visit)
     end
     local g=ui.win.Render({layout=L,theme=t,sizes=sizes,type=ts,title="Organizar os bancos",subtitle=subtitle,slotWidth=slotW,slotHeight=slotH})
     Kit.anchor(ui.totalLabel,ui.win.slot,(slotW-lw)/2,0); Kit.anchor(ui.total,ui.win.slot,(slotW-tw)/2,sizes.winStatNote*LINE)
-    ui.win.SetMotion(read("reduceMotion")~=true,read("fairyDust")~=false)
+    ui.win.SetMotion(false,false)
     ui.win.body:SetAlpha(1)
     st.geometry=g
     local B=ui.win.body
@@ -2113,17 +2253,19 @@ local function renderHeader(plan,visit)
     Kit.anchor(ui.view,B,pad,viewTop,inner,viewH); ui.view:Show()
     local tabs={}
     for i,f in ipairs(st.focusables) do tabs[i]=f end
-    return {plan=plan,visit=visit,section=st.section,tabs=tabs,wrong=wrong,inner=inner,pad=pad,viewTop=viewTop,footH=footH}
+    return {plan=plan,visit=visit,section=st.section,tabs=tabs,wrong=wrong,inner=inner,pad=pad,viewTop=viewTop,footH=footH,tabsKnown=tabsKnown,categories=badges.categorias}
 end
 
-function W.Layout(progress)
+local function layout(progress)
     if combat() or not ui.root or not ui.root:IsShown() or not st.settings then return end
     local api=org()
     local plan,visit=api.Plan(),openVisit()
     -- Um aviso de progresso pode trocar os controles da execução sem alterar a moldura e as abas.
     -- Mudanças de tamanho, configuração, plano ou seção continuam fazendo um desenho completo.
     local header=st.header
-    if progress and header and header.section=="exec" and st.section=="exec" and header.visit==visit then
+    local sameHeader=header and header.section==st.section and header.visit==visit
+    local dataOnly=progress=="data" and sameHeader and header.plan==plan and header.tabsKnown==#allTabs() and header.categories==#catalog().list
+    if dataOnly or (progress==true and sameHeader and st.section=="exec") then
         ui.used={}
         st.focusables={}
         for i,f in ipairs(header.tabs) do st.focusables[i]=f; ui.used[f.frame]=true end
@@ -2199,6 +2341,26 @@ function W.Layout(progress)
     paintFocus()
     if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
 end
+W.IDLE_BUDGET_MS=.2
+function W.BeginIdleAudit()
+    st.idleAudit={layouts=0,totalMs=0,maxMs=0}
+end
+function W.EndIdleAudit()
+    local audit=st.idleAudit
+    st.idleAudit=nil
+    return audit
+end
+function W.Layout(progress)
+    local audit=st.idleAudit
+    if not audit then return layout(progress) end
+    local clock=G("debugprofilestop")
+    local start=clock()
+    layout(progress)
+    local elapsed=clock()-start
+    audit.layouts=audit.layouts+1
+    audit.totalMs=audit.totalMs+elapsed
+    audit.maxMs=math.max(audit.maxMs,elapsed)
+end
 -- Progresso sem redesenhar: a barra, a situação, o ritmo e as linhas dos passos à vista (a organização avisa "progress" no
 -- máximo 4 vezes por segundo). 0.34.0: também os outros avisos da execução (plano refeito, fim, conferência) quando a
 -- estrutura da Execução não mudou (os mesmos botões): o quadro da janela durante a execução fica só com o que mudou.
@@ -2260,6 +2422,23 @@ function W.Key(self,key)
     if key=="SHIFT-TAB" then key="TAB"; shift=true end
     local n=#st.focusables
     local f0=st.focusables[st.focus]
+    local alt=G("IsAltKeyDown") and IsAltKeyDown()
+    if st.section=="categorias" and alt and shift and (key=="LEFT" or key=="RIGHT") then
+        local id=st.keyboard and f0 and f0.grid and f0.grid.id or st.selItem
+        if id then
+            for index,itemID in ipairs(st.gridIDs or {}) do
+                if itemID==id then
+                    W.CancelGridDrag()
+                    W.MoveToPage(id,math.ceil(index/GRID.slots)+(key=="LEFT" and -1 or 1))
+                    for i,f in ipairs(st.focusables) do if f.grid and f.grid.id==id then st.focus=i; break end end
+                    st.keyboard=true; paintFocus(); announce()
+                    break
+                end
+            end
+        end
+        if self then self:SetPropagateKeyboardInput(false) end
+        return
+    end
     local gridArrow=st.keyboard and f0 and f0.grid and (key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT")
     if gridArrow then
         -- Grade de itens da categoria (0.34.0): setas andam (cima e baixo na coluna de 7, esquerda e direita entre colunas);
@@ -2267,7 +2446,6 @@ function W.Key(self,key)
         -- 0.34.1: o foco anda também pelos espaços vazios e passa para a coluna escondida (a grade anda para os lados) ou para
         -- a outra aba da grade.
         local d=({UP=-1,DOWN=1,LEFT=-GRID.rows,RIGHT=GRID.rows})[key]
-        local alt=G("IsAltKeyDown") and IsAltKeyDown()
         local id=f0.grid.id
         if alt then
             if id then
@@ -2337,6 +2515,7 @@ function W.Toggle(force)
         end
     else
         W.CancelGridDrag()
+        st.idleAudit=nil
         for _,b in pairs(ui.objs.edit or {}) do b:ClearFocus() end
         ui.root:Hide(); ui.win.Hide(); st.keyboard=false
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
@@ -2375,13 +2554,15 @@ function W.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
     W.Listen()
     local a=inv()
-    if a then a.Listen("bankOrganizerWindow",function()
+    if a then a.Listen("bankOrganizerWindow",function(changed)
+        if changed==false then return end
         st.counts=nil
+        st.itemsCache={}
         if not ui.root or not ui.root:IsShown() then return end
         if org().PreparingDeposit() then return end
         local run=org().Current()
         if run and not run.finished then return end
-        if run and st.section=="exec" then W.RelayoutSoon() else relayout() end
+        if st.section=="mapa" or st.section=="aba" or st.section=="categorias" or st.section=="exec" then W.RelayoutSoon(true) end
     end) end
     settings.Subscribe(function(keys)
         if not ui.root or not ui.root:IsShown() then return end

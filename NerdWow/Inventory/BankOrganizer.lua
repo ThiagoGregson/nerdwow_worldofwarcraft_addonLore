@@ -430,7 +430,7 @@ end
 -- Ordem manual (0.34.0, Tela 9: arrastar na grade da categoria) -----------------------------------------------------------
 -- order[catID] = { itemIDs na ordem que o jogador escolheu } (perfil, orgOrder). Vale em todas as abas que usam a categoria;
 -- a personalizada usa a dela e, sem ela, a da categoria base do item. Itens fora da lista vêm depois, na ordem automática.
-O.MAX_ORDER_CATS,O.MAX_ORDER_IDS=60,490
+O.MAX_ORDER_CATS,O.MAX_ORDER_IDS=60,3000
 function O.CleanOrder(order)
     local out,n={},0
     local ids={}
@@ -484,6 +484,80 @@ function O.ResetOrder(order,catID)
     local out=O.CleanOrder(order)
     out[catID]=nil
     return out
+end
+
+-- Uma página do desenho é uma aba real, nunca consequência do comprimento da lista.
+O.PAGE_SLOTS=98
+function O.DrawingPages(tabs,rules,catID,warbandFirst)
+    local pages={}
+    for _,tab in ipairs(tabs or {}) do
+        local rule=O.TabRule(rules,tab.key)
+        if not rule.misc then
+            for _,id in ipairs(rule.accept) do
+                if id==catID then pages[#pages+1]=tab; break end
+            end
+        end
+    end
+    local rank={bank=3,warband=warbandFirst and 1 or 2,guild=warbandFirst and 2 or 1}
+    table.sort(pages,function(a,b)
+        if rank[a.kind]~=rank[b.kind] then return rank[a.kind]<rank[b.kind] end
+        return a.tab<b.tab
+    end)
+    return pages
+end
+
+-- Conserva os vãos que cabem e todos os IDs, inclusive os que ainda não têm lugar.
+-- Um item novo ocupa o primeiro vazio da página preferida ou da primeira página disponível.
+function O.DrawPages(pages,manual,items,targets)
+    local limit=#pages*O.PAGE_SLOTS
+    local ids,layout,overflow,seen,positions,byKey,counts={},{},{},{},{},{},{}
+    for i,page in ipairs(pages) do byKey[page.key]=i; counts[i]=0 end
+    for i,id in ipairs(manual or {}) do if id~=0 then positions[id]=i end end
+    local function place(id,entry,preferred,first,last)
+        local function put(i)
+            ids[i],layout[i]=id,entry
+            counts[math.ceil(i/O.PAGE_SLOTS)]=counts[math.ceil(i/O.PAGE_SLOTS)]+1
+            seen[id]=true
+        end
+        if preferred and preferred>=first and preferred<=last and not ids[preferred] then put(preferred); return true end
+        for i=first,last do if not ids[i] then put(i); return true end end
+        return false
+    end
+    local pending={}
+    -- A ordem manual antiga é preservada dentro das páginas existentes.
+    for _,entry in ipairs(items or {}) do
+        local id=entry.item.itemID
+        if validItem(id) and not seen[id] then
+            local explicit=targets and byKey[targets[id]]
+            local pos=positions[id]
+            local page=explicit or (pos and pos<=limit and math.ceil(pos/O.PAGE_SLOTS))
+            if not page and not pos then
+                for i,tab in ipairs(pages) do if entry.holderTabs and entry.holderTabs[tab.key] then page=i; break end end
+            end
+            if page and place(id,entry,pos,(page-1)*O.PAGE_SLOTS+1,page*O.PAGE_SLOTS) then
+                -- posição reservada
+            else pending[#pending+1]={id=id,entry=entry,explicit=explicit,old=pos} end
+        end
+    end
+    for _,p in ipairs(pending) do
+        -- Posições de páginas antigas inexistentes vão primeiro para a última página válida.
+        local first=p.old and p.old>limit and math.max(1,limit-O.PAGE_SLOTS+1) or 1
+        if not seen[p.id] and not (not p.explicit and place(p.id,p.entry,nil,first,limit)) then
+            overflow[#overflow+1]=p.entry; seen[p.id]=true
+        end
+    end
+    local extent=0
+    for i in pairs(ids) do extent=math.max(extent,i) end
+    -- A lista persistida inclui os excedentes e IDs antigos ausentes do inventário.
+    for i=1,extent do ids[i]=ids[i] or 0 end
+    local saved={}
+    for i,id in ipairs(ids) do saved[i]=id end
+    for _,entry in ipairs(overflow) do saved[#saved+1]=entry.item.itemID end
+    local missing={}
+    for _,id in ipairs(manual or {}) do
+        if id~=0 and not seen[id] then saved[#saved+1]=id; missing[#missing+1]=id; seen[id]=true end
+    end
+    return {ids=ids,layout=layout,overflow=overflow,missing=missing,counts=counts,capacity=limit,saved=saved}
 end
 
 -- Organizador da guilda por guilda (0.34.0; decisão do usuário de 15/12/2026) ---------------------------------------------
@@ -638,6 +712,37 @@ function O.ParseTabKey(key)
     if tab then return "warband","warband",tonumber(tab) end
     local kind,owner,n=key:match("^(%a+):(.+):(%d+)$")
     if (kind=="bank" or kind=="guild") and owner then return kind,owner,tonumber(n) end
+end
+function O.DecodePageTargets(value)
+    local out={}
+    for _,f in ipairs(records(value)) do
+        local id=tonumber(f[2])
+        if validID(f[1]) and validItem(id) and O.ParseTabKey(f[3]) then
+            out[f[1]]=out[f[1]] or {}; out[f[1]][id]=f[3]
+        end
+    end
+    return out
+end
+function O.PreferredPage(cat,item,base,members)
+    if not item.itemID or not cat.pageTargets then return end
+    local direct=cat.pageTargets[base or ""]
+    if direct and direct[item.itemID] then return direct[item.itemID] end
+    for _,category in ipairs(cat.list or {}) do
+        local targets=cat.pageTargets[category.id]
+        if members[category.id] and targets and targets[item.itemID] then return targets[item.itemID] end
+    end
+end
+function O.EncodePageTargets(targets)
+    local lines={}
+    for cat,list in pairs(targets or {}) do
+        if validID(cat) then
+            for id,key in pairs(list) do
+                if validItem(id) and O.ParseTabKey(key) then lines[#lines+1]=cat.."\t"..id.."\t"..key end
+            end
+        end
+    end
+    table.sort(lines)
+    return escape(table.concat(lines,"\n"))
 end
 -- Regra de uma aba (0.31.0) = { key, accept = { ids na ordem: a prioridade e a ordem dentro da aba }, misc = Diversos (só
 -- sobras), dir = "asc" | "desc" }. Regras da 0.28.0 a 0.30.0 ({ group, dir }) migram aqui: grupo -> lista de uma
@@ -899,6 +1004,28 @@ function O.ManualIndex(cat,catID,item,base)
     local m=(catID and cat.manual[catID]) or (base and cat.manual[base])
     return m and m[id] or nil
 end
+local function pageIndices(cat,scope)
+    if not scope.pageTabs then return nil end
+    local tabs,rules={},{}
+    for _,tab in pairs(scope.pageTabs) do tabs[#tabs+1]=tab; rules[#rules+1]=tab.rule end
+    local indices={}
+    for id in pairs(cat.manual or {}) do
+        local byKey={}
+        for i,page in ipairs(O.DrawingPages(tabs,rules,id,cat.order[id]==O.ORDER_WARBAND)) do byKey[page.key]=i end
+        indices[id]=byKey
+    end
+    return indices
+end
+local function pagePosition(cat,indices,catID,item,base,tabKey)
+    local position=O.ManualIndex(cat,catID,item,base)
+    if not position or not indices or not tabKey then return position end
+    local id=cat.manual[catID] and catID or base
+    local page=indices[id] and indices[id][tabKey]
+    local target=cat.pageTargets and cat.pageTargets[id] and cat.pageTargets[id][item.itemID]
+    if page and (target==tabKey or (not target and math.ceil(position/O.PAGE_SLOTS)==page)) then
+        return (position-1)%O.PAGE_SLOTS+1
+    end
+end
 -- Membros de uma categoria em ordem (tela Categorias): ordem manual, depois O.Before. list = { { item, key, count } }.
 function O.SortMembers(cat,catID,list,bases)
     table.sort(list,function(a,b)
@@ -1113,6 +1240,7 @@ end
 local function depositPlan(scope)
     local plan,place,finish=placement(scope,scope.mode)
     local cat=scope.catalog or O.Catalog()
+    local indices=pageIndices(cat,scope)
     plan.catalog=cat
     local yield=scope.yield or function() end
     local sources={}
@@ -1138,6 +1266,12 @@ local function depositPlan(scope)
                                     break
                                 end
                             end
+                        end
+                    end
+                    local preference=O.PreferredPage(cat,item,base,members)
+                    if preference then
+                        for index,to in ipairs(s.targets) do
+                            if scope.containers[to].key==preference then table.remove(s.targets,index); table.insert(s.targets,1,to); break end
                         end
                     end
                     sources[#sources+1]=s
@@ -1168,7 +1302,7 @@ local function depositPlan(scope)
         yield()
         local first=#plan.steps+1
         local moved=place(s,s.count,s.targets,function() return true end,function(ci)
-            local pinned=O.ManualIndex(cat,s.categories[ci],s.item,s.base)
+            local pinned=pagePosition(cat,indices,s.categories[ci],s.item,s.base,scope.containers[ci].key)
             if pinned then return pinned end
             local last=0
             for _,index in pairs(cat.manual[s.categories[ci]] or cat.manual[s.base] or {}) do last=math.max(last,index) end
@@ -1228,6 +1362,7 @@ function O.Plan(scope)
     -- por quadro); sem ele, roda direto.
     local yield=scope.yield or function() end
     local cat=scope.catalog or O.Catalog()
+    local indices=pageIndices(cat,scope)
     plan.catalog=cat
     local function bankOf(ci) local c=containers[ci]; return c.bag and "bags" or c.bank or scope.kind end
     -- Abas com categorias (o índice de cada categoria na lista), de Diversos e bolsas.
@@ -1306,6 +1441,18 @@ function O.Plan(scope)
                 local ra,rb=rank(bankOf(a),s),rank(bankOf(b),s)
                 if ra~=rb then return ra<rb end
                 return a<b end)
+            local preference=O.PreferredPage(cat,s.item,s.base,s.cats)
+            local pageTab=preference and scope.pageTabs and scope.pageTabs[preference]
+            if pageTab then
+                local accepts=false
+                for _,id in ipairs(pageTab.rule and pageTab.rule.accept or {}) do if s.cats[id] then accepts=true; break end end
+                if not accepts then pageTab=nil end
+            end
+            if preference then
+                for index,ci in ipairs(s.cands) do
+                    if containers[ci].key==preference then s.pageDest=ci; table.remove(s.cands,index); table.insert(s.cands,1,ci); break end
+                end
+            end
             if scope.guildCats and not s.keep and not NO_GUILD[S().Bind(s.item,s.holder) or ""] then
                 local has=false
                 for id in pairs(s.cats) do
@@ -1314,6 +1461,13 @@ function O.Plan(scope)
                 end
                 local best=s.cands[1]
                 s.guildFirst=has and (not best or rank("guild",s)<rank(bankOf(best),s))
+                if s.pageDest then s.guildFirst=false
+                elseif pageTab and pageTab.kind=="guild" and has then
+                    s.guildFirst=true; s.guildTab=pageTab.tab
+                end
+            end
+            if pageTab and not s.pageDest and not pageTab.live and not (s.guildFirst and pageTab.kind=="guild") then
+                s.pageOtherVisit=pageTab
             end
             -- Banco do personagem: os compartilhados que vêm antes dele.
             s.shared={}
@@ -1325,7 +1479,7 @@ function O.Plan(scope)
     end
     -- Desejadas de uma lista de pilhas: juntas por item e vínculo (cheias + o resto), na ordem da aba.
     local maxOf=stackLimit
-    local function desired(list,dir,keyOf)
+    local function desired(list,dir,keyOf,tabKey)
         local totals,order={},{}
         for _,s in ipairs(list) do
             local t=totals[s.skey]
@@ -1338,7 +1492,7 @@ function O.Plan(scope)
             local max=maxOf(t.item)
             local rank_,cid=keyOf(t.sample)
             -- 0.34.0: ordem manual da categoria (a da aba; sem ela, a da base do item).
-            local man=O.ManualIndex(cat,cid,t.item,t.sample.base) or math.huge
+            local man=pagePosition(cat,indices,cid,t.item,t.sample.base,tabKey) or math.huge
             if not max then
                 for _,s in ipairs(t.stacks) do out[#out+1]={key=t.key,skey=t.skey,bound=t.bound,item=t.item,count=s.count,sample=s,rank=rank_,man=man} end
             else
@@ -1400,13 +1554,20 @@ function O.Plan(scope)
                 -- 0.34.0: levada nas bolsas para a guilda: vai para a aba que aceita, já em ordem; sem espaço, fica nas bolsas.
                 if #s.cands>0 then hard[#hard+1]=s else s.fixed=true; stay(s,O.REASON.carryStay) end
             elseif c.bag and plan.mode~="stow" then s.fixed=true
-            elseif c.perm and c.perm.withdraw==0 and not s.here and not isMisc[s.ci] then
+            elseif c.perm and c.perm.withdraw==0 and (not s.here or (s.pageDest and s.pageDest~=s.ci)) and not isMisc[s.ci] then
                 s.fixed=true; s.noWithdraw=true
                 if s.foreign then s.reasons={O.REASON.withdraw}; s.stranded=true end
             elseif s.held then s.fixed=true
+            elseif s.pageOtherVisit then
+                s.fixed=true; stay(s,"Aba escolhida: "..(s.pageOtherVisit.gameName or s.pageOtherVisit.label).." · outra visita; transporte necessário.")
             elseif s.guildFirst then
                 -- 0.34.0: espera a guilda no mesmo espaço (não é reordenada nem vai para o Bando de Guerra): de propósito.
                 s.fixed=true; s.toGuild=true; stay(s,O.REASON.guild)
+            elseif s.pageDest and s.here then
+                -- Uma transferência expressa entre páginas pode sair de uma aba que aceita o item.
+                -- Se o destino encher, a pilha permanece na aba válida atual.
+                s.home=s.ci
+                if s.pageDest~=s.ci then s.soft=true; s.softCands={s.pageDest}; soft[#soft+1]=s end
             elseif s.here then
                 -- Numa aba que aceita uma categoria dele: não sai dela, salvo para o compartilhado (banco do personagem).
                 s.home=s.ci
@@ -1418,7 +1579,8 @@ function O.Plan(scope)
             elseif isMisc[s.ci] then
                 -- Em Diversos: sai para uma aba que aceita, se couber; senão fica (sobra).
                 s.home=s.ci; s.inMisc=true
-                if #s.cands>0 then s.soft=true; s.softCands=s.cands; soft[#soft+1]=s end
+                if #s.cands>0 then s.soft=true; s.softCands=s.cands; soft[#soft+1]=s
+                elseif s.base then stay(s,string.format(O.REASON.notab,catName(s.base))) end
             elseif #s.cands>0 then hard[#hard+1]=s
             elseif s.foreign then
                 evict[#evict+1]=s
@@ -1554,6 +1716,8 @@ function O.Plan(scope)
         local rows=c.rowMajor and math.ceil(#slots/c.rowMajor) or O.ROWS[scope.kind] or 7
         local cursor,start,rank,last=1,1,nil,0
         local used=plan.targets[ci]
+        local lastByRank={}
+        if indices then for _,want in ipairs(list) do if want.man<math.huge then lastByRank[want.rank]=math.max(lastByRank[want.rank] or 0,want.man) end end end
         for _,want in ipairs(list) do
             yield()
             if rank~=want.rank then
@@ -1561,7 +1725,10 @@ function O.Plan(scope)
                 local _,cid=keyOf(want.sample)
                 local drawing=cat.manual[cid] or cat.manual[want.sample.base]
                 last=0
-                if drawing then
+                if indices then
+                    last=lastByRank[rank] or 0
+                    if last>0 then start=math.ceil((cursor-1)/rows)*rows+1 end
+                elseif drawing then
                     start=math.ceil((cursor-1)/rows)*rows+1
                     for _,pos in pairs(drawing) do last=math.max(last,pos) end
                 end
@@ -1589,7 +1756,7 @@ function O.Plan(scope)
             local dir=(c.rule or {}).dir or "asc"
             local keyOf=isMisc[ci] and function(s) local b=s.base and cat.byID[s.base]; return b and b.index or 999,s.base end
                 or function(s) local i=bestIndex(acceptIndex[ci],s.cats); return i or 999,i and acceptList[ci][i] end
-            local n=fill(ci,desired(byDest[ci] or {},dir,keyOf),keyOf)
+            local n=fill(ci,desired(byDest[ci] or {},dir,keyOf,c.key),keyOf)
             local accept={}
             for i,id in ipairs(acceptList[ci] or {}) do accept[i]=cat.byID[id] end
             plan.tabs[#plan.tabs+1]={ci=ci,key=c.key,label=c.label,accept=accept,misc=isMisc[ci]==true,dir=dir,stacks=n,slots=c.slots or 0,bank=bankOf(ci)}

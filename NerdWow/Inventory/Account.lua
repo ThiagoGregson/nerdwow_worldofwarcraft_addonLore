@@ -242,7 +242,9 @@ function A.Open(saved)
         if not writable() then return end
         local place=placeOf(owner,name,false)
         if not place then return end
-        for tab in pairs(place.tabs) do if not keep[tab] then place.tabs[tab]=nil; place.seen[tab]=nil end end
+        local changed=false
+        for tab in pairs(place.tabs) do if not keep[tab] then place.tabs[tab]=nil; place.seen[tab]=nil; changed=true end end
+        return changed
     end
     function h.SetGuild(key,info)
         if not writable() or type(key)~="string" or key=="" or type(info)~="table" then return false end

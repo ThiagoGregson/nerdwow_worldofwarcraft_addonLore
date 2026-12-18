@@ -343,7 +343,7 @@ function UI.Layout()
     local slotW,slotH=math.max(tw,lw)+.6*e,sizes.winStat*LINE+sizes.winStatNote*LINE
     local g=ui.win.Render({layout=L,theme=t,sizes=sizes,type=ts,title="Itens da conta",subtitle=subtitle,slotWidth=slotW,slotHeight=slotH})
     Kit.anchor(ui.totalLabel,ui.win.slot,(slotW-lw)/2,0); Kit.anchor(ui.total,ui.win.slot,(slotW-tw)/2,sizes.winStatNote*LINE)
-    ui.win.SetMotion(read("reduceMotion")~=true,read("fairyDust")~=false)
+    ui.win.SetMotion(false,false)
     st.geometry=g
     ui.win.body:SetAlpha(1)
     local B=ui.win.body
@@ -916,7 +916,7 @@ function NerdWow_ToggleAccountItems() return UI.Toggle() end
 function UI.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
     local a=api()
-    if a then a.Listen("accountItems",function() if ui.root and ui.root:IsShown() then st.dirtyData=true; safe(UI.Layout,"account_items_data")() end end) end
+    if a then a.Listen("accountItems",function(changed) if changed~=false and ui.root and ui.root:IsShown() then st.dirtyData=true; safe(UI.Layout,"account_items_data")() end end) end
     UI.ListenOrganizer()
     settings.Subscribe(function(keys)
         if not ui.root or not ui.root:IsShown() then return end

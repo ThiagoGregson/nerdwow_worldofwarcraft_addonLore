@@ -570,8 +570,12 @@ local function organizerOpen(section)
         if section=="grade0" then
             local m2,empty=s.n.BankOrganizer.ModelNew(Org.Model())
             Org.SetModel(m2)
+            Org.SetRule(first,{accept={empty}})
             W.SetCategoryForTest(empty)
-        elseif section=="grade8" or section=="grade99" then W.SetCategoryForTest("her") end
+        elseif section=="grade8" or section=="grade99" then
+            if section=="grade99" then Org.SetRule(Org.Tabs("warband")[2].key,{accept={"her"}}) end
+            W.SetCategoryForTest("her")
+        end
         if section:find("^grade") then
             local g=W.Surface().grid
             local want=section=="grade0" and {0,1} or section=="grade8" and {8,1} or {112,2}
@@ -586,6 +590,7 @@ local function organizerOpen(section)
             if section=="desenho" then W.DragForTest(1,17) end
             -- O primeiro item escolhido: o detalhe com expansão, perícia, nível e posição.
             for _,b in pairs(W.Surface().objs.gcell or {}) do if W.Surface().used[b] and b.index==1 then b:GetScript("OnClick")(b,"LeftButton") end end
+            W.CancelGridDrag()
         end
         if trip then
             local surface=W.Surface()
@@ -672,7 +677,8 @@ local function organizerCheck(s,width,height,rect)
     if surface.section=="categorias" and g then
         local used=0
         for _,b in pairs(surface.objs.gcell or {}) do if surface.used[b] then used=used+1 end end
-        if g.total%98~=0 or used~=7*g.fitCols then problems[#problems+1]=string.format("grade com %d células à vista (%d colunas) e %d espaços",used,g.fitCols,g.total) end
+        local expected=g.pages>0 and 7*g.fitCols or 0
+        if g.total%98~=0 or used~=expected then problems[#problems+1]=string.format("grade com %d células à vista (%d colunas) e %d espaços",used,g.fitCols,g.total) end
     end
     return problems
 end
@@ -718,6 +724,17 @@ for _,scene in ipairs(scenes) do
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))
                     assert(W.Audit(target))
+                    for _,frame in ipairs(s.r.frames) do
+                        if frame.scripts.OnUpdate then
+                            local parent=frame
+                            while parent and parent:IsShown() and parent~=root do parent=parent:GetParent() end
+                            if parent==root then
+                                -- Uma transição curta de aba pode estar pendente no instante da abertura.
+                                frame.scripts.OnUpdate(frame,.25)
+                                assert(frame.scripts.OnUpdate==nil,"OnUpdate ativo em janela de conta parada")
+                            end
+                        end
+                    end
                     if scene.id:match("^missoes_") or scene.id:match("^colecoes_") then
                         local fonts,cards=W.AccountAudit(target)
                         assert(fonts,"Tipografia abaixo da proporção do mockup")

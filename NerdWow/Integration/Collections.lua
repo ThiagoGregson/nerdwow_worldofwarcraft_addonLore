@@ -67,6 +67,9 @@ local function progress()
         Kit.anchor(ui.spark,ui.win.body,g.pad+(GetTime()*.45%1)*(g.w-12),y-1,12,4)
     end
 end
+function UI.UpdateProgress()
+    if ui.root and ui.root:IsShown() then safe(progress) end
+end
 
 local parts=Kit.AccountComponents(st,ui,button,fit,label,panel)
 local expansions={classic="Clássico",tbc="The Burning Crusade",wotlk="Wrath of the Lich King",cata="Cataclysm",mop="Mists of Pandaria"}
@@ -536,7 +539,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         local subtitle=PIECE=="qlog" and "000 missões nos registros de 00 personagens · 00 conquistas de missão ligadas" or "0000 montarias · 00 personagens rastreados · reinício semanal: terça, 00/00, 00:00 (Brasília)"
         local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, accountTextSize=size, title = TITLE,subtitle = subtitle })
         st.typeset=layout.typesetter
-        ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
+        ui.win.SetMotion(false, false)
         st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow,layout.accountScale)
         st.cache={}
         ui.search:SetScript("OnTextChanged",function(self,user)
@@ -570,20 +573,8 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         if open then
             if combat() then return false end
             build()
-            local tick=0
-            ui.root:SetScript("OnUpdate",function(_,dt)
-                tick=tick+dt
-                if progress and tick>=.08 then tick=0; progress() end
-            end)
             st.keyboard, st.focus = false, st.tab
             ui.root:Show()
-            if not st.fixture and C_Timer and C_Timer.NewTicker then
-                if st.timer then st.timer:Cancel() end
-                st.timer=C_Timer.NewTicker(30,function(timer)
-                    if not ui.root:IsShown() then timer:Cancel(); return end
-                    if not st.fixture and not st.busy then safe(UI.Refresh,true) end
-                end)
-            end
             ui.win.Show()
             ui.root:EnableKeyboard(true)
             ui.root:SetPropagateKeyboardInput(true)
@@ -594,7 +585,6 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
                 end, PIECE)
             end
         elseif ui.root then
-            if st.timer then st.timer:Cancel(); st.timer=nil end
             st.generation=st.generation+1
             st.cache={}
             ui.root:Hide()

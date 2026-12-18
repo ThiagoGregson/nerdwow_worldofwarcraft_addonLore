@@ -454,6 +454,9 @@ test("coletor do cliente converte escala, segue recorte e ignora o que não apar
     n.SelfTestAPI.MAX_RECORDS=2
     records,total=n.SelfTestAPI.Collect(root,paper)
     equal(#records,2); equal(total,5)
+    text.text="Fonte: Wowhead (mockup)"
+    local _,_,forbidden=n.SelfTestAPI.Collect(root,paper)
+    assert(forbidden,"Texto de origem fictícia escapou da verificação")
 end)
 
 -- 0.23.1: texto que passa do conteúdo útil da moldura da Identidade (corpo, rodapé, cabeçalho) reprova, mesmo recortado.
@@ -618,7 +621,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.47.0")
+    equal(run.version,"0.47.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)

@@ -36,9 +36,8 @@ addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BO
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
 
-function UI.Geometry(w,h,font)
-    local row=math.min(font*1.85,h/10)
-    return {pad=row*.3,row=row,w=w-row*.6,capacity=math.max(1,math.floor(h/row)-4)}
+function UI.Geometry(w,h,font,k)
+    return Kit.AccountGeometry(w,h,k or font/12.6)
 end
 
 function UI.ProgressText(p)
@@ -54,7 +53,7 @@ end
 local function progress()
     if not ui.progress or not J or not J.progress or st.fixture or combat() then return end
     local p,g=J.progress,st.geometry
-    local y=g.row*(3+g.capacity)
+    local y=g.height-g.row*.68
     local text=UI.ProgressText(p)
     if text~=ui.progressText then
         ui.progressText=text
@@ -108,12 +107,12 @@ local function render()
     ui.used,st.controls={},{}
     parts.begin()
     local g=st.geometry
-    local total=(g.capacity+4)*g.row
-    local r,p,w=math.min(g.row,total/14),g.pad,g.w
-    local h=r*.75
+    local total=g.height
+    local r,p,w=g.row,g.pad,g.w
+    local h=g.action
     local left=w*.46
     local x,width=left+2*p,w-left-p
-    local y,bottom=r*3.35,total-r*.55
+    local y,bottom=g.listY,total-r*.80
     local inner,content=x+p,width-2*p
     local fixture=st.fixture
     local totals=st.tabTotals or {}
@@ -123,23 +122,23 @@ local function render()
     ui.win.AccountHeading(count.." montarias · "..#st.chars.." personagens rastreados · reinício semanal: "..reset,trackCount)
     parts.tabs({{title="Montarias",count=fixture and #fixture.rows or count,action=function() UI.SetTab(1) end},
         {title="Transmog",count=fixture and #fixture.tmog or totals[2] or (#(J.List())+#J.questKeys),action=function() UI.SetTab(2) end},
-        {title="Conquistas",count=fixture and #fixture.ach or totals[3] or #A.rows,action=function() UI.SetTab(3) end}},p,0,w,h,st.tab,read("reduceMotion")~=true)
+        {title="Conquistas",count=fixture and #fixture.ach or totals[3] or #A.rows,action=function() UI.SetTab(3) end}},p,0,w,g.tab,st.tab,read("reduceMotion")~=true)
     local orders=st.tab==3 and achSort or sorts
-    parts.search(p,r*.90,w,h,st.tab==3 and "Buscar… @nome  cat:  -palavra  /" or "Buscar… @nome  fonte:  exp:  chance<2  /",fixture and fixture.visual and st.tab~=3 and st.sort==1 and "Faltando primeiro" or orders[st.sort],function()
+    parts.search(p,g.searchY,w,g.search,st.tab==3 and "Buscar… @nome  cat:  -palavra  /" or "Buscar… @nome  fonte:  exp:  chance<2  /",fixture and fixture.visual and st.tab~=3 and st.sort==1 and "Faltando primeiro" or orders[st.sort],function()
         st.sort=st.sort%#orders+1; UI.Refresh()
     end,function() st.help=not st.help; render() end)
     local chipX=p
     for i,title in ipairs(chips) do
         if st.tab==3 and i==3 then title="Concluídas" end
         local mode=i
-        chipX=chipX+parts.chip(title,st.counts and st.counts[i] or 0,chipX,r*1.78,w/4-r*.15,h*.83,function()
+        chipX=chipX+parts.chip(title,st.counts and st.counts[i] or 0,chipX,g.chipY,w/4-r*.15,g.chip,function()
             st.mode=mode; UI.Refresh()
         end,i==st.mode,nil,i==4 and "icon_i_nd_star" or nil)
     end
-    label(#st.rows.." resultados",p+w*.85,r*2.58,w*.15,"winRowNote",st.theme.inkSoft)
-    panel(x,y,width,bottom-y)
-    local rowH=r*1.35
-    st.visible=math.max(1,math.floor((bottom-y)/(rowH+r*.09)))
+    label(#st.rows.." resultados",p+w*.85,g.resultY,w*.15,"winRowNote",st.theme.inkSoft)
+    parts.panel(x,y,width,bottom-y)
+    local rowH=st.tab==3 and g.progressRowHeight or g.rowHeight
+    st.visible=math.max(1,math.floor((bottom-y+g.rowGap)/(rowH+g.rowGap)))
     for i=1,st.visible do
         local n=st.offset+i
         local m=st.rows[n]
@@ -154,7 +153,7 @@ local function render()
                 color=m.achievement and "ffd100" or addon.ItemQuality.Color(m.quality,"a335ee"),dim=not m.owned,
                 fraction=m.fraction or (m.owned and 1 or 0),tracked=m.tracked,selected=n==st.selected,
                 select=function() st.selected,st.page,st.help=n,0,false; render() end,
-                track=function() track(m,activeCharacter()) end},p,y+(i-1)*(rowH+r*.09),left,rowH)
+                track=function() track(m,activeCharacter()) end},p,y+(i-1)*(rowH+g.rowGap),left,rowH)
         end
     end
     local m=st.rows[st.selected]
@@ -192,10 +191,11 @@ local function render()
             line(math.floor(m.fraction*100).."% · "..m.points.." pontos",top)
             Kit.meter(detail,r,r*1.56,content-r,r*.06,m.fraction,"ffd100")
             top=top+r*.90
-            if c and not m.account then
-                label("PROGRESSO DE CADA PERSONAGEM",inner,top,content,"winGroup",st.theme.inkSoft)
+            if c then
+                label(m.account and "PROGRESSO COMPARTILHADO NA CONTA" or "PROGRESSO DE CADA PERSONAGEM",inner,top,content,"winGroup",st.theme.inkSoft)
                 top=top+r*.78
-                local count=math.min(#st.chars,math.max(2,math.floor((actionY-top-r*2.5)/(r*.85))*2))
+                local step=g.person+g.rowGap
+                local count=math.min(#st.chars,math.max(2,math.floor((actionY-top-r*3.5)/step)*2))
                 local start=math.floor((st.who or 0)/count)*count
                 local cellW=(content-p*.35)/2
                 for i=1,count do
@@ -205,11 +205,11 @@ local function render()
                         local progress=A.Progress(m,person)
                         local pct=math.floor(A.Fraction(m.criteria,progress)*100)
                         parts.person(person.name,progress and tostring(pct).."% dos critérios" or "Sem leitura",pct==100 and "Concluída" or "",Kit.classColor(person.class),
-                            inner+((i-1)%2)*(cellW+p*.35),top+math.floor((i-1)/2)*r*.88,cellW,r*.80,
+                            inner+((i-1)%2)*(cellW+p*.35),top+math.floor((i-1)/2)*step,cellW,g.person,
                             function() st.who=index; st.page=0; render() end,person==c,Kit.classIcon(person.class))
                     end
                 end
-                top=top+math.ceil(count/2)*r*.88+r*.1
+                top=top+math.ceil(count/2)*step+r*.1
                 if #st.chars>count then parts.action("Mais ›",inner+content*.75,top-r*.45,content*.25,r*.40,function() st.who=(start+count)%#st.chars; st.page=0; render() end) end
             end
             local tab,id=A.Target(m)
@@ -218,7 +218,8 @@ local function render()
             top=top+r*.81
             label("CRITÉRIOS",inner,top,content,"winGroup",st.theme.inkSoft)
             top=top+r*.78
-            local per=math.max(1,math.floor((actionY-top)/(.82*r)))
+            local step=g.objective+g.rowGap
+            local per=math.max(1,math.floor((actionY-top)/step))
             local pages=math.max(1,math.ceil(#m.criteria/per)); st.page=st.page%pages
             local row=c and A.Progress(m,c)
             for i=1,per do
@@ -228,7 +229,7 @@ local function render()
                     local v=row and row.values[index]
                     local done=row and (row.done or v==1)
                     local have=done and criterion.need or v and v-1 or 0
-                    parts.objective(criterion.name,have.."/"..criterion.need,done,have/criterion.need,inner,top+(i-1)*r*.82,content,r*.76,function() speak(criterion.name) end)
+                    parts.objective(criterion.name,have.."/"..criterion.need,done,have/criterion.need,inner,top+(i-1)*step,content,g.objective,function() speak(criterion.name) end)
                 end
             end
             if pages>1 then parts.action("Critérios "..(st.page+1).."/"..pages.." ›",inner+content*.60,top-r*.48,content*.40,r*.43,function() st.page=(st.page+1)%pages; render() end) end
@@ -249,7 +250,7 @@ local function render()
             end
             label("RASTREIO NA CONTA",inner,top,content,"winGroup",st.theme.inkSoft)
             top=top+r*.75
-            local personH=r*.88
+            local personH=g.person
             local per=math.max(2,math.floor((actionY-top)/(personH+r*.08))*2)
             local pages=math.max(1,math.ceil(#st.chars/per)); st.page=st.page%pages
             local cellW=(content-p*.35)/2
@@ -270,7 +271,7 @@ local function render()
             {m.achievement and "Abrir no jogo" or "Criar projeto",m.achievement and function() if not fixture then A.Open(m.achievement); UI.Toggle(false) end end},
             {"Copiar link",(m.achievement or m.item or m.spell) and function() copyLink(m) end,"icon_i_ch_copy"},{"QR code",nil}}
         for i,a in ipairs(actions) do
-            parts.action(a[1],inner+(i-1)*content/4,actionY,content/4-r*.12,h,a[2],i==1 and tracked(m,c),a[3])
+            parts.action(a[1],inner+(i-1)*content/4,actionY,content/4-r*.12,h,a[2],i==1 and tracked(m,c),a[3],i==2 and not m.achievement)
         end
     else
         parts.empty(st.busy and "Consultando diário…" or "Nenhum resultado",p,y+p,left,"rows")
@@ -500,13 +501,16 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         ui.root:SetAlpha(placed.alpha or 1)
         local L = addon.WindowLayout.Window(d.viewportWidth / k, d.viewportHeight / k)
         L.x, L.top, L.width, L.height = placed.left / k, placed.top / k, placed.width / k, placed.height / k
+        local contentScale
+        sizes,contentScale=Kit.AccountScale(L.height,size,sizes)
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
         st.typeset = Kit.Typesetter(function() return sizes end)
         local subtitle=PIECE=="qlog" and "000 missões nos registros de 00 personagens · 00 conquistas de missão ligadas" or "0000 montarias · 00 personagens rastreados · reinício semanal: terça, 00/00, 00:00 (Brasília)"
         local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, ["type"] = st.typeset, title = TITLE,subtitle = subtitle })
         ui.win.SetMotion(read("reduceMotion") ~= true, read("fairyDust") ~= false)
-        st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow)
+        st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow,contentScale)
+        ui.win.accountTextSize=size
         st.cache={}
         ui.search:SetScript("OnTextChanged",function(self,user)
             if user and not combat() then st.target=nil; st.query=self:GetText(); if st.query:find("@",1,true) then st.personFilter=nil end; UI.Refresh() end

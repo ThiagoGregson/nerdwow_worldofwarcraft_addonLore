@@ -212,12 +212,15 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
     $index++
     $scene = [string](Get-Prop $shot 'scene'); $theme = [string](Get-Prop $shot 'theme'); $size = Get-Prop $shot 'textSize'
     $label = "$scene · tema $theme" + $(if ($null -ne $size) { " · texto $size%" } else { '' })
-    $entry = [ordered]@{ label = $label; scene = $scene; theme = $theme; verdict = ''; reason = ''; metrics = $null; prefix = $null }
+    $gameFile = [string](Get-Prop $shot 'file')
+    $printName = if ($gameFile) { Split-Path -Leaf $gameFile } else { $null }
+    $stamp = if ($printName -match '^WoWScrnShot_(\d{6}_\d{6})') { $Matches[1] } else { $null }
+    $entry = [ordered]@{ label = $label; scene = $scene; theme = $theme; textSize = $size; print = $printName; stamp = $stamp;
+        requestedStamp = Get-Prop $shot 'stamp'; verdict = ''; reason = ''; metrics = $null; prefix = $null; ssim = $null; deltaE = $null; regionScores = $null }
     $account = $scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_)'
     $entry.regions = ''
     $m = $null
     $pair = $pairs.pairs.PSObject.Properties[$scene]
-    $gameFile = [string](Get-Prop $shot 'file')
     if ($null -eq $pair) {
         $why = $pairs.withoutPair.PSObject.Properties[$scene]
         $entry.verdict = 'sem par'; $entry.reason = $(if ($why) { [string]$why.Value } else { 'cena sem par em pairs.json' })
@@ -252,6 +255,7 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
         }
         if ($null -ne $m) {
             $entry.metrics = $m; $entry.prefix = Split-Path -Leaf $prefix
+            $entry.ssim = $m[0]; $entry.deltaE = $m[1]
             $failed = @()
             $ssimFailed = $m[0] -lt $Limits.ssim
             if ($ssimFailed) { $failed += "SSIM $(Format-Num $m[0]) < $(Format-Num $Limits.ssim '0.00')" }
@@ -260,13 +264,15 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
             if ($m[4] -gt $Limits.aspect) { $failed += "proporção difere $(Format-Num ($m[4]*100) '0.0')%" }
             if ($account) {
                 $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
+                $entry.regionScores = [ordered]@{}
                 $notes = foreach ($i in 0..5) {
                     $score = $m[7+$i]
+                    $entry.regionScores[$names[$i]] = $score * 100
                     if ($score -lt $Limits.ssim) { $ssimFailed = $true; $failed += "$($names[$i]) abaixo de 85" }
                     "$($names[$i]) $(Format-Num ($score*100) '0.0')"
                 }
                 $entry.regions = $notes -join ' · '
-            } else { $entry.regions = "Janela inteira $(Format-Num ($m[0]*100) '0.0')" }
+            } else { $entry.regions = "Janela inteira $(Format-Num ($m[0]*100) '0.0')"; $entry.regionScores = @{ 'Janela inteira' = $m[0]*100 } }
             if ($failed.Count -eq 0) { $entry.verdict = 'aprovado' }
             else {
                 $rule = if ($account -or $ssimFailed) { $null } else { Find-Exception $scene $theme }
@@ -280,6 +286,7 @@ foreach ($shot in @(Get-Prop $data 'shots')) {
         $entry.verdict = 'divergente'
         $entry.reason = 'Par obrigatório ausente · ' + $entry.reason
     }
+    $entry.status = switch ($entry.verdict) { 'aprovado' { 'aprovado' } 'divergente' { 'reprovado' } 'divergente (exceção)' { 'com exceção' } default { 'sem par' } }
     $results.Add([pscustomobject]$entry)
 }
 

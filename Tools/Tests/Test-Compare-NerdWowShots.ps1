@@ -97,6 +97,8 @@ try {
     Expect $result 1 @('Cabeçalho .*Abas .*Busca .*Chips .*Linhas .*Detalhes .*REPROVADO', 'Busca abaixo de 85')
     $html=[IO.File]::ReadAllText((Join-Path $root 'saida-regiao\relatorio.html'),$utf8)
     Assert ($html -match 'Cabeçalho .*Abas .*Busca .*Chips .*Linhas .*Detalhes ') 'Notas regionais ausentes'
+    $regionNotes = @(([IO.File]::ReadAllText((Join-Path $root 'saida-regiao\notas.json'), $utf8) | ConvertFrom-Json))
+    Assert ($regionNotes[0].status -eq 'reprovado' -and $regionNotes[0].regionScores.Busca -lt 85 -and $null -ne $regionNotes[0].ssim -and $null -ne $regionNotes[0].deltaE) 'Notas estruturadas ausentes'
     $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' $null)) 'ausente'
     Expect $result 1 @('Par obrigatório ausente')
     $result = Run-Case @((Shot 'missoes_registro' 'jogo.png' 'igual.png')) 'controle'

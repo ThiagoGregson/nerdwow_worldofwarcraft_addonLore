@@ -8,7 +8,8 @@ param(
     [string]$ScreenshotsPath,
     [switch]$NoCompare,
     [switch]$NoMockupCapture,
-    [string]$CompareOutDir
+    [string]$CompareOutDir,
+    [string]$CompareReportDir
 )
 
 # Lê o resultado de /nerdwow autoteste e do sentinela passivo. O WoW grava o relatório no próximo /reload
@@ -185,6 +186,54 @@ function Format-Number($Value) {
 function Format-Time($Epoch) {
     if ($Epoch -isnot [double]) { return '?' }
     return [DateTimeOffset]::FromUnixTimeSeconds([int64]$Epoch).ToLocalTime().ToString('dd/MM/yyyy HH:mm:ss')
+}
+
+# Última comparação legível pelo planejador. Só contém metadados dos pares e as medidas do comparador.
+function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs) {
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $pairs = @()
+    if ($Code -in 0,1) {
+        $pairs = @(([IO.File]::ReadAllText((Join-Path $OutputDir 'notas.json'), $utf8) | ConvertFrom-Json))
+    }
+    $pairs += $MissingPairs
+    $status = switch ($Code) { 0 {'aprovado'} 1 {'reprovado'} default {'comparação não concluída'} }
+    if (@($MissingPairs | Where-Object status -eq 'reprovado').Count -gt 0 -and $Code -eq 0) { $status='reprovado' }
+    $report = [ordered]@{ schemaVersion = 1; generatedAt = (Get-Date).ToString('o');
+        version = Get-Field $Run 'version'; startedAt = Format-Time (Get-Field $Run 'startedAt');
+        status = $status; pairs = $pairs }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('# Último relatório do comparador NerdWow')
+    $lines.Add('')
+    $lines.Add("Autoteste $($report.version) · $($report.startedAt) · $status")
+    $lines.Add("Gerado em $($report.generatedAt)")
+    $lines.Add('')
+    foreach ($pair in $pairs) {
+        $lines.Add("## $($pair.label)")
+        $lines.Add('')
+        $lines.Add("- Print: $($pair.print) · carimbo do arquivo: $($pair.stamp) · solicitado: $($pair.requestedStamp)")
+        $lines.Add("- Condição: $($pair.status) · SSIM $(Format-Number $pair.ssim) · ΔE médio $(Format-Number $pair.deltaE)")
+        if ($pair.regions) { $lines.Add("- Regiões (0–100): $($pair.regions)") }
+        if ($pair.reason) { $lines.Add("- Motivo: $($pair.reason)") }
+        $lines.Add('')
+    }
+    New-Item -ItemType Directory -Path $ReportDir -Force | Out-Null
+    $jsonFile = Join-Path $ReportDir 'ultimo-relatorio.json'
+    $markdownFile = Join-Path $ReportDir 'ultimo-relatorio.md'
+    $json = ConvertTo-Json -InputObject $report -Depth 8
+    $markdown = $lines -join "`n"
+    $token = [guid]::NewGuid().ToString('N')
+    $jsonTemp = "$jsonFile.$token.tmp"; $markdownTemp = "$markdownFile.$token.tmp"
+    try {
+        [IO.File]::WriteAllText($jsonTemp, $json, $utf8)
+        [IO.File]::WriteAllText($markdownTemp, $markdown, $utf8)
+        foreach ($file in @(@($jsonTemp,$jsonFile),@($markdownTemp,$markdownFile))) {
+            if ([IO.File]::Exists($file[1])) { [IO.File]::Replace($file[0],$file[1],[NullString]::Value) }
+            else { [IO.File]::Move($file[0],$file[1]) }
+        }
+    } finally {
+        foreach ($temp in @($jsonTemp,$markdownTemp)) { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    }
+    Write-Output "  Último relatório: $markdownFile e $jsonFile"
 }
 
 # Arquivos -------------------------------------------------------------------------------------
@@ -450,6 +499,8 @@ if ($shots.Count -gt 0) {
     $found = 0
     $lines = New-Object System.Collections.Generic.List[string]
     $pairsInput = New-Object System.Collections.Generic.List[object]
+    $missingPairs = New-Object System.Collections.Generic.List[object]
+    $configuredPairs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Compare\pairs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
     $sequence=0
     foreach ($shot in $shots) {
         $sequence++
@@ -473,7 +524,7 @@ if ($shots.Count -gt 0) {
             $used[$match.File.FullName] = $true; $found++
             $lines.Add("  $label → $($match.File.Name)")
             $rect = Get-Field $shot 'rect'
-            $entry = [ordered]@{ scene = [string](Get-Field $shot 'scene'); theme = [string](Get-Field $shot 'theme'); file = $match.File.FullName }
+            $entry = [ordered]@{ scene = [string](Get-Field $shot 'scene'); theme = [string](Get-Field $shot 'theme'); file = $match.File.FullName; stamp = $stamp }
             if ($null -ne $size) { $entry.textSize = [int64]$size }
             if ($rect -is [hashtable]) {
                 $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
@@ -483,8 +534,15 @@ if ($shots.Count -gt 0) {
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")
-            if ((Get-Field $shot 'scene') -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_)') {
+            $scene = [string](Get-Field $shot 'scene')
+            $mandatory = $scene -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_)'
+            if ($mandatory) {
                 $problems.Add("print obrigatório ausente · $label")
+            }
+            if ($configuredPairs.pairs.PSObject.Properties[$scene] -and ($configuredPairs.themes -contains (Get-Field $shot 'theme') -or $mandatory)) {
+                $missingPairs.Add([pscustomobject]@{ label=$label; scene=$scene; theme=Get-Field $shot 'theme'; textSize=$size;
+                    print=$null; stamp=$null; requestedStamp=$stamp; status=$(if($mandatory){'reprovado'}else{'sem print'});
+                    reason=$why; metrics=$null; ssim=$null; deltaE=$null; regions=''; regionScores=$null })
             }
         }
     }
@@ -505,7 +563,6 @@ if ($shots.Count -gt 0) {
     }
     # Prints × mockup (0.20.0): cada print com par é comparado ao mockup do mesmo estado.
     if ($pairsInput.Count -gt 0 -and $NoCompare) {
-        $configuredPairs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Compare\pairs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
         $eligible = @($pairsInput | Where-Object { $configuredPairs.pairs.PSObject.Properties[$_.scene] -and
             $configuredPairs.themes -contains $_.theme })
         if ($eligible.Count -gt 0) { $problems.Add('comparação visual obrigatória não executada (-NoCompare)') }
@@ -526,6 +583,13 @@ if ($shots.Count -gt 0) {
         foreach ($line in $compareOutput) { Write-Output ([string]$line) }
         if ($compareCode -eq 1) { $problems.Add('prints divergentes do mockup fora das exceções') }
         elseif ($compareCode -ne 0) { $problems.Add('comparação visual não concluída') }
+        if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
+        try { Write-LatestComparison $run $compareCode $CompareOutDir $CompareReportDir $missingPairs.ToArray() }
+        catch { $problems.Add("falha ao gravar relatório da comparação: $($_.Exception.Message)") }
+    } elseif (-not $NoCompare -and $missingPairs.Count -gt 0) {
+        if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
+        try { Write-LatestComparison $run 2 '' $CompareReportDir $missingPairs.ToArray() }
+        catch { $problems.Add("falha ao gravar relatório da comparação: $($_.Exception.Message)") }
     }
 }
 

@@ -294,6 +294,27 @@ function Kit.tab(win,x,y,w,h,t,motion)
 end
 
 -- Miolo comum das janelas da conta. As peças usam o mesmo pool de controles, foco e tipos do quadro.
+-- Medidas CSS efetivamente renderizadas na Identidade (altura externa de 902,69 px).
+local ACCOUNT_HEIGHT=902.69
+local ACCOUNT_FONTS={winTitle=18.48,winSubtitle=11.2,winClose=14.7,winSearch=12.88,winSearchHint=12.88,
+    winNav=14,winCount=10.5,winGroup=9.8,winRow=12.6,winRowNote=10.22,winSegment=10.64,
+    winButton=11.2,winCardTitle=15.4,winCardNote=10.22,winStat=15.4,winStatNote=9.52}
+function Kit.AccountScale(height,percent,sizes)
+    local k=height/ACCOUNT_HEIGHT*percent/100
+    local result={}
+    for role,value in pairs(sizes) do result[role]=value end
+    for role,px in pairs(ACCOUNT_FONTS) do result[role]=px*k end
+    return result,k
+end
+function Kit.AccountGeometry(width,height,k)
+    local row=29.12*k
+    local pad=11.9*k
+    return {pad=pad,row=row,w=width-2*pad,height=height,capacity=math.max(1,math.floor(height/row)-4),
+        scale=k,tab=31.48*k,search=28.44*k,chip=19.67*k,personChip=18.73*k,action=21.83*k,
+        searchY=52*k,chipY=86.31*k,questChipY=110.92*k,resultY=110.5*k,questResultY=135.1*k,
+        listY=133.16*k,questListY=157.77*k,rowHeight=39.31*k,progressRowHeight=45.02*k,rowGap=3.92*k,
+        group=14.21*k,objective=29.05*k,person=29.19*k}
+end
 function Kit.accountPaint(b,t,focused)
     local style=b.accountStyle
     local accent=t.fx2 or t.glow
@@ -307,9 +328,15 @@ function Kit.accountPaint(b,t,focused)
         b.bg.Color(b.selected and accent or "000000",focused and .28 or b.selected and .18 or .24)
     elseif style=="action" then
         b.bg.Color(accent,b.selected and .30 or focused and .22 or .09)
+    elseif style=="primary" then
+        b.bg.Color(accent,b.accountDisabled and .20 or focused and .9 or .64,t.fx1 or t.glow,b.accountDisabled and .12 or .36)
+    elseif style=="star" then
+        b.bg.Color("ffffff",focused and .12 or 0)
     else
         b.bg.Color("ffffff",focused and .10 or .025)
     end
+    if b.accountBorder then b.accountBorder.Color((b.selected or focused or style=="primary") and accent or t.metal,
+        (b.selected or focused) and .65 or style=="primary" and .50 or .23) end
 end
 
 function Kit.classColor(class)
@@ -330,6 +357,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     function C.begin()
         ui.win.accountRegions={}
         ui.win.accountEmpty=false
+        ui.win.accountCards={}
     end
     function C.empty(value,x,y,w,region)
         local fs=label(value,x,y,w,"winRowNote",st.theme.inkSoft)
@@ -358,7 +386,13 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     end
     local function style(b,kind,w,h,radius)
         b.accountStyle=kind
-        b.bg.Place(0,0,w,h,radius or h*.18)
+        local rounded=radius or h*.18
+        b.bg.Place(0,0,w,h,rounded)
+        if kind=="tab" or kind=="row" or kind=="action" or kind=="primary" or kind=="person" or kind=="objective" then
+            if not b.accountBorder then b.accountBorder=Kit.ringRect(b,"BORDER",0,"ring9_1") end
+            b.accountBorder.Place(0,0,w,h,rounded,math.max(.7,st.geometry.scale))
+            b.accountBorder.SetShown(true)
+        end
         Kit.accountPaint(b,st.theme,false)
         return b
     end
@@ -391,18 +425,26 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         for i,tab in ipairs(tabs) do
             local b=button(tab.title,x+(i-1)*width,y,width-2,h,tab.action,i==active,tab.title..(tab.count and " · "..tab.count or ""))
             style(b,"tab",width-2,h,h*.28)
-            local badge=tab.count and math.min(width*.33,h*1.7) or 0
-            main(b,tab.title,h*.43,0,width-h*.65-badge,h,"winButton",tab.action and st.theme.ink or st.theme.inkSoft)
+            local titleW=st.typeset.line(b.label,tab.title,"winNav",st.theme.ink)
+            local badge=0
             if tab.count then
-                pill(b,width-badge-h*.20,h*.18,badge-h*.2,h*.64,st.theme.fx2 or st.theme.glow)
-                text(b,"count",tostring(tab.count),width-badge-h*.20,h*.1,badge-h*.2,h*.8,"winCount",st.theme.inkSoft,"CENTER")
+                local countText=text(b,"count",tostring(tab.count),0,0,width,h,"winCount",st.theme.inkSoft,"CENTER")
+                badge=math.min(width*.5,countText:GetUnboundedStringWidth()+h*.34)
+            end
+            local gap=tab.count and h*.20 or 0
+            titleW=math.min(titleW,width-h*.4-badge-gap)
+            local start=math.max(h*.15,(width-titleW-badge-gap)/2)
+            main(b,tab.title,start,0,titleW,h,"winNav",tab.action and st.theme.ink or st.theme.inkSoft)
+            if tab.count then
+                pill(b,start+titleW+gap,h*.18,badge,h*.64,st.theme.fx2 or st.theme.glow)
+                text(b,"count",tostring(tab.count),start+titleW+gap,h*.1,badge,h*.8,"winCount",st.theme.inkSoft,"CENTER")
             end
             if not tab.action then b.action=function() end; b.description=tab.title.." · Em breve"; disable(b) end
             mark("tabs",b)
         end
     end
     function C.search(x,y,w,h,hint,order,change,help)
-        st.typeset.font(ui.search,"winRow",st.theme.ink)
+        st.typeset.font(ui.search,"winSearch",st.theme.ink)
         Kit.search(ui.search,ui.win,x,y,w*.66,h,st.theme); ui.search:Show()
         if st.query=="" and not ui.search:HasFocus() then label(hint,x+h,y+h*.18,w*.66-h,"winRowNote",st.theme.inkSoft) end
         local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
@@ -419,14 +461,14 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     end
     function C.row(spec,x,y,w,h)
         local star=h*.8
-        local b=button(spec.title,x,y,w-star,h,spec.select,spec.selected,spec.title.." · "..(spec.subtitle or "").." · "..(spec.value or ""),spec.icon)
-        style(b,"row",w-star,h); b.row=true
-        local iconSize=h*.78
-        iconFrame(b,h*.12,h*.11,iconSize,spec.color)
+        local b=button(spec.title,x,y,w,h,spec.select,spec.selected,spec.title.." · "..(spec.subtitle or "").." · "..(spec.value or ""),spec.icon)
+        style(b,"row",w,h); b.row=true
+        local iconSize=math.min(h*.78,28.7*st.geometry.scale)
+        iconFrame(b,h*.12,(h-iconSize)/2,iconSize,spec.color)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
         local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
         local room=math.max(1,w-star-left-right-h*.12)
-        main(b,spec.title,left,h*.04,room,h*.49,"winButton",spec.color)
+        main(b,spec.title,left,h*.04,room,h*.49,"winRow",spec.color)
         text(b,"sub",spec.subtitle or "",left,h*.58,room,h*.27,"winCardNote",st.theme.inkSoft)
         if spec.value then
             pill(b,w-star-right,h*.25,right-h*.10,h*.48,spec.valueColor or st.theme.metal)
@@ -434,7 +476,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         end
         Kit.meter(b,left,h*.88,room,math.max(2,h*.055),spec.fraction or 0,spec.color or st.theme.glow)
         local toggle=button("",x+w-star,y,star,h,spec.track,spec.tracked,spec.tracked and "Parar rastreio" or "Rastrear","icon_i_nd_star")
-        style(toggle,"flat",star,h); Kit.tint(toggle.icon,spec.tracked and "ffd100" or st.theme.inkSoft,spec.tracked and 1 or .55)
+        style(toggle,"star",star,h); Kit.tint(toggle.icon,spec.tracked and "ffd100" or st.theme.inkSoft,spec.tracked and 1 or .55)
         -- A estrela pertence ao controle de rastreio, que recebe clique e teclado próprios.
         b.accountStar=toggle.icon
         mark("rows",b); mark("rows",toggle)
@@ -461,25 +503,45 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         label(name,x,y,w*.25,"winGroup",st.theme.inkSoft)
         return C.tag(value,x+w*.25,y,w*.75,h,action)
     end
+    function C.panel(x,y,w,h,kind)
+        local bg=panel(x,y,w,h)
+        if not bg.accountBorder then
+            bg.accountBorder=Kit.ringRect(ui.win.body,"BACKGROUND",2,"ring9_1")
+            local visibility=bg.SetShown
+            bg.SetShown=function(visible) visibility(visible); bg.accountBorder.SetShown(visible) end
+        end
+        local radius=st.geometry.scale*8
+        bg.Place(x,y,w,h,radius)
+        if kind=="quote" then bg.Color("ffffff",.045,st.theme.metal,.045) end
+        bg.accountBorder.Place(x,y,w,h,radius,math.max(.7,st.geometry.scale))
+        bg.accountBorder.Color(st.theme.metal,kind=="quote" and .32 or .38)
+        bg.SetShown(true)
+        ui.win.accountCards=ui.win.accountCards or {}
+        ui.win.accountCards[kind or "detail"]=bg.accountBorder
+        return bg
+    end
     function C.quote(value,x,y,w,maxHeight,role,color)
-        local fs=label("",x,y,w,role or "winRowNote",color or st.theme.ink)
-        local height=st.typeset.text(fs,value,role or "winRowNote",w)
-        if height+2>maxHeight then
+        local pad=st.geometry.scale*6.4
+        local width=w-2*pad
+        local fs=label("",x+pad,y+pad,width,role or "winRowNote",color or st.theme.ink)
+        local height=st.typeset.text(fs,value,role or "winRowNote",width)
+        if height+2*pad>maxHeight then
             local words={}
             for word in value:gmatch("%S+") do words[#words+1]=word end
             local low,high=0,#words
             while low<high do
                 local mid=math.floor((low+high+1)/2)
-                if st.typeset.text(fs,table.concat(words," ",1,mid).."…",role or "winRowNote",w)+2<=maxHeight then low=mid else high=mid-1 end
+                if st.typeset.text(fs,table.concat(words," ",1,mid).."…",role or "winRowNote",width)+2*pad<=maxHeight then low=mid else high=mid-1 end
             end
-            height=st.typeset.text(fs,table.concat(words," ",1,low).."…",role or "winRowNote",w)
+            height=st.typeset.text(fs,table.concat(words," ",1,low).."…",role or "winRowNote",width)
         end
-        Kit.anchor(fs,ui.win.body,x,y,w,height+2)
-        return height+2
+        C.panel(x,y,w,height+2*pad,"quote")
+        Kit.anchor(fs,ui.win.body,x+pad,y+pad,width,height+2)
+        return height+2*pad
     end
-    function C.action(value,x,y,w,h,action,active,icon)
+    function C.action(value,x,y,w,h,action,active,icon,primary)
         local b=button(value,x,y,w,h,action or function() end,active,action and value or value.." · Em breve",icon)
-        style(b,"action",w,h)
+        style(b,primary and "primary" or "action",w,h)
         local inset=icon and h*.8 or h*.2
         main(b,value,inset,0,w-inset-h*.1,h,"winButton",action and st.theme.ink or st.theme.inkSoft)
         if not action then disable(b) end
@@ -566,6 +628,27 @@ function Window.AccountRegions(w)
         results[#results+1]={name=name,visible=ok}
     end
     return results
+end
+function Window.AccountAudit(w)
+    local k=w.accountTextSize and w.frame:GetHeight()/ACCOUNT_HEIGHT*w.accountTextSize/100
+    if not k or k<=0 then return false,false end
+    local function fontAtLeast(part,reference)
+        if not shown(part) or not part.GetFont then return false end
+        local _,size=part:GetFont()
+        return type(size)=="number" and size>=reference*k-.5
+    end
+    local header=w.accountRegions and w.accountRegions.header or {}
+    local fonts=fontAtLeast(header[1],ACCOUNT_FONTS.winTitle) and fontAtLeast(header[2],ACCOUNT_FONTS.winSubtitle)
+    local cards=w.accountCards and w.accountCards.detail and painted(w.accountCards.detail.c[1]) or false
+    local quoteRequired=false
+    for _,b in ipairs(w.controls or {}) do
+        if b.row then
+            fonts=fonts and fontAtLeast(b.label,ACCOUNT_FONTS.winRow) and fontAtLeast(b.accountExtras and b.accountExtras.sub,ACCOUNT_FONTS.winRowNote)
+            cards=cards and b.accountBorder and painted(b.accountBorder.c[1]) or false
+        elseif b.detail then quoteRequired=quoteRequired or b.description:find("\n",1,true)~=nil end
+    end
+    if quoteRequired then cards=cards and w.accountCards.quote and painted(w.accountCards.quote.c[1]) or false end
+    return fonts==true,cards==true
 end
 -- Isolamento dos prints do autoteste. Só as raízes próprias das janelas registradas e da bolsa entram: nunca o
 -- UIParent, a interface fixa (cantos, olho, minimapa, notificações, bloco central), a janela testada nem uma raiz
@@ -1105,10 +1188,17 @@ function Window.New(parent,options)
         local closeRole=spec.closeRole or "winClose"
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
+        local accountHeading=w.id=="mounts" or w.id=="qlog"
         local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
+        local headingScale=sizes.winStatNote/9.52
+        if accountHeading and not spec.slotWidth then
+            if not ui.totalCaption then ui.totalCaption=Kit.label(slot) end
+            local captionWidth=ts.line(ui.totalCaption,"Rastreando","winStatNote",theme.inkSoft)
+            slotWidth=math.min(iw*.22,captionWidth+21*headingScale)
+        end
         if emblems[w.id] and not spec.slotWidth then
             spec.slotHeight=math.max(sizes.winRow*1.65,crestFlow)
-            if w.id=="mounts" or w.id=="qlog" then spec.slotHeight=math.max(spec.slotHeight,(sizes.winStat+sizes.winStatNote)*NORMAL+sizes.winStatNote*.6) end
+            if accountHeading then spec.slotHeight=(sizes.winStat+sizes.winStatNote)*NORMAL+9.1*headingScale end
         end
         local right=iw-L.headRight-closeBox-(slotWidth>0 and L.headGap or 0)-slotWidth
         local textRoom=math.max(1,right-L.headGap-textLeft)
@@ -1186,8 +1276,10 @@ function Window.New(parent,options)
                     Kit.anchor(ui.total,slot,math.max(0,(slotWidth-size)/2),(h-sizes.winStatNote*1.4)/2)
                 end
                 w.Total(spec.total or "")
-                if w.id=="mounts" or w.id=="qlog" then
-                    if not ui.totalCaption then ui.totalCaption=Kit.label(slot) end
+                if accountHeading then
+                    if not ui.totalBorder then ui.totalBorder=Kit.ringRect(slot,"BORDER",0,"ring9_1") end
+                    ui.totalBorder.Place(0,0,slotWidth,h,h*.24,math.max(.7,headingScale))
+                    ui.totalBorder.Color(theme.metal,.40); ui.totalBorder.SetShown(true)
                     function w.AccountHeading(summary,count)
                         ts.text(ui.subtitle,summary,"winSubtitle",textRoom)
                         Kit.ink(ui.subtitle,theme.inkSoft)
@@ -1196,8 +1288,9 @@ function Window.New(parent,options)
                         local numberWidth,numberHeight=ts.line(ui.total,tostring(count),"winStat",theme.ink)
                         local gap=sizes.winStatNote*.3
                         local top=math.max(0,(h-captionHeight-numberHeight-gap)/2)
-                        Kit.anchor(ui.totalCaption,slot,(slotWidth-captionWidth)/2,top,captionWidth,captionHeight)
-                        Kit.anchor(ui.total,slot,math.max(0,(slotWidth-numberWidth)/2),top+captionHeight+gap,numberWidth,numberHeight)
+                        local rightInset=10.5*headingScale
+                        Kit.anchor(ui.totalCaption,slot,math.max(0,slotWidth-captionWidth-rightInset),top,captionWidth,captionHeight)
+                        Kit.anchor(ui.total,slot,math.max(0,slotWidth-numberWidth-rightInset),top+captionHeight+gap,numberWidth,numberHeight)
                         ui.totalCaption:Show()
                         w.accountRegions=w.accountRegions or {}
                         w.accountRegions.header={ui.title,ui.subtitle,ui.totalCaption,ui.total}

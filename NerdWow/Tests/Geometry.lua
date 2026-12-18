@@ -643,6 +643,11 @@ for _,scene in ipairs(scenes) do
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))
                     assert(W.Audit(target))
+                    if scene.id:match("^missoes_") or scene.id:match("^colecoes_") then
+                        local fonts,cards=W.AccountAudit(target)
+                        assert(fonts,"Tipografia abaixo da proporção do mockup")
+                        assert(cards,"Cartão da lista ou detalhe ausente")
+                    end
                 end
                 if applied==nil then
                     local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()

@@ -60,6 +60,8 @@ $RECYCLE.BIN/
 *.temp
 *.bak
 TestResults/
+/Tools/Compare/ultimo-relatorio.md
+/Tools/Compare/ultimo-relatorio.json
 dist/
 build/
 *.zip

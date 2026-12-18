@@ -25,7 +25,7 @@ function Snapshot([string]$Root) {
     }) -join "`n")
 }
 function Invoke-Reader([string[]]$Arguments) {
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $reader @Arguments 2>&1
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $reader @Arguments -CompareReportDir (Join-Path $fixtureRoot 'relatorios') 2>&1
     return [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($output | ForEach-Object { [string]$_ }) -join "`n") }
 }
 function Expect([object]$Result, [int]$Code, [string[]]$Patterns) {
@@ -313,6 +313,10 @@ try {
         'RESULTADO: REPROVADO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
     Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
+    $latest = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+    Assert ($latest.status -eq 'reprovado' -and $latest.pairs[0].status -eq 'reprovado' -and $latest.pairs[0].stamp -eq $savedA -and $latest.pairs[0].requestedStamp -eq $askedA) 'Relatório persistente perdeu veredito ou carimbos'
+    $markdown = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)
+    Assert ($markdown.Contains("WoWScrnShot_$savedA.jpg") -and $markdown.Contains('Condição: reprovado')) 'Resumo Markdown incompleto'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('RESULTADO: REPROVADO.*comparação visual obrigatória não executada')
     Assert ((Invoke-Reader @('-RetailPath', $retail, '-NoCompare')).Text -notmatch 'Prints × mockup') 'Comparação feita com -NoCompare'
@@ -320,6 +324,10 @@ try {
     $adjacent=$shotsField.Replace($askedB,$savedA).Replace('livro_general','missoes_busca').Replace('edicao','missoes_registro').Replace('timeout','ok')
     Write-Fixture $account (Saved 'passed' '' $oldError $adjacent)
     Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('missoes_busca .*sem arquivo',"missoes_registro .*WoWScrnShot_$savedA")
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoMockupCapture','-CompareOutDir',$compareDir)) 1 @('Último relatório:')
+    $latest = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $missing = $latest.pairs | Where-Object scene -eq 'missoes_busca'
+    Assert ($missing.status -eq 'reprovado' -and $null -eq $missing.print -and $missing.requestedStamp -eq $askedA) 'Print obrigatório ausente não registrado'
     $bankShot = ('["taintLog"] = 1, ["bankEvidence"] = {{ "movimentos confirmados: 4", "junções revertidas: 1" }}, ["shots"] = {{ {{ ["scene"] = "autoteste_bancos", ["stamp"] = "{0}", ["outcome"] = "ok" }}, }},') -f $askedA
     Write-Fixture $account (Saved 'passed' '' $oldError $bankShot)
     $bankResult = Invoke-Reader @('-RetailPath', $retail)

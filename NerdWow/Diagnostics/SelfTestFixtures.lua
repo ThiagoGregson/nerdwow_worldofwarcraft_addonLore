@@ -199,6 +199,13 @@ function Fixtures.InventoryStore(now)
 end
 
 -- Dados exclusivamente da Identidade, usados nas capturas comparáveis. Nunca gravados no inventário.
+local missionAchievements={
+    {36,"O Império de Zul'Drak","achievement_zone_zuldrak_07",{"Sseratus","Akali","Em busca de aliados","Traição","Quetz'lun","O Anfiteatro da Angústia","A cruzada do Rei da Tempestade","A Patrulha Argêntea"},{1,2,3,4,5,6}},
+    {38,"O pico dos ventos tempestuosos","achievement_zone_stormpeaks_07",{"A Defesa de K3","Invólucro de Norgannon","Para o Rei Gelonato","A história de Casco Feroz","Coração partido","Loken","O problema das harpias","A derrubada do Colosso de Ferro","Em busca de uma lenda","Pronto para ursar","Os filhos de Hodir"},{1,3,4,7,8,9,10,11}},
+    {39,"Bacia adentro","achievement_zone_sholazar_07",{"À caça de presas maiores","Os guaxinantes","A Guardiã da Vida","Dentes, espinhos e garras","Os oráculos","A vigília da Bacia"},{1,2,3,4}},
+    {40,"Coroa de Gelo: O destino final","achievement_zone_icecrown_07",{"Cruzado Brindeiro","Ensinado o significado do medo","O meu é meu, o seu é nosso","Malykriss: o forte torpe","O impensável","O coração do Lich Rei","Tomando a saronita","Desafiando o Flagelo","Aldur'thar: o portão da desolação"},{1,3,4,5,7,8}},
+    {41,"Historiador de Nortúndria","achievement_zone_northrend_01",{"Na Tundra a diversão abundra!","Acampando no Ermo","O império de Zul'Drak","O pico dos ventos tempestuosos","Um tour pelo Fiorde","Por um triz na Serra Gris","Bacia adentro","Coroa de Gelo: O destino final"},{1,2,5,6}}
+}
 function Fixtures.AccountQuests()
     local rows={
         {
@@ -462,12 +469,19 @@ function Fixtures.AccountQuests()
         {name="Mirabel",class="MAGE",classColor="3fc7eb",icon="Interface\\Icons\\classicon_mage"},
         {name="Brontus",class="WARRIOR",classColor="c69b6d",icon="Interface\\Icons\\classicon_warrior"}
     }
-    rows.achievementCount=0
+    rows.achievementCount=#missionAchievements
+    local names={}
+    for _,achievement in ipairs(missionAchievements) do names[achievement[1]]=achievement[2] end
+    for _,row in ipairs(rows) do
+        if row.achievement and names[row.achievement] then
+            row.links={{tab=3,id=row.achievement,title=names[row.achievement]}}
+        end
+    end
     return rows
 end
 
 function Fixtures.AccountCollections()
-    return {
+    local data={
         visual=true,
         now=100,
         resetText="terça, 08/12, 12:00 (Brasília)",
@@ -588,7 +602,7 @@ function Fixtures.AccountCollections()
                 sourceText="O Lich Rei · Cidadela da Coroa de Gelo",
                 exp="wotlk",
                 usable=true,
-                drop={name="O Lich Rei",place="Cidadela da Coroa de Gelo",exp="wotlk",map=50818,index=1,boss=50818,difficulty=1,chance=0.77,reference="Wowhead (mockup)"}
+                drop={name="O Lich Rei",place="Cidadela da Coroa de Gelo",exp="wotlk",map=50818,index=1,boss=50818,difficulty=1,chance=0.77,reference="Wowhead"}
             },
             {
                 id=32458,
@@ -604,7 +618,7 @@ function Fixtures.AccountCollections()
                 sourceText="Kael'thas Andassol · O Olho, Bastilha da Tormenta",
                 exp="tbc",
                 usable=true,
-                drop={name="Kael'thas Andassol",place="O Olho, Bastilha da Tormenta",exp="tbc",map=32458,index=1,boss=32458,difficulty=1,chance=1.7,reference="Wowhead (mockup)"}
+                drop={name="Kael'thas Andassol",place="O Olho, Bastilha da Tormenta",exp="tbc",map=32458,index=1,boss=32458,difficulty=1,chance=1.7,reference="Wowhead"}
             },
             {
                 id=45693,
@@ -620,7 +634,7 @@ function Fixtures.AccountCollections()
                 sourceText="Yogg-Saron · Ulduar",
                 exp="wotlk",
                 usable=true,
-                drop={name="Yogg-Saron",place="Ulduar",exp="wotlk",map=45693,index=1,boss=45693,difficulty=1,chance=0.98,reference="Wowhead (mockup)"}
+                drop={name="Yogg-Saron",place="Ulduar",exp="wotlk",map=45693,index=1,boss=45693,difficulty=1,chance=0.98,reference="Wowhead"}
             },
             {
                 id=32768,
@@ -636,7 +650,7 @@ function Fixtures.AccountCollections()
                 sourceText="Anzu · Salões dos Sethekk (Heroico)",
                 exp="tbc",
                 usable=true,
-                drop={name="Anzu",place="Salões dos Sethekk (Heroico)",exp="tbc",map=32768,index=1,boss=32768,difficulty=1,chance=1.61,reference="Wowhead (mockup)"}
+                drop={name="Anzu",place="Salões dos Sethekk (Heroico)",exp="tbc",map=32768,index=1,boss=32768,difficulty=1,chance=1.61,reference="Wowhead"}
             },
             {
                 id=63041,
@@ -700,7 +714,7 @@ function Fixtures.AccountCollections()
                 sourceText="Protodraco Perdido no Tempo · Picos Tempestuosos",
                 exp="wotlk",
                 usable=true,
-                drop={name="Protodraco Perdido no Tempo",place="Picos Tempestuosos",exp="wotlk",map=44168,index=1,boss=44168,difficulty=1,chance=98.68,reference="Wowhead (mockup)"}
+                drop={name="Protodraco Perdido no Tempo",place="Picos Tempestuosos",exp="wotlk",map=44168,index=1,boss=44168,difficulty=1,chance=98.68,reference="Wowhead"}
             },
             {
                 id=43962,
@@ -762,7 +776,7 @@ function Fixtures.AccountCollections()
                 sourceText="Sha da Raiva · Monte Kun-Lai",
                 exp="mop",
                 usable=true,
-                drop={name="Sha da Raiva",place="Monte Kun-Lai",exp="mop",map=87771,index=1,boss=87771,difficulty=1,chance=0.28,reference="Wowhead (mockup)"}
+                drop={name="Sha da Raiva",place="Monte Kun-Lai",exp="mop",map=87771,index=1,boss=87771,difficulty=1,chance=0.28,reference="Wowhead"}
             },
             {
                 id=44160,
@@ -870,7 +884,7 @@ function Fixtures.AccountCollections()
                 exp="tbc",
                 usable=true,
                 classes={WARRIOR=true,DEATHKNIGHT=true},
-                drop={name="Illidan Tempesfúria",place="Templo Negro",exp="tbc",map=32837,index=1,boss=32837,difficulty=1,chance=4.29,reference="Wowhead (mockup)"}
+                drop={name="Illidan Tempesfúria",place="Templo Negro",exp="tbc",map=32837,index=1,boss=32837,difficulty=1,chance=4.29,reference="Wowhead"}
             },
             {
                 id="t:32838",
@@ -887,7 +901,7 @@ function Fixtures.AccountCollections()
                 exp="tbc",
                 usable=true,
                 classes={WARRIOR=true,DEATHKNIGHT=true},
-                drop={name="Illidan Tempesfúria",place="Templo Negro",exp="tbc",map=32838,index=1,boss=32838,difficulty=1,chance=4.22,reference="Wowhead (mockup)"}
+                drop={name="Illidan Tempesfúria",place="Templo Negro",exp="tbc",map=32838,index=1,boss=32838,difficulty=1,chance=4.22,reference="Wowhead"}
             },
             {
                 id="t:34334",
@@ -905,7 +919,7 @@ function Fixtures.AccountCollections()
                 exp="tbc",
                 usable=true,
                 classes={HUNTER=true},
-                drop={name="Kil'jaeden",place="Local não informado",exp="tbc",map=34334,index=1,boss=34334,difficulty=1,chance=6.41,reference="Wowhead (mockup)"}
+                drop={name="Kil'jaeden",place="Local não informado",exp="tbc",map=34334,index=1,boss=34334,difficulty=1,chance=6.41,reference="Wowhead"}
             },
             {
                 id="t:46017",
@@ -971,7 +985,7 @@ function Fixtures.AccountCollections()
                 sourceText="Mestre Armeiro Harlan",
                 exp="classic",
                 usable=true,
-                drop={name="Mestre Armeiro Harlan",place="Local não informado",exp="classic",map=23192,index=1,boss=23192,difficulty=1,chance=1.3,reference="Wowhead (mockup)"}
+                drop={name="Mestre Armeiro Harlan",place="Local não informado",exp="classic",map=23192,index=1,boss=23192,difficulty=1,chance=1.3,reference="Wowhead"}
             }
         },
         ach={
@@ -1931,4 +1945,17 @@ function Fixtures.AccountCollections()
             }
         }
     }
+    for _,entry in ipairs(missionAchievements) do
+        local id,name,icon,chapters,completed=entry[1],entry[2],entry[3],entry[4],entry[5]
+        local criteria,values={},{}
+        for i,chapter in ipairs(chapters) do criteria[i]={name=chapter,need=1} end
+        for _,i in ipairs(completed) do values[i]=1 end
+        local fraction=#completed/#chapters
+        local progress={values=values,done=fraction==1,fraction=fraction}
+        data.ach[#data.ach+1]={achievement=id,id="a:"..id,example={tracks={},aurora=progress},
+            source="Missões",category="Missões",name=name,key=addon.ItemSearch.Fold(name),description="Concluir as histórias indicadas.",
+            hay=name.." Missões",reward="",account=true,owned=progress.done,points=10,
+            icon=INV_ICON..icon,fraction=fraction,criteria=criteria}
+    end
+    return data
 end

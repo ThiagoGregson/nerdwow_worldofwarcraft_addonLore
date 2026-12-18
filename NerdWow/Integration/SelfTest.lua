@@ -64,7 +64,7 @@ local CONTROLS = { Button = "botão", CheckButton = "botão", EditBox = "campo",
 -- { [frame] = nome da parte } da moldura da Identidade (LayoutCheck.WindowParts); cada texto leva a parte que o contém.
 local EMPTY = { left = 0, bottom = 0, width = 0, height = 0 }
 function API.Collect(root, paper, windowParts)
-    local records, total = {}, 0
+    local records, total, forbidden = {}, 0, false
     local function add(record)
         total = total + 1
         if #records < API.MAX_RECORDS then records[#records + 1] = record end
@@ -75,6 +75,10 @@ function API.Collect(root, paper, windowParts)
         if alpha <= .01 then return end
         inPaper = inPaper or (paper ~= nil and frame == paper)
         local kind = call(frame, "GetObjectType")
+        if kind=="EditBox" then
+            local value=call(frame,"GetText")
+            if type(value)=="string" and value:find("(mockup)",1,true) then forbidden=true end
+        end
         local own = rectOf(frame)
         if not part and windowParts and windowParts[frame] then part = windowParts[frame] end
         if part and kind == "ScrollFrame" then scrolled = true end
@@ -96,6 +100,7 @@ function API.Collect(root, paper, windowParts)
             if call(region, "IsVisible") == true and regionAlpha > .01 then
                 if regionKind == "FontString" then
                     local value = call(region, "GetText")
+                    if type(value)=="string" and value:find("(mockup)",1,true) then forbidden=true end
                     local box, k
                     if type(value) == "string" and value ~= "" then box, k = rectOf(region, frame) end
                     if box then
@@ -116,7 +121,7 @@ function API.Collect(root, paper, windowParts)
         for _, child in ipairs(list(frame, "GetChildren")) do walk(child, clip, alpha, inPaper, inControl, part, scrolled) end
     end
     walk(root, nil, 1, false, false, nil, false)
-    return records, total
+    return records, total, forbidden
 end
 
 -- Estado de HUD e bolsas da Blizzard: só leitura de alpha e visibilidade.
@@ -379,6 +384,11 @@ local function shot(scene, size, frame)
     if current and current.id~="aboutWindow" and current.id~="bookWindow" then
         local ok,why=addon.Window.Audit(current)
         result({scene=scene,textSize=size,check="window_structure",passed=ok,detail=why})
+        if current.id=="mounts" or current.id=="qlog" then
+            local fonts,cards=addon.Window.AccountAudit(current)
+            result({scene=scene,textSize=size,check="account_font_scale",passed=fonts})
+            result({scene=scene,textSize=size,check="account_cards",passed=cards})
+        end
     end
     capture(scene, size, frame)
     releaseIsolation(run)
@@ -850,7 +860,8 @@ end
 -- window (0.23.1, opcional): Window.Parts() da moldura da Identidade; o texto precisa caber no conteúdo útil de cada parte.
 local function measure(scene, size, root, paper, expect, window)
     local windowParts = window and addon.LayoutCheck.WindowParts(window) or nil
-    local records, total = API.Collect(root, paper, windowParts)
+    local records, total, forbidden = API.Collect(root, paper, windowParts)
+    result({scene=scene,textSize=size,check="no_mockup_text",passed=not forbidden})
     local screen = rectOf(UIParent) or { left = 0, bottom = 0, width = 0, height = 0 }
     screen.left, screen.bottom = 0, 0
     local windowArea

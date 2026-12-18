@@ -79,17 +79,17 @@ local function render()
     ui.used,st.controls={},{}
     parts.begin()
     local g=st.geometry
-    local total=(g.capacity+4)*g.row
-    local r,p,w=math.min(g.row,total/14),g.pad,g.w
-    local h=r*.75
-    local y,bottom=r*4.1,total-r*.55
+    local total=g.height
+    local r,p,w=g.row,g.pad,g.w
+    local h=g.action
+    local y,bottom=g.questListY,total-r*.80
     local left=w*.46
     local x,width=left+2*p,w-left-p
     local stats=st.stats or {all=0,ready=0,tracked=0,ach=0,project=0,names={},people={},classes={},achievements=0}
     ui.win.AccountHeading(stats.all.." missões nos registros de "..#stats.names.." personagens · "..stats.achievements.." conquistas de missão ligadas",stats.tracked)
     parts.tabs({{title="Registro",count=stats.all,action=function() st.mode=1; UI.Query("") end},
-        {title="Histórias",count="Em breve"},{title="Conta",count="Em breve"}},p,0,w,h,1,read("reduceMotion")~=true)
-    parts.search(p,r*.88,w,h,"Buscar…  @nome  zona:  tipo:  /",st.sort==1 and "Por zona" or "Por nome",function()
+        {title="Histórias",count="Em breve"},{title="Conta",count="Em breve"}},p,0,w,g.tab,1,read("reduceMotion")~=true)
+    parts.search(p,g.searchY,w,g.search,"Buscar…  @nome  zona:  tipo:  /",st.sort==1 and "Por zona" or "Por nome",function()
         st.sort=3-st.sort; UI.Refresh()
     end,function() st.help=not st.help; render() end)
     local names=stats.names
@@ -102,38 +102,38 @@ local function render()
     local chipX=p
     local slots=math.min(6,#names)+1+(pages>1 and 1 or 0)
     local maxChip=w/slots-r*.13
-    chipX=chipX+parts.chip("Todos",stats.all,chipX,r*1.77,maxChip,h*.82,function() person() end,not st.personFilter)
+    chipX=chipX+parts.chip("Todos",stats.all,chipX,g.chipY,maxChip,g.personChip,function() person() end,not st.personFilter)
     for i=1,math.min(6,#names) do
         local name=names[st.people*6+i]
         if name then
-            chipX=chipX+parts.chip(name,stats.people[name],chipX,r*1.77,maxChip,h*.82,function() person(name) end,
+            chipX=chipX+parts.chip(name,stats.people[name],chipX,g.chipY,maxChip,g.personChip,function() person(name) end,
                 st.personFilter==name,Kit.classColor(stats.classes[name]),Kit.classIcon(stats.classes[name]))
         end
     end
-    if pages>1 then parts.chip("Mais ›",nil,chipX,r*1.77,maxChip,h*.82,function() st.people=st.people+1; render() end) end
+    if pages>1 then parts.chip("Mais ›",nil,chipX,g.chipY,maxChip,g.personChip,function() st.people=st.people+1; render() end) end
     chipX=p
     local counts=stats.status or {stats.all,stats.tracked,stats.ready,stats.ach,stats.project}
     local filters={{"Todas",counts[1],1},{"Rastreadas",counts[2],3},{"Prontas",counts[3],2},{"Com conquista",counts[4],4},{"Com projeto",counts[5],5}}
     for _,entry in ipairs(filters) do
         local mode=entry[3]
-        chipX=chipX+parts.chip(entry[1],entry[2],chipX,r*2.49,w/5-r*.13,h*.8,function() st.mode=mode; UI.Refresh() end,st.mode==mode,nil,mode==3 and "icon_i_nd_star" or nil)
+        chipX=chipX+parts.chip(entry[1],entry[2],chipX,g.questChipY,w/5-r*.13,g.chip,function() st.mode=mode; UI.Refresh() end,st.mode==mode,nil,mode==3 and "icon_i_nd_star" or nil)
     end
-    label(#st.rows.." missões",p+w*.85,r*3.3,w*.15,"winRowNote",st.theme.inkSoft)
-    panel(x,y,width,bottom-y)
+    label(#st.rows.." missões",p+w*.85,g.questResultY,w*.15,"winRowNote",st.theme.inkSoft)
+    parts.panel(x,y,width,bottom-y)
     local groups={}
     for _,row in ipairs(st.rows) do local area=row.holders[1].area; groups[area]=(groups[area] or 0)+1 end
     local last,top=nil,y
     st.visible=0
     ui.win.questStar=nil
-    local rowH=r*1.35
+    local rowH=g.progressRowHeight
     for n=st.offset+1,#st.rows do
         local row=st.rows[n]
         local v=row.holders[1]
         local group=st.sort==1 and v.area~=last
-        if top+rowH+(group and r*.53 or 0)>bottom then break end
+        if top+rowH+(group and g.group+g.rowGap or 0)>bottom then break end
         if group then
-            parts.group(v.area,groups[v.area],v.zoneIcon or "icon_i_mmap",p,top,left,r*.50)
-            last=v.area; top=top+r*.55
+            parts.group(v.area,groups[v.area],v.zoneIcon or "icon_i_mmap",p,top,left,g.group)
+            last=v.area; top=top+g.group+g.rowGap
         end
         local info=v.name..(#row.holders>1 and " +"..(#row.holders-1) or "").." · "..(v.chapter or v.type)
         local b,star=parts.row({title=row.title,subtitle=info,icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon",
@@ -142,7 +142,7 @@ local function render()
             track=function() watch(v) end},p,top,left,rowH)
         ui.win.questStar=star.icon
         st.visible=st.visible+1
-        top=top+rowH+r*.09
+        top=top+rowH+g.rowGap
     end
     local row=st.rows[st.selected]
     local inner=x+p; local content=width-p*2
@@ -179,7 +179,7 @@ local function render()
         local personY=linkY-(n>1 and r*.80 or 0)
         label("OBJETIVOS",inner,detailY,content,"winGroup",st.theme.inkSoft)
         detailY=detailY+r*.78
-        local objectiveH=r*.86
+        local objectiveH=g.objective+g.rowGap
         local per=math.max(1,math.floor((personY-detailY)/objectiveH))
         local pages=math.max(1,math.ceil(#v.objectives/per))
         st.page=st.page%pages
@@ -190,7 +190,7 @@ local function render()
                 local obj=v.texts[index]
                 local title=obj and obj.text or "Carregando…"
                 local count=o.total>0 and o.have.."/"..o.total or (o.done and "Concluído" or "Pendente")
-                parts.objective(title,count,o.done,o.done and 1 or o.have/math.max(1,o.total),inner,detailY+(i-1)*objectiveH,content,objectiveH*.94,function() speak(title.." · "..count) end)
+                parts.objective(title,count,o.done,o.done and 1 or o.have/math.max(1,o.total),inner,detailY+(i-1)*objectiveH,content,g.objective,function() speak(title.." · "..count) end)
             end
         end
         if pages>1 then parts.action("Objetivos "..(st.page+1).."/"..pages.." ›",inner+content*.62,detailY-r*.48,content*.38,r*.43,function() st.page=(st.page+1)%pages; render() end) end
@@ -206,7 +206,7 @@ local function render()
         end
         local reward=rewards(v)
         parts.action(reward,inner,rewardY,content,h,function() speak(reward) end,false,"icon_i_ck_cash")
-        parts.action(v.tracked and "Rastreando" or "Rastrear",inner,actionY,content*.43,h,v.current and function() watch(v) end,v.tracked,"icon_i_nd_star")
+        parts.action(v.tracked and "Rastreando" or "Rastrear",inner,actionY,content*.43,h,v.current and function() watch(v) end,v.tracked,"icon_i_nd_star",true)
         parts.action("Mostrar no mapa",inner+content*.45,actionY,content*.55,h,v.current and function() if not st.fixture and Q.Map(v.id) then UI.Toggle(false) end end,false,"icon_i_mmap")
     else
         parts.empty("Nenhuma missão com estes filtros.",p,y+p,left,"rows")

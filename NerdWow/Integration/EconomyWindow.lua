@@ -148,6 +148,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         bg.Place(x, y, w, h, st.geometry.pad * .45)
         Kit.card(bg,st.theme)
         bg.SetShown(true)
+        return bg
     end
 
     -- Pintura do kit de um botão: chip, primário, plano ou o padrão (realce do tema). Texturas sem pintura são
@@ -165,6 +166,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         if b.accountExtras then for _,part in pairs(b.accountExtras) do part:Hide() end end
         if b.accountPill then b.accountPill.SetShown(false) end
         if b.accountIconBg then b.accountIconBg.SetShown(false) end
+        if b.accountBorder then b.accountBorder.SetShown(false) end
         b.accountStyle=nil
         b.accountStar=nil
         b.accountDisabled=nil

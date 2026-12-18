@@ -177,3 +177,19 @@ test("economia: geometria nas duas resoluções, escala grande e abas por teclad
         assert(not surface.root:IsShown())
     end
 end)
+
+-- 0.46.0: com a janela escondida pelo isolamento dos prints, o autoteste trocava o modo e UI.SetMode chamava o render
+-- sem leiaute ("EconomyWindow.lua:434: attempt to index local 'g'"). Fechada ou sem leiaute, nada é desenhado.
+test("economia: modo, coluna, rolagem e teclado sem leiaute ou com a janela fechada não falham",function()
+    local s, UI = scene(1280, 720)
+    local faults = {}
+    s.n.DiagnosticAPI.Bind(function(entry) faults[#faults + 1] = entry.code end)
+    UI.SetTab(2); UI.SetMode(2); UI.Column(1); UI.Scroll(3); UI.Refresh()
+    assert(UI.Toggle(true)); UI.SetTab(2); UI.SetMode(2)
+    local surface = UI.Surface()
+    assert(surface.geometry and surface.tab == 2 and surface.mode == 2)
+    UI.Toggle(false); UI.SetMode(3); UI.Column(1); UI.Scroll(1); UI.Refresh()
+    UI.Key(surface.root, "RIGHT")
+    equal(#faults, 0, table.concat(faults, ", "))
+    assert(UI.Toggle(true)); equal(UI.Surface().mode, 3)
+end)

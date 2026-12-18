@@ -358,16 +358,32 @@ local function restorePrivacy(current, scene, size)
     current.writer.Result({ scene = scene or "geral", textSize = size, check = "shot_restored", passed = ok,
         detail = not ok and ("não voltou: " .. table.concat(wrong, ", ")) or nil })
 end
+-- Isolamento do print (0.46.1): as outras janelas do NerdWow e a bolsa ficam transparentes só durante o print
+-- (Window.Isolate, devolvidas por releaseIsolation); as janelas da Blizzard que atrapalham, pela mesma sessão do
+-- ShotPrivacy. A interface fixa e a peça da cena ficam intactas.
+local function releaseIsolation(current)
+    current = current or run
+    if not current or not current.isolation then return end
+    local session = current.isolation
+    current.isolation = nil
+    if addon.Window and addon.Window.Release then pcall(addon.Window.Release, session) end
+end
+local capture
 local function shot(scene, size, frame)
     if not run or type(Screenshot) ~= "function" then
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
-    local current=addon.Window and addon.Window.Isolate and addon.Window.Isolate(frame)
+    local current
+    if addon.Window and addon.Window.Isolate then current, run.isolation = addon.Window.Isolate(frame) end
     if current and current.id~="aboutWindow" and current.id~="bookWindow" then
         local ok,why=addon.Window.Audit(current)
         result({scene=scene,textSize=size,check="window_structure",passed=ok,detail=why})
     end
+    capture(scene, size, frame)
+    releaseIsolation(run)
+end
+capture = function(scene, size, frame)
     local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil, banks=run.deps.Banks })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
@@ -760,6 +776,7 @@ local function finish(reason)
             end
         end
     end
+    pcall(releaseIsolation, current)
     pcall(restorePrivacy, current, "geral")
     local cleaned = current.deps.Banks or pcall(cleanup)
     guard(false)
@@ -1025,6 +1042,15 @@ local function viewScene(scene)
         end, 4)
         result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed,
             detail = not closed and table.concat(expectHUD(scene.id, size, before.hud, false), ", ") or nil })
+        -- Nenhum registro de recuperação da câmera fica para trás: o fechamento normal apaga o do disco e a volta
+        -- termina. Se sobrar, a volta imediata o desfaz antes da próxima cena.
+        local pending = deps.Effects.RecoveryPending
+        if pending then
+            local clear = waitFor(function() return not pending() end, 3)
+            result({ scene = scene.id, textSize = size, check = "camera_recovery_clear", passed = clear,
+                detail = not clear and "registro de recuperação da câmera ficou gravado" or nil })
+            if not clear then pcall(deps.Effects.Leave, true) end
+        end
         run.controller = nil
         if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
@@ -1986,6 +2012,96 @@ local function organizeScene(scene)
     Inv.UseStoreForTest(nil)
 end
 
+local function same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for key, value in pairs(a) do if not same(value, b[key]) then return false end end
+    for key in pairs(b) do if a[key] == nil then return false end end
+    return true
+end
+local function attemptAll(list)
+    for _, step in ipairs(list) do if type(step[1]) == "function" then pcall(unpack(step)) end end
+end
+-- Desfazer de cada tipo de cena depois de um erro interno: só o que aquela cena abre e fecharia no próprio fim.
+local undo = {}
+undo.view = function()
+    pcall(run.deps.Effects.Leave, true)
+    if run.ownsNativeBags then pcall(NerdWowSelfTestCloseNativeBags) end
+end
+undo.bag = function()
+    local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
+    if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root); run.bagOpened = false end
+end
+undo.book = function()
+    attemptAll({ { addon.ConfigurationUI.Close }, { addon.ConfigurationUI.SetSampleProfileForTest, nil } })
+end
+undo.edit = function()
+    pcall(addon.EditMode.SetCursorSource, nil)
+    if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
+end
+undo.corners = function()
+    local C = addon.CornersUI
+    attemptAll({ { C.CloseList, false }, { C.Query, "" }, { C.ToggleAbout, false }, { C.SetLfgForTest, nil } })
+end
+undo.notify = function()
+    local Nn = addon.NotificationsUI
+    attemptAll({ { Nn.SetObstaclesForTest, nil }, { Nn.Reset }, { Nn.Layout } })
+end
+undo.minimap = function()
+    local Mm = addon.MinimapFrameUI
+    attemptAll({ { Mm.SetMailForTest, nil }, { Mm.SetCoordsForTest, nil }, { Mm.Apply } })
+end
+undo.account = function()
+    local UI = run.economyOpened
+    run.economyOpened = nil
+    if UI then pcall(UI.Toggle, false); pcall(UI.UseFixture, nil) end
+    attemptAll({ { addon.CornersUI.CloseList, false }, { addon.CornersUI.Query, "" } })
+end
+undo.items = function()
+    local Items = addon.AccountItemsUI
+    attemptAll({ { Items.SetQueryForTest, "" }, { Items.Toggle, false }, { addon.AccountInventoryAPI.UseStoreForTest, nil } })
+end
+undo.organize = function()
+    local Items = addon.AccountItemsUI
+    attemptAll({ { Items.SetTab, "items" }, { Items.Toggle, false }, { addon.BankOrganizerAPI.UseSampleForTest, nil },
+        { addon.AccountInventoryAPI.UseStoreForTest, nil } })
+end
+-- Fim de cada cena: devolve o que ela possa ter deixado (print, conversa, configurações e posições das peças).
+-- Depois de um erro interno, também roda o desfazer do tipo da cena.
+local function resetScene(baseline, revert)
+    local deps = run.deps
+    run.closing = true
+    releaseIsolation(run)
+    pcall(restorePrivacy, run, "geral")
+    if run.controller then pcall(run.controller.Close); run.controller = nil end
+    if revert then pcall(revert) end
+    for key, value in pairs(baseline.settings) do
+        pcall(function() if not same(deps.Settings.Read(key), value) then deps.Settings.Set(key, value) end end)
+    end
+    if baseline.pieces and deps.Profiles and not same(deps.Profiles.Pieces(), baseline.pieces) then
+        pcall(deps.Profiles.SetPieces, baseline.pieces)
+    end
+    run.closing = false
+    run.variant = nil; run.theme = nil
+end
+-- Cada cena roda numa corrotina própria dentro da do autoteste: wait() suspende as duas e API.Resume retoma a da
+-- cena. Um erro interno vira o resultado internal_error da cena, com diagnóstico; a cena é desfeita e a seguinte roda.
+local function runScene(id, kind, fn, ...)
+    local baseline = { settings = run.deps.Settings.Get(), pieces = run.deps.Profiles and run.deps.Profiles.Pieces() or nil }
+    local co = coroutine.create(fn)
+    local ok, fault = coroutine.resume(co, ...)
+    while ok and coroutine.status(co) ~= "dead" do
+        coroutine.yield()
+        ok, fault = coroutine.resume(co)
+    end
+    -- Interrompido no meio da cena (jogador, combate): finish já devolveu tudo e encerrou o relatório.
+    if not run or run.done then return end
+    if not ok then
+        addon.DiagnosticAPI.Record("interface", "self_test_failed", addon.DiagnosticAPI.Capture(fault), { stage = "self_test", scene = id })
+        result({ scene = id, check = "internal_error", passed = false, detail = type(fault) == "string" and fault or "erro interno" })
+    end
+    resetScene(baseline, not ok and undo[kind] or nil)
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -2017,17 +2133,20 @@ local function body()
     run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })
     checkBagBindings()
     for _, scene in ipairs(scenes) do
-        if scene.bag then bagScene(scene)
-        elseif scene.book then bookScene(scene)
-        elseif scene.edit then editScene(scene)
-        elseif scene.corners then cornersScene(scene)
-        elseif scene.notify then notificationsScene(scene)
-        elseif scene.minimap then minimapScene(scene)
-        elseif scene.items then itemsScene(scene)
-        elseif scene.economy then accountScene(); accountScene(true); accountScene(false,true)
-        elseif scene.organize then organizeScene(scene)
-        else viewScene(scene) end
-        run.variant = nil; run.theme = nil
+        if scene.bag then runScene(scene.id, "bag", bagScene, scene)
+        elseif scene.book then runScene(scene.id, "book", bookScene, scene)
+        elseif scene.edit then runScene(scene.id, "edit", editScene, scene)
+        elseif scene.corners then runScene(scene.id, "corners", cornersScene, scene)
+        elseif scene.notify then runScene(scene.id, "notify", notificationsScene, scene)
+        elseif scene.minimap then runScene(scene.id, "minimap", minimapScene, scene)
+        elseif scene.items then runScene(scene.id, "items", itemsScene, scene)
+        elseif scene.economy then
+            runScene("economia", "account", accountScene)
+            runScene("colecoes", "account", accountScene, true)
+            runScene("missoes", "account", accountScene, false, true)
+        elseif scene.organize then runScene(scene.id, "organize", organizeScene, scene)
+        else runScene(scene.id, "view", viewScene, scene) end
+        if not run then return end
     end
 end
 

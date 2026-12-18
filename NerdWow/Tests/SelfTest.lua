@@ -618,7 +618,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.46.0")
+    equal(run.version,"0.46.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -940,15 +940,23 @@ test("autoteste: combate interrompe, registra e restaura; Interface divergente r
     equal(shield.propagateCalls,1); equal(shield.propagate,false)
 end)
 
-test("camada de proteção some por erro durante a execução e por erro ao começar",function()
+test("erro interno numa cena é registrado e as cenas seguintes rodam; camada some ao fim e por erro ao começar",function()
+    local clean=selfTestClient(); clean.start(); clean.flush(); clean.command("autoteste"); clean.drainSelfTest()
+    local total=clean.root().runs[1].counts.checks
     local c=selfTestClient()
     c.start(); c.flush()
     local settings=serialize(c.settings())
-    -- Erro dentro de um passo: relatório com internal_error, Diagnóstico e camada desfeita.
+    -- Erro dentro da primeira cena: internal_error da cena, Diagnóstico, cena desfeita e as demais rodam.
     c.namespace.SelfTestFixtures.Gossip=function() error("fixture quebrada") end
     c.command("autoteste"); c.drainSelfTest()
     equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
-    equal(c.root().runs[1].status,"interrupted"); equal(c.root().runs[1].reason,"internal_error")
+    local run=c.root().runs[1]
+    equal(run.status,"failed"); equal(run.reason,nil)
+    local internal
+    for _,failure in ipairs(run.failures) do if failure.check=="internal_error" then internal=internal or failure end end
+    assert(internal and internal.scene=="conversa" and internal.detail:find("fixture quebrada",1,true),
+        "internal_error da cena conversa: "..checks(run.failures).." | "..tostring(internal and internal.scene).." | "..tostring(internal and internal.detail))
+    assert(run.counts.checks>total*.8,string.format("%d de %d verificações",run.counts.checks,total))
     local recorded=false
     for _,entry in ipairs(c.diagnostics().entries) do if entry.code=="self_test_failed" then recorded=true end end
     assert(recorded,"self_test_failed no Diagnóstico")
@@ -1007,8 +1015,16 @@ test("autoteste marca a sessão antes da abertura e pede recarga mesmo após com
         end
         c.drainSelfTest()
         local run=c.root().runs[1]
-        equal(run.reason,reason); equal(run.sessionContaminated,true)
-        equal(c.closed,reason=="combat" and 0 or 1)
+        -- Erro interno numa cena não interrompe: a execução termina com o internal_error da cena.
+        if reason=="internal_error" then
+            equal(run.reason,nil)
+            local found=false
+            for _,failure in ipairs(run.failures) do if failure.check=="internal_error" and failure.scene=="vendedor" then found=true end end
+            assert(found,"internal_error da cena vendedor")
+        else equal(run.reason,reason) end
+        equal(run.sessionContaminated,true)
+        if reason=="internal_error" then assert(c.closed>=1); equal(c.env.IsAnyBagOpen(),false)
+        else equal(c.closed,reason=="combat" and 0 or 1) end
         equal(c.reloadWindow.shown,true); equal(c.reloads,0)
         c.reloadWindow:Hide()
         c.namespace.SelfTestAPI.InterfaceClosed(); c.flush()
@@ -1315,7 +1331,10 @@ test("autoteste: interrupção no meio do print (combate, Esc, erro) devolve tud
         c.start(); c.flush()
         c.command("autoteste"); c.drainSelfTest()
         local run=c.root().runs[1]
-        equal(run.reason,case.reason)
+        -- Erro interno no print: a cena registra internal_error, devolve o print e a execução segue até o fim.
+        if case.reason=="internal_error" then
+            equal(run.reason,nil); assert(#failed(run,"internal_error")==1)
+        else equal(run.reason,case.reason) end
         equal(#c.leaks,0,table.concat(c.leaks,", "))
         equal(#failed(run,"shot_restored"),0)
         c.inCombat=false

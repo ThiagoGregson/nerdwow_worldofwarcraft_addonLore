@@ -55,6 +55,11 @@ P.GROUP={"PartyFrame","CompactPartyFrame","CompactRaidFrameContainer","CompactAr
 -- inspeção, troca, correio, calendário e placar JxJ): escondidas só quando abertas.
 P.PANELS={"FriendsFrame","CommunitiesFrame","PVEFrame","ChannelFrame","InspectFrame","TradeFrame","MailFrame","CalendarFrame",
     "PVPMatchScoreboard","PVPMatchResults"}
+-- Isolamento (0.46.1): janelas da Blizzard deixadas abertas que cobririam a cena. Não são de privacidade; usam a
+-- mesma sessão (só alfa, devolvido no Restore). As bolsas da Blizzard ficam de fora: são a peça da cena do vendedor.
+P.WINDOWS={"CharacterFrame","PlayerSpellsFrame","SpellBookFrame","ProfessionsBookFrame","ProfessionsFrame",
+    "CollectionsJournal","EncounterJournal","AchievementFrame","WorldMapFrame","GameMenuFrame","SettingsPanel",
+    "AddonList","HelpFrame","QuestLogPopupDetailFrame","WeeklyRewardsFrame","ItemInteractionFrame"}
 -- Alvo e foco: escondidos quando a unidade (ou o alvo dela) é outro jogador, ou quando não dá para saber.
 P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},{frame="FocusFrame",units={"focus","focustarget"}}}
 -- Pilha de notificações do NerdWow: cartões reais podem ter sussurro e convite. Fica visível só nas cenas dela, em
@@ -137,6 +142,7 @@ local function targets(options)
     for _,name in ipairs(P.MESSAGES) do add(name) end
     for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
+    for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
     if options and options.banks then
         add("NerdWowBankOrganizer")
         add("NerdWowAccountItems")

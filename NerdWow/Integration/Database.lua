@@ -22,6 +22,15 @@ addon.database = {
         if type(NerdWow_Settings)~="table" then error("settings_unavailable") end
         NerdWow_Settings.cinematicRecovery=value
     end,
+    -- Contador de cargas da interface (área própria do módulo Cinematic, como cinematicRecovery): devolve o da
+    -- sessão anterior e o desta. Valor ausente ou inválido recomeça do zero.
+    BeginCinematicSession = function()
+        if type(NerdWow_Settings)~="table" then return end
+        local previous=NerdWow_Settings.cinematicSession
+        if type(previous)~="number" or previous~=previous or previous<0 or previous>=2^48 or previous%1~=0 then previous=0 end
+        NerdWow_Settings.cinematicSession=previous+1
+        return previous,previous+1
+    end,
     ReadDiagnostics = function()
         return NerdWow_Diagnostics
     end,

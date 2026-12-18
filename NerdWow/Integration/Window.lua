@@ -341,23 +341,54 @@ function Window.Audit(w)
     end
     return true
 end
-function Window.Alone(target)
-    for _,w in ipairs(windows) do
-        if w.frame~=target and w.parent~=target and shown(w.parent) and shown(w.frame) then return false end
+-- Isolamento dos prints do autoteste. Só as raízes próprias das janelas registradas e da bolsa entram: nunca o
+-- UIParent, a interface fixa (cantos, olho, minimapa, notificações, bloco central), a janela testada nem uma raiz
+-- que a contenha. As outras ficam transparentes durante o print (SetAlpha, sem Hide: o estado de cada módulo não
+-- muda) e voltam ao alfa anterior em Window.Release.
+local function contains(root,frame)
+    while frame do
+        if frame==root then return true end
+        frame=frame.GetParent and frame:GetParent() or nil
     end
-    return true
+    return false
 end
+local function opaque(frame)
+    local alpha=1
+    while frame and alpha>0 do
+        alpha=alpha*(frame.GetAlpha and frame:GetAlpha() or 1)
+        frame=frame.GetParent and frame:GetParent() or nil
+    end
+    return alpha>0
+end
+local function others(target)
+    local roots,seen={},{}
+    local function add(root)
+        if not root or seen[root] or root==UIParent or contains(root,target) then return end
+        seen[root]=true
+        if shown(root) and opaque(root) then roots[#roots+1]=root end
+    end
+    for _,w in ipairs(windows) do if shown(w.frame) then add(w.parent) end end
+    add(Window.bag)
+    return roots
+end
+function Window.Alone(target)
+    return #others(target)==0
+end
+-- Devolve a janela testada (ou nil) e a sessão do isolamento, para Window.Release.
 function Window.Isolate(target)
     local current
-    if Window.bag and Window.bag~=target and shown(Window.bag) then Window.bag:Hide() end
     for _,w in ipairs(windows) do
-        if w.frame==target or w.parent==target then current=w
-        elseif shown(w.frame) and shown(w.parent) then
-            w.parent:Hide()
-            w.Hide()
-        end
+        if w.frame==target or w.parent==target then current=w end
     end
-    return current
+    local session={}
+    for _,root in ipairs(others(target)) do
+        session[#session+1]={root=root,alpha=root:GetAlpha()}
+        root:SetAlpha(0)
+    end
+    return current,session
+end
+function Window.Release(session)
+    for _,entry in ipairs(session or {}) do pcall(entry.root.SetAlpha,entry.root,entry.alpha) end
 end
 local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow","bag"}
 function Window.Restore(id)
@@ -388,7 +419,9 @@ end
 function Window.Handle(w,head,parent,id)
     if not id or not head.EnableMouse then return end
     head:EnableMouse(true)
-    if id=="bag" then Window.bag=parent end
+    -- parent é a referência da âncora (o UIParent, no caso da bolsa); a camada própria da janela é w.parent.
+    -- Registrar o UIParent aqui fazia o isolamento dos prints esconder a interface inteira (0.46.0).
+    if id=="bag" then Window.bag=w.parent end
     local drag
     local function place(x,y)
         w.frame:ClearAllPoints()

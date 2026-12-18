@@ -11,6 +11,51 @@ local function scene(w,h)
     return s,U,s.n.QuestRegister,e
 end
 t.configuration.questScene=scene
+-- Exemplo no formato gravado (recompensa em dinheiro e experiência, sem o texto pronto do fixture): é o caminho real
+-- da primeira abertura no jogo.
+local function moneyFixture(Q)
+    local rows=Q.Fixture()
+    for _,v in ipairs(rows) do v.reward=nil; v.money=132000; v.xp=25000; v.rewards={} end
+    return rows
+end
+t.configuration.questMoneyFixture=moneyFixture
+-- Fundos dos botões visíveis sem a pintura do kit (texturas WHITE8X8 sem degradê = faixa branca).
+local function unpainted(controls)
+    local list={}
+    for index,b in ipairs(controls or {}) do
+        if b.shown then
+            for _,group in ipairs({b.bg.c,b.bg.s}) do
+                for _,texture in ipairs(group) do
+                    if texture.shown and not texture.gradient then list[#list+1]="botão "..index..": "..tostring(b.label.text) end
+                end
+            end
+        end
+    end
+    return list
+end
+t.configuration.questUnpainted=unpainted
+
+t.test("registro: primeira abertura sem rolar pinta todas as linhas e mostra a recompensa em dinheiro",function()
+    local s,U,Q,e=scene()
+    -- 12.1.7: sem o global GetCoinTextureString; C_CurrencyInfo sem a função também cai no texto simples.
+    e.GetCoinTextureString=nil; e.C_CurrencyInfo={}
+    local faults={}
+    s.n.DiagnosticAPI.Bind(function(entry) faults[#faults+1]=entry.code..": "..tostring(entry.message) end)
+    U.UseFixture(moneyFixture(Q))
+    assert(U.Toggle(true))
+    local v=U.Surface()
+    equal(#faults,0,table.concat(faults,"; "))
+    local bad=unpainted(v.controls)
+    equal(#bad,0,table.concat(bad,"; "))
+    local reward
+    for _,b in ipairs(v.controls) do if b.description and b.description:find("13 ouro 20 prata",1,true) then reward=b end end
+    assert(reward,"recompensa em dinheiro ausente")
+    e.C_CurrencyInfo={GetCoinTextureString=function(copper) return copper.."c" end}
+    U.Query(""); assert(U.Surface().controls)
+    local found=false
+    for _,b in ipairs(U.Surface().controls) do if b.description and b.description:find("132000c",1,true) then found=true end end
+    assert(found,"C_CurrencyInfo.GetCoinTextureString não usado")
+end)
 
 t.test("registro: formato compacto para 60 personagens e 35 missões",function()
     local _,_,Q=scene()

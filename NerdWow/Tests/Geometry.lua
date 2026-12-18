@@ -394,9 +394,14 @@ for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog",
         return s,v.root,nil,v.theme,v.window
     end}
 end
+-- Primeira abertura sem rolar, no formato gravado (recompensa em dinheiro): todas as linhas já pintadas pelo kit.
 for _,name in ipairs({"missoes_registro","missoes_busca"}) do
-    scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},open=function(width,height,percent,theme)
+    scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},checkName="kit_paint",region="linhas",
+        check=function(s) return t.configuration.questUnpainted(s.n.QuestWindow.Surface().controls) end,
+        open=function(width,height,percent,theme)
         local s,UI=t.configuration.questScene(width,height)
+        s.r.env.GetCoinTextureString=nil
+        UI.UseFixture(t.configuration.questMoneyFixture(s.n.QuestRegister))
         s.settings.Apply({textSize=math.max(85,math.min(130,percent)),themeAuto=false,theme=theme})
         s.ui.Apply(); s.mm.Apply()
         assert(UI.Toggle(true))

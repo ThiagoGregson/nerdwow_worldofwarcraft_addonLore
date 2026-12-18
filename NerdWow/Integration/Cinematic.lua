@@ -101,8 +101,12 @@ function Integration.New(options)
         if type(value)~="string" then error("camera_character_unavailable") end
         return value
     end
+    -- Sessão de carga: o contador sobe uma vez por carga da interface (login ou /reload). Um registro de
+    -- recuperação só vale se foi gravado na sessão imediatamente anterior (Cinematic.Recovery).
+    local previousSession,currentSession=addon.database.BeginCinematicSession()
     local function captureCamera()
-        local snapshot={version=1,characterKey=characterKey(),zoom=readZoom(),cvars={}}
+        local snapshot={version=addon.Cinematic.RECOVERY_VERSION,characterKey=characterKey(),zoom=readZoom(),cvars={},
+            session=currentSession}
         local api=cvar()
         for _,name in ipairs(names) do
             local value,default,account,character,locked,secure,readOnly=api.GetCVarInfo(name)
@@ -244,7 +248,7 @@ function Integration.New(options)
         local value=plain(addon.database.ReadCinematicRecovery())
         if value==nil then return end
         if type(value)~="table" then return value end
-        local result={version=plain(value.version),characterKey=plain(value.characterKey),zoom=plain(value.zoom)}
+        local result={version=plain(value.version),characterKey=plain(value.characterKey),zoom=plain(value.zoom),session=plain(value.session)}
         local vars=plain(value.cvars)
         if type(vars)~="table" then return result end
         result.cvars={}
@@ -253,7 +257,8 @@ function Integration.New(options)
     end
     local d=addon.Cinematic.New({Try=addon.DiagnosticAPI.Try,Diagnose=diagnose,Preferences=function() return preferences end,
         Context=context,CharacterKey=characterKey,CaptureCamera=captureCamera,SetCVar=setCVar,ReadCVar=readCVar,
-        ReadZoom=readZoom,Zoom=zoom,CaptureHUD=collectHUD,HUD=hud,Load=load,Save=addon.database.BindCinematicRecovery})
+        ReadZoom=readZoom,Zoom=zoom,CaptureHUD=collectHUD,HUD=hud,Load=load,Session=function() return previousSession end,
+        Save=addon.database.BindCinematicRecovery})
     local function pump()
         if not d.IsUpdating() then if update then update:SetScript("OnUpdate",nil) end; return end
         if not update then update=CreateFrame("Frame",nil,UIParent) end
@@ -306,6 +311,12 @@ function Integration.New(options)
         return result
     end
     function v.Restored() return d.Restored() end
+    -- Registro de recuperação ainda gravado no disco ou volta da câmera pendente (o autoteste confere no fim de
+    -- cada cena de conversa).
+    function v.RecoveryPending()
+        local ok,value=addon.DiagnosticAPI.Try(addon.database.ReadCinematicRecovery)
+        return not ok or value~=nil or d.CameraPending()
+    end
     function v.Suspend() if open then safe(d.Suspend) else safe(d.Close,true) end end
     function v.Recover() safe(d.Recover) end
     function v.Handle(event,unit)

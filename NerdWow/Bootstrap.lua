@@ -295,6 +295,7 @@ Wow.RegisterCommand(function(message)
             MinimapSurface=function() return minimap and minimap.Surface() end,
             Effects={Enter=function(model) if effects then effects.Enter(model) end end,
                 ShieldParts=function() return effects and effects.ShieldParts() or {} end,
+                RecoveryPending=function() return effects~=nil and effects.RecoveryPending() end,
                 Leave=function(immediate) if effects then effects.Leave(immediate) end end,
                 Suspend=function() if effects then effects.Suspend() end end},
             Busy=function()
@@ -463,8 +464,9 @@ Wow.Listen(function(event, loadedName, experience, money)
                 if questDialogs.GetCurrent() then return "missao" end
                 if gossipDialogs.GetCurrent() then return "conversa" end
             end})
+        -- A recuperação da câmera (uma tentativa por carga) espera o PLAYER_ENTERING_WORLD seguinte, com o
+        -- personagem e a câmera do mundo prontos (effects.Handle).
         effects=addon.CinematicIntegration.New({Preferences=settings.Get})
-        effects.Recover()
         local artOK,artFault=addon.DiagnosticAPI.Try(addon.ThemeArt.Verify)
         if not artOK then addon.DiagnosticAPI.Record("interface","theme_crest_check_failed",artFault,{stage="theme_crest"}) end
         for _, field in ipairs(repaired) do

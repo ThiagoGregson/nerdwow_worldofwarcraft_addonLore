@@ -28,10 +28,23 @@ addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BO
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
 
 
+-- 12.1.7: GetCoinTextureString não existe como global (35 falhas qlog_window_failed na 0.45.0 e na 0.46.0, que
+-- interrompiam o render antes de pintar as linhas). Usa a de C_CurrencyInfo, se houver; senão, texto simples.
+local function coins(copper)
+    local api=C_CurrencyInfo
+    if type(api)=="table" and type(api.GetCoinTextureString)=="function" then return api.GetCoinTextureString(copper) end
+    local parts={}
+    local gold,silver,rest=math.floor(copper/10000),math.floor(copper/100)%100,copper%100
+    if gold>0 then parts[#parts+1]=gold.." ouro" end
+    if silver>0 then parts[#parts+1]=silver.." prata" end
+    if rest>0 or #parts==0 then parts[#parts+1]=rest.." cobre" end
+    return table.concat(parts," ")
+end
+
 local function rewards(v)
     if v.reward then return v.reward end
     local list={}
-    if v.money>0 then list[#list+1]=GetCoinTextureString(v.money) end
+    if v.money>0 then list[#list+1]=coins(v.money) end
     if v.xp>0 then list[#list+1]=v.xp.." EXP" end
     for _,r in ipairs(v.rewards) do
         local name=Q.RewardName(r)

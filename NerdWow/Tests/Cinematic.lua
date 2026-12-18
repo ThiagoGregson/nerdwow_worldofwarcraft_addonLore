@@ -6,9 +6,10 @@ local original={test_cameraTargetFocusInteractEnable="0",test_cameraTargetFocusI
     test_cameraTargetFocusInteractStrengthYaw="0.67",test_cameraOverShoulder="-0.8",test_cameraHeadMovementStrength="0.25",
     CameraKeepCharacterCentered="1",CameraReduceUnexpectedMovement="1"}
 local OWNER="Player-1-ABCDEF"
-local function fixture(namespace,preferences)
+-- previous: contador da sessão anterior guardado nas Configurações (a integração abre a sessão previous+1).
+local function fixture(namespace,preferences,previous)
     local n=namespace or t.core()
-    local s={n=n,vars=clone(original),zoom=18.75,originalZoom=18.75,frames={},records={},now=0,calls={},
+    local s={n=n,vars=clone(original),zoom=18.75,originalZoom=18.75,frames={},records={},now=0,calls={},counter=previous or 0,
         prefs={dialogEnabled=true,cameraEnabled=true,cameraIntensity=3,hideGameUI=true},
         guid="Creature-0-1-2-3-777-000001",owner=OWNER,modelHeight=2.1,modelAt=0,modelRequests=0,visible=true,secret={}}
     local env=setmetatable({},{__index=_G}); env._G=env
@@ -65,8 +66,11 @@ local function fixture(namespace,preferences)
     env.UnitIsVisible=function(unit) equal(unit,"npc"); return s.visible end
     env.UnitGUID=function(unit) return unit=="player" and s.owner or s.guid end
     env.GetCameraZoom=function() return s.zoom end
+    -- Sem registro gravado, a câmera só pode voltar em direção ao original (fechamento e recuperação apagam o
+    -- registro do disco antes da volta); afastar-se exige o registro.
+    local function toward(current,value,target) return math.abs(value-target)<=math.abs(current-target)+1e-9 end
     local function move(diff)
-        assert(s.store,"câmera mudou antes de guardar recuperação")
+        assert(s.store or toward(s.zoom,s.zoom+diff,s.originalZoom),"câmera mudou antes de guardar recuperação")
         s.calls[#s.calls+1]={zoom=s.zoom+diff}; s.zoom=s.zoom+diff
     end
     env.CameraZoomIn=function(distance) move(-distance) end
@@ -74,8 +78,8 @@ local function fixture(namespace,preferences)
     env.C_CVar={GetCVar=function(name) return s.vars[name] end,
         GetCVarInfo=function(name) return s.vars[name],"1",false,false,s.locked==name,s.secure==name,s.readOnly==name end,
         SetCVar=function(name,value)
-            assert(s.store,"CVar mudou antes de guardar recuperação")
             assert(original[name],"CVar fora da lista explícita")
+            assert(s.store or toward(tonumber(s.vars[name]),tonumber(value),tonumber(original[name])),"CVar mudou antes de guardar recuperação")
             s.calls[#s.calls+1]={name=name,value=value}
             if s.refused==name then return false end
             s.vars[name]=value; return true
@@ -85,7 +89,8 @@ local function fixture(namespace,preferences)
         local f=frame(kind,false); s.frames[#s.frames+1]=f; return f
     end
     n.database={ReadCinematicRecovery=function() return s.store end,
-        BindCinematicRecovery=function(value) if s.failSave then error("original_save_error") end; s.store=value end}
+        BindCinematicRecovery=function(value) if s.failSave then error("original_save_error") end; s.store=value end,
+        BeginCinematicSession=function() local before=s.counter; s.counter=before+1; return before,s.counter end}
     if not n.Text then t.loadModule("Locales/ptBR.lua",n,env) end
     t.loadModule("Integration/Diagnostics.lua",n,env)
     n.DiagnosticAPI.Bind(function(entry) s.records[#s.records+1]=entry end)
@@ -172,7 +177,7 @@ test("política pura exige dados seguros explícitos antes de permitir efeitos",
 end)
 
 test("snapshot completo antecede setters e saída restaura valores não padrão sem tocar alertas",function()
-    local s=fixture(); s.enter(); equal(s.store.version,1); equal(s.store.characterKey,OWNER)
+    local s=fixture(); s.enter(); equal(s.store.version,2); equal(s.store.session,1); equal(s.store.characterKey,OWNER)
     equal(s.store.zoom,18.75); equal(t.serialize(s.store.cvars),t.serialize(original)); s.tick(1)
     assert(s.zoom<18.75); equal(s.env.MainMenuBar.alpha,0); equal(s.env.MinimapCluster.alpha,0)
     equal(s.env.MainActionBar.alpha,0); equal(s.env.MicroMenu.alpha,0); equal(s.env.ChatFrame1Tab.alpha,0)
@@ -238,26 +243,69 @@ test("combate durante entrada ou saída restaura tudo e não reaplica na mesma s
     end end
 end)
 
-test("reload simulado restaura recuperação antes de novo enquadramento e limpa só após sucesso",function()
+-- Queda ou recarga com a conversa aberta: a sessão seguinte (contador anterior = sessão do registro) recebe o zoom e
+-- as CVars guardados uma única vez, e o registro sai do disco antes de qualquer setter.
+local function crashed(s,previous)
+    local next=fixture(nil,nil,previous or s.counter)
+    next.store=clone(s.store); next.vars=clone(s.vars); next.zoom=s.zoom
+    return next
+end
+
+test("conversa normal apaga o registro ao fechar, antes do fim da volta",function()
     local s=fixture(); s.enter(); s.tick(1)
-    local next=fixture(); next.store=clone(s.store); next.vars=clone(s.vars); next.zoom=s.zoom
-    next.ui.Recover(); next.tick(1); next.restored(); equal(#next.records,0)
+    assert(s.store); equal(s.store.session,1); equal(s.counter,1)
+    s.ui.Leave(); equal(s.store,nil); assert(s.ui.RecoveryPending())
+    s.tick(1); s.restored(); equal(s.ui.RecoveryPending(),false); equal(#s.records,0)
 end)
 
-test("recuperação inválida ou de outro personagem é preservada sem executar CVars arbitrárias",function()
-    local s=fixture(); s.enter(); local saved=clone(s.store)
-    for _,kind in ipairs({"other","unknown","invalid","secret","future"}) do
-        local next=fixture(); next.store=clone(saved)
+test("queda no meio da conversa recupera câmera uma vez na entrada seguinte e apaga o registro",function()
+    local s=fixture(); s.enter(); s.tick(1)
+    local next=crashed(s); local before=#next.calls
+    next.ui.Handle("PLAYER_ENTERING_WORLD"); next.tick(1)
+    next.restored(); equal(#next.records,0); assert(#next.calls>before)
+    local applied=#next.calls
+    next.zoom=7; next.ui.Handle("PLAYER_ENTERING_WORLD"); next.ui.Handle("PLAYER_REGEN_ENABLED"); next.ui.Recover()
+    equal(#next.calls,applied); equal(next.zoom,7)
+end)
+
+test("registro de outra versão, outro personagem ou sessão antiga é descartado sem tocar na câmera",function()
+    local s=fixture(); s.enter(); s.tick(1)
+    for _,kind in ipairs({"other","v1","future","stale","current","unknown","invalid","secret"}) do
+        local next=crashed(s)
         if kind=="other" then next.store.characterKey="Player-2-OTHER"
+        elseif kind=="v1" then next.store.version=1; next.store.session=nil
+        elseif kind=="future" then next.store.version=3
+        elseif kind=="stale" then next=crashed(s,s.counter+3)
+        elseif kind=="current" then next=crashed(s,s.counter-1)
         elseif kind=="unknown" then next.store.cvars.UnitNameNPC="0"
         elseif kind=="invalid" then next.store.zoom=-1
-        elseif kind=="future" then next.store.version=2
         else next.store.cvars.test_cameraOverShoulder=next.secret end
-        local originalStore=next.store; next.ui.Recover(); next.ui.Recover()
-        equal(next.store,originalStore); equal(#next.calls,0)
-        if kind~="other" then equal(#next.records,1) end
+        local zoom=next.zoom
+        next.ui.Handle("PLAYER_ENTERING_WORLD"); next.ui.Handle("PLAYER_ENTERING_WORLD"); next.tick(1)
+        equal(next.store,nil); equal(#next.calls,0); equal(next.zoom,zoom)
+        local invalid=kind=="unknown" or kind=="invalid" or kind=="secret"
+        equal(#next.records,invalid and 1 or 0)
     end
     s.ui.Leave(true); s.restored()
+end)
+
+test("migração apaga o registro preso da 0.46.0 sem mexer na câmera do personagem",function()
+    local s=fixture(nil,nil,41); s.owner="Player-3207-06AC8D51"
+    s.store={version=1,characterKey="Player-3207-06AC8D51",zoom=3.999998807907105,cvars={
+        test_cameraTargetFocusInteractEnable="0",test_cameraTargetFocusInteractStrengthPitch="0.750000",
+        CameraReduceUnexpectedMovement="0",CameraKeepCharacterCentered="1",test_cameraHeadMovementStrength="0.000000",
+        test_cameraOverShoulder="0.000000",test_cameraTargetFocusInteractStrengthYaw="1.000000"}}
+    s.ui.Handle("PLAYER_ENTERING_WORLD"); s.tick(2)
+    equal(s.store,nil); equal(#s.calls,0); equal(s.zoom,18.75); equal(#s.records,0)
+    s.ui.Handle("PLAYER_REGEN_ENABLED"); s.ui.Handle("PLAYER_ENTERING_WORLD"); equal(#s.calls,0)
+    s.enter(); s.tick(1); equal(s.store.version,2); equal(s.store.session,42); s.ui.Leave(true); s.restored()
+end)
+
+test("volta conferida pelas CVars: zoom interpolado ou bloqueado não prende o registro",function()
+    local s=fixture(); s.enter(); s.tick(1)
+    s.env.CameraZoomOut=function() end
+    s.ui.Leave(true); equal(s.store,nil); assert(s.ui.Restored())
+    for name,value in pairs(original) do near(tonumber(s.vars[name]),tonumber(value)) end
 end)
 
 test("CVar bloqueada segura ou readonly impede transação sem mutação parcial",function()
@@ -268,9 +316,9 @@ test("CVar bloqueada segura ou readonly impede transação sem mutação parcial
     end
 end)
 
-test("recusa de setter tenta todos os valores preserva recuperação e permite nova tentativa",function()
+test("recusa de setter tenta todos os valores, apaga o disco e tenta de novo pela memória",function()
     local s=fixture(); s.enter(); s.tick(1); s.refused="test_cameraOverShoulder"; s.ui.Leave(true); s.tick(3)
-    assert(s.store); assert(#s.records>=1)
+    equal(s.store,nil); assert(s.ui.RecoveryPending()); assert(#s.records>=1)
     near(tonumber(s.vars.test_cameraHeadMovementStrength),tonumber(original.test_cameraHeadMovementStrength))
     local count=#s.records; s.tick(3); equal(#s.records,count)
     s.refused=nil; s.ui.Leave(true); s.restored()
@@ -562,22 +610,36 @@ test("falha ao criar animação restaura imediatamente em vez de deixar a câmer
     s.enter(); s.restored(); equal(#s.records,1)
 end)
 
-test("Bootstrap recupera snapshot persistido do mesmo personagem antes da primeira conversa",function()
-    local saved={schemaVersion=1,cinematicRecovery={version=1,characterKey=t.A,zoom=18.75,cvars=clone(original)}}
+local function bootClient(record)
+    local saved={schemaVersion=1,cinematicSession=6,cinematicRecovery=record}
     local c=t.client(nil,saved); local vars={}; for key in pairs(original) do vars[key]="0" end
-    local zoom=3
+    local camera={zoom=3,calls=0}
     c.env.C_CVar={GetCVar=function(name) return vars[name] end,GetCVarInfo=function() end,
-        SetCVar=function(name,value) assert(original[name]); vars[name]=value; return true end}
-    c.env.GetCameraZoom=function() return zoom end
-    c.env.CameraZoomIn=function(diff) zoom=zoom-diff end
-    c.env.CameraZoomOut=function(diff) zoom=zoom+diff end
-    c.start(); equal(c.settings().cinematicRecovery,nil); near(zoom,18.75)
+        SetCVar=function(name,value) assert(original[name]); camera.calls=camera.calls+1; vars[name]=value; return true end}
+    c.env.GetCameraZoom=function() return camera.zoom end
+    c.env.CameraZoomIn=function(diff) camera.calls=camera.calls+1; camera.zoom=camera.zoom-diff end
+    c.env.CameraZoomOut=function(diff) camera.calls=camera.calls+1; camera.zoom=camera.zoom+diff end
+    return c,vars,camera
+end
+
+test("Bootstrap recupera na entrada no mundo o registro da sessão anterior uma única vez",function()
+    local c,vars,camera=bootClient({version=2,session=6,characterKey=t.A,zoom=18.75,cvars=clone(original)})
+    c.start(); equal(c.settings().cinematicRecovery,nil); equal(c.settings().cinematicSession,7); near(camera.zoom,18.75)
     equal(t.serialize(vars),t.serialize(original)); equal(#c.saved().events,2)
+    local calls=camera.calls; camera.zoom=9
+    c.fire("PLAYER_ENTERING_WORLD",false,false); c.fire("PLAYER_REGEN_ENABLED")
+    equal(camera.calls,calls); equal(camera.zoom,9)
 end)
 
-test("área de recuperação distingue false inválido de ausência e Reset não a apaga",function()
+test("Bootstrap migra o registro da versão 1 sem aplicar zoom nem CVars",function()
+    local c,vars,camera=bootClient({version=1,characterKey=t.A,zoom=3.999998807907105,cvars=clone(original)})
+    c.start(); equal(c.settings().cinematicRecovery,nil); equal(camera.calls,0); equal(camera.zoom,3)
+    for _,value in pairs(vars) do equal(value,"0") end
+end)
+
+test("área de recuperação descarta false inválido com diagnóstico",function()
     local c=t.client(nil,{schemaVersion=1,cinematicRecovery=false}); c.start()
-    equal(c.namespace.database.ReadCinematicRecovery(),false); equal(c.settings().cinematicRecovery,false)
+    equal(c.namespace.database.ReadCinematicRecovery(),nil); equal(c.settings().cinematicRecovery,nil)
     local count=0; for _,entry in ipairs(c.diagnostics().entries) do if entry.code=="camera_recovery_invalid" then count=count+1 end end
     equal(count,1)
 end)

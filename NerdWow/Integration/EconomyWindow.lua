@@ -149,9 +149,17 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         bg.SetShown(true)
     end
 
+    -- Pintura do kit de um botão: chip, primário, plano ou o padrão (realce do tema). Texturas sem pintura são
+    -- brancas (WHITE8X8): nenhum botão aparece antes de passar por aqui.
+    local function paint(b, focused)
+        if b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
+        elseif b.chip then Kit.chip(b.bg,st.theme,b.selected,focused)
+        elseif b.flat and not focused then b.bg.Color("ffffff",.015)
+        else b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .48 or (b.selected and .2 or .045)) end
+    end
+
     local function button(value, x, y, w, h, action, selected, description, icon)
         local b = object("button")
-        b:Show()
         b.objective=nil
         b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail=nil,nil,nil,nil,nil,nil
         if b.track then b.track:Hide(); b.fill:Hide() end
@@ -160,8 +168,11 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         b.index = #st.controls + 1
         st.controls[b.index] = b
         b.selected = selected
+        -- Pintado na mesma chamada em que aparece (o jogo só desenha depois do script), antes de medir o texto (fit).
+        b:Show()
         Kit.anchor(b, ui.win.body, x, y, w, h)
         b.bg.Place(0, 0, w, h, st.geometry.pad * .42)
+        paint(b, false)
         local inset = st.geometry.pad * .25
         local textLeft = inset
         b.icon:SetShown(icon ~= nil)
@@ -185,10 +196,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         st.focus = math.min(st.focus, #st.controls)
         for index, b in ipairs(st.controls) do
             local focused = index == st.focus and st.keyboard
-            if b.primary then b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .95 or .75,st.theme.fx1 or st.theme.glow,.67)
-            elseif b.chip then Kit.chip(b.bg,st.theme,b.selected,focused)
-            elseif b.flat and not focused then b.bg.Color("ffffff",.015)
-            else b.bg.Color(st.theme.fx2 or st.theme.glow,focused and .48 or (b.selected and .2 or .045)) end
+            paint(b, focused)
             if focused and announce then speak(b.description) end
         end
     end
@@ -427,7 +435,10 @@ local function account(data, g)
     return maxOffset
 end
 
+-- Só depois do leiaute (UI.Layout define geometria e dados) e com a janela aberta. Na 0.46.0, UI.SetMode chamava
+-- render() com a janela fechada e sem leiaute: "EconomyWindow.lua:434: attempt to index local 'g'".
 local function render()
+    if not st.geometry or not st.data or not ui.root or not ui.root:IsShown() then return end
     ui.used = {}
     st.controls = {}
     local g = st.geometry
@@ -506,12 +517,13 @@ function UI.Scroll(delta)
 end
 
 function UI.Column(delta)
+    if not st.maxColumn then return end
     st.column = math.max(1, math.min(st.maxColumn, st.column + delta))
     render()
 end
 
 function UI.Key(self, key)
-    if combat() then return end
+    if combat() or not st.geometry or not st.controls then return end
     local handled = true
     st.keyboard = true
     if key == "ESCAPE" then UI.Toggle(false)

@@ -456,6 +456,13 @@ local function renderer(n,asynchronous)
             if shown and self.scripts.OnHide then self.scripts.OnHide(self) end
         end
         function f:CreateTexture(_,layer) local object=make("Texture",self); object.layer=layer; return object end
+        function f:CreateLine(_,layer)
+            local object=make("Line",self); object.layer=layer
+            function object:SetStartPoint(...) self.startPoint={...} end
+            function object:SetEndPoint(...) self.endPoint={...} end
+            function object:SetThickness(value) self.thickness=value end
+            return object
+        end
         function f:CreateMaskTexture() return make("Mask",self) end
         function f:CreateFontString(_,_,template)
             local value=make("FontString",self)
@@ -482,7 +489,7 @@ local function renderer(n,asynchronous)
         end
         function f:SetTextInsets(...) assert(kind=="EditBox"); self.insets={...} end
         function f:SetTexCoord(...) self.texCoord={...} end
-        function f:SetColorTexture(...) assert(kind=="Texture"); self.fill={...} end
+        function f:SetColorTexture(...) assert(kind=="Texture" or kind=="Line"); self.fill={...} end
         function f:SetGradient(orientation,from,to)
             assert(kind=="Texture" and (orientation=="HORIZONTAL" or orientation=="VERTICAL"))
             assert(from.kind=="Color" and to.kind=="Color","gradiente exige objetos de cor")

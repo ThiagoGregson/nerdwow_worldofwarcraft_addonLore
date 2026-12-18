@@ -71,6 +71,9 @@ end
 local parts=Kit.AccountComponents(st,ui,button,fit,label,panel)
 local expansions={classic="Clássico",tbc="The Burning Crusade",wotlk="Wrath of the Lich King",cata="Cataclysm",mop="Mists of Pandaria"}
 local shortExp={classic="Clássico",tbc="TBC",wotlk="WotLK",cata="Cata",mop="MoP"}
+local function categoryTitle(value)
+    return (value:gsub("^%l",string.upper))
+end
 
 local function track(m,c)
     if not c then return end
@@ -156,10 +159,9 @@ local function render()
             local exp=m.exp or d and d.exp
             local rate=M.Chance(d)
             local subtitle=m.achievement and (m.category.." · "..(m.owned and "Concluída" or math.floor(m.fraction*100).."%")) or
-                (m.source..(d and d.name and " · "..d.name or "")..(exp and " · "..(shortExp[exp] or exp) or ""))
-            if m.project then subtitle="Projeto · "..subtitle end
+                (categoryTitle(m.source)..(d and d.name and " · "..d.name or "")..(exp and " · "..(shortExp[exp] or exp) or ""))
             local value=m.achievement and tostring(m.points).." pts" or m.owned and "Coletada" or rate and tostring(rate).."%" or nil
-            parts.row({title=m.name,subtitle=subtitle,icon=m.icon or "icon_i_ck_horse",value=value,valueColor=m.owned and "9ff5b8" or nil,
+            parts.row({title=m.name,subtitle=subtitle,project=m.project,icon=m.icon or "icon_i_ck_horse",value=value,valueColor=m.owned and "9ff5b8" or nil,
                 color=m.achievement and "ffd100" or addon.ItemQuality.Color(m.quality,"a335ee"),dim=not m.owned,
                 fraction=m.fraction or (m.owned and 1 or 0),tracked=m.tracked,selected=n==st.selected,
                 select=function() st.selected,st.page,st.help=n,0,false; render() end,
@@ -250,7 +252,7 @@ local function render()
             local d=m.drop
             local exp=m.exp or d and d.exp
             local source=d and table.concat({d.name or "",d.place or ""}," · "):gsub("^ · ",""):gsub(" · $","") or m.sourceText or ""
-            parts.source(m.source,source,inner,top,content,r*.78,function() UI.Query("fonte:"..m.source) end)
+            parts.source(categoryTitle(m.source),source,inner,top,content,r*.78,function() UI.Query("fonte:"..m.source) end)
             top=parts.flow(top,r*.78)+g.rowGap
             local rate=M.Chance(d)
             if rate then parts.pair("Chance",rate.."% · "..d.reference,inner,top,content,r*.78); top=parts.flow(top,r*.78)+g.rowGap end
@@ -296,7 +298,14 @@ local function render()
         parts.flow(top,h)
     else
         parts.empty(st.busy and "Consultando diário…" or "Nenhum resultado",p,y+p,left,"rows")
-        parts.empty("Nenhum resultado para mostrar.",inner,y+p,content,"details")
+        local center=(y+bottom)/2-r*.8
+        parts.empty("Nenhum resultado para mostrar.",inner,center,content,"details",true)
+        if not st.busy and (st.query~="" or st.personFilter or st.mode~=1) then
+            parts.action("Limpar busca",inner+content*.30,center+r*.8,content*.40,h,function()
+                st.personFilter,st.mode,st.help=nil,1,false
+                ui.search:ClearFocus(); UI.Query("")
+            end)
+        end
     end
     ui.progress=nil
     if st.tab~=3 and not fixture and J and J.progress and not st.error and (J.scanning or st.query=="") then

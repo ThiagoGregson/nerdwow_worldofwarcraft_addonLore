@@ -218,8 +218,7 @@ local function render()
                 local pct,have,need=Q.LinkProgress(link,v)
                 local open=not st.fixture and function() if Q.Open(link) then UI.Toggle(false) end end
                 local chapter=link.chapter or v.chapter or "Capítulo"
-                parts.objective(chapter,have and have.." / "..need or "Sem leitura",pct==1,pct or 0,inner,detailY,content,g.objective,open or function() speak(link.title) end,content*.58)
-                parts.tag(link.title,inner+content*.59,detailY,content*.39,g.objective*.67,open)
+                parts.achievement(chapter,link.title,have and have.." / "..need or "Sem leitura",pct or 0,inner,detailY,content,g.objective,open)
                 detailY=parts.flow(detailY,g.objective)+gap
             end
         end
@@ -238,7 +237,7 @@ local function render()
             local state=person.ready and "Pronta" or person.complete and "Concluída" or pct and ("No registro · "..pct.."%") or "Não iniciada"
             local selectPerson=pct and person~=v and function() st.detailHolder=person; st.page=0; render() end
             parts.person(person.name,state,pct and pct.."%" or "—",Kit.classColor(person.class) or person.classColor,inner+(i-1)%2*(cellW+gap),
-                detailY+math.floor((i-1)/2)*personH,cellW,g.person,selectPerson,person==v,Kit.classIcon(person.class))
+                detailY+math.floor((i-1)/2)*personH,cellW,g.person,selectPerson,person==v,Kit.classIcon(person.class),pct and pct/100)
         end
         detailY=parts.flow(detailY,math.ceil(count/2)*personH-gap)+gap
         if reward then
@@ -253,7 +252,14 @@ local function render()
         parts.flow(detailY,h)
     else
         parts.empty("Nenhuma missão com estes filtros.",p,y+p,left,"rows")
-        parts.empty("Nenhuma missão para mostrar.",inner,y+p,content,"details")
+        local center=(y+bottom)/2-r*.8
+        parts.empty("Nenhuma missão para mostrar.",inner,center,content,"details",true)
+        if st.query~="" or st.personFilter or st.mode~=1 then
+            parts.action("Limpar busca",inner+content*.30,center+r*.8,content*.40,h,function()
+                st.personFilter,st.mode,st.help=nil,1,false
+                ui.search:ClearFocus(); UI.Query("")
+            end)
+        end
     end
     label(st.error or (st.busy and "Buscando…" or #st.rows.." missões · Setas selecionar · / buscar"),p,bottom+r*.05,w,"winStatNote")
     for kind,list in pairs(ui.objects) do

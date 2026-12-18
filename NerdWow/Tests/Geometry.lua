@@ -448,14 +448,37 @@ local function economyOpen(tab, mode)
         assert(UI.Toggle(true))
         UI.SetTab(tab)
         if tab == 2 then UI.SetMode(mode) end
+        for _,entry in ipairs(s.records) do assert(entry.code~="economy_window_failed",entry.message) end
         local result = UI.Surface()
+        local regions,flow,graph,font=UI.Audit()
+        for _,region in ipairs(regions) do assert(region.visible,region.name) end
+        assert(flow,"sequência da economia")
+        assert(font,"escala física da economia")
+        if tab==1 then assert(graph,"pontos e segmentos do histórico de ouro") end
         return s, result.root, nil, result.theme, result.window
     end
 end
 for i, name in ipairs({"economia_personagem", "economia_conta", "economia_moedas", "economia_reputacao"}) do
     scenes[#scenes + 1] = { id = name, open = economyOpen(i == 1 and 1 or 2, i - 1),
-        screens = {{1280, 720}, {2560, 1440}} }
+        screens = {{1280, 720}, {2560, 1440}, {3440, 1440}} }
 end
+test("busca vazia de missoes e colecoes volta aos resultados ao limpar",function()
+    for _,open in ipairs({t.configuration.questScene,t.configuration.mountScene}) do
+        local _,UI=open(3440,1440)
+        assert(UI.Toggle(true))
+        UI.Query("zzz-nenhum-resultado")
+        local surface=UI.Surface()
+        assert(#surface.rows==0)
+        local clear
+        for _,control in ipairs(surface.controls) do
+            if control.description=="Limpar busca" then clear=control end
+        end
+        assert(clear and clear.action)
+        clear.action()
+        assert(#UI.Surface().rows>0)
+        UI.Toggle(false)
+    end
+end)
 -- 0.28.0: abas Bolsas (grade do Bando de Guerra de exemplo) e Organizar (grupos, regras e plano) com o banco de exemplo
 -- (SelfTestFixtures.OrganizeSample), no mesmo lugar da janela.
 local function organizeOpen(tab)

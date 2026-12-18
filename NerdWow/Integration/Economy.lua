@@ -105,7 +105,8 @@ local function reputationRow(info, index)
     end
     return { id = id, name = name, label = label, level = level, limit = limit,
         progress = math.max(0, math.min(limit, progress)), shared = info.isAccountWide == true,
-        inactive = call(C_Reputation.IsFactionActive, index) == false }
+        inactive = call(C_Reputation.IsFactionActive, index) == false,
+        icon = major and number(major.texture) or friend and number(friend.texture) }
 end
 
 local function reputations()
@@ -207,6 +208,7 @@ local function event(_, name, first, second)
     if name == "PLAYER_ENTERING_WORLD" then
         if st.entered then return end
         st.entered, st.requestOnRegen = true, first == true
+        st.sessionGold = number(call(GetMoney))
         for _, key in pairs(EVENTS) do st.dirty[key] = true end
         st.dirty.enter = true
         if st.requestOnRegen then requestPlayed() end
@@ -256,11 +258,22 @@ function API.Data(includeAccount)
     local data = { characters = {}, at = at, current = me and me.guid }
     if not st.store or st.store.ReadOnly() then return data end
     data.warband = st.store.WarbandGold()
+    data.total, data.count, data.complete = st.store.GoldSummary()
+    data.loginGold = st.sessionGold
     local cached = {}
     for _, char in ipairs(st.store.Characters()) do
         if char.guid == data.current then
             char.economy = st.store.Economy(char.guid)
             char.economy.played = played() or char.economy.played
+            local spec = C_SpecializationInfo
+            local index = spec and spec.GetSpecialization and spec.GetSpecialization()
+            if index and spec.GetSpecializationInfo then
+                local _, name = spec.GetSpecializationInfo(index)
+                char.specialization = read(name,"string")
+            end
+            local title = GetCurrentTitle and number(GetCurrentTitle())
+            if title and title > 0 and GetTitleName then char.title = read(GetTitleName(title),"string") end
+            char.zone = GetZoneText and read(GetZoneText(),"string")
             data.me = char
         elseif includeAccount then
             -- Só o personagem ativo recebe gravações ao vivo. Reaproveita as outras fotos enquanto a conta estiver aberta.

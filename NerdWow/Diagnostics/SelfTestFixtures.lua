@@ -133,29 +133,45 @@ end
 -- Esfolamento e Mineração) e uma pedra sem categoria. Itens e nomes fictícios do inventário de exemplo; nada do banco real
 -- é lido nem movido.
 function Fixtures.Economy()
-    local data = { at = 1800000000, current = "example-1", warband = 248500 * 10000, characters = {} }
-    local day = addon.Economy.Day(data.at)
-    local names = { "Thalyss (exemplo)", "Lunaris (exemplo)", "Bronn (exemplo)", "Mirela (exemplo)" }
-    local classes = { "Sacerdote", "Druida", "Guerreiro", "Maga" }
-    for i, name in ipairs(names) do
-        local e = { gold = (300574 - i * 46250) * 10000, className = classes[i], race = "Elfo Noturno",
-            itemLevel = 645.8 - i, goldDays = {}, played = { total = 3564000, level = 266400 },
-            seen = data.at - (i - 1) * 15 * 86400, currencies = {}, reputations = {} }
-        for j, amount in ipairs({ 250000, 247491, 248085, 249541, 253681, 252758, 254324 }) do
-            e.goldDays[day - 7 + j] = (amount - (i - 1) * 46250) * 10000
+    local data={at=1796572800,current="example-1",warband=3500*10000,characters={},count=6,complete=true}
+    local characters={
+        {"Lunaris","DRUID","Druida","Elfa Noturna","Equilíbrio","Azralon",80,639,239104512,0,"Luaprata"},
+        {"Thalyss","HUNTER","Caçador","Worgen","Domínio das Feras","Azralon",80,632,412801280,2,"Luaprata"},
+        {"Seraphine","PRIEST","Sacerdotisa","Draenei","Sagrado","Azralon",80,618,84550300,5,"Ventobravo"},
+        {"Kaelthar","DEATHKNIGHT","Cavaleiro da Morte","Humano","Sangue","Nemesis",80,611,123007704,9,"Dornogal"},
+        {"Mirabel","MAGE","Maga","Gnoma","Arcano","Azralon",72,540,6401800,14,"Valdrakken"},
+        {"Brontus","WARRIOR","Guerreiro","Anão","Armas","Gallywix",65,402,955005,31,"Forjaz"}}
+    local currencies={
+        {1792,"Honra","achievement_legionpvptier4",8420,15000},
+        {1602,"Dominação","achievement_legionpvp2tier3",1350,1600},
+        {3008,"Pedras da Bravura","inv_valorstone_base",1460,2000},
+        {2815,"Cristais de Ressonância","spell_azerite_essence14",12840,0},
+        {2032,"Créditos do Comerciante","tradingpostcurrency",1100,0},
+        {1166,"Insígnia Transtemporal","pvecurrency-justice",2275,0}}
+    local day=addon.Economy.Day(data.at)
+    data.total=data.warband
+    for i,char in ipairs(characters) do
+        local e={gold=char[9],className=char[3],race=char[4],itemLevel=char[8],goldDays={},currencies={},reputations={},
+            seen=data.at-char[10]*86400,played={total=3564000,level=266400}}
+        for j,c in ipairs(currencies) do
+            e.currencies[c[1]]={id=c[1],name=c[2],icon=INV_ICON..c[3],quantity=math.floor(c[4]/i),
+                limit=c[5],weekly=0,weeklyLimit=0,order=j,shared=j==5}
         end
-        for j, currency in ipairs({ "Pedras de Bravura", "Cristais de Ressonância", "Honra", "Conquista" }) do
-            e.currencies[j] = { id = j, name = currency, quantity = 160 * i + 370 * j, limit = j < 3 and 0 or 15000,
-                weekly = 0, weeklyLimit = 0, shared = false }
+        for j,rep in ipairs({{"A Tecelã","Colega",76},{"Ventobravo","Reverenciado",73},{"Assembleia das Profundezas","Renome 21",69}}) do
+            e.reputations[j]={id=j,name=rep[1],progress=rep[3]-(i-1)*4,limit=100,level=j==3 and 21 or 6,
+                label=rep[2],shared=j==3}
         end
-        for j, faction in ipairs({ "Conselho de Dornogal", "As Profundezas Ressonantes", "As Arathi de Santificação" }) do
-            e.reputations[j] = { id = j, name = faction, progress = 50 * i + 2500 - 180 * j,
-                limit = 2500, level = 11 + i, label = "Renome " .. (11 + i), shared = j == 3 }
-        end
-        data.characters[i] = { guid = "example-" .. i, name = name, realm = "Reino de Exemplo", level = 80,
-            faction = "Alliance", economy = e }
+        data.characters[i]={guid="example-"..i,name=char[1],class=char[2],specialization=char[5],realm=char[6],
+            level=char[7],zone=char[11],economy=e}
+        data.total=data.total+e.gold
     end
-    data.me = data.characters[1]
+    data.me=data.characters[1]
+    data.me.guild="Nerdistórias"
+    data.me.title="Embaixatriz "
+    data.loginGold=data.me.economy.gold-1284*10000
+    for i,gold in ipairs({19850,20410,20120,21730,22340,22626,23910}) do
+        data.me.economy.goldDays[day-7+i]=i==7 and data.me.economy.gold or gold*10000
+    end
     return data
 end
 

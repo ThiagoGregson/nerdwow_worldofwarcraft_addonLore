@@ -1736,6 +1736,15 @@ local function accountScene(collections,quests)
                     result({ scene = scene, textSize = size, check = "opened", passed = opened == true })
                     if opened then
                         checkTheme(scene, size, surface.theme)
+                        if UI.Audit then
+                            local regions,flow,graph,font=UI.Audit()
+                            for _,region in ipairs(regions) do
+                                result({scene=scene,textSize=size,check="region_"..region.name,passed=region.visible})
+                            end
+                            result({scene=scene,textSize=size,check="economy_flow",passed=flow})
+                            result({scene=scene,textSize=size,check="economy_font_scale",passed=font})
+                            if tab==1 then result({scene=scene,textSize=size,check="economy_chart_points",passed=graph}) end
+                        end
                         measure(scene, size, surface.root, nil, nil, surface.window)
                         shot(scene, size, surface.frame)
                     end

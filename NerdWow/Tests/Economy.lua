@@ -9,6 +9,8 @@ test("economia: extensão do esquema 1, histórico diário e dia sem jogar", fun
     local day = 20834
     local at = day * E.DAY - 1
     equal(next(db.Economy("Player-1")), nil)
+    local total,registered,complete=db.GoldSummary()
+    equal(total,nil); equal(registered,1); equal(complete,false)
     assert(db.SetEconomy("Player-1", { gold = 10000000000 }, at))
     assert(not db.SetEconomy("Player-1", { gold = 10000000000 }, at))
     assert(db.SetEconomy("Player-1", { gold = 12000000000 }, at + 1))
@@ -22,6 +24,9 @@ test("economia: extensão do esquema 1, histórico diário e dia sem jogar", fun
     local again = n.AccountInventory.Open(root)
     equal(root.schemaVersion, 1); equal(again.Character("Player-1").places.bags.tabs[1], "2589")
     equal(again.Economy("Player-1").gold, 20000000000)
+    assert(again.SetWarbandGold(25))
+    total,registered,complete=again.GoldSummary()
+    equal(total,20000000025); equal(registered,1); equal(complete,true)
     assert(not again.SetEconomy("Player-2", { gold = 10 }, at))
     local future = n.AccountInventory.Open({ schemaVersion = 2, chars = { ["Player-1"] = {} } })
     assert(not future.SetEconomy("Player-1", { gold = 10 }, at))
@@ -100,6 +105,8 @@ test("economia: gravação em lote, renome, limites e RequestTimePlayed silencio
     money, now = money + 25, now + 10
     dispatch("PLAYER_MONEY"); run(.25)
     equal(notified, 2); equal(db.Economy(player.guid).gold, money)
+    local data=api.Data(false)
+    equal(data.loginGold,money-25); equal(data.me.economy.gold-data.loginGold,25)
     played(); run(.25); equal(lines, 2)
     tick, player.level = 10, 81
     dispatch("PLAYER_LEVEL_UP"); run(.25)

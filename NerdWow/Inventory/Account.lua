@@ -300,6 +300,18 @@ function A.Open(saved)
         return char and type(char.economy)=="table" and copy(char.economy) or {}
     end
     function h.WarbandGold() return root.warbandGold end
+    function h.GoldSummary()
+        local total, registered, known = 0, 0, 0
+        for _, char in pairs(root.chars) do
+            registered=registered+1
+            local gold=type(char.economy)=="table" and char.economy.gold
+            if type(gold)=="number" and gold>=0 and gold<2^53 and gold==math.floor(gold) then
+                total,known=total+gold,known+1
+            end
+        end
+        local bank=root.warbandGold
+        return (known>0 or bank~=nil) and total+(bank or 0) or nil,registered,known==registered and bank~=nil
+    end
     function h.SetWarbandGold(gold)
         if not writable() or type(gold)~="number" or gold<0 or gold>=2^53 or gold~=math.floor(gold)
             or root.warbandGold==gold then return false end

@@ -1,4 +1,239 @@
 {
-  "schemaVersion": 1,
-  "scenes": []
+    "schemaVersion":  1,
+    "scenes":  [
+                   {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "missoes_registro-nerdistorias-85-0.48.0-543a8866b1024bdaaf4c322e81e94b01.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "missoes_registro-nerdistorias-100-0.48.0-6d1fae04dfa543a099801de009e03851.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "missoes_registro-nerdistorias-130-0.48.0-f163387f53fe46b9bf52ecbdafb804d8.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "missoes_busca-nerdistorias-85-0.48.0-4d71849586ed48feace59ad025c9c8c9.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "missoes_busca-nerdistorias-100-0.48.0-44f0c8c4223e475c8390c401ac99834f.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "missoes_busca-nerdistorias-130-0.48.0-6daab78db6704e8d8b9f85f815da2f7a.jpg",
+                       "rect":  {
+                                    "left":  1566,
+                                    "top":  333,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_montarias",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_montarias-nerdistorias-85-0.48.0-672e3ab36fbc494882851febd4fc7882.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  324,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_montarias",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_montarias-nerdistorias-100-0.48.0-294d6093ca384ad58da014e7e4b52995.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  327,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_montarias",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_montarias-nerdistorias-130-0.48.0-d9de7bb1e56b4c68adcb6ef77eb34da8.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  332,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_busca-nerdistorias-85-0.48.0-6eb964a7a6aa400a9da35fc501d9edb0.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  324,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_busca-nerdistorias-100-0.48.0-698b2bbbf4a048a2afd76c005b8872db.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  327,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_busca-nerdistorias-130-0.48.0-ccdb3fe4851c4744b19a3ee8507add07.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  332,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_transmog",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_transmog-nerdistorias-85-0.48.0-d2e52b80d7e44ab19d6b59715527d3f7.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  324,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_transmog",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_transmog-nerdistorias-100-0.48.0-ae787442a86e40bfb783349b322353c4.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  327,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_transmog",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_transmog-nerdistorias-130-0.48.0-ffbd3e3c4b3541c8bcb594447c4c8a70.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  332,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_conquistas",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_conquistas-nerdistorias-85-0.48.0-0235ddcf28cc40f89fa351d30fd3af9c.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  324,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_conquistas",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_conquistas-nerdistorias-100-0.48.0-c7108ef1fbaf43059f619e5e30ca61b8.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  327,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   },
+                   {
+                       "scene":  "colecoes_conquistas",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.48.0",
+                       "file":  "colecoes_conquistas-nerdistorias-130-0.48.0-9c10273c55f742af9bef69ca996f69bb.jpg",
+                       "rect":  {
+                                    "left":  1645,
+                                    "top":  332,
+                                    "width":  1658,
+                                    "height":  876
+                                }
+                   }
+               ]
 }

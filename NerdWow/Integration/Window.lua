@@ -396,8 +396,9 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         ui.win.accountCards={}
         ui.win.accountFlow={}
     end
-    function C.empty(value,x,y,w,region)
+    function C.empty(value,x,y,w,region,center)
         local fs=label(value,x,y,w,"winRowNote",st.theme.inkSoft)
+        if center then Kit.anchor(fs,ui.win.body,x+(w-fs:GetWidth())/2,y) end
         mark(region,fs)
         ui.win.accountEmpty=true
     end
@@ -515,9 +516,18 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         iconFrame(b,h*.12,(h-iconSize)/2,iconSize,spec.color)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
         local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
+        if spec.value then
+            right=math.max(right,st.typeset.line(b.label,spec.value,"winCount")+h*.18)
+        end
         local room=math.max(1,w-star-left-right-h*.12)
+        local subLeft=left
+        if spec.project then
+            local width=st.typeset.line(b.label,"Projeto · ","winCardNote")+1
+            text(b,"project","Projeto · ",left,h*.58,width,h*.27,"winCardNote","9ff5b8")
+            subLeft=left+width
+        end
         main(b,spec.title,left,h*.04,room,h*.49,"winNav",spec.color)
-        text(b,"sub",spec.subtitle or "",left,h*.58,room,h*.27,"winCardNote",st.theme.inkSoft)
+        text(b,"sub",spec.subtitle or "",subLeft,h*.58,room-(subLeft-left),h*.27,"winCardNote",st.theme.inkSoft)
         if spec.value then
             pill(b,w-star-right,h*.25,right-h*.10,h*.48,spec.valueColor or st.theme.metal)
             text(b,"value",spec.value,w-star-right,h*.15,right-h*.13,h*.65,"winCount",spec.valueColor or st.theme.inkSoft,"CENTER")
@@ -553,8 +563,11 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     end
     function C.source(category,value,x,y,w,h,action)
         label("Fonte",x,y,w*.25,"winGroup",st.theme.inkSoft)
-        C.tag(category,x+w*.25,y,w*.22,h,action)
-        if value~="" then label(value,x+w*.49,y+h*.12,w*.51,"winRowNote",st.theme.ink) end
+        local tag=label(category,x+w*.25,y,w*.3,"winSegment",st.theme.ink)
+        local width=math.min(w*.3,tag:GetWidth()+h*.44)
+        tag:Hide()
+        C.tag(category,x+w*.25,y,width,h,action)
+        if value~="" then label(value,x+w*.25+width+h*.22,y+h*.12,w*.75-width-h*.22,"winRowNote",st.theme.ink) end
     end
     function C.flow(top,height)
         local flow=ui.win.accountFlow
@@ -605,15 +618,25 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if not action then disable(b) end
         return b
     end
-    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon)
+    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction)
         local b=button(name,x,y,w,h,action,active,name.." · "..subtitle.." · "..status,icon or "icon_n_user")
         style(b,"person",w,h); Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
         local room=w-h*.78
         main(b,name,h*.75,0,math.max(1,w*.61-h*.75),h*.5,"winSegment",color)
         text(b,"sub",subtitle,h*.75,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
         if status~="" then
-            pill(b,w*.63,h*.06,w*.35,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
-            text(b,"state",status,w*.63,0,w*.35,h*.5,"winCount",status=="Livre" and "9ff5b8" or st.theme.inkSoft,"CENTER")
+            local ink=status=="Livre" and "9ff5b8" or st.theme.inkSoft
+            local badge=math.max(h*.45,st.typeset.line(b.label,status,"winCount")+h*.22)
+            local start=w-badge-h*.12
+            main(b,name,h*.75,0,math.max(1,start-h*.88),h*.5,"winSegment",color)
+            if fraction then
+                local valueWidth=math.max(badge,w*.24)
+                local valueX=w-valueWidth-h*.12
+                text(b,"sub",subtitle,h*.75,h*.50,math.max(1,valueX-h*.88),h*.5,"winRowNote",st.theme.inkSoft)
+                Kit.meter(b,valueX,h*.77,valueWidth,math.max(1.5,h*.065),fraction,color or st.theme.glow)
+            end
+            pill(b,start,h*.06,badge,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
+            text(b,"state",status,start,0,badge,h*.5,"winCount",ink,"CENTER")
         end
         if not action then disable(b) end
         return b
@@ -629,6 +652,17 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         b.accountCount=count
         Kit.meter(b,h*.85,h*.84,w-h*1.0,math.max(2,h*.065),fraction,done and "2bd94f" or "ffd100")
         return b
+    end
+    function C.achievement(chapter,title,count,fraction,x,y,w,h,action)
+        local b=button(chapter,x,y,w,h,nil,false,chapter.." · "..title.." · "..count)
+        style(b,"objective",w,h); disable(b)
+        local inset=h*.22
+        local countWidth=st.typeset.line(b.label,count,"winCount")+1
+        main(b,chapter,inset,0,w*.45-inset,h*.60,"winRowNote")
+        C.tag(title,x+w*.46,y+h*.04,w*.52,h*.58,action)
+        local right=w-inset-countWidth
+        Kit.meter(b,inset,h*.80,right-2*inset,math.max(2,h*.065),fraction,"ffd100")
+        text(b,"value",count,right,h*.59,countWidth,h*.38,"winCount",st.theme.ink,"RIGHT")
     end
     return C
 end
@@ -709,21 +743,21 @@ function Window.AccountRegions(w)
     end
     return results
 end
-function Window.AccountAudit(w)
+function Window.AccountFontAtLeast(w,part,role)
     local height=w.frame:GetHeight()*w.frame:GetEffectiveScale()
-    if not w.accountTextSize or height<=0 then return false,false end
-    local function fontAtLeast(part,reference)
-        if not shown(part) or not part.GetFont or not part.GetEffectiveScale then return false end
-        local _,size=part:GetFont()
-        return type(size)=="number" and size*part:GetEffectiveScale()/height>=.9*reference/ACCOUNT_HEIGHT*w.accountTextSize/100
-    end
+    if not w.accountTextSize or height<=0 or not shown(part) or not part.GetFont or not part.GetEffectiveScale then return false end
+    local _,size=part:GetFont()
+    return type(size)=="number" and size*part:GetEffectiveScale()/height>=.9*ACCOUNT_FONTS[role]/ACCOUNT_HEIGHT*w.accountTextSize/100
+end
+function Window.AccountAudit(w)
+    local function fontAtLeast(part,role) return Window.AccountFontAtLeast(w,part,role) end
     local header=w.accountRegions and w.accountRegions.header or {}
-    local fonts=fontAtLeast(header[1],ACCOUNT_FONTS.winTitle) and fontAtLeast(header[2],ACCOUNT_FONTS.winSubtitle)
+    local fonts=fontAtLeast(header[1],"winTitle") and fontAtLeast(header[2],"winSubtitle")
     local cards=w.accountCards and w.accountCards.detail and painted(w.accountCards.detail.c[1]) or false
     local quoteRequired=false
     for _,b in ipairs(w.controls or {}) do
         if b.row then
-            fonts=fonts and fontAtLeast(b.label,ACCOUNT_FONTS.winNav) and fontAtLeast(b.accountExtras and b.accountExtras.sub,ACCOUNT_FONTS.winRowNote)
+            fonts=fonts and fontAtLeast(b.label,"winNav") and fontAtLeast(b.accountExtras and b.accountExtras.sub,"winRowNote")
             cards=cards and b.accountBorder and painted(b.accountBorder.c[1]) or false
         elseif b.detail then quoteRequired=quoteRequired or b.description:find("\n",1,true)~=nil end
     end
@@ -1276,13 +1310,14 @@ function Window.New(parent,options)
         local closeRole=spec.closeRole or "winClose"
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
-        local accountHeading=w.id=="mounts" or w.id=="qlog"
+        local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy"
+        local headingCaption=spec.accountCaption or "Rastreando"
         local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
         local headingScale=sizes.winStatNote/9.52
         if accountHeading and not spec.slotWidth then
             if not ui.totalCaption then ui.totalCaption=Kit.label(slot) end
-            local captionWidth=ts.line(ui.totalCaption,"Rastreando","winStatNote",theme.inkSoft)
-            slotWidth=math.min(iw*.22,captionWidth+21*headingScale)
+            local captionWidth=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkSoft)
+            slotWidth=math.min(iw*.22,math.max(captionWidth, spec.accountCaption and sizes.winStat*5.5 or 0)+21*headingScale)
         end
         if emblems[w.id] and not spec.slotWidth then
             spec.slotHeight=math.max(sizes.winRow*1.65,crestFlow)
@@ -1376,13 +1411,13 @@ function Window.New(parent,options)
                         ts.text(ui.subtitle,summary,"winSubtitle",textRoom)
                         Kit.ink(ui.subtitle,theme.inkSoft)
                         Kit.anchor(ui.subtitle,head,textLeft,centerY-block/2+titleLine)
-                        local captionWidth,captionHeight=ts.line(ui.totalCaption,"Rastreando","winStatNote",theme.inkSoft)
-                        local numberWidth,numberHeight=ts.line(ui.total,tostring(count),"winStat",theme.ink)
+                        local captionWidth,captionHeight=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkSoft)
+                        local numberWidth,numberHeight=ts.line(ui.total,tostring(count),"winStat",spec.accountValueColor or theme.ink)
                         local gap=sizes.winStatNote*.3
                         local top=math.max(0,(h-captionHeight-numberHeight-gap)/2)
                         local rightInset=10.5*headingScale
                         Kit.anchor(ui.totalCaption,slot,math.max(0,slotWidth-captionWidth-rightInset),top,captionWidth,captionHeight)
-                        Kit.anchor(ui.total,slot,math.max(0,slotWidth-numberWidth-rightInset),top+captionHeight+gap,numberWidth,numberHeight)
+                        Kit.anchor(ui.total,slot,math.max(0,slotWidth-numberWidth-rightInset),top+captionHeight+gap,math.min(numberWidth,slotWidth-rightInset),numberHeight)
                         ui.totalCaption:Show()
                         w.accountRegions=w.accountRegions or {}
                         w.accountRegions.header={ui.title,ui.subtitle,ui.totalCaption,ui.total}

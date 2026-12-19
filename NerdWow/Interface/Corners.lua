@@ -19,7 +19,7 @@ Corners.BUTTONS = {
     { id = "about", title = "Sobre o NerdWow", icon = "icon_i_nd_star", side = "left", status = "ready", kind = "about",
         description = "O addon, a marca Nerdistórias e quem desenvolve. Portfólio por QR code." },
     { id = "bags", title = "Bolsas e profissões", icon = "icon_i_ck_bag", side = "right", status = "ready", kind = "bags",
-        description = "Abre a bolsa do NerdWow. Botão direito: profissões." },
+        description = "Abre a aba Bolsas. Botão direito: Bolsas, Itens e profissões." },
     { id = "quests", title = "Missões", icon = "icon_i_ck_scroll", side = "right", status = "ready", kind = "click",
         target = "QuestLogMicroButton", binding = { "NERDWOW_QUESTS" }, description = "Missões da conta. Clique direito para o registro da Blizzard." },
     { id = "collections", title = "Coleções", icon = "icon_i_ck_horse", side = "right", status = "ready", kind = "click",

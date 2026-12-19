@@ -315,11 +315,11 @@ end)
 -- Janela no renderer: pergaminho, filtros, quantidade, Esc e escala -------------------------------
 local function shop(percent,junkStacks,theme)
     local n=core(); local p=t.surfaces.platform(n); local r=t.surfaces.renderer(n)
-    t.loadModule("Integration/BagView.lua",n,r.env)
+    -- 0.53.0: o pergaminho é só a loja, ao lado da bolsa visível (a coluna da bolsa de pergaminho saiu).
     t.loadModule("Integration/MerchantView.lua",n,r.env)
     p.env.MerchantFrame=p.root
     local s={n=n,p=p,r=r,calls={},reports=0,shift=false,model=n.Merchant.Snapshot(raw()),alpha=p.root.alpha,
-        bag=n.Bag.Snapshot(bagRaw(junkStacks)),created={},combat=false}
+        created={},combat=false,nativeBags=true}
     -- Adaptador de bolsa simulado: o botão imita as regiões do ContainerFrameItemButtonTemplate.
     n.BagAPI={CreateItemButton=function(holder)
             if s.combat then return nil end
@@ -348,8 +348,7 @@ local function shop(percent,junkStacks,theme)
         Prepare=function(value)
             local view=n.MerchantPresentation.Build(value)
             if view then
-                view.nativeBags = s.nativeBags
-                view.bag = not s.nativeBags and s.bag or nil
+                view.nativeBags = true
                 view.bagPreferences = s.preferences
             end
             return view
@@ -382,11 +381,10 @@ local function shop(percent,junkStacks,theme)
         while frame do if not frame.shown then return false end; frame=frame.parent end
         return true
     end
-    -- Loja (coluna da esquerda), bolsa (direita) e o pergaminho que as contém.
+    -- Loja e o pergaminho que a contém (0.53.0: sem a coluna da bolsa; o segundo valor fica nil).
     function s.columns()
         local shopColumn=assert(s.region(function(text) return text:find(s.n.Text.merchantKicker,1,true)==1 end)).parent
-        local bagColumn=assert(s.region(function(text) return text==s.n.Text.bagTitle end)).parent
-        return shopColumn,bagColumn,shopColumn.parent
+        return shopColumn,nil,shopColumn.parent
     end
     function s.slots()
         local result={}
@@ -400,7 +398,7 @@ local function shop(percent,junkStacks,theme)
 end
 
 test("bolsa desligada: o pergaminho termina antes das bolsas da Blizzard e se refaz quando elas abrem ou fecham",function()
-    local s=shop(); s.nativeBags=true; s.open(); equal(s.reports,0)
+    local s=shop(); s.open(); equal(s.reports,0)
     -- Sem a coluna da bolsa: o pergaminho é o pai da coluna da loja.
     local dock=assert(s.region(function(text) return text:find(s.n.Text.merchantKicker,1,true)==1 end)).parent.parent
     local function edges() local p=dock.points[1]; return p[4],p[4]+dock.width end
@@ -518,21 +516,17 @@ test("comércio desligado ou em combate devolve o vendedor da Blizzard sem erro"
     local combat=shop(); combat.p.combat=true; combat.open(); equal(combat.reports,0); equal(combat.p.root.alpha,combat.alpha)
 end)
 
--- Bolsa integrada: duas colunas, template nativo, busca, realce, Organizar, Vender lixo e combate ----------
-local function slotButton(s,bag,slot)
-    for _,b in ipairs(s.created) do if b.parent.id==bag and b.id==slot and s.visible(b) then return b end end
-end
-
-test("pergaminho tem duas colunas iguais varetas e atalhos à esquerda em 16:9 e 21:9 de 80 a 140",function()
+-- Pergaminho da loja ao lado da bolsa visível ----------------------------------------------------------------
+test("pergaminho da loja tem uma coluna, varetas e atalhos à esquerda em 16:9 e 21:9 de 80 a 140",function()
     for _,percent in ipairs({80,100,120,140}) do
         for _,size in ipairs({{1280,720},{1920,1080},{3440,1440}}) do
             local s=shop(percent); s.r.parent:SetSize(size[1],size[2]); s.open(); equal(s.reports,0)
             local where=percent.."% "..size[1].."x"..size[2]
             local shopColumn,bagColumn,dock=s.columns()
-            equal(shopColumn.width,bagColumn.width,"colunas de mesma largura "..where)
-            assert(bagColumn.points[1][4]>shopColumn.width,"divisória entre as colunas "..where)
+            equal(bagColumn,nil,"sem a coluna da bolsa de pergaminho "..where)
+            equal(dock.width,shopColumn.width,"o pergaminho é a coluna da loja "..where)
             local right=dock.points[1][4]+dock.width
-            assert(right<=size[1]+.001 and right>=size[1]*.95,"pergaminho encostado à direita "..where)
+            assert(right<=size[1]+.001,"pergaminho dentro da tela "..where)
             assert(math.abs(dock.points[1][5]+size[2]*.115)<.01,"abaixo da faixa superior "..where)
             assert(dock.width<=size[1]*.64+.001,"pergaminho cabe ao lado da fala "..where)
             local rods=0
@@ -556,230 +550,16 @@ test("pergaminho tem duas colunas iguais varetas e atalhos à esquerda em 16:9 e
                 assert(b.price.height+.001>=b.price:GetStringHeight(),"preço cortado "..where)
                 assert(b.price.text and b.price.text~="","linha sem preço "..where)
             end
-            -- Bolsa: nenhuma linha de espaços passa da grade; rodapé da bolsa dentro da coluna.
-            local slots=s.slots(); assert(#slots>0,"bolsa sem espaços "..where)
-            local grid=slots[1].parent.parent
-            for _,b in ipairs(slots) do
-                local top=-b.points[1][5]*b.scale
-                assert(top+37*b.scale<=grid.height+.001,"espaço cortado na base da grade "..where)
-                assert(b.points[1][4]*b.scale+37*b.scale<=grid.width+.001,"espaço fora da coluna "..where)
-            end
-            local junk=assert(s.region(function(text) return text:find(s.n.Text.bagJunk,1,true)==1 end)).parent
-            assert(junk.width+.001>=junk.label:GetUnboundedStringWidth(),"Vender lixo cortado "..where)
             s.c.Close()
         end
     end
 end)
 
-test("bolsa no vendedor usa o template nativo com SetID e mostra nível pilha lixo e item novo",function()
-    local s=shop(); s.open(); equal(s.reports,0)
-    local slots=s.slots(); equal(#slots,16+12+8,"todos os espaços cabem na grade em 1280x720")
-    for _,b in ipairs(slots) do
-        assert(b.parent.id==0 or b.parent.id==1 or b.parent.id==5,"suporte com SetID(bag)")
-        assert(b.id>=1,"botão com SetID(slot)")
-        equal(b.bagID,nil); equal(b.hasItem,nil); equal(b.count,nil)
-        assert(b:GetFrameLevel()>b.parent:GetFrameLevel(),"botão acima do papel apesar do frameLevel fixo do template")
-    end
-    local bread,helm,paw,empty=slotButton(s,0,1),slotButton(s,0,2),slotButton(s,0,3),slotButton(s,0,4)
-    equal(bread.Count.text,"12"); equal(bread.Count.shown,true); equal(bread.JunkIcon.shown,false)
-    equal(helm.NewItemTexture.shown,true); equal(helm.newitemglowAnim.playing,true); equal(helm.IconBorder.shown,true)
-    assert(s.region(function(text) return text=="642" end).parent==helm,"nível do item no equipamento")
-    equal(paw.JunkIcon.shown,true); equal(empty.icon.shown,false); equal(empty.Count.shown,false)
-    equal(slotButton(s,5,1).Count.text,"40")
-    assert(s.region(function(text) return text==s.n.Text.bagReagent:upper() end),"sacola de suprimentos separada")
-    assert(s.region(function(text) return text==string.format(s.n.Text.bagKicker,"Gregson") end))
-    assert(s.region(function(text) return text==string.format(s.n.Text.bagFree,22,28) end),"espaços livres das bolsas comuns")
-    assert(s.region(function(text) return text==s.n.Text.bagHintMerchant end))
-end)
-
--- Bolsa sozinha: BagWindow real sobre a superfície simulada, com vínculos, eventos e bolsas da
--- Blizzard controláveis (s.bindings, s.callbacks, s.native). Reutilizada por Tests/Geometry.lua.
-local function soloBag(percent, theme)
-    local s = shop(percent, nil, theme)
-    local n, env = s.n, s.r.env
-    env._G, env.rawget = env, rawget
-    s.bindings, s.callbacks, s.native = {}, {}, false
-    local createFrame = env.CreateFrame
-    env.CreateFrame = function(kind, name, parent, template)
-        local frame = createFrame(kind, name, parent, template)
-        if name then
-            env[name] = frame
-            function frame:Click(button) self.scripts.OnClick(self, button) end
-        end
-        if not parent then
-            s.events = frame
-            frame.RegisterEvent = function() end
-        end
-        return frame
-    end
-    env.EventRegistry = { RegisterCallback = function(_, name, callback) s.callbacks[name] = callback end }
-    env.UISpecialFrames = {}
-    env.C_Timer = { After = s.r.after }
-    env.MerchantFrame = { IsShown = function() return false end }
-    env.IsAnyBagOpen = function() return s.native end
-    env.ContainerFrame_AllowedToOpenBags = function() return true end
-    env.UnitFactionGroup = function() return "Horde" end
-    s.keys = {
-        OPENALLBAGS = { "B", "CTRL-B", "SHIFT-PADFORWARD" }, TOGGLEBACKPACK = { "SHIFT-B", "F12" },
-        TOGGLEBAG1 = { "F8" }, TOGGLEBAG2 = { "F9" }, TOGGLEBAG3 = { "F10" }, TOGGLEBAG4 = { "F11" },
-        TOGGLEREAGENTBAG1 = { "ALT-B" },
-    }
-    env.GetBindingKey = function(action) return unpack(s.keys[action] or {}) end
-    env.GetBindingAction = function(key, overrides)
-        assert(overrides)
-        local binding = s.bindings[key]
-        if binding then return "CLICK " .. binding[1] .. ":" .. binding[2] end
-        for action, keys in pairs(s.keys) do
-            for _, assigned in ipairs(keys) do if assigned == key then return action end end
-        end
-        return ""
-    end
-    env.ClearOverrideBindings = function()
-        assert(not s.combat)
-        s.bindings = {}
-    end
-    env.SetOverrideBindingClick = function(_, _, key, button, value)
-        assert(not s.combat)
-        s.bindings[key] = { button, value }
-    end
-    n.BagAPI.Available = function() return true end
-    n.BagAPI.Read = function() return bagRaw() end
-    n.Wow = { ReadLocation = function() return { mapID = 0 } end }
-    t.loadModule("Integration/Dialogue.lua", n, env)
-    t.loadModule("Integration/BagWindow.lua", n, env)
-    s.settings = n.Settings.Open(nil)
-    if percent then assert(s.settings.Set("textSize", percent)) end
-    if theme then assert(s.settings.Set("themeAuto", false)); assert(s.settings.Set("theme", theme)) end
-    n.BagWindow.Initialize(s.settings)
-    function s.fire(event)
-        s.events.scripts.OnEvent(s.events, event)
-        s.r.drain()
-    end
-    return s
-end
-
-test("bolsa sozinha abre por vínculo, reutiliza espaços em combate e devolve os vínculos", function()
-    local s = soloBag()
-    local n, env, settings, fire = s.n, s.r.env, s.settings, s.fire
-    fire("PLAYER_ENTERING_WORLD")
-    equal(#s.created, 36)
-    local root = env[env.UISpecialFrames[1]]
-    equal(s.bindings.B[1], "NerdWowBagWindowOPENALLBAGS")
-    equal(s.bindings["CTRL-B"][1], s.bindings.B[1])
-    local checks = n.BagWindow.CheckBindings(true)
-    equal(#checks, 10)
-    for _, check in ipairs(checks) do
-        equal(s.bindings[check.key][1], "NerdWowBagWindow" .. check.command)
-        equal(check.passed, true)
-    end
-    s.combat = true
-    assert(n.BagWindow.ClickBinding("OPENALLBAGS"))
-    assert(root:IsShown())
-    equal(#s.created, 36)
-    assert(slotButton(s, 0, 1))
-    equal(assert(s.region(function(value) return value == n.Text.bagSort end)).parent.enabled, false)
-    assert(s.region(function(value) return value == n.Text.bagCombat end))
-    assert(n.BagWindow.ClickBinding("OPENALLBAGS"))
-    equal(root:IsShown(), false)
-    s.combat = false
-    fire("PLAYER_REGEN_ENABLED")
-    assert(settings.Set("bagMode", "tabs"))
-    s.r.drain()
-    local individual = env[s.bindings.F11[1]]
-    individual:Click(s.bindings.F11[2])
-    assert(slotButton(s, 1, 1))
-    equal(slotButton(s, 0, 1), nil)
-    s.native = true
-    s.callbacks["ContainerFrame.OpenBag"]()
-    s.r.drain()
-    equal(root:IsShown(), false)
-    equal(s.bindings.B, nil)
-    s.native = false
-    s.callbacks["ContainerFrame.CloseBag"]()
-    s.r.drain()
-    assert(s.bindings.B)
-    s.keys.OPENALLBAGS[2] = "ALT-I"
-    fire("UPDATE_BINDINGS")
-    equal(s.bindings["CTRL-B"], nil)
-    equal(s.bindings["ALT-I"][1], s.bindings.B[1])
-    s.bindings["ALT-I"] = nil
-    checks = n.BagWindow.CheckBindings(true)
-    equal(checks[2].key, "ALT-I"); equal(checks[2].command, "OPENALLBAGS"); equal(checks[2].passed, false)
-    assert(settings.Set("bagEnabled", false))
-    s.r.drain()
-    equal(next(s.bindings), nil)
-    checks = n.BagWindow.CheckBindings(false)
-    equal(#checks, 10)
-    for _, check in ipairs(checks) do equal(check.passed, true) end
-end)
-
-test("marcas, contagem e comércio sem a bolsa integrada", function()
-    local s = shop(140)
-    local inventory = bagRaw()
-    inventory.bags[1].slots[1].count = 1000
-    s.bag = s.n.Bag.Snapshot(inventory)
-    s.preferences = { bagItemLevel = false, bagNewItems = false, bagJunkMark = false }
-    s.open()
-    equal(s.reports, 0)
-    local count = assert(slotButton(s, 0, 1)).Count
-    equal(count.text, "1000")
-    assert(count:GetUnboundedStringWidth() < 33)
-    equal(slotButton(s, 0, 2).NewItemTexture.shown, false)
-    equal(slotButton(s, 0, 3).JunkIcon.shown, false)
-    equal(s.region(function(text) return text == "642" end), nil)
-    assert(s.button(s.n.Text.bagJunk).enabled)
-    s.nativeBags = true
-    s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain()
-    equal(s.reports, 0)
-    equal(s.region(function(text) return text == s.n.Text.bagTitle end), nil)
-    assert(s.button(s.n.Text.merchantBuy))
-end)
-
-test("busca realce das bolsas Organizar e Vender lixo com confirmação Enter e Esc",function()
-    local s=shop(); s.open()
-    local _,bagColumn=s.columns()
-    local edit=assert(s.edit(bagColumn)); edit:SetText("PATA"); edit.scripts.OnTextChanged(edit,true)
-    equal(slotButton(s,0,3).searchOverlay.shown,false); equal(slotButton(s,0,1).searchOverlay.shown,true)
-    equal(slotButton(s,1,2).searchOverlay.shown,false)
-    edit:SetText(""); edit.scripts.OnTextChanged(edit,true); equal(slotButton(s,0,1).searchOverlay.shown,false)
-    -- Realce: passar o mouse na mochila escurece as outras bolsas.
-    local bars={}
-    for _,frame in ipairs(s.r.frames) do if frame.parent==bagColumn and frame.kind=="Button" and frame.scripts.OnEnter and frame.shown then bars[#bars+1]=frame end end
-    equal(#bars,3); bars[1].scripts.OnEnter(bars[1])
-    equal(slotButton(s,0,1).alpha,1); equal(slotButton(s,1,1).alpha,.3); equal(s.bagTip,"Mochila · 16 espaços")
-    bars[1].scripts.OnLeave(bars[1]); equal(slotButton(s,1,1).alpha,1); equal(s.bagTip,nil)
-    local sort=assert(s.button(s.n.Text.bagSort)); sort.scripts.OnClick(sort); equal(s.calls[1][1],"sort")
-    -- Vender lixo: confirmação com quantidade e valor; Enter vende, Esc cancela sem fechar o vendedor.
-    local junk=assert(s.button(s.n.Text.bagJunk)); assert(junk.label.text:find("2 itens",1,true))
-    junk.scripts.OnClick(junk)
-    assert(s.region(function(text) return text==s.n.Text.bagJunkTitle end))
-    equal(s.region(function(text) return text:find("A recompra guarda",1,true) end),nil)
-    assert(s.region(function(text) return text==s.n.Text.merchantHintJunk end),"atalhos do lixo")
-    equal(s.c.Key("ESCAPE"),true); equal(#s.calls,1); equal(s.region(function(text) return text==s.n.Text.bagJunkTitle end),nil)
-    junk.scripts.OnClick(junk); equal(s.c.Key("ENTER"),true); equal(s.calls[2][1],"junk")
-    equal(s.region(function(text) return text==s.n.Text.bagJunkTitle end),nil)
-    -- Mais itens que a recompra: aviso antes de vender.
-    local many=shop(nil,12); many.open()
-    local more=assert(many.button(many.n.Text.bagJunk)); assert(more.label.text:find("14 itens",1,true)); more.scripts.OnClick(more)
-    assert(many.region(function(text) return text==string.format(many.n.Text.bagJunkOverflow,12) end))
-    -- Sem lixo: botão desativado.
-    local clean=shop(); clean.bag=clean.n.Bag.Snapshot((function() local value=bagRaw(); value.bags[1].slots[3]=nil; value.bags[2].slots={}; return value end)())
-    clean.open(); local off=assert(clean.button(clean.n.Text.bagJunk)); equal(off.enabled,false)
-    off.scripts.OnClick(off); equal(clean.region(function(text) return text==clean.n.Text.bagJunkTitle end),nil)
-end)
-
-test("venda confirmada abre a Recompra e combate não cria botões nem organiza",function()
+test("venda confirmada abre a Recompra",function()
     local s=shop(); s.open()
     s.c.Recorded("MERCHANT_SALE",{item={name="Linho"},quantity=20})
     assert(s.region(function(text) return text=="Venda registrada no diário: Linho ×20." end))
     assert(s.region(function(text) return text==s.n.Text.merchantNoteBuyback end),"aba Recompra aberta")
-    local created=#s.created
-    s.combat=true
-    local bigger=bagRaw(); bigger.bags[4]={id=2,size=4,slots={}}; s.bag=s.n.Bag.Snapshot(bigger)
-    s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain(); equal(s.reports,0)
-    equal(#s.created,created,"nenhum botão criado em combate")
-    local sort=assert(s.button(s.n.Text.bagSort)); equal(sort.enabled,false)
-    s.combat=false; s.c.Handle("NERDWOW_MERCHANT_REFRESH"); s.r.drain()
-    equal(#s.created,created+4,"a bolsa nova ganha botões depois do combate")
+    equal(#s.created,0,"o vendedor não cria botões de bolsa")
 end)
-return { shop = shop, soloBag = soloBag, bagRaw = bagRaw }
+return { shop = shop, bagRaw = bagRaw }

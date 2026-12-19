@@ -624,10 +624,12 @@ local function configure()
     if addon.ConfigurationUI and addon.ConfigurationUI.Open and addon.ConfigurationUI.Open() then addon.ConfigurationUI.Select("corners") end
 end
 local CONTEXT={
-    bags={head="Bolsas e profissões",{title="Abrir a bolsa",icon="icon_i_ck_bag",run=function() UI.Bags() end},
-        -- 0.27.0: itens da conta (Integration/AccountItems.lua): bolsas, bancos, Bando de Guerra e guilda de todos os personagens.
-        {title="Itens da conta",icon="icon_n_search",description="Onde está cada item, em todos os personagens.",
-            run=function() if addon.AccountItemsUI and addon.AccountItemsUI.Toggle then addon.AccountItemsUI.Toggle(true) end end},
+    -- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua): aba Bolsas (a bolsa do jogo) e aba Itens (o que a
+    -- janela Itens da conta era).
+    bags={head="Bolsas e profissões",{title="Bolsas",icon="icon_i_ck_bag",description="As bolsas, o banco e o Bando de Guerra.",
+            run=function() if addon.BagsWindowUI then addon.BagsWindowUI.Toggle(true,"bags") end end},
+        {title="Itens",icon="icon_n_search",description="Onde está cada item, em todos os personagens.",
+            run=function() if addon.BagsWindowUI then addon.BagsWindowUI.Toggle(true,"items") end end},
         {title="Profissões",icon="icon_i_mm_prof",target="ProfessionMicroButton",description="Livro de profissões e receitas."},
         {title="Configurar os cantos",icon="icon_n_cog",run=configure}},
     quests={head="Missões",{title="Abrir o registro de missões",icon="icon_i_ck_scroll",target="QuestLogMicroButton"},
@@ -637,8 +639,9 @@ local CONTEXT={
     achievements={head="Conquistas",{title="Abrir as Conquistas",icon="icon_i_mm_ach",target="AchievementMicroButton"},
         {title="Configurar os cantos",icon="icon_n_cog",run=configure}},
 }
+-- Clique esquerdo do botão de bolsas: abre e fecha a aba Bolsas (também em combate e com a troca da bolsa desligada).
 function UI.Bags()
-    if st.settings.Read("bagEnabled") and addon.BagWindow.ClickBinding then addon.BagWindow.ClickBinding("OPENALLBAGS") end
+    if addon.BagWindow and addon.BagWindow.Toggle then addon.BagWindow.Toggle() end
 end
 
 -- Olho do Localizador de Grupos (.lfg-eye) ---------------------------------------------------------------------------
@@ -1228,7 +1231,7 @@ local function cornerButton(side,id)
         b:SetAttribute("_onclick",[[ local m=self:GetFrameRef("menu"); if m:IsShown() then m:Hide() else m:Show() end ]])
     elseif spec.kind=="bags" then
         b:HookScript("OnClick",function(self,button)
-            if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) elseif st.settings.Read("bagEnabled") then UI.Bags() end end)
+            if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) else UI.Bags() end end)
     elseif spec.kind=="about" then
         b:HookScript("OnClick",function() UI.ToggleAbout(nil,false) end)
     elseif spec.kind=="economy" then

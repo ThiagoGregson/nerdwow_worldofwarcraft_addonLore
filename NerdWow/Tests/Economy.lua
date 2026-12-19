@@ -173,8 +173,7 @@ local function scene(width, height)
     local s = t.configuration.accountFixtureScene(width, height)
     local env = s.r.env
     env.next=next
-    t.loadModule("Integration/Economy.lua", s.n, env)
-    t.loadModule("Integration/EconomyWindow.lua", s.n, env)
+    -- A cena da conta já carrega Economy.lua e EconomyWindow.lua (0.53.0: a janela de bolsas usa o kit dela).
     local UI = s.n.EconomyUI
     UI.Initialize(s.settings, { Pieces = function() return s.profiles.Pieces() end })
     UI.UseFixture(s.n.SelfTestFixtures.Economy())

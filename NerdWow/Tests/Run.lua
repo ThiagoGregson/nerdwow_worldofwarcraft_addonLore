@@ -50,6 +50,7 @@ local function core()
     loadModule("Inventory/Account.lua", namespace, environment)
     loadModule("Inventory/Economy.lua", namespace, environment)
     loadModule("Inventory/ItemSearch.lua", namespace, environment)
+    loadModule("Inventory/BagsModel.lua", namespace, environment)
     loadModule("Inventory/BankOrganizer.lua", namespace, environment)
     loadModule("Interface/Themes.lua", namespace, environment)
     loadModule("Interface/Typography.lua", namespace, environment)
@@ -705,9 +706,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.52.0")
+    equal(metadata.Version, "0.53.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 103)
+    equal(#order, 104)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -742,7 +743,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.52.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.53.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1111,6 +1112,8 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
     local root = { schemaVersion = 1, minimapHidden = true, minimapAngle = 12.5, dialogEnabled = true,
         themeAuto=true,theme="neutral",speechSpeed=60,numberHotkeys=true,textSize=100,cameraEnabled=true,cameraIntensity=3,hideGameUI=true,merchantEnabled=true,
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
+        -- 0.53.0: aba Bolsas da janela Bolsas e profissões (Configuration/BagOptions.lua).
+        bagView="bag",bagSort="pos",bagEmpty=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
         cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",cornerRight4="achievements",cornerRight5="none",
         taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, glassOpacity=88, glassFrost="medium",
@@ -1122,7 +1125,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         minimapZoomButtons=true,minimapMail=true,minimapCompartment=true,minimapPing=true,minimapClock=true,minimapClockFormat="game",
         minimapCoords=true,minimapCoordsFormat="game",minimapNatives="hide",
         -- 0.27.0: itens da conta (Configuration/InventoryOptions.lua).
-        invTooltip=true,invTipLines=6,invSort="name",invFilters="",
+        invTooltip=true,invTipLines=6,invSort="type",invFilters="",invTracked="",
         -- 0.28.0: organizar os bancos (grupos prontos quando orgGroups é vazio).
         orgGroups="",orgTabs="",orgCats="",orgGuildModes="",orgOrder="",orgCarry="bolsas",orgGather="",orgSpeak=false,orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
         extension = { keep = true } }
@@ -1383,7 +1386,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.52.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.53.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

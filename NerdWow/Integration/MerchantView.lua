@@ -1,7 +1,7 @@
 local _, addon = ...
--- Pergaminho de comércio ao lado da cena (estilo padrão), dentro da ConversationView: a loja na coluna da esquerda e
--- a bolsa (BagView) na da direita, com varetas e divisória. Ações só pelas funções oficiais do MerchantAPI e do
--- BagAPI; nenhuma escrita no MerchantFrame da Blizzard.
+-- Pergaminho de comércio ao lado da cena (estilo padrão), dentro da ConversationView: a loja numa coluna, ao lado da
+-- bolsa visível (a aba Bolsas do NerdWow ou as bolsas da Blizzard). Ações só pelas funções oficiais do MerchantAPI;
+-- nenhuma escrita no MerchantFrame da Blizzard. 0.53.0: a coluna da bolsa de pergaminho (BagView) saiu com ela.
 local View = {}
 addon.MerchantView = View
 local ART = { paperAtlas = "QuestBG-Parchment", unknownItem = "Interface\\Icons\\INV_Misc_QuestionMark",
@@ -129,7 +129,7 @@ function View.New(parent, options)
     local rows, chips, labels = {}, {}, {}
     local Presentation = addon.MerchantPresentation
     local actions = options.Actions or addon.MerchantAPI
-    -- Pergaminho único (dock) com as duas colunas; a loja é `root`, a bolsa é a BagView.
+    -- Pergaminho (dock) da loja; a loja é `root`.
     local dock = CreateFrame("Frame", nil, parent); dock:Hide(); dock:EnableMouse(true)
     local placePaper = View.Paper(dock)
     local root = CreateFrame("Frame", nil, dock); root:EnableMouse(true)
@@ -178,11 +178,6 @@ function View.New(parent, options)
     -- Painel de quantidade e confirmação, sobre a lista.
     local box = CreateFrame("Frame", nil, root); box:Hide(); box:EnableMouse(true)
     box:SetFrameLevel(footer:GetFrameLevel() + 4)
-    -- Coluna da bolsa e varetas por cima das duas colunas.
-    local bag
-    bag = addon.BagView.New(dock, { Font = options.Font, Width = options.Width, Height = options.Height, Safe = options.Safe,
-        Actions = options.BagActions, Price = price,
-        Changed = function() if model then model.junkOpen = bag.IsPanelOpen() end; if options.HintChanged then options.HintChanged() end end })
     local boxTint = solid(box, SHARED.paperBox, 1); boxTint:SetAllPoints()
     local boxRule = solid(box, LINE, .55, "ARTWORK"); boxRule:SetPoint("TOPLEFT"); boxRule:SetPoint("TOPRIGHT")
     local boxKicker, boxName, boxValue, boxLimit, boxTotal = label(box), label(box), label(box), label(box), label(box)
@@ -585,9 +580,6 @@ function View.New(parent, options)
         layoutDock(s, seal)
         local c = { s = s, u = u, em = em, width = width, inner = inner, left = left, seal = seal }
         layoutHead(c); layoutFooter(c); layoutRows(c); layoutPanel(c)
-        bag.Place({ bag = model.bag, typography = t, scale = s, width = d.column, height = d.height, x = d.column + d.divider,
-            theme = model.theme, seal = seal, accent = model.theme.accent, mode = "merchant", preferences = model.bagPreferences })
-        model.junkOpen = bag.IsPanelOpen()
     end
 
     function m.Place(input, newLayout)
@@ -596,7 +588,7 @@ function View.New(parent, options)
         local key = merchant and merchant.npc and (merchant.npc.guid or merchant.npc.name) or "merchant"
         if key ~= merchantKey or not state then
             merchantKey = key; state = Presentation.NewState(); panel = nil; notice = nil
-            search:SetText(""); scroll:SetVerticalScroll(0); bag.Reset()
+            search:SetText(""); scroll:SetVerticalScroll(0)
         end
         model.quantityOpen = panel ~= nil
         active = true; dock:Show(); dock:SetAlpha(1)
@@ -604,14 +596,12 @@ function View.New(parent, options)
     end
     function m.Escape()
         if search:HasFocus() then search:ClearFocus(); return true end
-        if bag.Escape() then return true end
         return closePanel()
     end
     function m.Confirm()
-        if bag.IsPanelOpen() then return bag.Confirm() end
         return confirmPanel()
     end
-    function m.IsPanelOpen() return panel ~= nil or bag.IsPanelOpen() end
+    function m.IsPanelOpen() return panel ~= nil end
     function m.Recorded(kind, payload)
         notice = Presentation.Recorded(kind, payload)
         -- Venda confirmada: o item aparece na aba Recompra, como no mockup aprovado.
@@ -619,7 +609,7 @@ function View.New(parent, options)
         if active and notice then layoutAll() end
     end
     function m.Hide()
-        active = false; panel = nil; box:Hide(); bag.Hide()
+        active = false; panel = nil; box:Hide()
         if search:HasFocus() then search:ClearFocus() end
         for _, b in ipairs(rows) do actions.HideTooltip(b) end
         dock:Hide()

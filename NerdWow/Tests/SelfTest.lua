@@ -16,7 +16,7 @@ test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
     fps,cpu=S.PerformanceBudget(100,nil,nil,nil,0)
     equal(fps,true); equal(cpu,nil)
     local h=assert(S.Open(nil))
-    local writer=assert(h.Begin({version="0.52.0"}))
+    local writer=assert(h.Begin({version="0.53.0"}))
     assert(writer.Performance("base",{8532.1,8000,-1,-1,0,0,0,0,0,0,210,0}))
     equal(writer.Performance("inválida",{0}),false)
     local row=h.Latest().perf[1]
@@ -262,6 +262,7 @@ test("dados de exemplo valem para os construtores reais e são novos a cada cham
 end)
 
 -- Cliente simulado com as leituras que o autoteste usa; o jogo fornece estas funções no Retail.
+local fakeBags
 local function selfTestClient(options)
     options=options or {}
     local c=client(nil,{schemaVersion=1,minimapHidden=false,minimapAngle=225,dialogEnabled=true,textSize=100})
@@ -365,12 +366,65 @@ local function selfTestClient(options)
         error("autoteste não terminou")
     end
     c.pending=function() return #pending end
+    if options.bags then fakeBags(c) end
     c.root=function() return c.env.NerdWow_SelfTest end
     c.last=function() return c.messages[#c.messages] end
     c.find=function(fragment)
         for _,message in ipairs(c.messages) do if message:find(fragment,1,true) then return message end end
     end
     return c
+end
+
+-- 0.53.0: este cliente não desenha nem tem C_Container; com bags=true a janela Bolsas e profissões vira um duplo mínimo
+-- (aba, visível, resumo e seções da fixture), para a cena bolsas chegar aos atalhos, ao combate simulado e aos prints.
+-- B (BagWindow.ClickBinding) abre a aba Bolsas e, de novo, fecha, como no jogo.
+fakeBags=function(c)
+    local n=c.namespace
+    c.env.C_Container=c.env.C_Container or {}
+    -- Com C_Container, a cena organizar também rodaria; este cliente não desenha a janela do organizador: fica pulada.
+    c.env.next=next
+    c.namespace.BankOrganizerWindow=nil
+    local s={shown=false,tab="bags",combat=false,placements=0}
+    c.bagsState=s
+    -- Quadro da janela: visível só com a janela aberta, no lugar da peça (canto inferior direito).
+    local frame={IsVisible=function() return s.shown end,IsShown=function() return s.shown end,GetRect=function() return 1000,240,880,580 end,
+        GetEffectiveScale=function() return 1 end,GetAlpha=function() return 1 end,GetObjectType=function() return "Frame" end}
+    local UI={}
+    function UI.Toggle(force,tab)
+        if force==nil then force=not s.shown end
+        s.shown=force==true
+        if s.shown and tab and not s.combat then s.tab=tab end
+        return true
+    end
+    function UI.IsShown() return s.shown end
+    function UI.Tab() return s.tab end
+    function UI.SetTab(key) if s.combat then return false end; s.tab=key; return true end
+    function UI.SetPlace() end
+    function UI.Query(value) s.query=value end
+    function UI.UseFixture(data) s.fixture=data end
+    function UI.SimulateCombatForTest(on) s.combat=on==true end
+    function UI.Surface()
+        local one=c.settings().bagView=="one"
+        local rows={}
+        for i=1,12 do rows[i]={item={name="Item "..i},total=i} end
+        return {shown=s.shown,root=c.env.UIParent,frame=frame,tab=s.tab,theme=c.settings().theme,secure=s.fixture==nil,
+            layouts={{sections=one and {1} or {1,2,3,4}}},summary={used=26,capacity=84,junk={stacks=2}},rows=rows,controls={}}
+    end
+    n.BagsWindowUI=UI
+    local window=n.BagWindow
+    window.ClickBinding=function(command)
+        equal(command,"OPENALLBAGS")
+        s.clicks=(s.clicks or 0)+1
+        if s.shown and s.tab=="bags" then s.shown=false else UI.Toggle(true,"bags") end
+        return true
+    end
+    window.NativeHidden=function() return true end
+    local buttons=n.BagButtons
+    buttons.Missing=function() return {} end
+    buttons.Ready=function() return true end
+    buttons.Count=function() return 84 end
+    buttons.Placements=function() return s.placements end
+    return s
 end
 
 local function drainBankTest(c)
@@ -636,10 +690,10 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.52.0")
+    equal(run.version,"0.53.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
-    equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
+    equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
     -- 0.22.0: toda abertura com print usa o Nerdistórias, único tema aprovado. Os seis aguardando revisão só medem
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
@@ -651,7 +705,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     equal(table.concat(run.themes,","),"nerdistorias")
     assert(c.find("Temas exercitados (1)"),"resumo dos temas no chat")
     equal(run.sessionContaminated,true); assert(run.taintStartedAt)
-    equal(c.opened,6); equal(c.closed,6)
+    equal(c.opened,3); equal(c.closed,3) -- só o vendedor abre as bolsas da Blizzard (0.53.0)
     equal(c.reloadWindow.shown,true); equal(c.reloads,0)
     local checked={}
     for _,failure in ipairs(run.failures) do checked[failure.check]=true end
@@ -827,37 +881,37 @@ test("autoteste: Recarregar é atalho; Fechar esconde a janela até o próximo p
     c.reloadButton.scripts.OnClick(); equal(c.reloads,1)
 end)
 
-test("autoteste: relatório identifica tecla, comando e variante; cena clica no botão do atalho",function()
-    local c=selfTestClient({brokenBagBindings=true})
+test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bolsas; prints das quatro exibições",function()
+    local c=selfTestClient({brokenBagBindings=true,bags=true})
     c.start(); c.flush()
-    local clicks, shown=0,false
-    local window=c.namespace.BagWindow
-    window.ClickBinding=function(command)
-        equal(command,"OPENALLBAGS")
-        equal(c.settings().bagEnabled,true)
-        clicks=clicks+1; shown=not shown
-        return true
-    end
-    window.Surface=function()
-        return {shown=shown,root=c.env.UIParent}
-    end
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
     local failures={}
     for _,failure in ipairs(run.failures) do
         if failure.check=="bag_binding" then failures[#failures+1]=failure end
+        -- 0.53.0: sem variante no nome (as cenas bolsas_* só existem com a troca ligada).
+        if failure.scene and (failure.scene:find("^bolsas") or failure.scene:find("^itens_lista")) then equal(failure.variant,nil) end
     end
-    equal(#failures,2)
-    equal(failures[1].detail,"OPENALLBAGS"); equal(failures[1].region,"B"); equal(failures[1].variant,"ligada")
-    equal(failures[2].detail,"OPENALLBAGS"); equal(failures[2].region,"CTRL-B"); equal(failures[2].variant,"desligada")
-    equal(clicks,6)
-    -- Um print por abertura da bolsa, com a hora do nome do arquivo.
-    local shots=0
+    equal(#failures,1)
+    equal(failures[1].detail,"OPENALLBAGS"); equal(failures[1].region,"B"); equal(failures[1].scene,"bolsas")
+    for _,failure in ipairs(run.failures) do
+        for _,check in ipairs({"bag_key_opens_bags","bag_key_closes","combat_toggle","toggle_unblocked","native_bags_hidden"}) do
+            assert(failure.check~=check,check..": "..tostring(failure.detail))
+        end
+    end
+    assert(c.bagsState.clicks>=8,"cliques no atalho: "..tostring(c.bagsState.clicks))
+    -- Um print por exibição e tamanho de texto, e a aba Itens nos três tamanhos, com a hora no nome do arquivo.
+    local shots={}
     for _,entry in ipairs(run.shots or {}) do
-        if entry.scene=="bolsa" then shots=shots+1; equal(entry.outcome,"ok"); assert(entry.stamp:match("^%d%d%d%d%d%d_%d%d%d%d%d%d$")) end
+        if entry.scene:find("^bolsas_") or entry.scene=="itens_lista" then
+            shots[entry.scene]=(shots[entry.scene] or 0)+1; equal(entry.outcome,"ok"); assert(entry.stamp:match("^%d%d%d%d%d%d_%d%d%d%d%d%d$"))
+        end
     end
-    equal(shots,3)
-    equal(shown,false)
+    for _,id in ipairs({"bolsas_por_bolsa","bolsas_bolsa_unica","bolsas_por_categoria","bolsas_por_expansao","itens_lista"}) do
+        equal(shots[id],3,id)
+    end
+    equal(c.bagsState.shown,false)
+    equal(c.bagsState.fixture,nil,"fixture devolvida")
 end)
 
 -- 0.22.0: livro com print só no Nerdistórias, nos três tamanhos e quatro cenas; os seis temas aguardando revisão
@@ -989,7 +1043,7 @@ test("erro interno numa cena é registrado e as cenas seguintes rodam; camada so
     equal(#c.root().runs,runs)
 end)
 
-test("autoteste roda o comércio nas duas variantes da bolsa, informa a variante e devolve a preferência",function()
+test("autoteste roda o comércio com a bolsa padrão, informa a variante e devolve a preferência",function()
     local c=selfTestClient()
     c.start(); c.flush()
     local original=c.settings().bagEnabled
@@ -1001,11 +1055,11 @@ test("autoteste roda o comércio nas duas variantes da bolsa, informa a variante
     equal(run.taintLog,1); equal(run.taintLogControl,"already_on"); equal(run.taintLogApplied,nil); equal(run.mode,nil); assert(run.reason~="internal_error",tostring(run.reason))
     local variants={}
     for _,entry in ipairs(run.failures) do
-        if entry.scene=="vendedor" or entry.scene=="bolsa_vendedor" then variants[entry.scene]=entry.variant
-        elseif entry.scene=="bolsa" then equal(entry.variant,"ligada")
-        else equal(entry.variant,nil,"variante só nas cenas de bolsa: "..tostring(entry.scene)) end
+        if entry.scene=="vendedor" then variants[entry.scene]=entry.variant
+        else equal(entry.variant,nil,"variante só no vendedor: "..tostring(entry.scene)) end
     end
-    equal(variants.vendedor,"desligada"); equal(variants.bolsa_vendedor,"ligada")
+    -- 0.53.0: a bolsa de pergaminho saiu; o vendedor roda com a bolsa padrão visível (variante desligada).
+    equal(variants.vendedor,"desligada")
     -- A preferência do jogador volta ao valor original, chave por chave.
     equal(c.settings().bagEnabled,original); equal(serialize(c.settings()),settings)
     for _,entry in ipairs(run.failures) do assert(entry.check~="settings_restored","preferências restauradas") end
@@ -1062,8 +1116,9 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     equal(run.sessionContaminated,false); equal(run.counts.skipped,8)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
-    equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)
-    equal(checks.bags_clickable,6); equal(checks.bags_shield,6)
+    -- 0.53.0: só o vendedor (três tamanhos) abre as bolsas da Blizzard; bags_hidden era da bolsa de pergaminho, que saiu.
+    equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,nil)
+    equal(checks.bags_clickable,3); equal(checks.bags_shield,3)
 end)
 
 test("autoteste não começa sem a proteção contra cliques e não grava execução",function()
@@ -1136,7 +1191,7 @@ local PRIVATE_FRAMES={"ChatFrame1","ChatFrame1Tab","ChatFrame1EditBox","ChatFram
     "QuickJoinToastButton","ChatAlertFrame","RaidWarningFrame","RaidBossEmoteFrame","UIErrorsFrame","PartyFrame","TargetFrame","FriendsFrame"}
 local function privacyClient(options)
     options=options or {}
-    local c=selfTestClient()
+    local c=selfTestClient({bags=true})
     c.cvar={taintLog="1"}
     for name,value in pairs(options.cvars or PRIVATE_CVARS) do c.cvar[name]=value end
     c.env.C_CVar={GetCVar=function(name) return c.cvar[name] end,
@@ -1167,10 +1222,7 @@ local function privacyClient(options)
     c.env.UnitExists=function(unit) if unit=="npc" then return exists(unit) end; return unit=="target" end
     c.env.UnitIsPlayer=function(unit) return unit=="target" end
     c.env.UnitIsUnit=function() return false end
-    -- Este cliente não desenha: a cena da bolsa é a que chega ao print (como no teste do atalho da bolsa).
-    local shown=false
-    c.namespace.BagWindow.ClickBinding=function() shown=not shown; return true end
-    c.namespace.BagWindow.Surface=function() return {shown=shown,root=c.env.UIParent} end
+    -- Este cliente não desenha: a cena bolsas (duplo fakeBags) é a que chega ao print.
     c.originals={}
     for name,f in pairs(c.frames) do c.originals[name]=f.alpha end
     -- Em cada print: o que estava visível e não devia.

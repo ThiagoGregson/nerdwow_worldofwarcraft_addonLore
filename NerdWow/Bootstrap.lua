@@ -202,14 +202,11 @@ cinema = addon.ConversationController.New({ GetModel = function()
             -- Janela de comércio desligada: a Blizzard conduz o vendedor, sem falha.
             if not (settings and settings.Get().merchantEnabled) then return nil, "merchant_native_quiet" end
             local view, code = addon.MerchantPresentation.Build(model)
-            -- A bolsa do pergaminho substitui as bolsas da Blizzard; sem leitura válida, a coluna fica vazia.
+            -- 0.53.0: o pergaminho abre ao lado da bolsa visível: a aba Bolsas do NerdWow (substituição ligada) ou as
+            -- bolsas da Blizzard (desligada). A coluna de bolsa dentro do pergaminho saiu com a bolsa de pergaminho.
             if view then
                 view.bagPreferences = settings.Get()
-                view.nativeBags = view.bagPreferences.bagEnabled == false
-                if not view.nativeBags then
-                    local raw = addon.BagAPI.Read()
-                    view.bag = raw and addon.Bag.Snapshot(raw) or nil
-                end
+                view.nativeBags = true
             end
             return view, code
         end
@@ -502,7 +499,8 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.AccountInventoryAPI.Initialize({Store=inventory,Settings=settings})
             -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
             addon.BankOrganizerAPI.Initialize({Settings=settings,OrganizerSettings=organizerSettings})
-            addon.AccountItemsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            -- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua), que também é a bolsa do jogo.
+            addon.BagsWindowUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             -- 0.33.0: janela do organizador (Tela 9), peça própria.
             addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
             addon.EconomyAPI.Initialize(inventory)
@@ -528,8 +526,6 @@ Wow.Listen(function(event, loadedName, experience, money)
                 else
                     if changed.theme or changed.themeAuto or changed.speechSpeed or changed.numberHotkeys or changed.textSize
                         or changed.interfaceScale or changed.pieceAlpha or changed.pieces or changed.profile then cinema.Configure() end
-                    if merchantOpen and (changed.bagGrid or changed.bagMode or changed.bagSlotSize or changed.bagColumns
-                        or changed.bagItemLevel or changed.bagNewItems or changed.bagJunkMark) then cinema.Update() end
                 end
                 addon.ConfigurationUI.Refresh()
                 addon.EditMode.Refresh()

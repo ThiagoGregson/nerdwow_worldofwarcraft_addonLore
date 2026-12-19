@@ -280,21 +280,33 @@ function Kit.search(edit,g,x,y,w,h,t)
     Kit.anchor(edit.find,edit,-h*.82,h*.2,h*.6,h*.6)
     Kit.tint(edit.find,t.inkSoft,.95)
 end
-function Kit.tab(win,x,y,w,h,t,motion)
+-- Pílula da aba ativa. Só anima numa troca real de aba com a janela visível; redesenho (tamanho do texto, reabertura,
+-- dados novos) posiciona direto. Esconder termina a animação no alvo: nenhum OnUpdate fica ligado em repouso.
+function Kit.tab(win,x,y,w,h,t,motion,index)
     if not win.ink then win.ink=CreateFrame("Frame",nil,win.body)
         win.ink.paint=Kit.roundRect(win.ink,"BACKGROUND",0,1)
+        win.ink:SetScript("OnHide",function(self)
+            self:SetScript("OnUpdate",nil)
+            if self.target then self.pos=self.target[1]; Kit.anchor(self,win.body,self.target[1],self.target[2],self.target[3],self.target[4]) end
+        end)
     end
     local a=win.ink
     a.paint.Place(0,0,w,h,h*.31); a.paint.Color(t.fx2 or t.glow,.32,t.fx1 or t.glow,.2)
-    local from,elapsed=a.pos or x,0
-    local function move(_,dt)
+    local changed=index~=nil and a.index~=nil and a.index~=index
+    a.index=index; a.target={x,y,w,h}
+    local from=a.pos or x
+    if not (motion and changed and from~=x and a:IsVisible()) then
+        a:SetScript("OnUpdate",nil); a.pos=x; Kit.anchor(a,win.body,x,y,w,h); return
+    end
+    local elapsed=0
+    a:SetScript("OnUpdate",function(_,dt)
         elapsed=elapsed+dt
-        local p=motion and math.min(1,elapsed/.18) or 1
+        local p=math.min(1,elapsed/.18)
         a.pos=from+(x-from)*(1-(1-p)^3)
         Kit.anchor(a,win.body,a.pos,y,w,h)
-        if p==1 or from==x then a:SetScript("OnUpdate",nil) end
-    end
-    a:SetScript("OnUpdate",move); move(a,0)
+        if p>=1 then a:SetScript("OnUpdate",nil) end
+    end)
+    Kit.anchor(a,win.body,from,y,w,h)
 end
 
 -- Miolo comum das janelas da conta. As peças usam o mesmo pool de controles, foco e tipos do quadro.
@@ -524,7 +536,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
             local b,width=buttons[i],widths[i]
             Kit.anchor(b,ui.win.body,x,y,width,h)
             style(b,"tab",width,h,h*.28)
-            if i==active then Kit.tab(ui.win,x,y,width,h,st.theme,motion) end
+            if i==active then Kit.tab(ui.win,x,y,width,h,st.theme,motion,i) end
             local reserve=counts[i] and counts[i]+gap or 0
             local titleW=math.max(1,math.min(natural[i],width-2*pad-reserve))
             local start=(width-titleW-reserve)/2
@@ -761,10 +773,10 @@ function Window.CounterAudit(w)
 end
 function Window.Audit(w)
     if not w or not painted(w.emblem) then return false,"Emblema ausente" end
-    if w.id=="accountItems" and w.list and shown(w.list) then
-        if not painted(w.detail.icon) then return false,"Detalhe do item sem ícone" end
-        for _,row in ipairs(w.rowFrames) do
-            if shown(row) and not painted(row.icon) then return false,"Item sem ícone" end
+    -- 0.53.0: Bolsas e profissões. Toda casa ocupada visível tem ícone (casa segura ou de consulta).
+    if w.id=="accountItems" and w.bagCells then
+        for _,cell in ipairs(w.bagCells) do
+            if shown(cell.frame) and cell.filled and not painted(cell.icon) then return false,"Espaço de bolsa sem ícone" end
         end
     end
     if w.id=="bankOrganizer" and w.bankCards then
@@ -859,7 +871,6 @@ local function others(target)
         if shown(root) and opaque(root) then roots[#roots+1]=root end
     end
     for _,w in ipairs(windows) do if shown(w.frame) then add(w.parent) end end
-    add(Window.bag)
     return roots
 end
 function Window.Alone(target)
@@ -881,7 +892,7 @@ end
 function Window.Release(session)
     for _,entry in ipairs(session or {}) do pcall(entry.root.SetAlpha,entry.root,entry.alpha) end
 end
-local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow","bag"}
+local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow"}
 function Window.Restore(id)
     if not Window.profiles or inCombat() then return false end
     local layout=Window.profiles.Pieces()
@@ -910,9 +921,7 @@ end
 function Window.Handle(w,head,parent,id)
     if not id or not head.EnableMouse then return end
     head:EnableMouse(true)
-    -- parent é a referência da âncora (o UIParent, no caso da bolsa); a camada própria da janela é w.parent.
-    -- Registrar o UIParent aqui fazia o isolamento dos prints esconder a interface inteira (0.46.0).
-    if id=="bag" then Window.bag=w.parent end
+    -- parent é a referência da âncora; a camada própria da janela é w.parent.
     local drag
     local function place(x,y)
         w.frame:ClearAllPoints()
@@ -1378,7 +1387,7 @@ function Window.New(parent,options)
         local closeRole=spec.closeRole or "winClose"
         local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
-        local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy"
+        local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy" or w.id=="accountItems"
         local headingCaption=spec.accountCaption or "Rastreando"
         local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
         local headingScale=sizes.winStatNote/9.52

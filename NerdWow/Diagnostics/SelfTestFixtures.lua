@@ -290,6 +290,81 @@ function Fixtures.InventoryStore(now)
     return store, data
 end
 
+-- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua UseFixture) na composição do mockup (Identidade/
+-- tela-1-jogo.html, section.chars.bags: Lunaris é o personagem atual, com a mochila de 20, duas bolsas de 22, uma de 20 e
+-- um espaço de bolsa vazio). Itens e nomes fictícios; as casas são de consulta (nenhum botão seguro, nenhum item real é
+-- usado, movido ou vendido). Os outros personagens, o banco e o Bando de Guerra vêm do inventário de exemplo.
+function Fixtures.Bags()
+    local base = Fixtures.Inventory()
+    local info = base.info
+    local function item(key, id, name, quality, classID, subclassID, className, subclassName, expansion, icon, extra)
+        local t = { itemID = id, name = name, quality = quality, classID = classID, subclassID = subclassID, className = className,
+            subclassName = subclassName, expansion = expansion, icon = INV_ICON .. icon, bindType = 0, reqLevel = 0, reagent = classID == 7 }
+        for k, v in pairs(extra or {}) do t[k] = v end
+        info[key] = t
+        return t
+    end
+    item("65893", 65893, "Essência de Areia (exemplo)", 1, 7, 9, "Material", "Erva", 3, "INV_Misc_Herb_Whiptail")
+    item("58480", 58480, "Fragmento Volátil (exemplo)", 1, 7, 10, "Material", "Elemental", 3, "INV_Misc_Volatilefire")
+    item("58087", 58087, "Pó Hipnótico (exemplo)", 2, 7, 12, "Material", "Encantamento", 3, "INV_Enchant_DustHypnotic")
+    item("152510", 152510, "Âmbar Acordado (exemplo)", 2, 3, 6, "Gema", "Simples", 7, "INV_Misc_Gem_01")
+    item("224572", 224572, "Ração do Andarilho (exemplo)", 1, 0, 5, "Consumível", "Comida e bebida", 10, "INV_Misc_Food_15")
+    item("191383", 191383, "Frasco Elemental (exemplo)", 3, 0, 3, "Consumível", "Frasco", 9, "INV_Potion_51")
+    item("228001", 228001, "Peitoral Bordado (exemplo)", 3, 4, 1, "Armadura", "Tecido", 10, "INV_Chest_Cloth_17",
+        { ilvl = 610, reqLevel = 80, bindType = 2, appearance = "faltando" })
+    item("228002", 228002, "Anel do Crepúsculo (exemplo)", 4, 4, 0, "Armadura", "Diversos", 10, "INV_Jewelry_Ring_15",
+        { ilvl = 626, reqLevel = 80, bindType = 1 })
+    item("44235", 44235, "Rédeas do Mamute (exemplo)", 4, 15, 5, "Diversos", "Montaria", 2, "Ability_Mount_Mammoth_Black", { bindType = 1 })
+    item("8494", 8494, "Papagaio de Estimação (exemplo)", 3, 15, 2, "Diversos", "Mascote", 0, "INV_Pet_Parrot", { bindType = 1 })
+    item("238001", 238001, "Carta Selada (exemplo)", 1, 12, 0, "Missão", "Missão", 11, "INV_Letter_15", { bindType = 4 })
+    item("3300", 3300, "Pata de Coelho (exemplo)", 0, 15, 0, "Diversos", "Lixo", 0, "INV_Misc_Foot_Rabbit")
+    item("4865", 4865, "Garra Rachada (exemplo)", 0, 15, 0, "Diversos", "Lixo", 0, "INV_Misc_Bone_01")
+    local SELL = { ["3300"] = 25, ["4865"] = 1240, ["65893"] = 400, ["58480"] = 1500, ["224572"] = 2500, ["228001"] = 184000 }
+    -- Mochila e bolsas equipadas; cells = { slot, item, quantidade, extra }.
+    local bags = {
+        { id = 0, title = "Mochila", icon = "INV_Misc_Bag_08", size = 20, cells = {
+            { 1, "224572", 20 }, { 2, "191383", 3 }, { 3, "6948", 1 }, { 5, "212347::::::::80", 1, { level = 619 } },
+            { 6, "228001", 1, { level = 610, isNew = true } }, { 7, "228002", 1, { level = 626 } }, { 9, "44235", 1 },
+            { 10, "8494", 1 }, { 12, "238001", 1 }, { 13, "3300", 3 }, { 14, "4865", 2 }, { 17, "118", 12 } } },
+        { id = 1, title = "Bolsa de Seda de Brasa (exemplo)", icon = "INV_Misc_Bag_EmbersilkBag", quality = 1, size = 22, cells = {
+            { 1, "65893", 5 }, { 2, "58480", 12 }, { 3, "58087", 3 }, { 4, "67538", 1 }, { 6, "152510", 4 },
+            { 7, "210796", 40 }, { 8, "210799", 18 }, { 10, "2589", 35 }, { 11, "4306", 20 } } },
+        { id = 2, title = "Bolsa de Seda de Brasa (exemplo)", icon = "INV_Misc_Bag_EmbersilkBag", quality = 1, size = 22, cells = {
+            { 1, "2770", 85 }, { 2, "2318", 60 }, { 4, "222730", 12 }, { 5, "2592", 140 } } },
+        { id = 3, title = "Bolsa de Olhogelo (exemplo)", icon = "INV_Misc_Bag_26", quality = 1, size = 20, cells = {
+            { 1, "212346::::::::80", 1, { level = 610 } } } },
+    }
+    local live, holdings = {}, {}
+    local chars = { base.chars[2], base.chars[1], base.chars[4], base.chars[3] }
+    local me = chars[1]
+    for _, b in ipairs(bags) do
+        local block = { key = "bag:" .. b.id, title = b.title, icon = INV_ICON .. b.icon, quality = b.quality, size = b.size, bag = b.id, cells = {} }
+        for _, c in ipairs(b.cells) do
+            local data = info[c[2]]
+            local entry = { item = data, count = c[3], junk = data.quality == 0, value = (SELL[c[2]] or 0) * c[3] }
+            for k, v in pairs(c[4] or {}) do entry[k] = v end
+            block.cells[c[1]] = entry
+            holdings[#holdings + 1] = { owner = me.guid, kind = "char", place = "bags", tab = 1, item = c[2], count = c[3] }
+        end
+        live[#live + 1] = block
+    end
+    -- As fotos dos outros lugares (o mesmo formato de AccountInventory Store.Each); as bolsas de Lunaris são as de cima.
+    for _, t in ipairs(base.tabs) do
+        if not (t.owner == me.guid and t.place == "bags") then
+            local kind = t.owner == "warband" and "warband" or t.place == "guild" and "guild" or "char"
+            for _, e in ipairs(t.entries) do
+                holdings[#holdings + 1] = { owner = t.owner, kind = kind, place = t.place, tab = t.tab, item = e.item, count = e.count, bound = e.bound }
+            end
+        end
+    end
+    local tooltips = {
+        [228001] = { "Vincula ao equipar", "Peito", "Tecido", "Nível de item 610", "+2.310 de Intelecto", "+4.128 de Vigor",
+            "Requer nível 80", "Preço de venda: 18 po 40 pp" },
+    }
+    return { me = me, chars = chars, info = info, tabs = holdings, live = live, guildName = base.guild.name, tracked = { [210796] = true, [2770] = true },
+        tooltips = tooltips, merchant = false }
+end
+
 -- Dados exclusivamente da Identidade, usados nas capturas comparáveis. Nunca gravados no inventário.
 local missionAchievements={
     {36,"O Império de Zul'Drak","achievement_zone_zuldrak_07",{"Sseratus","Akali","Em busca de aliados","Traição","Quetz'lun","O Anfiteatro da Angústia","A cruzada do Rei da Tempestade","A Patrulha Argêntea"},{1,2,3,4,5,6}},

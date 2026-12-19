@@ -1,6 +1,7 @@
--- Itens da conta no cliente simulado (Integration/AccountInventory.lua e Integration/AccountItems.lua), sobre a cena do
--- minimapa com o chat, os cantos e as notificações: fotos de cada lugar, banco da guilda aba por aba, combate, itens que
--- chegam depois, dica dos itens, janela com busca composta, painel, ordenação, filtros salvos, teclado e desempenho.
+-- Itens da conta no cliente simulado (Integration/AccountInventory.lua, Integration/AccountItems.lua e, desde a 0.53.0, a
+-- janela Bolsas e profissões de Integration/BagsWindow.lua), sobre a cena do minimapa com o chat, os cantos e as
+-- notificações: fotos de cada lugar, banco da guilda aba por aba, combate, itens que chegam depois, dica dos itens, abas
+-- Bolsas e Itens com a busca composta, os quatro modos, lixo, combate simulado, "Em breve" e desempenho.
 local t=...
 local test,equal=t.test,t.equal
 
@@ -75,10 +76,19 @@ local function scene(width,height,options)
     s.store=A.Open(nil)
     t.loadModule("Integration/AccountInventory.lua",s.n,env)
     t.loadModule("Integration/AccountItems.lua",s.n,env)
+    -- 0.53.0: a janela é Bolsas e profissões (abas Bolsas e Itens); AccountItemsUI é a fachada dela.
+    -- O kit das janelas da conta (Window.AccountControls) mora em EconomyWindow.lua, que vem antes no TOC.
+    env.next=env.next or next
+    t.loadModule("Integration/Economy.lua",s.n,env)
+    t.loadModule("Integration/EconomyWindow.lua",s.n,env)
+    t.loadModule("Integration/BagButtons.lua",s.n,env)
+    t.loadModule("Integration/BagsWindow.lua",s.n,env)
     s.inv,s.items=s.n.AccountInventoryAPI,s.n.AccountItemsUI
     s.inv.Initialize({Store=s.store,Settings=s.settings})
+    s.invFrames=#s.r.frames
     s.items.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
-    for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.BAG_UPDATE_DELAYED then s.invEvents=f end end
+    -- O quadro de eventos do inventário da conta: o último com BAG_UPDATE_DELAYED antes da janela de bolsas (que também escuta).
+    for i=1,s.invFrames do local f=s.r.frames[i]; if f.scripts.OnEvent and f.events and f.events.BAG_UPDATE_DELAYED then s.invEvents=f end end
     function s.inventoryEvent(event,...)
         s.invEvents.scripts.OnEvent(s.invEvents,event,...)
         if s.r.drain then s.r.drain() end
@@ -167,73 +177,88 @@ local function fixtureScene(width,height)
 end
 t.configuration.accountFixtureScene=fixtureScene
 
-test("janela itens da conta: busca composta, painel sincronizado, ordenação, salvos e teclado",function()
+local function bagsFixture(s)
+    local data=s.n.SelfTestFixtures.Bags()
+    s.n.BagsWindowUI.UseFixture(data)
+    return data
+end
+local function names(rows)
+    local out={}; for _,r in ipairs(rows or {}) do out[#out+1]=(r.item.name or "?").."="..r.total end
+    return table.concat(out,"|")
+end
+
+test("bolsas e profissões: aba Itens pela fachada, busca composta, erro claro e Em breve desligado",function()
     local s=fixtureScene()
-    local I=s.items
-    assert(I.Toggle(true)); local surface=I.Surface()
-    equal(surface.shown,true)
-    -- Todos os itens do exemplo; linhas só para o que cabe (lista virtualizada).
-    equal(#surface.rows,15)
-    local visibleRows=0; for _,r in ipairs(surface.rowFrames) do if r.shown then visibleRows=visibleRows+1 end end
-    assert(visibleRows>0 and visibleRows<=surface.visible)
-    -- Busca composta: tecelagem fora do Bando de Guerra; total só das posses que combinam.
-    I.SetQueryForTest("prof:tecelagem -lugar:bando")
-    surface=I.Surface()
-    local list={}; for _,r in ipairs(surface.rows) do list[#list+1]=r.item.name.."="..r.total end
-    equal(table.concat(list,"|"),"Fio Ondulante (exemplo)=212|Tecido de Lã=180|Tecido de Linho=55|Tecido de Seda=60")
-    -- Erro de sintaxe: mensagem clara na linha de estado, nada de erro de Lua.
-    I.SetQueryForTest("(tecido"); surface=I.Surface()
-    equal(surface.err.code,"paren"); assert(surface.status.text:find("Falta fechar",1,true),surface.status.text)
-    -- Painel: um clique escreve o termo; outro tira; uma escolha por grupo.
-    I.SetQueryForTest("tecido"); I.TogglePanel(true); surface=I.Surface()
-    equal(surface.panel,true)
-    local function chip(text) for _,b in ipairs(surface.panelChips) do if b.shown and b.label.text==text then return b end end end
-    chip("Raro").scripts.OnClick(chip("Raro")); equal(I.Surface().query,"tecido q:raro")
-    surface=I.Surface(); assert(chip("Raro").selected)
-    chip("Épico").scripts.OnClick(chip("Épico")); equal(I.Surface().query,"tecido q:epico")
-    surface=I.Surface(); chip("Épico").scripts.OnClick(chip("Épico")); equal(I.Surface().query,"tecido")
-    surface=I.Surface(); chip("600 a 639").scripts.OnClick(chip("600 a 639")); equal(I.Surface().query,"tecido nvl:600-639")
-    -- Texto escrito à mão acende o chip.
-    I.SetQueryForTest("lugar:guilda"); surface=I.Surface(); assert(chip("Banco da guilda").selected)
-    I.TogglePanel(false)
-    -- Fichas "Itens de": personagem vira @nome; Bando de Guerra vira lugar:bando.
-    I.SetQueryForTest(""); surface=I.Surface()
-    local function who(text) for _,b in ipairs(surface.who) do if b.shown and b.label.text==text then return b end end end
-    who("Bronn").scripts.OnClick(who("Bronn")); equal(I.Surface().query,"@Bronn"); equal(#I.Surface().rows,3)
-    surface=I.Surface(); who("Todos").scripts.OnClick(who("Todos")); equal(I.Surface().query,"")
-    surface=I.Surface(); who("Bando de Guerra").scripts.OnClick(who("Bando de Guerra")); equal(I.Surface().query,"lugar:bando")
-    -- Ordenação: clique avança e fica nas preferências do perfil.
-    I.SetQueryForTest("tipo:equipamento"); I.NextSort(1); I.NextSort(1)
-    equal(s.settings.Read("invSort"),"ilvl")
-    list={}; for _,r in ipairs(I.Surface().rows) do list[#list+1]=r.item.ilvl end
-    equal(table.concat(list,","),"636,619,610,80")
-    -- Filtros salvos: nome, reabrir com um clique e guardados no perfil em formato que o código de layout leva.
-    I.SetQueryForTest("prof:alquimia exp:tww")
-    assert(I.StartSave()); assert(I.FinishSave("Alquimia TWW"))
-    local savedText=s.settings.Read("invFilters"); assert(savedText:match("^[%w_]+$"),savedText)
-    equal(s.n.ItemSearch.DecodeSaved(savedText)[1].query,"prof:alquimia exp:tww")
-    I.SetQueryForTest(""); surface=I.Surface()
-    surface.saved[1].scripts.OnClick(surface.saved[1],"LeftButton"); equal(I.Surface().query,"prof:alquimia exp:tww")
-    assert(s.profiles.Export():find("invFilters=",1,true),"filtros fora do código do layout")
-    surface=I.Surface(); surface.saved[1].scripts.OnClick(surface.saved[1],"RightButton"); equal(s.settings.Read("invFilters"),"")
-    -- Teclado: Tab vai à lista, setas e Home/End andam, Esc fecha.
-    I.SetQueryForTest("")
-    local root=I.Surface().root
-    root.scripts.OnKeyDown(root,"TAB"); equal(I.Surface().focus,"list")
-    -- A seleção é estável pela chave (vem da busca anterior); Home leva ao primeiro.
-    root.scripts.OnKeyDown(root,"HOME"); root.scripts.OnKeyDown(root,"DOWN"); equal(I.Surface().selIndex,2)
-    root.scripts.OnKeyDown(root,"END"); equal(I.Surface().selIndex,15); assert(I.Surface().offset>0,"lista não rolou até o fim")
-    root.scripts.OnKeyDown(root,"HOME"); equal(I.Surface().selIndex,1); equal(I.Surface().offset,0)
-    equal(root.propagate,false)
-    root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true)
-    -- Dica nativa do item na linha, com as linhas do NerdWow quando a opção do jogo está desligada.
-    local row=I.Surface().rowFrames[1]
-    s.lines={}; assert(s.settings.Set("invTooltip",false)); row.scripts.OnEnter(row)
-    assert(s.tipLink and s.tipLink:find("item:",1,true))
-    root.scripts.OnKeyDown(root,"ESCAPE"); equal(I.Surface().shown,false)
+    local W=s.n.BagsWindowUI
+    local data=bagsFixture(s)
+    -- A fachada (atalho e cantos) abre a aba Itens da mesma janela.
+    assert(s.items.Toggle(true)); local surface=W.Surface()
+    equal(surface.shown,true); equal(surface.tab,"items"); equal(surface.layoutDone,true)
+    assert(#surface.rows>10,"itens do exemplo: "..#surface.rows)
+    -- Busca composta: alfaiataria fora do Bando de Guerra (o mesmo valor que o autoteste espera em items_query).
+    W.Query("prof:alfaiataria -lugar:bando")
+    t.bagsItemsQuery=names(W.Surface().rows)
+    equal(t.bagsItemsQuery,"Fio Ondulante (exemplo)=212|Fragmento Volátil (exemplo)=12|Tecido de Lã=320|Tecido de Linho=90|Tecido de Seda=80")
+    -- Erro de sintaxe: estado de erro, sem linhas e sem erro de Lua.
+    W.Query("(tecido"); surface=W.Surface()
+    assert(surface.error~=nil,"parêntese aberto sem erro"); equal(#surface.rows,0)
+    -- Filtros que dependem de partes que ainda não existem: desligados com "Em breve".
+    W.Query(""); local soon=0
+    for _,b in ipairs(W.Surface().controls or {}) do
+        if b.accountDisabled and type(b.description)=="string" and b.description:find("Em breve",1,true) then soon=soon+1 end
+    end
+    assert(soon>=3,soon.." filtros em breve")
+    -- Esc fecha; nenhuma falha registrada.
+    local root=W.Surface().root
+    root.scripts.OnKeyDown(root,"ESCAPE"); equal(W.Surface().shown,false)
+    for _,entry in ipairs(s.records or {}) do assert(entry.code~="bags_window_failed",entry.message) end
+    W.UseFixture(nil)
+    equal(data.me.name,"Lunaris")
 end)
 
-test("janela itens da conta: milhares de itens rolam sem criar quadros e sem travar",function()
+test("bolsas e profissões: quatro modos da aba Bolsas, lixo só com vendedor e combate sem reancorar",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    local data=bagsFixture(s)
+    for _,mode in ipairs({"bag","one","cat","exp"}) do
+        assert(s.settings.Set("bagView",mode))
+        assert(W.Toggle(true,"bags")); W.SetPlace("bags",data.me.guid)
+        local surface=W.Surface()
+        equal(surface.tab,"bags")
+        local layout=surface.layouts and surface.layouts[1] or {}
+        local sections=#(layout.sections or {})
+        if mode=="one" then equal(sections,1,"bolsa única") else assert(sections>1,mode..": "..sections.." seções") end
+        local sum=surface.summary
+        equal(sum.used,26); equal(sum.capacity,84); equal(sum.junk.stacks,2)
+        -- Dados fictícios: só consulta, nunca casas seguras.
+        equal(surface.secure,false)
+    end
+    -- Vender lixo: com o vendedor fechado, só a nota (quanto renderia e quantos espaços libera), sem botão.
+    local function sellButton()
+        for _,c in ipairs(W.Surface().controls or {}) do
+            if type(c.description)=="string" and c.description:find("Vender lixo",1,true) and c:IsShown() then return c end
+        end
+    end
+    equal(sellButton(),nil,"Vender lixo sem vendedor")
+    assert(W.Surface().summary.junk.value>0,"valor do lixo")
+    -- Com o vendedor aberto, o botão aparece; o clique na fixture não vende nada.
+    data.merchant=true; assert(s.settings.Set("bagView","bag")); W.SetPlace("bags",data.me.guid)
+    local sell=sellButton()
+    if sell then sell.action() end
+    data.merchant=false; W.SetPlace("bags",data.me.guid)
+    -- Combate simulado: fechar e abrir só mostram e escondem; nada de layout novo até o fim dele.
+    local before=s.n.BagButtons.Placements()
+    W.SimulateCombatForTest(true)
+    assert(W.Toggle(false)); equal(W.Surface().shown,false)
+    assert(W.Toggle(true)); equal(W.Surface().shown,true)
+    equal(W.SetTab("items"),false,"troca de aba em combate")
+    equal(s.n.BagButtons.Placements(),before,"casas reancoradas em combate")
+    W.SimulateCombatForTest(false)
+    assert(W.SetTab("items"))
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
+test("bolsas e profissões: milhares de itens na aba Itens rolam sem criar quadros e sem travar",function()
     local s=scene()
     local A=s.n.AccountInventory
     local store=A.Open(nil)
@@ -253,16 +278,16 @@ test("janela itens da conta: milhares de itens rolam sem criar quadros e sem tra
     local started=os.clock()
     assert(s.items.Toggle(true))
     local open=os.clock()-started
-    local surface=s.items.Surface()
+    local W=s.n.BagsWindowUI
+    local surface=W.Surface()
     equal(#surface.rows,4000)
-    local frames=#surface.rowFrames
-    assert(frames<=surface.visible+1,"linhas demais: "..frames)
+    local frames=#s.r.frames
     started=os.clock()
-    for _=1,200 do s.items.Scroll(7) end
+    for _=1,200 do W.Scroll(7) end
     local scroll=(os.clock()-started)/200
-    equal(#s.items.Surface().rowFrames,frames)
-    started=os.clock(); s.items.SetQueryForTest("q:raro -item 1-"); local query=os.clock()-started
-    t.accountPerf={items=4000,openMs=open*1000,scrollMs=scroll*1000,queryMs=query*1000,frames=frames}
+    equal(#s.r.frames,frames,"quadros criados ao rolar")
+    started=os.clock(); W.Query("q:raro -item 1-"); local query=os.clock()-started
+    t.accountPerf={items=4000,openMs=open*1000,scrollMs=scroll*1000,queryMs=query*1000,frames=surface.visible or 0}
 end)
 
 test("esquecer personagem pelas Configurações tira só ele, com confirmação",function()

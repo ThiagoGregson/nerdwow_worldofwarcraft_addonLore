@@ -9,7 +9,8 @@ local _, addon = ...
 local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20, MAX_THEMES = 12,
     MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 160 }
 addon.SelfTest = SelfTest
-SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
+-- 0.53.0: "bolsa" (pergaminho) e "bolsa_vendedor" saíram; a aba Bolsas é a cena "bolsas" (quatro exibições e itens_lista).
+SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsas" }
 -- 0.19.0: os limites do capítulo Geral (85 a 130) e o padrão.
 SelfTest.TEXT_SIZES = { 85, 100, 130 }
 SelfTest.PERFORMANCE = { seconds=3, settle=.75, average=.2, peak=2, drop=.15 }
@@ -20,7 +21,7 @@ function SelfTest.PerformanceBudget(average,baseline,cpu,peak,loops)
     if cpu then passesCpu=cpu<=budget.average and peak<=budget.peak end
     return passesFps,passesCpu,loops==0
 end
--- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
+-- Variantes da preferência bagEnabled: "ligada" (aba Bolsas do NerdWow) e "desligada" (bolsas da Blizzard, cena vendedor).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 -- Temas (Temas.md; decisão de 12/12/2026, Decisões-confirmadas.md): só o Nerdistórias está aprovado. Toda abertura
 -- com print usa esse tema, nos três tamanhos de texto. Os outros seis continuam escolhíveis, aguardando revisão:

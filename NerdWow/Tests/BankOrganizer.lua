@@ -501,7 +501,6 @@ local function orgScene(options)
     end
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
     t.loadModule("Integration/BankProof.lua",s.n,env)
-    t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     s.org=s.n.BankOrganizerAPI
     for key,value in pairs(options.legacy or {}) do s.root[key]=value end
@@ -1287,26 +1286,14 @@ end)
 -- Tela: abas da janela Itens da conta e botão no banco aberto ---------------------------------------------------------------
 local function texts(list) local out={}; for _,b in pairs(list) do if b.shown and b.label then out[#out+1]=b.label.text end end; table.sort(out); return table.concat(out," | ") end
 local function pillText(s,key) local b=s.win.Surface().pill[key]; return b and s.win.Surface().used[b] and b.label.text or nil end
-test("organizar na tela: janela do organizador com as cinco seções, teclado, lista da aba e execução; aba Bolsas por coluna",function()
+test("organizar na tela: janela do organizador com as cinco seções, teclado, lista da aba e execução",function()
     local s=orgScene()
     s.setBag(6,98,{[1]={100,50},[2]={400,1},[8]={102,30},[15]={100,170}})
     s.setBag(7,98,{[1]={200,7}})
     s.openBank()
     local I=s.items
-    assert(I.Toggle(true))
-    local surface=I.Surface()
-    -- Itens da conta: Itens e Bolsas (0.33.0: Organizar virou a janela própria); Ctrl+Tab troca.
-    local names={}; for _,b in ipairs(surface.tabs) do if b.shown then names[#names+1]=b.label.text end end
-    equal(table.concat(names,","),"Itens,Bolsas")
-    s.ctrl=true; surface.root.scripts.OnKeyDown(surface.root,"TAB"); s.ctrl=false
-    equal(I.Surface().tab,"bags")
-    local V=s.n.BankOrganizerUI
-    V.SetPlaceForTest("bank","Player-1-AAA",1); I.Layout()
-    local view=V.Surface()
-    equal(view.grid.live,true); equal(view.grid.total,98); equal(view.grid.columns,14); equal(view.grid.rows,7)
-    local function at(cell) local p=cell.points[#cell.points]; return p[4],-p[5] end
-    local x1,y1=at(view.cells[1]); local x8,y8=at(view.cells[8])
-    assert(x8>x1 and math.abs(y8-y1)<.5,"espaço 8 fora do alto da coluna 2")
+    -- 0.53.0: a janela Itens da conta virou Bolsas e profissões (Integration/BagsWindow.lua); a grade da aba Bolsas antiga
+    -- (BankOrganizerView) saiu. A fachada continua abrindo o organizador.
     -- "Organizar" abre a janela do organizador no Mapa.
     assert(I.SetTab("organize"))
     local W=s.win
@@ -1846,24 +1833,16 @@ test("itens da conta: aparência lida da coleção da conta, com cache, espera d
     LIVE[500],LIVE[501],LIVE[502]=nil,nil,nil
 end)
 
--- 0.29.0: items_panel do autoteste real ("painel e busca fora de sincronia: tecido"). Causa: a janela tinha ficado na aba
--- Organizar (o botão do banco abre nela; a organização da guilda rodou 1 min antes do autoteste, na mesma sessão). Na aba
--- Organizar o painel de filtros não é desenhado: o chip "Raro" não existia e a busca ficava só "tecido".
-test("janela itens da conta: painel de filtros acompanha a busca mesmo com a janela deixada na aba Organizar",function()
+-- 0.29.0: items_panel do autoteste real (a janela tinha ficado noutra aba e a busca não chegava à lista). 0.53.0: o painel
+-- de filtros saiu com a janela Itens da conta; o caso continua: deixada na aba Bolsas, a fachada volta à aba Itens e a busca
+-- vale para a lista.
+test("bolsas e profissões: deixada na aba Bolsas, a fachada volta à aba Itens e a busca chega à lista",function()
     local s=orgScene()
     local I=s.items
-    -- 0.33.0: a aba Organizar virou janela própria; o caso continua com a janela deixada noutra aba (Bolsas).
-    assert(I.OpenTab("bags"))
-    I.SetQueryForTest("tecido"); I.TogglePanel(true)
-    local surface=I.Surface()
-    equal(surface.tab,"items")
-    local raro
-    for _,b in ipairs(surface.panelChips) do if b.shown and b.label.text=="Raro" then raro=b end end
-    assert(raro,"chip Raro não desenhado")
-    raro.scripts.OnClick(raro); equal(I.Surface().query,"tecido q:raro")
-    surface=I.Surface()
-    for _,b in ipairs(surface.panelChips) do if b.shown and b.label.text=="Raro" then raro=b end end
-    raro.scripts.OnClick(raro); equal(I.Surface().query,"tecido")
+    assert(I.OpenTab("bags")); equal(I.Surface().tab,"bags")
+    assert(I.OpenTab("items")); equal(I.Surface().tab,"items")
+    I.SetQueryForTest("tecido")
+    equal(I.Surface().query,"tecido"); equal(I.Surface().tab,"items")
 end)
 
 -- 0.29.0: nome e ícone do grupo nas abas da Blizzard (decisão do usuário: só com prova no jogo de que não há taint). 0.31.0:
@@ -3374,7 +3353,6 @@ local function sampleWindow(width,height,percent)
     local s=t.configuration.accountFixtureScene(width,height)
     local env=s.r.env
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
-    t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
     Org.Initialize({Settings=s.settings})

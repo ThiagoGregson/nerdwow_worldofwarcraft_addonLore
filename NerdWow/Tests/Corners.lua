@@ -210,7 +210,8 @@ local function scene(width,height,options)
     end
     env.HousingMicroButton:SetEnabled(false); env.StoreMicroButton:Hide()
     if not options or options.chat~=false then chatFrames(env,width or 1920,height or 1080,r.parent) end
-    s.n.BagWindow={ClickBinding=function(command) s.clicks[#s.clicks+1]=command; return true end}
+    -- 0.53.0: o botão de bolsas alterna a aba Bolsas pela BagWindow (também com a troca da bolsa desligada).
+    s.n.BagWindow={Toggle=function() s.clicks[#s.clicks+1]="toggle"; return true end}
     t.loadModule("Integration/Corners.lua",s.n,env)
     local ui=s.n.CornersUI
     ui.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
@@ -405,7 +406,7 @@ test("menus de contexto em clique direito e nada protegido muda em combate",func
     local s=scene()
     local surface=s.ui.Surface()
     local bags=surface.buttons.bags
-    bags.scripts.OnClick(bags,"LeftButton"); equal(s.clicks[1],"OPENALLBAGS")
+    bags.scripts.OnClick(bags,"LeftButton"); equal(s.clicks[1],"toggle")
     bags.scripts.OnClick(bags,"RightButton")
     equal(s.ui.Surface().list,"context"); equal(surface.context or s.ui.Surface().context~=nil,true)
     local ctx=s.ui.Surface().context; equal(ctx:IsShown(),true)

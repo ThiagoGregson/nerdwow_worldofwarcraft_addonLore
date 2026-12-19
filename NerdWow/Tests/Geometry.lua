@@ -181,7 +181,8 @@ local NATIVE_BAGS={
     vendedor=function(width) return {left=width-10-430,bottom=85,width=430,height=238} end,
     vendedor_barras=function(width) local right=width-10-90; return {left=right-178*2-11,bottom=85,width=178*2+11,height=420} end,
 }
-for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedor",false}}) do
+-- 0.53.0: a bolsa de pergaminho (bolsa_vendedor e bolsa) saiu; o vendedor fica ao lado da bolsa visível.
+for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true}}) do
     scenes[#scenes+1]={id=spec[1],open=function(width,height,percent,theme)
         local s=t.merchant.shop(percent,nil,theme); s.nativeBags=spec[2]; s.r.parent:SetSize(width,height)
         s.nativeBounds=NATIVE_BAGS[spec[1]] and NATIVE_BAGS[spec[1]](width) or nil
@@ -191,15 +192,6 @@ for _,spec in ipairs({{"vendedor",true},{"vendedor_barras",true},{"bolsa_vendedo
         return s,surface.root,surface.paper
     end}
 end
-scenes[#scenes+1]={id="bolsa",open=function(width,height,percent,theme)
-    -- A bolsa lê o tamanho salvo, que vai de 85 a 130 desde a 0.19.0: 80 e 140 viram os limites.
-    local s=t.merchant.soloBag(math.max(85,math.min(130,percent)),theme); s.r.parent:SetSize(width,height)
-    s.fire("PLAYER_ENTERING_WORLD")
-    local input=s.r.env[s.bindings.B[1]]; input.scripts.OnClick(input,s.bindings.B[2]); s.r.drain()
-    local surface=s.n.BagWindow.Surface()
-    assert(surface and surface.shown,"bolsa sozinha aberta")
-    return s,surface.root,surface.root
-end}
 
 -- Livro de Configurações na janela da Tela 2 (Geral, um capítulo "em breve", Temas e Perfis), a moldura sozinha
 -- (componente de janela) e o modo de edição. O tamanho salvo vai de 85 a 130: 80 e 140 viram os limites, como na bolsa.
@@ -340,21 +332,24 @@ local function minimapCheck(s,width,height,rect)
     return problems
 end
 scenes[#scenes+1]={id="minimapa",open=minimapOpen,check=minimapCheck,checkName="minimap_place"}
--- 0.27.0: janela Itens da conta (Integration/AccountItems.lua) com o inventário de exemplo e a busca composta, contra os
--- cantos, o minimapa, a pilha de notificações e o chat; e a mesma janela com o painel de filtros aberto.
-local function itemsOpen(panel)
+-- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua) com a fixture SelfTestFixtures.Bags(), nos quatro modos da
+-- aba Bolsas e na aba Itens, contra os cantos, o minimapa, a pilha de notificações e o chat (as mesmas cenas do autoteste).
+local function bagsOpen(tab,mode)
     return function(width,height,percent,theme)
         local s=t.configuration.accountFixtureScene(width,height)
         assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
         assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
         s.ui.Apply(); s.mm.Apply()
         for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
-        assert(s.items.Toggle(true))
-        s.items.SetQueryForTest("prof:alfaiataria -lugar:bando")
-        if panel then s.items.TogglePanel(true) end
-        s.nui.Layout(); s.items.Layout()
-        local surface=s.items.Surface()
-        return s,surface.root,nil,surface.theme,surface.window.Parts()
+        local W=s.n.BagsWindowUI
+        local data=s.n.SelfTestFixtures.Bags()
+        W.UseFixture(data)
+        if mode then assert(s.settings.Set("bagView",mode)) end
+        assert(W.Toggle(true,tab))
+        if tab=="bags" then W.SetPlace("bags",data.me.guid) end
+        s.nui.Layout(); W.Layout()
+        local surface=W.Surface()
+        return s,surface.root,nil,surface.theme,surface.window
     end
 end
 local function itemsCheck(s,width,height,rect)
@@ -379,8 +374,10 @@ local function itemsCheck(s,width,height,rect)
     end
     return problems
 end
-scenes[#scenes+1]={id="itens_conta",open=itemsOpen(false),check=itemsCheck,checkName="items_place",region="itens"}
-scenes[#scenes+1]={id="itens_conta_filtros",open=itemsOpen(true),check=itemsCheck,checkName="items_place",region="itens"}
+for _,spec in ipairs({{"bolsas_por_bolsa","bags","bag"},{"bolsas_bolsa_unica","bags","one"},{"bolsas_por_categoria","bags","cat"},
+    {"bolsas_por_expansao","bags","exp"},{"itens_lista","items"}}) do
+    scenes[#scenes+1]={id=spec[1],open=bagsOpen(spec[2],spec[3]),check=itemsCheck,checkName="items_place",region="itens"}
+end
 for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
     scenes[#scenes+1]={id=name,screens={{1280,720},{2560,1440}},open=function(width,height,percent,theme)
         local s,UI=t.configuration.mountScene(width,height)
@@ -486,32 +483,6 @@ test("busca vazia de missoes e colecoes volta aos resultados ao limpar",function
         UI.Toggle(false)
     end
 end)
--- 0.28.0: abas Bolsas (grade do Bando de Guerra de exemplo) e Organizar (grupos, regras e plano) com o banco de exemplo
--- (SelfTestFixtures.OrganizeSample), no mesmo lugar da janela.
-local function organizeOpen(tab)
-    return function(width,height,percent,theme)
-        local s=t.configuration.accountFixtureScene(width,height)
-        local env=s.r.env
-        t.loadModule("Integration/BankOrganizer.lua",s.n,env)
-        t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
-        t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
-        local Org,View=s.n.BankOrganizerAPI,s.n.BankOrganizerUI
-        Org.Initialize({Settings=s.settings})
-        s.n.BankOrganizerWindow.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
-        Org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
-        assert(s.settings.Set("textSize",math.max(85,math.min(130,percent))))
-        assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
-        s.ui.Apply(); s.mm.Apply()
-        for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
-        assert(s.items.Toggle(true))
-        View.SetKind("warband")
-        s.items.SetTab("bags"); View.SetPlaceForTest("warband","warband",1)
-        s.nui.Layout(); s.items.Layout()
-        local surface=s.items.Surface()
-        return s,surface.root,nil,surface.theme,surface.window.Parts()
-    end
-end
-scenes[#scenes+1]={id="itens_conta_bolsas",open=organizeOpen("bags"),check=itemsCheck,checkName="items_place",region="itens"}
 -- 0.33.0: janela do organizador (Tela 9), uma cena por seção, em 1280 × 720 e 2560 × 1440 com os três tamanhos de texto. A
 -- seção Editar a aba com o nome personalizado (o seletor de ícones aberto) e Categorias com uma categoria personalizada
 -- aberta: os desenhos mais cheios. Além das regras gerais: a janela cabe na tela; as pílulas do conteúdo ficam dentro da
@@ -536,7 +507,6 @@ local function organizerOpen(section)
         if section=="grade8" then extraHerbs(s,6) elseif section=="grade99" then extraHerbs(s,110) end
         local env=s.r.env
         t.loadModule("Integration/BankOrganizer.lua",s.n,env)
-        t.loadModule("Integration/BankOrganizerView.lua",s.n,env)
         t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
         local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
         Org.Initialize({Settings=s.settings})
@@ -721,7 +691,7 @@ for _,scene in ipairs(scenes) do
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
                 local s,root,paper,applied,window=scene.open(screen[1],screen[2],percent,theme)
                 if scene.id:match("^missoes_") or scene.id:match("^colecoes_") or scene.id:match("^economia_")
-                    or scene.id:match("^itens_conta") or scene.id:match("^organizador_") then
+                    or scene.id:match("^bolsas_") or scene.id=="itens_lista" or scene.id:match("^organizador_") then
                     local W=s.n.Window
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))
@@ -752,7 +722,7 @@ for _,scene in ipairs(scenes) do
                     end
                 end
                 if applied==nil then
-                    local surface=scene.id=="bolsa" and s.n.BagWindow.Surface() or s.n.ConversationView.Surface()
+                    local surface=s.n.ConversationView.Surface()
                     applied=surface and surface.theme
                 end
                 assert(applied==theme,scene.id..": tema aplicado "..tostring(applied).." em vez de "..theme)

@@ -18,17 +18,20 @@
 - O texto rola dentro do papel; os botões ficam sempre acessíveis no rodapé.
 
 **Comércio em pergaminho**
-- A janela de vendedor da Blizzard dá lugar a um pergaminho à direita da cena, no tema e no tamanho de texto escolhidos: a loja à esquerda e a sua bolsa à direita.
+- A janela de vendedor da Blizzard dá lugar a um pergaminho à direita da cena, no tema e no tamanho de texto escolhidos, ao lado da sua bolsa (a aba Bolsas do NerdWow ou a bolsa da Blizzard).
 - Busca pelo nome, categorias, "Só o que posso usar", aba de recompra, custos em ouro e moedas especiais, estoque e itens que você não pode usar marcados como no jogo.
 - Clique compra; **Shift+clique** escolhe a quantidade. **Reparar tudo** aparece nos vendedores que reparam, com a opção dos fundos da guilda.
-- A bolsa mostra espaços livres, busca, **Organizar**, as bolsas equipadas, a sacola de suprimentos, nível dos itens, qualidade, pilhas, itens novos e lixo marcados, ouro e moedas.
-- Para vender, use o botão direito num item da bolsa. **Vender lixo** pede confirmação com a quantidade e o valor. Cada venda vai para a aba Recompra e para o diário.
+- Para vender, use o botão direito num item da bolsa. Com o vendedor aberto, **Vender lixo** aparece no resumo da aba Bolsas; o lixo só é vendido quando você clica. Cada venda vai para a aba Recompra e para o diário.
 
-**Bolsa em pergaminho**
-- Os atalhos de bolsa do jogo (como **B**) abrem a bolsa do NerdWow no lugar das bolsas da Blizzard, no mesmo papel e tema do vendedor.
-- Botão direito usa ou equipa o item; nas bolsas equipadas, abre as atribuições. Busca, **Organizar**, sacola de suprimentos, nível, qualidade, itens novos e lixo marcados, como na bolsa do vendedor.
-- No capítulo **Bolsa** das Configurações: ligar ou desligar a bolsa, grade única ou por categorias, bolsas agrupadas ou individuais, tamanho dos espaços e limite de colunas. Desligada, o jogo volta a usar as bolsas da Blizzard.
-- Com o banco, o correio ou outra janela que abre as bolsas da Blizzard, a bolsa do NerdWow sai da frente.
+**Bolsas e profissões**
+- Uma janela só, no kit das janelas da conta, com as abas **Bolsas** e **Itens** (a aba Itens substitui a antiga janela Itens da conta). A aba **Profissões** aparece como "Em breve".
+- **B**, os botões de bolsa da barra e as aberturas do jogo (vendedor, banco, correio e troca) abrem a aba Bolsas no lugar das bolsas da Blizzard, que ficam escondidas.
+- As casas das bolsas do personagem atual são botões seguros do jogo: botão direito usa, equipa ou vende; arrastar move; **Shift+clique** faz o link e **Ctrl+clique** abre o provador. Abrir, fechar, usar e equipar funcionam em combate.
+- Uma mudança de arrumação que chega em combate espera o fim dele, com um aviso discreto na janela.
+- Exibições: **Por bolsa**, **Bolsa única**, **Por categoria** e **Por expansão**. O resumo mostra a ocupação por tipo e por expansão, o lixo e quanto ele renderia.
+- Bolsas de outros personagens, do banco e do Bando de Guerra fora da visita vêm da última foto: só consulta, com aviso.
+- Na aba Itens, em **Reunir e guardar**, **Trazer do banco**, **Trazer do Bando** e **Guardar no Bando** movem uma pilha por clique, só com o banco aberto. O correio, o QR code e os filtros que dependem de partes ainda inexistentes (receitas, projetos, meta de estoque) aparecem desligados, com "Em breve".
+- Para voltar à bolsa padrão da Blizzard: **Configurações → Bolsa → Substituir a bolsa do jogo**, desligada.
 
 **Coleções**
 - Abra pelo cavalo no canto direito, por **Menu › Coleções**, com `/nerdwow colecoes` ou atribua uma tecla em **Opções › Atalhos › NerdWow**. O clique direito, a entrada **Coleções da Blizzard** e a tecla do jogo continuam abrindo o diário original.
@@ -115,10 +118,9 @@ A nota no rodapé aparece quando a oferta ou o progresso foi registrado no diár
 | Escolher a quantidade | **Shift+clique**, ajuste com **−**/**+** ou a roda do mouse e confirme com **Comprar** ou **Enter** |
 | Moeda especial ou compra cara | A própria janela pede confirmação com o total |
 | Ver o item | Passe o mouse: aparece o tooltip do jogo |
-| Vender | Botão direito no item, na bolsa do pergaminho |
-| Vender lixo | Botão **Vender lixo** no rodapé da bolsa; confirme com **Vender** ou **Enter** |
-| Procurar na bolsa | Digite na busca da bolsa: o que não combina escurece |
-| Ver uma bolsa | Passe o mouse na barra das bolsas: os espaços dela ficam em destaque |
+| Vender | Botão direito no item da bolsa |
+| Vender lixo | Botão **Vender lixo** no resumo da aba Bolsas, só com o vendedor aberto |
+| Procurar na bolsa | Digite na busca da aba Bolsas: o que não combina escurece |
 | Arrastar, link e provador | Como no jogo: arraste, **Shift+clique** ou **Ctrl+clique** no item |
 | Recomprar | Aba **Recompra** |
 | Fechar | **Esc** fecha a escolha de quantidade ou a confirmação e, depois, a janela; afastar-se do vendedor também fecha |
@@ -150,7 +152,7 @@ O capítulo **Diário** mostra os eventos e permite sincronizar com a confirmaç
 
 ### Peças, modo de edição e perfis
 
-O pergaminho de missão, o comércio e a bolsa sozinha podem mudar de lugar e de tamanho. Abra o **Modo de edição** pelo rodapé do livro, em **Geral → Modo de edição → Abrir** ou com `/nerdwow editar`:
+O pergaminho de missão, o comércio e a janela Bolsas e profissões podem mudar de lugar e de tamanho. Abra o **Modo de edição** pelo rodapé do livro, em **Geral → Modo de edição → Abrir** ou com `/nerdwow editar`:
 
 - Cada peça aparece com um contorno e o nome dela. Arraste para mover.
 - Dê dois cliques num contorno para devolver a peça ao lugar original.
@@ -189,12 +191,12 @@ O capítulo **Perfis** guarda tamanho do texto, tema, escala, opacidade, grade, 
 
 ### Autoteste das janelas
 
-`/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor, a bolsa, o livro de Configurações e o modo de edição com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
+`/nerdwow autoteste` abre, uma de cada vez, a conversa, as três telas de missão, o vendedor, as abas Bolsas (nas quatro exibições) e Itens, o livro de Configurações e o modo de edição com **dados de exemplo** (os nomes terminam em "(exemplo)"), nos tamanhos de texto 80%, 100% e 140%. Ele mede se algum texto foi cortado, saiu do papel ou da tela, ou ficou por cima de outro, e confere se os controles e as bolsas do jogo somem e voltam como deveriam. Leva cerca de um a dois minutos.
 
-- Use fora de combate, num lugar seguro e sem interação real com NPC. O próprio teste abre as bolsas nativas para medir o comércio nas duas variantes.
+- Use fora de combate, num lugar seguro e sem interação real com NPC. O próprio teste abre as bolsas nativas para medir o comércio com a bolsa da Blizzard e confere a troca da bolsa (tecla **B**, bolsas padrão escondidas, botões seguros e abrir e fechar em combate simulado). As bolsas mostradas nos prints são fictícias: nenhum item real é usado nem vendido.
 - **Não mexa no mouse nem no teclado** até o resultado aparecer no chat. Qualquer clique, rolagem ou tecla interrompe o teste; isso impede que um clique sem querer compre ou use um item de verdade.
 - Combate, uma conversa real ou troca de mapa também interrompem. Suas configurações voltam como estavam e nada é gravado no diário.
-- O arrasto do modo de edição e a roda do mouse na bolsa são simulados pelo próprio addon, sem usar o seu mouse ou teclado.
+- O arrasto do modo de edição é simulado pelo próprio addon, sem usar o seu mouse ou teclado.
 - O autoteste mede também o desempenho no cliente, com 3 segundos por situação após 0,75 segundo de estabilização. A base é o Organizador fechado. O relatório compara as cinco abas, Categorias com animações suspensas e sem fosco, Missões, Coleções e Economia. Informa FPS médio e mínimo, CPU média e pico dos quadros observados pelo `C_AddOnProfiler`, regiões visíveis, animações e redesenhos. Os limites de aprovação são queda de até 15% no FPS médio em relação à base, CPU média de até 0,2 ms e pico de até 2 ms por quadro, com zero grupos de animação em repetição. A etapa não roda em combate nem altera opções de vídeo. Se a métrica de CPU não estiver disponível, o relatório informa a ausência.
 - O relatório é gravado no próximo `/reload`, logout ou fechamento do jogo. O leitor `Tools\Read-NerdWowSelfTest.ps1` verifica o autoteste, os logs e os prints. A comparação visual usa a referência do jogo aprovada para a mesma cena, tema e tamanho de texto, com SSIM mínimo de 85 por região. Cenas sem referência ficam aguardando aprovação. Após revisar um print, registre-o com `Tools\Approve-NerdWowScene.ps1 -Cena <nome>`. O mockup continua no relatório como medida informativa. Para acompanhar taint no jogo normal, mantenha `/console taintLog 1` ativo.
 

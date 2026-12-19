@@ -11,17 +11,20 @@ addon.InventoryOptions={Register=function(r)
     s.Register("invTipLines",{type="number",default=6,min=2,max=12,step=1,profile=true})
     r.RegisterOption("bag",{id="invTipLines",field="invTipLines",kind="slider",order=21,group=group,title="Lugares na dica",
         description="Quantos lugares a dica lista antes de resumir em \"+ N lugares\"."})
-    local sorts={}
-    for _,sort in ipairs(addon.ItemSearch.SORTS) do sorts[#sorts+1]={value=sort.key,text=sort.name} end
-    s.Register("invSort",{type="string",default="name",values=sorts,profile=true})
-    r.RegisterOption("bag",{id="invSort",field="invSort",kind="select",order=22,group=group,title="Ordem da janela de itens",
-        description="A ordem com que a janela Itens da conta abre."})
+    -- 0.53.0: ordens da aba Itens (mockup BG_ISORT); "ilvl" e "place" (da janela de antes) seguem válidas nos perfis.
+    local sorts={{value="type",text="Por tipo"},{value="name",text="Nome"},{value="total",text="Quantidade na conta"},
+        {value="q",text="Qualidade"},{value="exp",text="Expansão"},{value="ilvl",text="Nível do item"},{value="place",text="Lugar"}}
+    s.Register("invSort",{type="string",default="type",values=sorts,profile=true})
+    r.RegisterOption("bag",{id="invSort",field="invSort",kind="select",order=22,group=group,title="Ordem da aba Itens",
+        description="A ordem com que a aba Itens da janela Bolsas e profissões abre."})
+    -- Itens rastreados (estrela da aba Itens e da aba Bolsas): lista compacta de IDs, da conta.
+    s.Register("invTracked",{type="string",default="",maxLength=2000,validate=function(value) return not value:find("[^%d,]") end})
     -- Filtros salvos (sem opção no livro: criados e abertos na própria janela).
     s.Register("invFilters",{type="string",default="",maxLength=4000,profile=true,validate=function(value) return addon.ItemSearch.ValidSaved(value) end})
     r.RegisterAction("inventory.forget",function(services) return services.Inventory("forget") end)
     r.RegisterAction("inventory.open",function(services) return services.Inventory("open") end)
-    r.RegisterOption("bag",{id="invOpen",kind="action",action="inventory.open",order=23,group=group,title="Itens da conta",button="Abrir",
-        description="Bolsas, bancos, Bando de Guerra e guilda de todos os personagens, com busca e filtros."})
+    r.RegisterOption("bag",{id="invOpen",kind="action",action="inventory.open",order=23,group=group,title="Bolsas e profissões",button="Abrir",
+        description="Bolsas, bancos, Bando de Guerra e guilda de todos os personagens, com busca e filtros (aba Itens)."})
     r.RegisterOption("bag",{id="invForgetPick",kind="select",order=24,group=group,title="Personagem guardado",valueKey="inventory.pick",
         choicesKey="inventory.characters",writeKey="inventory.pick",
         description="Os personagens da conta que o NerdWow já viu, com a última foto de cada um."})

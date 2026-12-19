@@ -1,6 +1,7 @@
 local _, addon = ...
--- Bolsas da Blizzard (ContainerFrames) para o comércio com a bolsa do NerdWow desligada: só leitura de
--- visibilidade e retângulo, em unidades do UIParent. Nada aqui altera, mostra ou esconde frame da Blizzard.
+-- Bolsas visíveis para o comércio, o cinema e o autoteste: as da Blizzard (ContainerFrames, com a substituição
+-- desligada) e a aba Bolsas do NerdWow (com ela ligada). Só leitura de visibilidade e retângulo, em unidades do
+-- UIParent. Nada aqui altera, mostra ou esconde frame (quem esconde as bolsas padrão é Integration/BagWindow.lua).
 -- Fonte (12.1.5, Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua e .xml): as bolsas ficam na camada
 -- MEDIUM, ancoradas no canto inferior direito; abrir ou fechar uma bolsa reposiciona as demais e dispara
 -- "ContainerFrame.OpenBag"/"ContainerFrame.CloseBag" no EventRegistry, sem evento próprio de reposicionamento.
@@ -29,12 +30,28 @@ end
 
 function NativeBags.IsBag(name) return lookup[name] == true end
 
+-- 0.53.0: a aba Bolsas que substitui a bolsa do jogo (Integration/BagsWindow.lua) conta como bolsa visível: o comércio
+-- abre ao lado dela, o cinema mantém o alfa dela e o escudo deixa o vão. NAMES ganha a raiz (alfa do cinema); o retângulo
+-- é o do quadro da janela, não o da raiz (que cobre a tela).
+local REPLACEMENT = "NerdWowAccountItems"
+NativeBags.NAMES[#NativeBags.NAMES + 1] = REPLACEMENT
+lookup[REPLACEMENT] = true
+NativeBags.REPLACEMENT = REPLACEMENT
+local function rectFrame(name)
+    if name == REPLACEMENT then
+        local ui = addon.BagsWindowUI
+        local surface = ui and ui.IsShown and ui.IsShown() and ui.Surface() or nil
+        return surface and surface.frame or nil
+    end
+    return global(name)
+end
+
 -- Retângulos das bolsas visíveis. Valor secreto, erro ou frame ausente: a bolsa fica de fora.
 function NativeBags.Rects()
     local result = {}
     local base = number(call(global("UIParent"), "GetEffectiveScale")) or 1
     for _, name in ipairs(NativeBags.NAMES) do
-        local frame = global(name)
+        local frame = rectFrame(name)
         if type(frame) == "table" and call(frame, "IsVisible") == true then
             local left, bottom, width, height = call(frame, "GetRect")
             left, bottom, width, height = number(left), number(bottom), number(width), number(height)
@@ -54,7 +71,9 @@ function NativeBags.Controls()
     local result = {}
     local base = number(call(global("UIParent"), "GetEffectiveScale")) or 1
     for _, bag in ipairs(NativeBags.Rects()) do
-        local frame = global(bag.name)
+        local frame = rectFrame(bag.name)
+        -- A janela substituta não tem controles fora da borda (o vão é o quadro).
+        if bag.name == REPLACEMENT then frame = nil end
         local children = { call(frame, "GetChildren") }
         for _, child in ipairs(children) do
             local clicks = call(child, "IsMouseClickEnabled")
@@ -146,6 +165,14 @@ function NativeBags.Cover(width, height, rects)
 end
 
 -- Avisa quando as bolsas abrem ou fecham, no quadro seguinte, depois do reposicionamento da Blizzard.
+local notifyPending = false
+function NativeBags.Notify()
+    if notifyPending or #watchers == 0 then return end
+    notifyPending = true
+    local timer = global("C_Timer")
+    local function run() notifyPending = false; for _, watcher in ipairs(watchers) do watcher() end end
+    if type(timer) == "table" and type(timer.After) == "function" then timer.After(0, run) else run() end
+end
 function NativeBags.Watch(callback)
     watchers[#watchers + 1] = callback
     if watching then return end

@@ -127,11 +127,10 @@ local function occupied(height)
     local windows={}
     local config=addon.ConfigurationUI and addon.ConfigurationUI.Surface and addon.ConfigurationUI.Surface()
     if config then windows[#windows+1]={"configuracoes",config} end
-    local bag=addon.BagWindow and addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if bag and bag.root then windows[#windows+1]={"bolsa",bag.root} end
     local corners=addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
     if corners and corners.aboutWindow and corners.about and visible(corners.about) then windows[#windows+1]={"sobre",corners.aboutWindow.Parts().frame} end
-    -- 0.27.0: janela Itens da conta.
+    -- 0.27.0: janela Itens da conta; 0.53.0: Bolsas e profissões (abas Bolsas e Itens), pelo quadro da janela (a raiz
+    -- cobre a tela e tiraria todo o espaço da pilha).
     local items=addon.AccountItemsUI and addon.AccountItemsUI.Surface and addon.AccountItemsUI.Surface()
     if items and items.shown and items.frame then windows[#windows+1]={"itens_conta",items.frame} end
     for _,pair in ipairs(windows) do

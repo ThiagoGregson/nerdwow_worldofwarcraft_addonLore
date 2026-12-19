@@ -392,6 +392,11 @@ local function shot(scene, size, frame)
             local icons,count=addon.BankOrganizerWindow.IconAudit()
             result({scene=scene,textSize=size,check="organizer_tab_icons",passed=icons and (scene~="organizador_mapa" or count>0),detail=tostring(count).." ícones de aba"})
         end
+        -- 0.53.0: Bolsas e profissões também confere a escala física das fontes do cabeçalho e das linhas.
+        if current.id=="accountItems" then
+            local fonts=addon.Window.AccountAudit(current)
+            result({scene=scene,textSize=size,check="account_font_scale",passed=fonts})
+        end
         if current.id=="mounts" or current.id=="qlog" then
             local fonts,cards=addon.Window.AccountAudit(current)
             result({scene=scene,textSize=size,check="account_font_scale",passed=fonts})
@@ -731,8 +736,12 @@ local function cleanup()
     end
     if run.controller then pcall(run.controller.Close) end
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
-    local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root) end
+    if run.bagsOpened then
+        pcall(run.bagsOpened.SimulateCombatForTest, false)
+        pcall(run.bagsOpened.Toggle, false)
+        pcall(run.bagsOpened.UseFixture, nil)
+        run.bagsOpened = nil
+    end
     pcall(addon.EditMode.SetCursorSource, nil)
     if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
     pcall(addon.ConfigurationUI.Close)
@@ -1030,7 +1039,7 @@ local function measure(scene, size, root, paper, expect, window)
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
     if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
-        or scene=="economia_personagem" or scene=="itens_conta_bolsas" then
+        or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" then
         local active=0
         local function audit(frame)
             if call(frame,"IsVisible")==false then return end
@@ -1093,6 +1102,15 @@ local function anyNativeBag()
     local isOpen = global("IsAnyBagOpen")
     return type(isOpen) == "function" and plain(isOpen()) == true or #addon.NativeBags.Rects() > 0
 end
+-- 0.53.0: só as bolsas da Blizzard visíveis na tela. A aba Bolsas do NerdWow entra em NativeBags.Rects (o comércio abre
+-- ao lado dela) e IsAnyBagOpen continua verdadeiro com as bolsas padrão abertas no quadro escondido: nenhum dos dois
+-- prova que a bolsa padrão apareceu.
+local function blizzardBagVisible()
+    for _, r in ipairs(addon.NativeBags.Rects()) do
+        if r.name ~= addon.NativeBags.REPLACEMENT then return true end
+    end
+    return false
+end
 
 local function merchantChecks(scene, size, before, surface, prepared)
     local function record(check, passed, detail)
@@ -1138,7 +1156,7 @@ local function merchantChecks(scene, size, before, surface, prepared)
     block(addon.ConfigurationUI.Surface(), "livro")
     block(run.deps.MinimapSurface(), "botão do minimapa")
     local solo = addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if solo then block(solo.root, "bolsa sozinha") end
+    if solo then block(solo.root, "Bolsas e profissões") end
     local clickable, detail
     if measured then
         clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers,
@@ -1171,14 +1189,10 @@ local function viewScene(scene)
                 if value.kind == "merchant" then
                     local view, code = addon.MerchantPresentation.Build(value)
                     if not view then return nil, code end
-                    -- Mesma regra da composição (Bootstrap): a variante vem da preferência, não da cena.
+                    -- Mesma regra da composição (Bootstrap): o pergaminho abre ao lado da bolsa visível (0.53.0: sem a
+                    -- coluna da bolsa de pergaminho).
                     view.bagPreferences = deps.Settings.Get()
-                    view.nativeBags = view.bagPreferences.bagEnabled == false
-                    if not view.nativeBags then
-                        -- Conteúdo real das bolsas, só leitura: cada espaço corresponde ao item mostrado.
-                        local raw = addon.BagAPI.Read()
-                        view.bag = raw and addon.Bag.Snapshot(raw) or nil
-                    end
+                    view.nativeBags = true
                     return view
                 end
                 if value.quest then return addon.QuestPresentation.Build(value, F.QuestState(value), nil) end
@@ -1242,76 +1256,6 @@ local function viewScene(scene)
         if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
     run.variant = nil; run.theme = nil
-end
-
-local function checkBagBindings()
-    if anyNativeBag() then
-        NerdWowSelfTestCloseNativeBags()
-        wait(API.SETTLE)
-    end
-    for _, enabled in ipairs({ true, false }) do
-        useBag({ bagEnabled = enabled })
-        local checks = addon.BagWindow.CheckBindings(enabled)
-        if not checks then
-            result({ scene = "bolsa", check = "bag_binding", passed = false, detail = "API de atalhos indisponível" })
-        end
-        for _, check in ipairs(checks or {}) do
-            result({ scene = "bolsa", check = "bag_binding", region = check.key, detail = check.command,
-                passed = check.passed })
-        end
-    end
-    run.variant = nil
-end
-
--- Roda do mouse na grade da bolsa: o mesmo script OnMouseWheel que o jogo chama, com o passo dado. A grade
--- desce uma página (ou fica no fim) e volta ao início sem passar do topo.
-local function bagWheel(scene, size, window)
-    local before = window.Surface() and window.Surface().scroll
-    local wheel = before and before.grid and before.grid.GetScript and before.grid:GetScript("OnMouseWheel")
-    if not wheel then
-        result({ scene = scene, textSize = size, check = "bag_wheel", passed = false, detail = "grade sem roda" }); return
-    end
-    local function offset() local s = window.Surface(); return s and s.scroll and s.scroll.offset end
-    local expected = math.min(before.maxOffset, before.offset + math.max(1, math.floor(before.page)))
-    wheel(before.grid, -1); local down = offset()
-    wheel(before.grid, 1); local up = offset()
-    wheel(before.grid, 1); local top = offset()
-    result({ scene = scene, textSize = size, check = "bag_wheel", passed = down == expected and up == before.offset and top == 0,
-        detail = string.format("deslocamento %s, depois %s, %s e %s; fim %d", tostring(before.offset), tostring(down), tostring(up),
-            tostring(top), before.maxOffset) })
-end
-
-local function bagScene(scene)
-    local deps, window = run.deps, addon.BagWindow
-    useBag(scene)
-    if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
-    for sizeIndex, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        local theme = useTheme()
-        -- Tema fixo pelo mesmo caminho das Configurações; o valor original volta em cleanup.
-        deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        wait(API.SETTLE)
-        local opened = window.ClickBinding and window.Surface and window.ClickBinding("OPENALLBAGS")
-            and waitFor(function() local s = window.Surface(); return s and s.shown end, 3)
-        if not opened then
-            result({ scene = scene.id, textSize = size, check = "opened", passed = false, detail = "bolsa não abriu" })
-        else
-            run.bagOpened = true
-            wait(API.SETTLE * 3)
-            local surface = window.Surface()
-            result({ scene = scene.id, textSize = size, check = "opened", passed = surface and surface.shown == true })
-            result({ scene = scene.id, textSize = size, check = "native_bags_closed", passed = not anyNativeBag() })
-            checkTheme(scene.id, size, surface and surface.theme)
-            if surface and surface.shown then
-                measure(scene.id, size, surface.root, surface.root)
-                shot(scene.id, size, surface.root)
-                bagWheel(scene.id, size, window)
-                window.ClickBinding("OPENALLBAGS")
-            end
-            local closed = waitFor(function() local s = window.Surface(); return s and not s.shown end, 3)
-            run.bagOpened = not closed
-            result({ scene = scene.id, textSize = size, check = "closed_restored", passed = closed })
-        end
-    end
 end
 
 -- Livro de Configurações (janela da Tela 2). Cenas livro_general, livro_cards (um capítulo "em breve"),
@@ -1935,124 +1879,173 @@ local function accountScene(collections,quests)
     if pieces then profiles.SetPieces(pieces) end
 end
 
--- Janela Itens da conta com inventário fictício em memória, busca, filtros e geometria.
-local function itemsScene(scene)
-    local deps, Items, Inv = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI
-    local function record(size, check, passed, detail)
-        result({ scene = "itens_conta", textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+-- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua), que substitui a bolsa do jogo e a janela Itens da
+-- conta. Primeiro, com as bolsas reais e sem print: B e os atalhos abrem a aba Bolsas, as bolsas padrão ficam
+-- escondidas, cada casa do personagem atual tem o seu botão seguro e abrir e fechar dentro e fora de combate (simulado,
+-- pelo mesmo caminho, quando não há combate real) não reancora nada nem gera ADDON_ACTION_BLOCKED; as funções de bolsa
+-- da Blizzard continuam seguras (os ganchos são posteriores). Depois, com a fixture na composição do mockup
+-- (SelfTestFixtures.Bags: casas de consulta, nenhum item real usado, movido ou vendido), os prints das quatro
+-- exibições da aba Bolsas e da aba Itens nos três tamanhos de texto, com repouso sem OnUpdate e fontes na escala física.
+local BAG_MODES = { { id = "bolsas_por_bolsa", mode = "bag", sections = 4 }, { id = "bolsas_bolsa_unica", mode = "one", sections = 1 },
+    { id = "bolsas_por_categoria", mode = "cat" }, { id = "bolsas_por_expansao", mode = "exp" } }
+local BAG_SECURE_FUNCTIONS = { "OpenAllBags", "CloseAllBags", "ToggleAllBags", "OpenBackpack", "CloseBackpack", "ToggleBackpack",
+    "OpenBag", "CloseBag", "ToggleBag" }
+local function bagsLive(record)
+    local UI, Bag, BB, Sentinel = addon.BagsWindowUI, addon.BagWindow, addon.BagButtons, addon.SentinelAPI
+    local function blocked() local s = Sentinel and Sentinel.State and Sentinel.State(); return s and s.blocked or 0 end
+    local function shownBags() return UI.IsShown() and UI.Tab() == "bags" end
+    -- Atalhos: cada tecla de bolsa aponta para o botão do NerdWow.
+    local checks = Bag.CheckBindings(true)
+    if not checks then record(nil, nil, "bag_binding", false, "API de atalhos indisponível") end
+    for _, check in ipairs(checks or {}) do
+        result({ scene = "bolsas", check = "bag_binding", region = check.key, detail = check.command, passed = check.passed })
     end
-    if not Items or not Inv or not Inv.Store() or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
-        run.writer.Skip({ scene = scene.id, check = "opened", detail = "itens da conta indisponíveis neste cliente" }); return
+    -- B (OPENALLBAGS): abre na aba Bolsas, mesmo com a janela deixada na aba Itens; de novo, fecha.
+    UI.Toggle(true, "items"); UI.Toggle(false); wait(API.SETTLE)
+    Bag.ClickBinding("OPENALLBAGS")
+    local opened = waitFor(shownBags, 3)
+    record(nil, nil, "bag_key_opens_bags", opened, "B não abriu a aba Bolsas (aba " .. tostring(UI.Tab()) .. ")")
+    record(nil, nil, "native_bags_hidden", Bag.NativeHidden() and not blizzardBagVisible(), "bolsa padrão da Blizzard visível")
+    -- Botões seguros: um para cada casa do personagem atual, criados fora de combate.
+    local missing = addon.BagButtons.Missing()
+    record(nil, nil, "secure_buttons", BB.Ready() and #missing == 0 and BB.Count() > 0,
+        string.format("%d botões; sem botão: %s", BB.Count(), table.concat(missing, ", ", 1, math.min(#missing, 8))))
+    record(nil, nil, "secure_cells_shown", UI.Surface().secure == true, "a aba Bolsas não usou as casas seguras")
+    Bag.ClickBinding("OPENALLBAGS")
+    record(nil, nil, "bag_key_closes", waitFor(function() return not UI.IsShown() end, 3), "B não fechou a janela")
+    -- Aberturas do jogo: OpenAllBags (vendedor, banco, correio) abre a aba Bolsas; CloseAllBags fecha.
+    if NerdWowSelfTestOpenNativeBags() then
+        local game = waitFor(shownBags, 3)
+        record(nil, nil, "game_open_bags", game and not blizzardBagVisible(), "OpenAllBags não abriu a aba Bolsas no lugar da bolsa padrão")
+        NerdWowSelfTestCloseNativeBags()
+        record(nil, nil, "game_close_bags", waitFor(function() return not UI.IsShown() end, 3), "CloseAllBags não fechou a janela")
     end
-    local keys = { "invSort", "invFilters", "invTooltip" }
+    -- Combate: abrir, fechar e abrir de novo só mostram e escondem; nada é reancorado nem bloqueado.
+    local real = InCombatLockdown()
+    local mark, placed = blocked(), BB.Placements()
+    if not real then UI.SimulateCombatForTest(true) end
+    Bag.ClickBinding("OPENALLBAGS"); local inOpen = shownBags()
+    Bag.ClickBinding("OPENALLBAGS"); local inClose = not UI.IsShown()
+    Bag.ClickBinding("OPENALLBAGS"); local again = shownBags()
+    local still = BB.Placements() == placed
+    if not real then UI.SimulateCombatForTest(false) end
+    Bag.ClickBinding("OPENALLBAGS"); wait(API.SETTLE)
+    local after = blocked() - mark
+    record(nil, nil, "combat_toggle", inOpen and inClose and again and still and after == 0,
+        string.format("%s; abriu %s, fechou %s, reabriu %s; reancoradas %d; bloqueios %d", real and "combate real" or "combate simulado",
+            tostring(inOpen), tostring(inClose), tostring(again), BB.Placements() - placed, after))
+    -- Fora de combate: abrir e fechar sem bloqueio.
+    mark = blocked()
+    Bag.ClickBinding("OPENALLBAGS"); wait(API.SETTLE); Bag.ClickBinding("OPENALLBAGS"); wait(API.SETTLE)
+    record(nil, nil, "toggle_unblocked", blocked() == mark and not UI.IsShown(), string.format("%d bloqueios", blocked() - mark))
+    -- Ganchos posteriores: as funções de bolsa da Blizzard continuam seguras (sem taint do NerdWow).
+    local tainted = {}
+    local secure = rawget(_G, "issecurevariable")
+    for _, name in ipairs(BAG_SECURE_FUNCTIONS) do
+        if type(rawget(_G, name)) == "function" and type(secure) == "function" and not secure(name) then tainted[#tainted + 1] = name end
+    end
+    record(nil, nil, "bag_functions_secure", type(secure) == "function" and #tainted == 0, "contaminadas: " .. table.concat(tainted, ", "))
+end
+local function bagsScene(scene)
+    local deps, UI = run.deps, addon.BagsWindowUI
+    local function record(id, size, check, passed, detail)
+        result({ scene = id or "bolsas", textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
+    end
+    if not UI or not addon.BagWindow or not addon.BagButtons or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
+        run.writer.Skip({ scene = scene.id, check = "opened", detail = "bolsas indisponíveis neste cliente" }); return
+    end
+    local keys = { "bagView", "bagSort", "bagEmpty", "bagSlotSize", "invSort" }
     local saved = {}
     for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key) end
-    local store, data = addon.SelfTestFixtures.InventoryStore((type(GetServerTime) == "function" and GetServerTime()) or 0)
-    Inv.UseStoreForTest(store, data.info)
-    deps.Settings.Set("invSort", "name"); deps.Settings.Set("invTooltip", true)
-    local function names(rows)
-        local out = {}
-        for _, r in ipairs(rows) do out[#out + 1] = (r.item.name or "?") .. "=" .. r.total end
-        return table.concat(out, "|")
-    end
-    local function cross(a, b)
-        return a and b and a.left < b.left + b.width - .5 and b.left < a.left + a.width - .5 and a.bottom < b.bottom + b.height - .5
-            and b.bottom < a.bottom + a.height - .5
-    end
+    useBag({ bagEnabled = true })
+    run.variant = nil -- as cenas bolsas_* e itens_lista só existem com a troca ligada: sem variante no nome do print.
+    if anyNativeBag() then NerdWowSelfTestCloseNativeBags(); wait(API.SETTLE) end
+    deps.Settings.Set("bagView", "bag"); deps.Settings.Set("bagSort", "pos"); deps.Settings.Set("bagEmpty", true)
+    deps.Settings.Set("bagSlotSize", 100); deps.Settings.Set("invSort", "type")
+    run.bagsOpened = UI
+    bagsLive(record)
+    if not run then return end
+    local fixture = addon.SelfTestFixtures.Bags()
+    UI.UseFixture(fixture)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        -- 0.29.0: a janela pode ter ficado em outra aba (Organizar, aberta pelo botão do banco): a cena é a da aba Itens.
-        Items.OpenTab("items"); Items.TogglePanel(false)
-        Items.SetQueryForTest("prof:alfaiataria -lugar:bando"); wait(API.SETTLE)
-        local s = Items.Surface()
-        checkTheme("itens_conta", size, s.theme)
-        local opened = s.shown == true and call(s.frame, "IsVisible") == true
-        record(size, "opened", opened, "janela escondida")
-        if opened then
-            -- Busca composta: tecelagem fora do Bando de Guerra, com o total só das posses que combinam.
-            local got = names(s.rows)
-            record(size, "items_query", got == "Fio Ondulante (exemplo)=212|Tecido de Lã=180|Tecido de Linho=55|Tecido de Seda=60", got)
-            -- Janela fora dos cantos, do minimapa e do chat.
-            local box = rectOf(s.frame)
-            local hits = {}
-            local corners = addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
-            for _, side in ipairs({ "left", "right" }) do
-                local c = corners and corners[side]
-                if c and call(c, "IsVisible") == true and cross(box, rectOf(c)) then hits[#hits + 1] = "canto " .. side end
+        for _, m in ipairs(BAG_MODES) do
+            deps.Settings.Set("bagView", m.mode)
+            UI.Toggle(true, "bags"); UI.SetPlace("bags", fixture.me.guid); wait(API.SETTLE)
+            local s = UI.Surface()
+            checkTheme(m.id, size, s.theme)
+            local opened = s.shown == true and call(s.frame, "IsVisible") == true and s.tab == "bags"
+            record(m.id, size, "opened", opened, "aba Bolsas escondida")
+            if opened then
+                local layout = s.layouts and s.layouts[1] or {}
+                local sections = #(layout.sections or {})
+                record(m.id, size, "bags_sections", m.sections and sections == m.sections or not m.sections and sections > 1, sections .. " seções")
+                local sum = s.summary or {}
+                record(m.id, size, "bags_summary", sum.used == 26 and sum.capacity == 84 and sum.junk and sum.junk.stacks == 2,
+                    string.format("%s de %s espaços; lixo %s", tostring(sum.used), tostring(sum.capacity), tostring(sum.junk and sum.junk.stacks)))
+                record(m.id, size, "bags_consult_only", s.secure == false, "a fixture não pode usar casas seguras")
+                measure(m.id, size, s.root, nil, nil, s.window)
+                shot(m.id, size, s.frame)
             end
-            local mm = addon.MinimapFrameUI and addon.MinimapFrameUI.Surface and addon.MinimapFrameUI.Surface()
-            if mm and mm.root and call(mm.root, "IsVisible") == true and cross(box, rectOf(mm.root)) then hits[#hits + 1] = "minimapa" end
-            for _, name in ipairs({ "ChatFrame1", "ChatFrame1EditBox" }) do
-                local frame = rawget(_G, name)
-                if call(frame, "IsVisible") == true and cross(box, rectOf(frame)) then hits[#hits + 1] = name end
-            end
-            record(size, "items_place", #hits == 0, "cobre " .. table.concat(hits, ", "))
-            measure("itens_conta", size, s.root, nil, nil, s.window)
-            shot("itens_conta", size, s.frame)
-            frostShots("itens_conta", size, s.root, s.frame, s.window)
         end
+        UI.SetTab("items"); wait(API.SETTLE)
+        local s = UI.Surface()
+        checkTheme("itens_lista", size, s.theme)
+        local opened = s.shown == true and call(s.frame, "IsVisible") == true and s.tab == "items"
+        record("itens_lista", size, "opened", opened, "aba Itens escondida")
+        if opened then
+            local first = s.rows and s.rows[1] and s.rows[1].item
+            record("itens_lista", size, "items_rows", s.rows ~= nil and #s.rows > 10 and first ~= nil, tostring(s.rows and #s.rows) .. " itens")
+            measure("itens_lista", size, s.root, nil, nil, s.window)
+            shot("itens_lista", size, s.frame)
+            frostShots("itens_lista", size, s.root, s.frame, s.window)
+        end
+        UI.SetTab("bags")
     end
-    -- Erro de sintaxe: mensagem clara, sem erro de Lua.
-    Items.SetQueryForTest("(tecido")
-    local s = Items.Surface()
-    record(nil, "items_error", s.err ~= nil and s.err.code == "paren" and #s.rows == 0, "parêntese aberto sem erro claro")
-    -- Painel: o clique escreve o termo na busca e outro tira (na aba Itens, mesmo se a janela ficou em outra aba).
-    Items.SetTab("organize"); Items.SetQueryForTest("tecido"); Items.TogglePanel(true)
-    s = Items.Surface()
-    local raro
-    for _, b in ipairs(s.panelChips or {}) do if call(b, "IsShown") == true and call(b.label, "GetText") == "Raro" then raro = b end end
-    if raro then raro:GetScript("OnClick")(raro) end
-    local on = Items.Surface().query
-    if raro then raro:GetScript("OnClick")(raro) end
-    record(nil, "items_panel", on == "tecido q:raro" and Items.Surface().query == "tecido", "painel e busca fora de sincronia: " .. tostring(on))
-    Items.TogglePanel(false)
-    -- Ordenação por nível do item.
-    Items.SetQueryForTest("tipo:equipamento")
-    deps.Settings.Set("invSort", "ilvl"); Items.SetQueryForTest("tipo:equipamento")
-    local levels = {}
-    for _, r in ipairs(Items.Surface().rows) do levels[#levels + 1] = tostring(r.item.ilvl) end
-    record(nil, "items_sort", table.concat(levels, ",") == "636,619,610,80", "ordem: " .. table.concat(levels, ","))
-    -- Dica dos itens: "Na conta" com quem tem e onde (base de exemplo).
-    local lines = Inv.TooltipLines(212346)
-    record(nil, "items_tooltip", lines ~= nil and lines[1].text == "Na conta: 2" and #lines == 3, "linhas da dica: " .. tostring(lines and lines[1] and lines[1].text))
-    Items.SetQueryForTest(""); Items.Toggle(false)
-    Inv.UseStoreForTest(nil)
+    -- Busca e filtros da aba Itens (uma vez): "Em breve" desligado, nunca com contagem falsa; erro de sintaxe claro.
+    UI.SetTab("items"); UI.Query("prof:alfaiataria -lugar:bando")
+    local names = {}
+    for _, r in ipairs(UI.Surface().rows or {}) do names[#names + 1] = (r.item.name or "?") .. "=" .. r.total end
+    local got = table.concat(names, "|")
+    record("itens_lista", nil, "items_query", got == "Fio Ondulante (exemplo)=212|Fragmento Volátil (exemplo)=12|Tecido de Lã=320|Tecido de Linho=90|Tecido de Seda=80", got)
+    UI.Query("(tecido")
+    local err = UI.Surface()
+    record("itens_lista", nil, "items_error", err.error ~= nil and #(err.rows or {}) == 0, "parêntese aberto sem erro claro")
+    UI.Query("")
+    local soon = 0
+    for _, b in ipairs(UI.Surface().controls or {}) do
+        if b.accountDisabled and type(b.description) == "string" and b.description:find("Em breve", 1, true) then soon = soon + 1 end
+    end
+    record("itens_lista", nil, "items_soon_disabled", soon >= 3, soon .. " filtros em breve desligados")
+    UI.Toggle(false)
+    UI.UseFixture(nil)
+    run.bagsOpened = nil
     for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
 end
 
--- 0.28.0: abas Bolsas e Organizar da janela Itens da conta (Integration/BankOrganizerView.lua) com o banco de exemplo
--- (SelfTestFixtures.OrganizeSample: três abas do Bando de Guerra, itens e personagens fictícios; o banco real não é lido
--- nem movido e Executar recusa). 0.33.0: a aba Organizar virou a janela do organizador (Tela 9), percorrida seção a seção. Confere a grade por coluna (98 espaços em 14 colunas de 7), o plano (movimentos, pilhas
+-- 0.28.0: organização dos bancos com o banco de exemplo (SelfTestFixtures.OrganizeSample: três abas do Bando de Guerra,
+-- itens e personagens fictícios; o banco real não é lido nem movido e Executar recusa). 0.33.0: a aba Organizar virou a
+-- janela do organizador (Tela 9), percorrida seção a seção. 0.53.0: a grade da aba Bolsas antiga (itens_conta_bolsas)
+-- saiu com a janela Itens da conta; a aba Bolsas nova é a cena bolsas. Confere o plano (movimentos, pilhas
 -- que se juntam, o que sai do lugar e as contas da 0.31.0: fica, sobras, espera a guilda), as tarefas de outros personagens
 -- e o teclado; prints nos três tamanhos de texto.
 local function organizeScene(scene)
-    local deps, Items, Inv, Org, View = run.deps, addon.AccountItemsUI, addon.AccountInventoryAPI, addon.BankOrganizerAPI, addon.BankOrganizerUI
+    local deps, Inv, Org = run.deps, addon.AccountInventoryAPI, addon.BankOrganizerAPI
     local function record(name, size, check, passed, detail)
         result({ scene = name, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
     end
-    if not Items or not Inv or not Org or not View or not Inv.Store() or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
+    if not Inv or not Org or not addon.BankOrganizerWindow or not Inv.Store() or type(CreateFrame) ~= "function" or not rawget(_G, "C_Container") then
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "organização dos bancos indisponível neste cliente" }); return
     end
     local store, data = addon.SelfTestFixtures.InventoryStore((type(GetServerTime) == "function" and GetServerTime()) or 0)
     Inv.UseStoreForTest(store, data.info)
     local sample = addon.SelfTestFixtures.OrganizeSample()
     Org.UseSampleForTest(sample)
-    View.SetKind("warband")
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        -- Bolsas: a aba 1 do Bando de Guerra de exemplo, como se o banco estivesse aberto.
-        Items.OpenTab("bags"); View.SetPlaceForTest("warband", "warband", 1); Items.Layout(); wait(API.SETTLE)
-        local s, v = Items.Surface(), View.Surface()
-        checkTheme("itens_conta_bolsas", size, s.theme)
-        local grid = v.grid or {}
-        record("itens_conta_bolsas", size, "bags_grid", s.tab == "bags" and grid.total == 98 and grid.columns == 14 and grid.rows == 7 and grid.live == true,
-            string.format("grade %s×%s de %s", tostring(grid.columns), tostring(grid.rows), tostring(grid.total)))
-        measure("itens_conta_bolsas", size, s.root, nil, nil, s.window)
-        shot("itens_conta_bolsas", size, s.frame)
         -- 0.33.0: janela do organizador (Tela 9) com o banco de exemplo: as cinco seções, com print de cada uma.
-        Items.Toggle(false)
         local Win = addon.BankOrganizerWindow
         Org.MakePlan("warband", "organize")
         for _, section in ipairs({ "mapa", "aba", "categorias", "previa", "exec" }) do
@@ -2278,7 +2271,7 @@ local function organizeScene(scene)
         record("itens_conta_organizar", nil, "tablook_proof", proof.status == "passed" and Org.TabLookAvailable(),
             "aplicação real bloqueada: " .. tostring(Org.TabLookReason()))
     end
-    Items.SetTab("items"); Items.Toggle(false)
+    addon.BankOrganizerWindow.Toggle(false)
     Org.UseSampleForTest(nil)
     Inv.UseStoreForTest(nil)
 end
@@ -2299,9 +2292,10 @@ undo.view = function()
     pcall(run.deps.Effects.Leave, true)
     if run.ownsNativeBags then pcall(NerdWowSelfTestCloseNativeBags) end
 end
-undo.bag = function()
-    local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if bag and bag.shown and run.bagOpened then pcall(bag.root.Hide, bag.root); run.bagOpened = false end
+undo.bags = function()
+    local UI = addon.BagsWindowUI
+    attemptAll({ { UI.SimulateCombatForTest, false }, { UI.Toggle, false }, { UI.UseFixture, nil } })
+    run.bagsOpened = nil
 end
 undo.book = function()
     attemptAll({ { addon.ConfigurationUI.Close }, { addon.ConfigurationUI.SetSampleProfileForTest, nil } })
@@ -2328,13 +2322,8 @@ undo.account = function()
     if UI then pcall(UI.Toggle, false); pcall(UI.UseFixture, nil) end
     attemptAll({ { addon.CornersUI.CloseList, false }, { addon.CornersUI.Query, "" } })
 end
-undo.items = function()
-    local Items = addon.AccountItemsUI
-    attemptAll({ { Items.SetQueryForTest, "" }, { Items.Toggle, false }, { addon.AccountInventoryAPI.UseStoreForTest, nil } })
-end
 undo.organize = function()
-    local Items = addon.AccountItemsUI
-    attemptAll({ { Items.SetTab, "items" }, { Items.Toggle, false }, { addon.BankOrganizerAPI.UseSampleForTest, nil },
+    attemptAll({ { addon.BankOrganizerWindow.Toggle, false }, { addon.BankOrganizerAPI.UseSampleForTest, nil },
         { addon.AccountInventoryAPI.UseStoreForTest, nil } })
 end
 -- Fim de cada cena: devolve o que ela possa ter deixado (print, conversa, configurações e posições das peças).
@@ -2381,37 +2370,32 @@ local function body()
         { id = "missao_oferta", hud = true, paper = true, model = function() return F.Quest("OFFER") end },
         { id = "missao_progresso", hud = true, paper = true, model = function() return F.Quest("PROGRESS") end },
         { id = "missao_conclusao", hud = true, paper = true, model = function() return F.Quest("COMPLETE") end },
-        -- Comércio nas duas variantes da preferência bagEnabled, independente do valor do jogador.
+        -- Comércio com as bolsas da Blizzard (troca da bolsa desligada); com ela ligada, a aba Bolsas abre ao lado (cena bolsas).
         { id = "vendedor", hud = true, paper = true, merchant = true, nativeBags = true, bagEnabled = false,
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
-        { id = "bolsa_vendedor", hud = true, paper = true, merchant = true, nativeBags = false, bagEnabled = true,
-            model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
-        { id = "bolsa", bag = true, bagEnabled = true },
         { id = "livro", book = true },
         { id = "edicao", edit = true },
         { id = "cantos", corners = true },
         { id = "notificacoes", notify = true },
         { id = "minimapa", minimap = true },
-        { id = "itens_conta", items = true },
+        { id = "bolsas", bags = true },
         { id = "economia", economy = true },
         { id = "organizar", organize = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
-    if bag and bag.shown then bag.root:Hide() end
+    if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
     local glass = addon.DialogueThemes.Resolve(nil, nil, addon.SelfTest.THEME_APPROVED)
     run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })
-    checkBagBindings()
     for _, scene in ipairs(scenes) do
-        if scene.bag then runScene(scene.id, "bag", bagScene, scene)
-        elseif scene.book then runScene(scene.id, "book", bookScene, scene)
+        if scene.book then runScene(scene.id, "book", bookScene, scene)
         elseif scene.edit then runScene(scene.id, "edit", editScene, scene)
         elseif scene.corners then runScene(scene.id, "corners", cornersScene, scene)
         elseif scene.notify then runScene(scene.id, "notify", notificationsScene, scene)
         elseif scene.minimap then runScene(scene.id, "minimap", minimapScene, scene)
-        elseif scene.items then runScene(scene.id, "items", itemsScene, scene)
+        elseif scene.bags then runScene(scene.id, "bags", bagsScene, scene)
         elseif scene.economy then
             runScene("economia", "account", accountScene)
             runScene("colecoes", "account", accountScene, true)

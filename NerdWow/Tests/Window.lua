@@ -101,8 +101,9 @@ test("efeitos do vidro andam só visíveis e param com reduzir movimento ou em o
     equal(#s.records,0)
 end)
 
--- 0.46.1: o isolamento dos prints só deixa transparentes as raízes das outras janelas e da bolsa, e devolve o alfa.
--- A bolsa registrava o UIParent como camada (Window.Handle) e o isolamento escondia a interface inteira.
+-- 0.46.1: o isolamento dos prints só deixa transparentes as raízes das outras janelas e devolve o alfa.
+-- 0.53.0: a bolsa de pergaminho saiu; a aba Bolsas é a janela Bolsas e profissões (peça accountItems), uma janela da
+-- conta como as outras, e nada registra o UIParent como camada.
 test("isolamento dos prints preserva interface fixa, janela testada e devolve as outras janelas",function()
     local s=t.configuration.scene(); s.r.parent:SetSize(1920,1080)
     local n,env=s.n,s.r.env
@@ -117,10 +118,8 @@ test("isolamento dos prints preserva interface fixa, janela testada e devolve as
     local qlogRoot,qlog=window("qlog"); qlog.Show()
     local ecoRoot,eco=window("economy"); eco.Show()
     local closedRoot,closed=window("mounts"); closedRoot:Hide()
-    -- Bolsa: registrada como na BagWindow (âncora no UIParent, camada própria).
-    local bag=root(); bag.dragHeader=env.CreateFrame("Frame",nil,bag)
-    W.Handle({frame=bag,parent=bag},bag.dragHeader,env.UIParent,"bag")
-    assert(W.bag==bag,"bolsa deve registrar a própria raiz, não o UIParent")
+    local bagRoot,bag=window("accountItems"); bag.Show()
+    equal(W.bag,nil)
     -- Interface fixa: cantos, olho, minimapa, notificações e bloco central.
     local fixed={}
     for _,name in ipairs({"cantos","olho","minimapa","notificacoes","bloco"}) do fixed[name]=root() end
@@ -132,13 +131,13 @@ test("isolamento dos prints preserva interface fixa, janela testada e devolve as
     for name,frame in pairs(fixed) do equal(frame.shown,true,name); equal(frame:GetAlpha(),1,name) end
     equal(ecoRoot:GetAlpha(),1); equal(ecoRoot.shown,true)
     equal(qlogRoot:GetAlpha(),0); equal(qlogRoot.shown,true)
-    equal(bag:GetAlpha(),0); equal(bag.shown,true)
+    equal(bagRoot:GetAlpha(),0); equal(bagRoot.shown,true)
     equal(closedRoot:GetAlpha(),1); equal(closedRoot.shown,false)
     assert(W.Alone(target))
     W.Release(session)
-    equal(qlogRoot:GetAlpha(),1); equal(bag:GetAlpha(),1); equal(W.Alone(target),false)
-    -- A bolsa como peça testada fica intacta; as janelas saem da frente.
-    local _,again=W.Isolate(bag)
-    equal(bag:GetAlpha(),1); equal(qlogRoot:GetAlpha(),0); equal(ecoRoot:GetAlpha(),0)
+    equal(qlogRoot:GetAlpha(),1); equal(bagRoot:GetAlpha(),1); equal(W.Alone(target),false)
+    -- A janela Bolsas e profissões como peça testada fica intacta; as outras saem da frente.
+    local _,again=W.Isolate(bag.Parts().frame)
+    equal(bagRoot:GetAlpha(),1); equal(qlogRoot:GetAlpha(),0); equal(ecoRoot:GetAlpha(),0)
     W.Release(again); equal(ecoRoot:GetAlpha(),1)
 end)

@@ -907,34 +907,142 @@ local function itemInput(value)
     if id and id>0 and id<=2147483647 then return id,trimmed:match("|h%[(.-)%]|h") end
 end
 
+local NO_ITEM="Não encontrei esse nome nos itens que o NerdWow já viu. Arraste o item da bolsa, use Shift+clique ou cole o link ou o ID."
+local WAIT_ITEMS="Carregando nomes de itens conhecidos…"
+local UNAVAILABLE_ITEMS="Alguns nomes não chegaram do cliente. "
+local function missingItemMessage(invalid,unavailable)
+    if invalid then return "Nenhum item encontrado para esse ID." end
+    return (unavailable or 0)>0 and UNAVAILABLE_ITEMS..NO_ITEM or NO_ITEM
+end
 local function categorySearch(value)
     local query=value:match("^%s*(.-)%s*$")
     local id,label=itemInput(query)
     local C=G("C_Item")
     if id then
-        if not org().Sample() and C and C.DoesItemExistByID and not C.DoesItemExistByID(id) then return {} end
+        if not org().Sample() and C and C.DoesItemExistByID and not C.DoesItemExistByID(id) then return {},false,true end
         return {{itemID=id,name=label or itemInfoByID(id).name}}
     end
     if query=="" then return {} end
     local fold=addon.ItemSearch.Fold
     local q=fold(query)
-    local hits,seen={},{}
-    local exact=C and C.GetItemInfoInstant and C.GetItemInfoInstant(query)
-    if type(exact)=="number" and exact>0 then
-        local item=itemInfoByID(exact)
-        if item.name and fold(item.name)==q then
-            hits[1],seen[exact]=item,true
+    local api,a=org(),inv()
+    local sample,cat=api.Sample(),catalog()
+    local version=not sample and a and a.Version()
+    local previous=st.itemSearch
+    if previous and previous.query==q and previous.cat==cat and previous.sample==sample
+        and (previous.pending or previous.version==version) then return previous.hits,previous.pending,false,previous.unavailable end
+    local job={query=q,cat=cat,sample=sample,version=version,hits={},pending=true,unavailable=0}
+    st.itemSearch=job
+    local ids,seen,known={},{},{}
+    local function include(id,item)
+        if not id then return end
+        if not seen[id] then ids[#ids+1]=id; seen[id]=true end
+        if item and item.name then known[id]=item end
+    end
+    local exact=not sample and C and C.GetItemInfoInstant and C.GetItemInfoInstant(query)
+    if not sample and type(exact)=="number" and exact>0 then include(exact) end
+    if not sample or not sample.searchOnly then
+        for _,group in ipairs(a and a.Groups() or {}) do include(group.item.itemID,group.item) end
+    end
+    if sample then for _,item in pairs(sample.info) do include(item.itemID,item) end end
+    local function addIDs(list) for _,id in ipairs(list or {}) do if id~=0 then include(id) end end end
+    for _,edit in pairs(cat.model.edits) do addIDs(edit.plus); addIDs(edit.minus) end
+    for _,edit in ipairs(cat.model.custom) do addIDs(edit.plus); addIDs(edit.minus) end
+    addIDs(cat.model.keep)
+    for _,drawing in pairs(api.Order()) do addIDs(drawing) end
+    local learned=sample and (sample.learned or {}) or api.Learned()
+    for _,items in pairs(learned) do addIDs(items) end
+    local function match(item)
+        if item and item.name and fold(item.name):find(q,1,true) and #job.hits<6 then job.hits[#job.hits+1]=item end
+    end
+    local timer=G("C_Timer")
+    local index=1
+    local function info(id)
+        return known[id] or (sample and sample.info[tostring(id)]) or (not sample and a and a.Info(tostring(id),true))
+    end
+    local step
+    local function current() return st.itemSearch==job and org().Sample()==sample end
+    local function repaint() if current() and W.Shown() and st.section=="categorias" then W.RelayoutSoon(true) end end
+    local function resume()
+        timer.After(0,safe(function() step(); repaint() end,"category_search"))
+    end
+    step=function()
+        if not current() then return end
+        local wave={waiting=0,open=true,cancels={}}
+        local last=timer and math.min(#ids,index+31) or #ids
+        while index<=last and #job.hits<6 do
+            local id=ids[index]; index=index+1
+            local item=info(id)
+            if item and item.name then match(item)
+            elseif timer and (sample and sample.loadSearchItem or not sample and G("Item") and Item.CreateFromItemID
+                and (not C or not C.DoesItemExistByID or C.DoesItemExistByID(id))) then
+                wave.waiting=wave.waiting+1
+                local function loaded()
+                    if not current() or not wave.open then return end
+                    wave.waiting=wave.waiting-1
+                    local received=info(id)
+                    if received and received.name then match(received) else job.unavailable=job.unavailable+1 end
+                    if wave.waiting==0 and wave.sent then wave.open=false; resume() end
+                end
+                if sample then sample.loadSearchItem(id,loaded)
+                else
+                    local request=Item:CreateFromItemID(id)
+                    local callback=safe(loaded,"category_item_load")
+                    if request.ContinueWithCancelOnItemLoad then
+                        local cancel=request:ContinueWithCancelOnItemLoad(callback)
+                        if type(cancel)=="function" then wave.cancels[#wave.cancels+1]=cancel end
+                    else request:ContinueOnItemLoad(callback) end
+                end
+            elseif not item or not item.name then
+                job.unavailable=job.unavailable+1
+            end
+        end
+        wave.sent=true
+        if wave.waiting>0 then
+            timer.After(3,safe(function()
+                if not wave.open then return end
+                wave.open=false
+                for _,cancel in ipairs(wave.cancels) do cancel() end
+                if current() then job.unavailable=job.unavailable+wave.waiting; step(); repaint() end
+            end,"category_search"))
+        elseif index<=#ids and #job.hits<6 then
+            wave.open=false; resume()
+        else
+            job.pending=false; job.version=not sample and a and a.Version(); wave.open=false
         end
     end
-    local a=inv()
-    for _,group in ipairs(a and a.Groups() or {}) do
-        local item=group.item
-        if item.itemID and not seen[item.itemID] and fold(item.name or ""):find(q,1,true) then
-            hits[#hits+1],seen[item.itemID]=item,true
-            if #hits>=6 then break end
-        end
+    step()
+    return job.hits,job.pending,false,job.unavailable
+end
+
+function W.CheckSampleSearch(wait)
+    local api=org()
+    local original,plan=api.Sample(),api.Plan()
+    if not original then return {} end
+    local sample={kind="warband",containers={},rules={},searchOnly=true,info={
+        ["900001"]={itemID=900001,name="Barra de Elemêntio Encantada",icon=134580},
+        ["900002"]={itemID=900002,name="Barra de Elemêntio",icon=134580}},
+        learned={min={900003}}}
+    sample.loadSearchItem=function(id,loaded)
+        C_Timer.After(0,function() sample.info[tostring(id)]={itemID=id,name="Minério de teste fora do cache"}; loaded() end)
     end
-    return hits
+    api.UseSampleForTest(sample)
+    local function query(value)
+        local hits,pending=categorySearch(value)
+        local waited=pending
+        for _=1,12 do if not pending then break end; wait(0); hits,pending=categorySearch(value) end
+        return pending and {} or hits,waited
+    end
+    local cold,waiting=query("fora do cache")
+    local first=query("ELEMÊNTIO ENCANTADA")
+    local folded=query("elementio encantada")
+    local multiple=query("barra de elementio")
+    local none=query("inexistente neste conjunto")
+    st.itemSearch=nil
+    api.UseSampleForTest(original)
+    if plan then api.SetPlanForTest(plan,plan.scope) end
+    return {accent=#first==1 and first[1].itemID==900001,partial=#folded==1 and folded[1].itemID==900001,
+        multiple=#multiple==2,cold=waiting and #cold==1 and cold[1].itemID==900003,empty=#none==0}
 end
 
 local function categoryOpen()
@@ -1057,9 +1165,10 @@ end
 local function categoryLink(link) return receiveCategoryLink(link,G("IsModifiedClick"),cursorItem,G("ClearCursor")) end
 
 local function submitCategory(value,synthetic)
-    local hits=categorySearch(value)
-    if #hits==1 then return addCategoryItem(hits[1].itemID,hits[1].name,synthetic) end
-    feedback(#hits==0 and "Nenhum item encontrado. Use o link ou o ID do item." or "Escolha um item nos resultados.")
+    local hits,pending,invalid,unavailable=categorySearch(value)
+    if #hits==1 and not pending then return addCategoryItem(hits[1].itemID,hits[1].name,synthetic) end
+    local message=pending and WAIT_ITEMS or #hits==0 and missingItemMessage(invalid,unavailable) or "Escolha um item nos resultados."
+    feedback(message)
 end
 function W.ReceiveSampleCategoryLink(link,shift)
     if not org().Sample() or not categoryOpen() then return end
@@ -1433,8 +1542,6 @@ function S.categorias(w)
             local pin=it and O.ManualIndex(catalog(),c.id,it,entry.base)~=nil
             local b=obj("gcell","cat.g"..k,function()
                 local f=CreateFrame("Button",nil,ui.content); f:RegisterForClicks("LeftButtonUp")
-                f.bg=Kit.roundRect(f,"BACKGROUND",0,1); f.edge=Kit.ringRect(f,"BORDER",0,"ring9_1"); f.icon=Kit.texture(f,"ARTWORK",0)
-                f.categoryStripe=Kit.texture(f,"ARTWORK",1)
                 if f.RegisterForDrag then f:RegisterForDrag("LeftButton") end
                 f:SetScript("OnMouseDown",function(self,button) if button=="LeftButton" then self.dragged=nil end end)
                 f:SetScript("OnReceiveDrag",function() safe(W.ReceiveCategoryItem,"category_item")() end)
@@ -1457,16 +1564,52 @@ function S.categorias(w)
             local isSel=it and st.selItem==it.itemID
             local where=string.format("coluna %d, linha %d%s",col+1,row+1,pages>1 and string.format(", página %d de %d",page,pages) or "")
             b.paint=function()
-                b.bg.Place(0,0,cell-2,cell-2,.25*e)
-                if it then b.bg.Color(isSel and fx(t,"fx1") or "000000",isSel and .45 or (b.hover and .5 or .38))
-                else b.bg.Color("000000",b.hover and .32 or .22) end
-                b.edge.Place(0,0,cell-2,cell-2,.25*e,st.L.px)
-                if b.focused then b.edge.Color(t.ink,1)
-                elseif it then b.edge.Color(Q.Color(it.quality or 1),pin and .95 or .7)
-                else b.edge.Color(t.metal,b.hover and .45 or .18) end
+                local px=st.L.px
+                local populated=it~=nil
+                local resize=b.paintSize~=cell or b.paintRadius~=e or b.paintPx~=px or b.paintPopulated~=populated
+                if resize then
+                    if populated then
+                        b.bg=b.bg or Kit.roundRect(b,"BACKGROUND",0,1)
+                        b.edge=b.edge or Kit.ringRect(b,"BORDER",0,"ring9_1")
+                        b.bg.Place(0,0,cell-2,cell-2,.25*e)
+                        b.edge.Place(0,0,cell-2,cell-2,.25*e,px)
+                        b.bg.SetShown(true); b.edge.SetShown(true)
+                        if b.emptyFill then b.emptyFill:Hide(); for _,line in ipairs(b.emptyEdges) do line:Hide() end end
+                    else
+                        if b.bg then b.bg.SetShown(false); b.edge.SetShown(false) end
+                        if not b.emptyFill then
+                            b.emptyFill=Kit.texture(b,"BACKGROUND",0)
+                            b.emptyEdges={}
+                            for i=1,4 do b.emptyEdges[i]=Kit.texture(b,"BORDER",0) end
+                        end
+                        local size=cell-2
+                        Kit.anchor(b.emptyFill,b,px,px,size-2*px,size-2*px); b.emptyFill:Show()
+                        Kit.anchor(b.emptyEdges[1],b,0,0,size,px)
+                        Kit.anchor(b.emptyEdges[2],b,0,size-px,size,px)
+                        Kit.anchor(b.emptyEdges[3],b,0,px,px,size-2*px)
+                        Kit.anchor(b.emptyEdges[4],b,size-px,px,px,size-2*px)
+                        for _,line in ipairs(b.emptyEdges) do line:Show() end
+                    end
+                    b.paintSize,b.paintRadius,b.paintPx,b.paintPopulated=cell,e,px,populated
+                end
+                local fill=isSel and fx(t,"fx1") or "000000"
+                local opacity=isSel and .45 or it and (b.hover and .5 or .38) or (b.hover and .32 or .22)
+                if resize or fill~=b.paintFill or opacity~=b.paintOpacity then
+                    if populated then b.bg.Color(fill,opacity) else Kit.tint(b.emptyFill,fill,opacity) end
+                    b.paintFill,b.paintOpacity=fill,opacity
+                end
+                local edge=b.focused and t.ink or it and Q.Color(it.quality or 1) or t.metal
+                local alpha=b.focused and 1 or it and (pin and .95 or .7) or (b.hover and .45 or .18)
+                if resize or edge~=b.paintEdge or alpha~=b.paintAlpha then
+                    if populated then b.edge.Color(edge,alpha)
+                    else for _,line in ipairs(b.emptyEdges) do Kit.tint(line,edge,alpha) end end
+                    b.paintEdge,b.paintAlpha=edge,alpha
+                end
             end
             b.paint()
             if it then
+                b.icon=b.icon or Kit.texture(b,"ARTWORK",0)
+                b.categoryStripe=b.categoryStripe or Kit.texture(b,"ARTWORK",1)
                 Kit.anchor(b.icon,b,2,2,cell-6,cell-6); b.icon:SetTexture(it.icon or iconPath()); b.icon:SetTexCoord(.08,.92,.08,.92); b.icon:Show()
                 local stripeHeight=math.max(st.L.px,cell*.08)
                 Kit.anchor(b.categoryStripe,b,2,cell-4-stripeHeight,cell-6,stripeHeight)
@@ -1478,7 +1621,7 @@ function S.categorias(w)
                 focusable(b,{activate=function() st.selItem=it.itemID; relayout() end,group="cat.grid",grid={index=index,total=pages*SL,id=it.itemID},
                     label=tostring(it.name or it.itemID)..", posição "..index.." de "..extent..", "..where..(pin and ", ordem manual" or "")..". Alt e setas mudam a posição.",y=cy,h=cell,content=true})
             else
-                b.icon:Hide(); b.categoryStripe:Hide()
+                if b.icon then b.icon:Hide(); b.categoryStripe:Hide() end
                 b.tip={"Espaço vazio",where..". Soltar um item aqui o deixa neste espaço."}
                 focusable(b,{activate=function() end,group="cat.grid",grid={index=index,total=pages*SL},
                     label="Espaço vazio, "..where..". Soltar um item aqui o deixa neste espaço.",y=cy,h=cell,content=true})
@@ -1536,22 +1679,26 @@ function S.categorias(w)
     y=y+.3*e+text("cat.puth","PÔR ITEM NESTA CATEGORIA","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
     y=y+text("cat.puthelp","Solte um item no cabeçalho ou na grade, ou use Shift + clique.", "winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
     y=y+edit("cat.itq",st.itq,dx,y,math.min(dw,24*e),{hint="Nome, link ou ID do item",max=700,speak="Pôr item: nome, link ou ID",
-        onText=function(v) st.itq=v; st.categoryMessage=nil; relayout() end,
+        onText=function(v) st.itq=v; st.categoryMessage=nil; st.itemSearch=nil; relayout() end,
         onEnter=function(v) submitCategory(v) end})+.25*e
     if st.categoryMessage then y=y+text("cat.putstatus",st.categoryMessage,"winRowNote",t.ink,dx,y,dw,true)+.25*e end
     if (st.itq or "")~="" then
         local sug={}
-        for i,it in ipairs(categorySearch(st.itq)) do
+        local hits,pending,invalid,unavailable=categorySearch(st.itq)
+        for i,it in ipairs(hits) do
             local base=O.CategoryOf(cat,it,{})
             local current=cat.byID[base]
             local name=it.name or ("Item "..it.itemID)
             local already=O.Members(cat,base,it,{})[c.id]
-            local details=already and (" · já está em "..c.name) or (current and (" · hoje em "..current.name) or "")
-            sug[#sug+1]={"cat.sug"..i,name..details,{group="cat.sug",tip={"Pôr "..name.." em "..c.name},
+            local details=already and (" · já está em "..c.name) or (current and (" · hoje em "..current.name) or " · sem categoria")
+            sug[#sug+1]={"cat.sug"..i,name..details,{group="cat.sug",icon=it.icon or "INV_Misc_Bag_10",max=dw,tip={name,details},
                 onClick=function() addCategoryItem(it.itemID,it.name) end}}
         end
-        if #sug==0 then y=y+text("cat.nohit","Nenhum item encontrado. Use o link ou o ID do item.","winRowNote",t.inkSoft,dx,y,dw)+.3*e
-        else y=y+pills(sug,dx,y,dw)+.3*e end
+        if #sug>0 then y=y+pills(sug,dx,y,dw)+.3*e end
+        if pending or #sug==0 then
+            local message=pending and WAIT_ITEMS or missingItemMessage(invalid,unavailable)
+            y=y+text("cat.nohit",message,"winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
+        end
     end
     -- Tirados por você.
     if #(edits.minus or {})>0 then
@@ -2162,6 +2309,7 @@ end
 function W.SetSection(key)
     W.CancelGridDrag()
     for _,s in ipairs(W.SECTIONS) do if s.key==key then st.section=key end end
+    if st.section~="categorias" then st.itemSearch=nil end
     st.message=nil; st.confirm=nil
     relayout()
     return true
@@ -2535,6 +2683,7 @@ function W.Toggle(force)
     else
         W.CancelGridDrag()
         st.idleAudit=nil
+        st.itemSearch=nil
         for _,b in pairs(ui.objs.edit or {}) do b:ClearFocus() end
         ui.root:Hide(); ui.win.Hide(); st.keyboard=false
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end

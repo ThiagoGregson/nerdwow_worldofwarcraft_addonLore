@@ -723,6 +723,7 @@ end
 
 local function cleanup()
     run.closing = true
+    if run.perfCleanup then run.perfCleanup() end
     if run.economyOpened then
         pcall(run.economyOpened.Toggle, false)
         run.economyOpened.UseFixture(nil)
@@ -744,6 +745,145 @@ local function cleanup()
         pcall(function() if settings.Read(key) ~= value then settings.Set(key, value) end end)
     end
     run.closing = false
+end
+
+-- Conta apenas a árvore mostrada. FontStrings contam no total de regiões e texturas têm coluna própria.
+local function visibleWork(root, suspended)
+    local frames,regions,textures,playing,loops=0,0,0,0,0
+    local function groups(part)
+        for _,group in ipairs(list(part,"GetAnimationGroups")) do
+            if group:IsPlaying() then
+                playing=playing+1
+                if group:GetLooping()~="NONE" then loops=loops+1 end
+                if suspended then group:Pause(); suspended[#suspended+1]=group end
+            end
+        end
+    end
+    local function walk(frame)
+        if not frame or not frame:IsVisible() or frame:GetEffectiveAlpha()==0 then return end
+        frames=frames+1; groups(frame)
+        for _,part in ipairs(list(frame,"GetRegions")) do
+            if part:IsShown() and part:GetAlpha()>0 then
+                regions=regions+1; groups(part)
+                if part:IsObjectType("Texture") or part:IsObjectType("MaskTexture") then textures=textures+1 end
+            end
+        end
+        for _,child in ipairs(list(frame,"GetChildren")) do walk(child) end
+    end
+    walk(root)
+    return frames,regions,textures,playing,loops
+end
+
+local performanceSampler
+local function performanceScene()
+    local PERF=addon.SelfTest.PERFORMANCE
+    local combat=addon.ConversationPlatform.InCombat
+    local fps,clock=global("GetFramerate"),global("GetTimePreciseSec") or global("GetTime")
+    if type(fps)~="function" or type(clock)~="function" or combat() then
+        run.writer.Skip({scene="desempenho",check="fps",detail="FPS indisponível ou em combate"}); return
+    end
+    local W,Org,Inv=addon.BankOrganizerWindow,addon.BankOrganizerAPI,addon.AccountInventoryAPI
+    local F=addon.SelfTestFixtures
+    local windows={{"missoes",addon.QuestWindow,F.AccountQuests},{"colecoes",addon.CollectionsUI,F.AccountCollections},{"economia",addon.EconomyUI,F.Economy}}
+    local settings=run.deps.Settings
+    performanceSampler=performanceSampler or CreateFrame("Frame",nil,UIParent)
+    local sampler=performanceSampler
+    sampler:Hide()
+    local function stopSampling() sampler:SetScript("OnUpdate",nil); sampler:Hide() end
+    local suspended={}
+    local function resumeGroups()
+        for _,group in ipairs(suspended) do if group:IsPaused() then group:Play() end end
+        suspended={}
+    end
+    run.perfCleanup=function()
+        run.perfCleanup=nil
+        stopSampling()
+        resumeGroups()
+        W.EndIdleAudit(); W.Toggle(false); Org.UseSampleForTest(nil); Inv.UseStoreForTest(nil)
+        for _,entry in ipairs(windows) do entry[2].Toggle(false); entry[2].UseFixture(nil) end
+    end
+    settings.Apply({textSize=100,themeAuto=false,theme=addon.SelfTest.THEME_APPROVED})
+    W.Toggle(false)
+    for _,entry in ipairs(windows) do entry[2].Toggle(false) end
+    local profiler,enum=global("C_AddOnProfiler"),global("Enum")
+    local metric=enum and enum.AddOnProfilerMetric and enum.AddOnProfilerMetric.LastTime
+    local read=profiler and profiler.GetAddOnMetric
+    local baseline
+    local function measureState(scene,root,organizer)
+        wait(PERF.settle)
+        local start=clock()
+        local fpsSum,fpsMin,cpuSum,cpuMax,n,c=0,math.huge,0,0,0,0
+        local cpuReason="C_AddOnProfiler.LastTime indisponível"
+        local cpuFault
+        if organizer then W.BeginIdleAudit() end
+        sampler:SetScript("OnUpdate",function()
+            if combat() or clock()-start>=PERF.seconds then stopSampling(); return end
+            local f=plain(fps())
+            if type(f)=="number" and f>0 then n=n+1; fpsSum=fpsSum+f; fpsMin=math.min(fpsMin,f) end
+            if type(read)=="function" and metric~=nil then
+                local ok,value=pcall(read,"NerdWow",metric)
+                if not ok then
+                    cpuReason="C_AddOnProfiler: "..tostring(value)
+                    cpuFault=true
+                    read=nil
+                end
+                local cpu=ok and plain(value)
+                if type(cpu)=="number" and cpu>=0 then c=c+1; cpuSum=cpuSum+cpu; cpuMax=math.max(cpuMax,cpu) end
+            end
+        end)
+        sampler:Show()
+        wait(PERF.seconds)
+        stopSampling()
+        if combat() then return false end
+        local audit=organizer and W.EndIdleAudit()
+        local frames,regions,textures,playing,loops=visibleWork(root)
+        local average=n>0 and fpsSum/n or 0
+        local cpu=c>0 and cpuSum/c or -1
+        assert(run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
+            c>0 and cpuMax*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c}))
+        local fpsOK,cpuOK,motionOK=addon.SelfTest.PerformanceBudget(average,baseline,c>0 and cpu or nil,cpuMax,loops)
+        result({scene="desempenho",check=scene.."_fps",passed=fpsOK,
+            detail=string.format("FPS médio %.2f, base %.2f, queda máxima %.0f%%",average,baseline or average,PERF.drop*100)})
+        if c>0 then
+            result({scene="desempenho",check=scene.."_cpu",passed=cpuOK and not cpuFault,
+                detail=cpuFault and cpuReason or string.format("%.3f/%.3f ms, limites %.1f/%.1f ms",cpu,cpuMax,PERF.average,PERF.peak)})
+        else run.writer.Skip({scene="desempenho",check=scene.."_cpu",detail=cpuReason}) end
+        result({scene="desempenho",check=scene.."_animacoes",passed=motionOK,detail=tostring(loops).." grupos em repetição"})
+        baseline=baseline or average
+        return true
+    end
+    if not measureState("base") then run.perfCleanup(); return end
+    local store,data=F.InventoryStore(now())
+    Inv.UseStoreForTest(store,data.info)
+    Org.UseSampleForTest(F.OrganizeMapSample())
+    local scope=assert(Org.Scope("warband","organize"))
+    Org.SetPlanForTest(addon.BankOrganizer.Plan(scope),scope)
+    for _,section in ipairs({"mapa","aba","categorias","previa","exec"}) do
+        assert(W.Open(section))
+        if section=="categorias" then
+            W.SetCategoryForTest("min")
+            local surface=W.Surface()
+            W.Scroll(surface.gridY-surface.scroll)
+        end
+        if not measureState(section,W.Surface().root,true) then run.perfCleanup(); return end
+    end
+    W.Open("categorias")
+    local surface=W.Surface()
+    surface.window.SetMotion(false,false)
+    visibleWork(surface.root,suspended)
+    if not measureState("sem_animacoes",surface.root,true) then run.perfCleanup(); return end
+    resumeGroups()
+    settings.Set("glassFrost","off")
+    if not measureState("sem_fosco",surface.root,true) then run.perfCleanup(); return end
+    W.Toggle(false)
+    settings.Set("glassFrost",addon.DialogueThemes.Resolve(nil,nil,addon.SelfTest.THEME_APPROVED).glassFrost)
+    for _,entry in ipairs(windows) do
+        local UI=entry[2]
+        UI.UseFixture(entry[3]()); assert(UI.Toggle(true))
+        if not measureState(entry[1],UI.Surface().root) then run.perfCleanup(); return end
+        UI.Toggle(false); UI.UseFixture(nil)
+    end
+    run.perfCleanup()
 end
 
 local function recordBank(writer,kind,issues,proof)
@@ -2010,6 +2150,10 @@ local function organizeScene(scene)
             for _,name in ipairs({"two","migration","iron","plan","drag","shortcut","single","full","empty"}) do
                 record("organizador_categorias",size,"organize_pages_"..name,pages[name],"desenho por aba real: "..name)
             end
+            local search=Win.CheckSampleSearch(wait)
+            for _,name in ipairs({"accent","partial","multiple","cold","empty"}) do
+                record("organizador_categorias",size,"organize_search_"..name,search[name],"busca por nome: "..name)
+            end
             local before=Org.Model()
             local beforePlan=Org.Plan()
             local held,returned=true,false
@@ -2150,6 +2294,7 @@ local function attemptAll(list)
 end
 -- Desfazer de cada tipo de cena depois de um erro interno: só o que aquela cena abre e fecharia no próprio fim.
 local undo = {}
+undo.performance = function() if run.perfCleanup then run.perfCleanup() end end
 undo.view = function()
     pcall(run.deps.Effects.Leave, true)
     if run.ownsNativeBags then pcall(NerdWowSelfTestCloseNativeBags) end
@@ -2275,6 +2420,7 @@ local function body()
         else runScene(scene.id, "view", viewScene, scene) end
         if not run then return end
     end
+    runScene("desempenho","performance",performanceScene)
 end
 
 -- Contrato com a composição -------------------------------------------------------------------

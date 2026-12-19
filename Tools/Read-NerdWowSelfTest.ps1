@@ -541,6 +541,27 @@ Write-Output ("  Tela {0}x{1} ({2}); UIParent {3}x{4}, escala {5}" -f (Format-Nu
 Write-Output ("  Verificações: {0}; aprovadas {1}; reprovadas {2}; ignoradas {3}" -f (Format-Number (Get-Field $counts 'checks')),
     (Format-Number (Get-Field $counts 'passed')), (Format-Number (Get-Field $counts 'failed')), (Format-Number (Get-Field $counts 'skipped')))
 $themes = @(Get-List (Get-Field $run 'themes'))
+$performanceRows = @(Get-List (Get-Field $run 'perf'))
+if ($performanceRows.Count) {
+    $baselineFps = 0
+    $performanceTable = foreach ($record in $performanceRows) {
+        $cells = @(Get-List $record)
+        if ($cells.Count -ne 13) { throw 'Linha inválida na medição de desempenho do autoteste.' }
+        $averageFps = $cells[1] / 100
+        if ($cells[0] -eq 'base') { $baselineFps = $averageFps }
+        [pscustomobject]@{
+            Cena = $cells[0]
+            'FPS médio/mín.' = '{0:N2}/{1:N2}' -f $averageFps, ($cells[2] / 100)
+            'Δ FPS' = if ($baselineFps -gt 0) { '{0:+0.0;-0.0;0.0}%' -f (100 * ($averageFps / $baselineFps - 1)) } else { '—' }
+            'CPU média/pico ms' = if ($cells[3] -ge 0) { '{0:N3}/{1:N3}' -f ($cells[3] / 1000), ($cells[4] / 1000) } else { 'indisponível' }
+            Quadros = $cells[5]; Regiões = $cells[6]; Texturas = $cells[7]
+            'Animações/loops' = '{0}/{1}' -f $cells[8], $cells[9]
+            Layouts = $cells[10]; 'Amostras FPS/CPU' = '{0}/{1}' -f $cells[11], $cells[12]
+        }
+    }
+    Write-Output 'Desempenho no cliente (3 s por cena; limites: -15% de FPS médio, 0,2/2 ms de CPU, zero loops):'
+    Write-Output (($performanceTable | Format-Table -AutoSize | Out-String -Width 180).TrimEnd())
+}
 if ($themes.Count -gt 0) {
     Write-Output ("  Temas exercitados ({0}): {1}" -f $themes.Count, (($themes | ForEach-Object { Format-Theme $_ }) -join ', '))
 }

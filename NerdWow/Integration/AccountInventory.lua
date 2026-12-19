@@ -730,7 +730,7 @@ local function appearanceOf(itemString,item)
     return st.appear[itemString]
 end
 API.Appearance=function(itemString) local item=API.Info(itemString); return item and item.appearance end
-function API.Info(itemString)
+function API.Info(itemString, noRequest)
     if st.testInfo and st.testInfo[itemString] then return st.testInfo[itemString] end
     local cached=st.infos[itemString]
     if cached and not cached.pending then
@@ -744,7 +744,7 @@ function API.Info(itemString)
     -- 0.28.0: itemLevel (4º, nível básico) e itemStackCount (8º, pilha máxima) para a ordem e o juntar da organização.
     local name,_,quality,baseLevel,reqLevel,_,_,stack,_,icon,_,classID,subclassID,bindType,expansionID,_,reagent=call(C.GetItemInfo,link)
     if type(name)~="string" then
-        if itemID and not st.waiting[itemID] and C.RequestLoadItemDataByID then st.waiting[itemID]=true; pcall(C.RequestLoadItemDataByID,itemID) end
+        if not noRequest and itemID and not st.waiting[itemID] and C.RequestLoadItemDataByID then st.waiting[itemID]=true; pcall(C.RequestLoadItemDataByID,itemID) end
         local item=cached or {pending=true,itemID=itemID,link=link}
         st.infos[itemString]=item
         return item

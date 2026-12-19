@@ -163,14 +163,21 @@ try {
     Write-Fixture $toc "## Interface: 120107`n## Title: NerdWow`n"
 
     # 1. Aprovado: autoteste passou, TOC confere, só erros antigos e sondagens, sem taint.log.
-    Write-Fixture $account (Saved 'passed' '' $oldError)
+    $performance = @'
+["perf"] = {
+    {"base", 10000, 9500, -1, -1, 0, 0, 0, 0, 0, 0, 300, 0},
+    {"mapa", 9000, 8900, 125, 950, 40, 200, 180, 0, 0, 1, 270, 270},
+},
+'@
+    Write-Fixture $account (Saved 'passed' '' $oldError $performance)
     $before = Snapshot $retail
     $result = Invoke-Reader @('-RetailPath', $retail)
     Expect $result 0 @('RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
         'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: SEM EVIDÊNCIA.*taintLog não registrado',
         'Tela 3440x1440 \(21:9\)',
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
-        'Verificações: 120; aprovadas 117; reprovadas 2; ignoradas 1')
+        'Verificações: 120; aprovadas 117; reprovadas 2; ignoradas 1', 'Desempenho no cliente',
+        'base\s+100[.,]00/95[.,]00\s+0[.,]0%\s+indisponível', 'mapa\s+90[.,]00/89[.,]00\s+-10[.,]0%\s+0[.,]125/0[.,]950')
     Assert ((Snapshot $retail) -eq $before) 'O leitor alterou arquivos lidos'
     Assert (@(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -File).Count -eq 4) 'O leitor deve criar apenas os dois relatórios'
     $reportPath = Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'

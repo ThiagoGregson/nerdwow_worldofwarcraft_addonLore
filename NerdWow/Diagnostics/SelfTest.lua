@@ -12,6 +12,14 @@ addon.SelfTest = SelfTest
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsa_vendedor", "bolsa" }
 -- 0.19.0: os limites do capítulo Geral (85 a 130) e o padrão.
 SelfTest.TEXT_SIZES = { 85, 100, 130 }
+SelfTest.PERFORMANCE = { seconds=3, settle=.75, average=.2, peak=2, drop=.15 }
+function SelfTest.PerformanceBudget(average,baseline,cpu,peak,loops)
+    local budget=SelfTest.PERFORMANCE
+    local passesFps=average>0 and (not baseline or average>=baseline*(1-budget.drop))
+    local passesCpu
+    if cpu then passesCpu=cpu<=budget.average and peak<=budget.peak end
+    return passesFps,passesCpu,loops==0
+end
 -- Variantes da preferência bagEnabled nas cenas de comércio: "ligada" (bolsa do NerdWow) e "desligada" (bolsas da Blizzard).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 -- Temas (Temas.md; decisão de 12/12/2026, Decisões-confirmadas.md): só o Nerdistórias está aprovado. Toda abertura
@@ -169,6 +177,21 @@ local function handle(root)
                 if index>12 then break end
                 run.bankEvidence[index]=text(line,SelfTest.MAX_TEXT)
             end
+        end
+        function writer.Performance(scene, values)
+            scene=text(scene,32)
+            if run.status~="running" or type(values)~="table" or not scene then return false end
+            run.perf=run.perf or {}
+            if #run.perf>=16 then return false end
+            local row={scene}
+            -- FPS médio/mínimo ×100, CPU média/pico em microssegundos, quadros, regiões, animações e layouts.
+            for i=1,12 do
+                local n=values[i]
+                if type(n)~="number" or n~=n or n< -1 or n>SAFE_INTEGER then return false end
+                row[i+1]=math.floor(n+.5)
+            end
+            run.perf[#run.perf+1]=row
+            return true
         end
         -- Verificação que não pôde ser feita neste cliente/estado: conta como ignorada, com motivo.
         function writer.Skip(input)

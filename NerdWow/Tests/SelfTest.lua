@@ -7,6 +7,21 @@ local test,equal,core,client,serialize,roundtrip=t.test,t.equal,t.core,t.client,
 
 local function rect(left,bottom,width,height) return {left=left,bottom=bottom,width=width,height=height} end
 local SCREEN=rect(0,0,1280,720)
+test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
+    local S=core().SelfTest
+    local fps,cpu,motion=S.PerformanceBudget(85,100,.2,2,0)
+    equal(fps,true); equal(cpu,true); equal(motion,true)
+    fps,cpu,motion=S.PerformanceBudget(84,100,.1,2.1,1)
+    equal(fps,false); equal(cpu,false); equal(motion,false)
+    fps,cpu=S.PerformanceBudget(100,nil,nil,nil,0)
+    equal(fps,true); equal(cpu,nil)
+    local h=assert(S.Open(nil))
+    local writer=assert(h.Begin({version="0.52.0"}))
+    assert(writer.Performance("base",{8532.1,8000,-1,-1,0,0,0,0,0,0,210,0}))
+    equal(writer.Performance("inválida",{0}),false)
+    local row=h.Latest().perf[1]
+    equal(#row,13); equal(row[1],"base"); equal(row[2],8532); equal(row[4],-1)
+end)
 local function checks(failures)
     local list={}
     for _,failure in ipairs(failures) do list[#list+1]=failure.check end
@@ -621,7 +636,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.51.1")
+    equal(run.version,"0.52.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,27) -- 9 cenas × 3 tamanhos (0.18.0: livro e modo de edição)
@@ -629,7 +644,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
     -- 0.24.0: pelo mesmo motivo a cena "notificacoes" fica pulada com o motivo.
-    equal(run.counts.skipped,7) -- Inclui Economia, sem a API de Moedas neste cliente simulado.
+    equal(run.counts.skipped,8) -- Inclui Economia sem a API de Moedas e desempenho sem GetFramerate no cliente simulado.
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
@@ -1044,7 +1059,7 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,7)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,8)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,3)

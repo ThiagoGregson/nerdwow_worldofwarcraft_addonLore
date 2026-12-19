@@ -1460,6 +1460,45 @@ test("pôr item na categoria: nome literal, nome conhecido pelo cliente, víncul
     equal(#s.m.calls,0)
 end)
 
+test("pôr item na categoria: nome parcial normalizado, candidatos múltiplos e cache frio",function()
+    local s=orgScene()
+    local W=s.win
+    s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizeSample())
+    W.Open("categorias")
+    local checks=W.CheckSampleSearch(function() s.r.advance(.05) end)
+    for _,key in ipairs({"accent","partial","multiple","cold","empty"}) do assert(checks[key],key) end
+    local edit=W.Surface().edit["cat.itq"]
+    edit.onText("nome inexistente")
+    s.r.advance(.2)
+    assert(W.Text("cat.nohit"):find("nos itens que o NerdWow já viu",1,true))
+    equal(#s.m.calls,0)
+end)
+
+test("pôr item na categoria: Item carga assíncrona para orgGather sem tocar no inventário",function()
+    local s=orgScene()
+    local id,requested,loaded=919901,0,false
+    local info=s.inv.Info
+    s.inv.Info=function(key,noRequest)
+        if key~=tostring(id) then return info(key,noRequest) end
+        if not loaded then return {itemID=id,pending=true} end
+        return {itemID=id,name="Barra de Elemêntio Encantada",icon=134580,classID=7,subclassID=7}
+    end
+    assert(s.settings.Set("orgGather",s.n.BankOrganizer.EncodeGather({min={id}})))
+    s.r.env.C_Item.DoesItemExistByID=function(itemID) return itemID==id end
+    s.r.env.Item={CreateFromItemID=function(_,itemID)
+        equal(itemID,id); requested=requested+1
+        return {ContinueOnItemLoad=function(_,callback) s.r.after(.1,function() loaded=true; callback() end) end}
+    end}
+    s.win.Open("categorias")
+    s.win.Surface().edit["cat.itq"].onText("elementio encantada")
+    equal(requested,1)
+    assert(s.win.Text("cat.nohit"):find("Carregando",1,true))
+    s.r.advance(.2)
+    assert(pillText(s,"cat.sug1"):find("Barra de Elemêntio Encantada",1,true))
+    assert(s.win.Surface().pill["cat.sug1"].tabIcon:IsShown())
+    equal(#s.m.calls,0)
+end)
+
 test("pôr item na categoria: cursor devolvido ao receber das bolsas, bancos, guilda e vínculo",function()
     local s=orgScene()
     local W,env=s.win,s.r.env
@@ -3428,7 +3467,12 @@ test("organizar na tela: grade da categoria com 98 espaços (vazia, 8 itens, mai
     equal(cells["cat.g8"].ly,cells["cat.g1"].ly)   -- o 8º no alto da segunda coluna
     equal(cells["cat.g8"].num,nil); equal(cells["cat.g8"].count,nil)
     equal(cells["cat.g8"].categoryStripe:IsShown(),true)
-    equal(cells["cat.g9"].categoryStripe:IsShown(),false)
+    equal(cells["cat.g9"].categoryStripe,nil)
+    local empty=cells["cat.g9"]
+    equal(empty.bg,nil); equal(empty.edge,nil)
+    assert(empty.emptyFill:IsShown())
+    equal(#empty.emptyEdges,4)
+    for _,border in ipairs(empty.emptyEdges) do assert(border:IsShown()) end
     cells["cat.g8"].scripts.OnClick(cells["cat.g8"])
     assert(W.Text("cat.seld"):find("coluna 2, linha 1",1,true),W.Text("cat.seld"))
     -- Leitor de tela: posição com coluna e linha, também nos vazios.

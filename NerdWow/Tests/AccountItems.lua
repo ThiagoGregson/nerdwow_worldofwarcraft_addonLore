@@ -455,7 +455,96 @@ test("bolsas e profissões: passar o mouse e redesenhar a mesma grade só trocam
     W.Toggle(false); W.UseFixture(nil)
 end)
 
+-- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): no Retail da 0.54.0, a bolsa aberta e parada gastava
+-- 7,2 ms por quadro (Bolsas) e 2,8 ms (Itens), com p95 de 72,8 e 36,6 ms: um Refresh completo a cada ~0,25 s. Causa: item
+-- sem aparência registrada pedia RequestLoadItemDataByID, o ITEM_DATA_LOAD_RESULT avisava, a janela refazia tudo e pedia
+-- de novo, sem fim. O cliente simulado responde a cada pedido como o jogo (resultado 0,05 s depois).
+test("bolsas e profissões parada: item sem aparência ou que nunca carrega não redesenha sem fim; evento sem mudança não redesenha",function()
+    local s=scene(1920,1080,{pending={[6948]=true}})
+    local env=s.r.env
+    env.C_Timer={After=function(delay,callback) s.r.after(delay,callback) end}
+    env.GetTime=function() return s.r.now end
+    -- Elmo Rúnico (armadura): o jogo não informa aparência nem depois de carregar (item de missão ou antigo).
+    env.C_TransmogCollection={GetItemInfo=function() return nil end}
+    -- Pedra de Regresso (6948) nunca carrega: o jogo responde com falha.
+    local requests={}
+    env.C_Item.RequestLoadItemDataByID=function(id)
+        requests[id]=(requests[id] or 0)+1
+        s.r.after(.05,function() s.invEvents.scripts.OnEvent(s.invEvents,"ITEM_DATA_LOAD_RESULT",id,id~=6948) end)
+    end
+    s.bags[0][4]={link(212345,"::::::::80"),1}; s.bags[0][5]={link(6948),1}
+    s.inventoryEvent("BAG_UPDATE_DELAYED"); s.r.advance(1)
+    local W=s.n.BagsWindowUI
+    W.UseFixture(nil)
+    local bagEvents
+    for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.GET_ITEM_INFO_RECEIVED then bagEvents=f end end
+    assert(bagEvents,"quadro de eventos da bolsa")
+    for _,tab in ipairs({"bags","items"}) do
+        assert(W.Toggle(true,tab))
+        -- Primeira abertura: os pedidos saem e as respostas chegam (um aviso, se algo esperava por elas).
+        for _=1,20 do s.r.advance(.1) end
+        local before,notices=W.Surface().refreshes,s.inv.Notices()
+        -- Dez segundos parada, com os pedidos e as respostas do jogo correndo: nenhum redesenho, nenhum aviso.
+        for _=1,100 do s.r.advance(.1) end
+        assert(W.Surface().refreshes==before,"redesenhos com a bolsa parada na aba "..tab)
+        assert(s.inv.Notices()==notices,"avisos do inventário sem mudança na aba "..tab)
+        -- Dado de item que outra parte do jogo pediu: ignorado. Item que a janela espera e chegou: redesenha uma vez.
+        bagEvents.scripts.OnEvent(bagEvents,"GET_ITEM_INFO_RECEIVED",19019,true); for _=1,10 do s.r.advance(.1) end
+        assert(W.Surface().refreshes==before,"GET_ITEM_INFO_RECEIVED de outro item redesenhou")
+        W.Toggle(false)
+    end
+    -- Eventos das casas sem mudança real (assinatura igual à do último Refresh): nada redesenha; mudança real: um Refresh.
+    local sig="0#16;1=a x1"
+    s.n.BagAPI={Available=function() return false end,BagIDs=function() return {0} end,Signature=function() return sig end}
+    assert(W.Toggle(true,"bags")); for _=1,10 do s.r.advance(.1) end
+    local before=W.Surface().refreshes
+    for _,name in ipairs({"BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","BAG_NEW_ITEMS_UPDATED","BAG_UPDATE_DELAYED"}) do
+        bagEvents.scripts.OnEvent(bagEvents,name,0,1); for _=1,3 do s.r.advance(.1) end
+    end
+    equal(W.Surface().refreshes,before); assert(W.Surface().skipped>=1,"assinatura não conferida")
+    sig="0#16;1=a x1L"
+    bagEvents.scripts.OnEvent(bagEvents,"ITEM_LOCK_CHANGED",0,1); for _=1,3 do s.r.advance(.1) end
+    equal(W.Surface().refreshes,before+1)
+    W.Toggle(false); s.n.BagAPI=nil
+    for id,n in pairs(requests) do assert(n<=1,"item "..id.." pedido "..n.." vezes") end
+    equal(requests[6948],1); equal(requests[212345],1)
+    -- Aparência que chega depois (TRANSMOG_COLLECTION_ITEM_UPDATE) avisa uma vez; sem pendência, nada.
+    local notices=s.inv.Notices()
+    s.inventoryEvent("TRANSMOG_COLLECTION_ITEM_UPDATE"); for _=1,10 do s.r.advance(.1) end
+    assert(s.inv.Notices()==notices,"aviso de aparência sem pendência resolvida")
+    -- Mudança real na coleção: um aviso só, por mais eventos que cheguem juntos.
+    for _=1,5 do s.invEvents.scripts.OnEvent(s.invEvents,"TRANSMOG_COLLECTION_SOURCE_ADDED") end; for _=1,10 do s.r.advance(.1) end
+    equal(s.inv.Notices(),notices+1)
+    W.UseFixture(nil)
+end)
+
 -- Botões seguros num ambiente mínimo com as animações do ContainerFrameItemButtonTemplate.
+-- 0.55.0 (Roadmap 3.12): a bolsa lembra aba, lugar, personagem, filtros e busca por perfil; o que não existe mais fica
+-- de fora (personagem que saiu, expansão, lugar e estado desconhecidos) e a aba pedida pelo jogo vale mais.
+test("bolsas e profissões: reabrir lembra aba, filtros e busca; personagem, lugar e expansão que não existem são ignorados",function()
+    local s=scene(1920,1080)
+    local W,Win=s.n.BagsWindowUI,s.n.Window
+    W.UseFixture(nil)
+    assert(W.Toggle(true,"items"))
+    W.Toggle(false)
+    local text=s.settings.Read("winState")
+    assert(text:find("accountItems:",1,true) and text:find("tab=sitems",1,true),"estado não gravado: "..text)
+    -- Outra sessão com valores que não valem mais.
+    assert(s.settings.Set("winState","accountItems:tab=sitems,owner=sPlayer-9-ZZZ,exp=n999,place=sguild,state=src,who=sPlayer-1-AAA,query=sbusca"))
+    Win.ForgetRecall("accountItems")
+    assert(W.Toggle(true))
+    local v=W.Surface()
+    equal(v.tab,"items"); equal(v.query,"busca"); equal(v.itemWho,"Player-1-AAA")
+    assert(v.owner~="Player-9-ZZZ","personagem que não existe foi aceito")
+    assert(v.place~="guild","lugar que a aba Bolsas não tem foi aceito")
+    equal(v.itemState,"all")
+    W.Toggle(false)
+    -- A aba pedida pela tecla da bolsa vale mais que a lembrada.
+    Win.ForgetRecall("accountItems")
+    assert(W.Toggle(true,"bags")); equal(W.Surface().tab,"bags")
+    W.Toggle(false)
+end)
+
 local function bagButtonsEnv()
     local n={BagAPI={BagIDs=function() return {0} end},ItemQuality={Color=function() return "ffffff" end}}
     local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,tonumber=tonumber,

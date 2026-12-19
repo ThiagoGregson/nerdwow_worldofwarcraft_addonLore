@@ -25,7 +25,13 @@ function UI.Context()
     return {mapID=map},{faction=faction}
 end
 function UI.IsOpen() return view and view.IsOpen() or false end
-function UI.Close() deadline=nil; if view then view.Hide() end end
+function UI.Close()
+    deadline=nil
+    if view then
+        if view.IsOpen() then addon.Window.Save("bookWindow") end
+        view.Hide()
+    end
+end
 function UI.Surface() return view and view.Surface() end
 -- Inspeção do livro (autoteste e testes): peças, foco de teclado.
 function UI.View() return view end
@@ -77,7 +83,7 @@ function UI.Open()
     if InCombatLockdown() and not view then return false end
     if not services then addon.Wow.Print(addon.Text.configNotReady); return false end
     return safe(function()
-        if not InCombatLockdown() then addon.FontAPI.Retry() end
+        if not InCombatLockdown() then addon.FontAPI.Retry(); addon.Window.Recall("bookWindow") end
         if not view then
             view=addon.ConfigurationView.New({Settings=services.Settings,Select=function(id) addon.FontAPI.Retry(); book.Select(id); UI.Refresh() end,
                 EditMode=function() return UI.EditMode() end,
@@ -273,6 +279,7 @@ function UI.Initialize(options)
         EditMode=UI.EditMode,
         Inventory=inventoryAction,
         ResetWindows=function() return addon.Window.Restore() end,
+        ResetWindowSizes=function() return addon.Window.RestoreSize() end,
         ResetPieces=function()
             if not services.Profiles then return nil,"profile_unknown" end
             return services.Profiles.SetPieces({})
@@ -323,6 +330,10 @@ function UI.Initialize(options)
         AfterReset=function() if services.Profiles then services.Profiles.SetPieces({}) end end,
         ConfirmAction=function(kind,callback) if view then view.Confirm(callback,kind) end end,
         Action=function(id) return addon.ConfigurationCatalog.RunAction(id,actions) end})
+    -- 0.55.0 (Roadmap 3.12): a página aberta, por perfil; capítulo que não existe mais é ignorado (book.Select recusa).
+    addon.Window.Keep("bookWindow",{settings=options.Settings,shown=UI.IsOpen,
+        save=function() return {page=book.Chapter()} end,
+        load=function(map) if type(map.page)=="string" then book.Select(map.page) end end})
     safe(UI.Register,"configuration_register")()
 end
 function UI.Register()

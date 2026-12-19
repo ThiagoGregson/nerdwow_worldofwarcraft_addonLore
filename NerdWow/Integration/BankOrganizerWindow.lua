@@ -91,7 +91,9 @@ local function bounds(width,height)
     return {left=left,top=math.min(W.SIZE.top*u,height-h-u),width=w,height=h}
 end
 local function area(width,height) local u=units(width,height); return {left=u*.5,top=u*.5,right=width-u*.5,bottom=height-u*.5} end
-addon.Pieces.Register({id="bankOrganizer",title="Organizar os bancos",chapter="bag",anchor="TOPLEFT",bounds=bounds,area=area})
+-- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
+addon.Pieces.Register({id="bankOrganizer",title="Organizar os bancos",chapter="bag",anchor="TOPLEFT",bounds=bounds,area=area,
+    resizable=true,minSize=addon.Pieces.Least(bounds,.8,.6)})
 W.Bounds,W.Area=bounds,area
 
 -- Elementos reaproveitados (um por chave; o que não foi usado no desenho some) -----------------------------------------
@@ -2282,7 +2284,7 @@ local function build()
     if type(G("UISpecialFrames"))=="table" then table.insert(UISpecialFrames,W.ROOT) end
     root:SetScript("OnKeyDown",function(self,key) safe(function() W.Key(self,key) end,"organizer_key")() end)
     ui.root=root
-    ui.win=addon.Window.New(root,{Piece="bankOrganizer",Settings=st.settings,Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
+    ui.win=addon.Window.New(root,{Piece="bankOrganizer",Settings=st.settings,Relayout=function() W.Layout() end,Close=function() W.Toggle(false) end,Error=function(fault,stage) addon.DiagnosticAPI.Record("interface","organizer_window_failed",fault,{stage=stage}) end})
     ui.total=Kit.label(ui.win.slot,"OVERLAY"); ui.totalLabel=Kit.label(ui.win.slot,"OVERLAY")
     local view=CreateFrame("Frame",nil,ui.win.body); view:SetClipsChildren(true); view:EnableMouseWheel(true)
     view:SetScript("OnMouseWheel",function(_,delta) safe(function()
@@ -2673,6 +2675,9 @@ function W.Toggle(force)
     if open==nil then open=not ui.root:IsShown() end
     if open then
         W.Listen(); W.Events()
+        -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
+        if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",function() addon.Window.Save("bankOrganizer") end) end
+        if not combat() then addon.Window.Recall("bankOrganizer") end
         ui.root:Show(); ui.win.Show()
         if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
         st.tasks=org().Tasks and org().Tasks() or nil
@@ -2722,6 +2727,15 @@ end
 -- options = { Pieces = função da camada de posições do perfil }
 function W.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
+    -- 0.55.0 (Roadmap 3.12): seção, aba e categoria abertas, por perfil. A Execução não volta sozinha (abre no Mapa);
+    -- aba e categoria que não existem mais caem na primeira pelo próprio desenho.
+    addon.Window.Keep("bankOrganizer",{settings=settings,shown=function() return W.Shown() end,
+        save=function() return {section=st.section~="exec" and st.section or nil,tab=st.tab,cat=st.cat~="min" and st.cat or nil} end,
+        load=function(map)
+            for _,s in ipairs(W.SECTIONS) do if s.key==map.section and s.key~="exec" then st.section=s.key end end
+            if type(map.tab)=="string" then st.tab=map.tab end
+            if type(map.cat)=="string" then st.cat=map.cat end
+        end})
     W.Listen()
     local a=inv()
     if a then a.Listen("bankOrganizerWindow",function(changed)

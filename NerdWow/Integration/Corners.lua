@@ -155,10 +155,14 @@ local function theme()
     return addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=faction},addon.DialogueThemes.Fixed(preferences))
 end
 local function fontScale() return (st.settings.Read("textSize") or 100)/100 end
+-- 0.55.0: o tamanho passa pelo piso físico (FontAPI.Floor) e devolve o tamanho aplicado (quem mede a caixa usa ele).
+local SMALL=addon.Typography.STEPS.small
 local function font(object,role,size,hex,alpha)
+    size=addon.FontAPI.Floor(object,size)
     addon.FontAPI.Apply(object,role,size)
     object:SetShadowOffset(0,0)
     if hex then Kit.ink(object,hex,alpha) end
+    return size
 end
 local function fx(t,name) return t[name] or t.glow end
 -- Ícone dentro do texto (|T…|t), na altura da linha e tingido: as setas do rodapé no lugar de "↑ ↓", que a Noto Sans não tem.
@@ -446,9 +450,12 @@ function UI.LayoutMenu()
     local width,height=viewport()
     local u,p=units(width,height)
     local cu=math.max(u,17*p)
-    local f=math.max(15*p,.52*u)*fontScale()
+    local design=math.max(15*p,.52*u)
+    -- 0.55.0: o corpo passa pelo piso físico e a largura acompanha o texto (Tamanho do texto acima de 100% ou piso numa
+    -- tela pequena): a caixa cresce, o texto nunca encolhe.
+    local f=addon.FontAPI.Floor(m,design*fontScale())
     local t=st.theme
-    local w=19*cu
+    local w=19*cu*math.max(1,f/design)
     local pad=.62*u
     local y=pad
     -- Busca.
@@ -469,8 +476,9 @@ function UI.LayoutMenu()
             groupIndex=groupIndex+1
             local g=m.groups[groupIndex]
             if not g then g=m:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.groups[groupIndex]=g end
-            font(g,"winGroup",f*.72,t.inkSoft); g:SetWordWrap(false); g:SetText(upper(entry.title)); g:Show()
-            local gh=math.ceil(f*.72*1.6)
+            -- 0.55.0: grupo no degrau nota da escala (antes .72 do corpo: 12,2 px em 85%), nunca abaixo do piso.
+            local gs=font(g,"winGroup",f*SMALL,t.inkSoft); g:SetWordWrap(false); g:SetText(upper(entry.title)); g:Show()
+            local gh=math.ceil(gs*1.6)
             Kit.anchor(g,m,pad+f*.8,y+f*.5,w-2*pad-f*.8,gh)
             y=y+f*.5+gh
         else
@@ -484,17 +492,18 @@ function UI.LayoutMenu()
             b.plate.Place(f*.3,(rh-ps)/2,ps,ps,ps*.28); b.plate.Stops({{0,Kit.mix(t.metal,.22,"0e0a18"),1},{1,"05030a",1}})
             Kit.anchor(b.icon,b,f*.3+ps*.18,(rh-ps)/2+ps*.18,ps*.64,ps*.64); Kit.tint(b.icon,fx(t,"fx2"),1)
             local key=Corners.Key(b.spec.binding,GetBindingKey)
-            font(b.key,"winBadge",f*.78,t.inkSoft); Kit.anchor(b.key,b,0,0,100000,f*1.1); b.key:SetText(key or "")
+            local ks=font(b.key,"winBadge",f*SMALL,t.inkSoft); Kit.anchor(b.key,b,0,0,100000,ks*1.3); b.key:SetText(key or "")
             local kw=0
             if key then
                 kw=b.key:GetUnboundedStringWidth() or 0
                 -- Menu escondido (primeira abertura em combate): o cliente pode medir 0; estima pela contagem de letras.
-                if kw<=0 then kw=(#key*.66+.4)*f*.78 end
+                if kw<=0 then kw=(#key*.66+.4)*ks end
                 kw=math.ceil(kw)+2
             end
-            Kit.anchor(b.key,b,w-2*pad-f*.75-kw,(rh-f*1.1)/2,kw,math.ceil(f*1.1))
+            local kh=math.max(f*1.1,ks*1.3)
+            Kit.anchor(b.key,b,w-2*pad-f*.75-kw,(rh-kh)/2,kw,math.ceil(kh))
             b.keyPlate.SetShown(key~=nil)
-            if key then b.keyPlate.Place(w-2*pad-f*.95-kw,(rh-f*1.25)/2,kw+f*.4,f*1.25,f*.25); b.keyPlate.Color("ffffff",.1,"ffffff",.06) end
+            if key then b.keyPlate.Place(w-2*pad-f*.95-kw,(rh-kh*1.14)/2,kw+f*.4,kh*1.14,f*.25); b.keyPlate.Color("ffffff",.1,"ffffff",.06) end
             font(b.label,"winRow",f,t.ink); b.label:SetText(b.spec.title)
             local lh=math.ceil(f*1.5)
             Kit.anchor(b.label,b,f*2.3,(rh-lh)/2,math.max(f,w-2*pad-f*2.3-kw-f*1.5),lh)
@@ -505,11 +514,11 @@ function UI.LayoutMenu()
     for index=groupIndex+1,#m.groups do m.groups[index]:Hide() end
     for _,b in pairs(ui.menuRows) do if not shown[b] then b:Hide() end end
     m.empty:SetShown(#m.order==0)
-    if #m.order==0 then font(m.empty,"winRowNote",f*.9,t.inkSoft); Kit.anchor(m.empty,m,pad+f*.8,y+f*.4,w-2*pad,f*1.4); y=y+f*2.2 end
+    if #m.order==0 then local es=font(m.empty,"winRowNote",f*SMALL,t.inkSoft); Kit.anchor(m.empty,m,pad+f*.8,y+f*.4,w-2*pad,es*1.6); y=y+f*.8+es*1.6 end
     -- Rodapé.
     y=y+.3*cu
     -- Altura do rodapé: a da maior descrição (o texto muda ao marcar uma linha), nunca menos que a dica.
-    font(m.foot,"winRowNote",f*.84,t.inkSoft)
+    local fs=font(m.foot,"winRowNote",f*SMALL,t.inkSoft)
     local fw=w-2*pad-f*1.5
     Kit.anchor(m.foot,m,pad+f*.75,y+f*.45,fw,100000)
     local tallest=0
@@ -517,10 +526,10 @@ function UI.LayoutMenu()
         m.foot:SetText(spec.title.." — "..spec.description); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
     end
     m.foot:SetText(hint()); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
-    if tallest<=0 then tallest=3*f*.84*1.4 end
-    local fh=math.ceil(tallest+f*.84*.5)+f*.9
+    if tallest<=0 then tallest=3*fs*1.4 end
+    local fh=math.ceil(tallest+fs*.5)+f*.9
     m.footBg.Place(pad,y,w-2*pad,fh,f*.7,nil,m); m.footBg.Color("000000",.28)
-    Kit.anchor(m.foot,m,pad+f*.75,y+f*.45,fw,fh-f*.9+f*.84*.35)
+    Kit.anchor(m.foot,m,pad+f*.75,y+f*.45,fw,fh-f*.9+fs*.35)
     y=y+fh+pad
     m:SetSize(w,y)
     paintPanel(m,w,y,.8*u)
@@ -569,16 +578,19 @@ function UI.OpenContext(opener,items)
     local c=context()
     local width,height=viewport()
     local u,p=units(width,height)
-    local f=math.max(14*p,.48*u)*fontScale()
+    local f=addon.FontAPI.Floor(c,math.max(14*p,.48*u)*fontScale())
     local t=st.theme
     local pad=.45*u
     local w=0
     for _,item in ipairs(items) do w=math.max(w,(#item.title*.55+5)*f) end
-    if items.head then w=math.max(w,(#items.head*.62*.72+3)*f) end
+    -- Cabeçalho em versalete: largura pelo tamanho aplicado (piso incluído), mais as margens.
+    local hsize=addon.FontAPI.Floor(c,f*SMALL)
+    if items.head then w=math.max(w,#items.head*.62*hsize+2*pad+f*1.6) end
     w=math.max(14*f,math.min(26*f,w))
     local y=pad
-    font(c.head,"winGroup",f*.72,t.inkSoft); c.head:SetWordWrap(false); c.head:SetText(upper(items.head or "")); c.head:SetShown(items.head~=nil)
-    if items.head then local hh=math.ceil(f*.72*1.6); Kit.anchor(c.head,c,pad+f*.6,y+f*.3,w-2*pad-f*.6,hh); y=y+f*.3+hh+f*.2 end
+    -- 0.55.0: cabeçalho no degrau nota (antes .72 do corpo: 11,4 px em 85%), nunca abaixo do piso.
+    local hs=font(c.head,"winGroup",f*SMALL,t.inkSoft); c.head:SetWordWrap(false); c.head:SetText(upper(items.head or "")); c.head:SetShown(items.head~=nil)
+    if items.head then local hh=math.ceil(hs*1.6); Kit.anchor(c.head,c,pad+f*.6,y+f*.3,w-2*pad-f*.6,hh); y=y+f*.3+hh+f*.2 end
     for _,b in ipairs(c.secureRows) do b:Hide() end
     for _,b in ipairs(c.plainRows) do b:Hide() end
     local rows,si,pi,live={},0,0,{}

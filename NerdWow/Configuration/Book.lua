@@ -31,6 +31,8 @@ function Book.New(options)
         for _,spec in ipairs(r.Chapters()) do if spec.id==id then chapter=id; return true end end
         return nil,"unknown_chapter"
     end
+    -- 0.55.0: capítulo aberto (estado lembrado da janela).
+    function book.Chapter() return chapter end
     function book.Move(delta)
         local chapters=r.Chapters()
         if #chapters==0 then return end

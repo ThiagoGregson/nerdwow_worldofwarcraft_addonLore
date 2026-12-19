@@ -382,3 +382,48 @@ test("comando editar abre o modo de edição pelo cliente e ajuda cita o comando
     c.start(); c.command("editar"); c.command(" EDITAR "); equal(opens,2)
     c.command("ajuda"); assert(c.messages[#c.messages]:find("/nerdwow editar",1,true))
 end)
+
+-- 0.55.0 (Roadmap 3.12, "Janelas redimensionáveis pelas bordas"): tamanho por perfil na camada de peças.
+test("peças redimensionáveis: tamanho guardado, mínimo usável, máximo na tela, canto fixo e restaurar tamanho",function()
+    local P=t.core().Pieces
+    local function bounds(width,height) return {left=width-600-20,top=height-400-30,width=600,height=400} end
+    assert(P.Register({id="janela",title="Janela",chapter="bag",anchor="BOTTOMRIGHT",bounds=bounds,resizable=true,
+        minSize=function() return {width=300,height=200} end}))
+    assert(P.Register({id="fixa",title="Fixa",chapter="bag",anchor="TOPLEFT",bounds=box}))
+    local unit=H/100
+    -- Sem tamanho guardado: o padrão, com os limites informados.
+    local p=P.Place("janela",W,H,nil,{},nil)
+    near(p.width,600); near(p.height,400); equal(p.sized,false)
+    near(p.limits.minWidth,300); near(p.limits.maxWidth,W); near(p.limits.maxHeight,H)
+    -- Arrastar a borda esquerda e o alto: o canto de baixo à direita fica no lugar; o texto não muda (escala 1).
+    local layer,placed=P.Resize("janela",W,H,nil,{},nil,{left=p.left-200,top=p.top-100,width=800,height=500})
+    near(placed.width,800); near(placed.height,500); near(placed.scale,1)
+    near(placed.left+placed.width,p.left+p.width); near(placed.top+placed.height,p.top+p.height)
+    near(layer.janela.w,800/unit); near(layer.janela.h,500/unit)
+    -- Âncora no canto de baixo à direita: crescer para cima e para a esquerda não desloca a peça.
+    equal(layer.janela.x,nil); equal(layer.janela.y,nil)
+    -- Puxar a borda direita (a esquerda fica): agora há deslocamento.
+    layer,placed=P.Resize("janela",W,H,nil,layer,nil,{left=placed.left,top=placed.top,width=placed.width-50,height=placed.height})
+    near(placed.width,750); assert(layer.janela.x and layer.janela.x<0,"deslocamento da borda direita")
+    -- A camada limpa conserva w e h; valores fora do formato caem.
+    local clean=P.Clean({janela={w=layer.janela.w,h=layer.janela.h},outra={w=0,h=900},mais={w=0/0}})
+    near(clean.janela.w,layer.janela.w); equal(clean.outra,nil); equal(clean.mais,nil)
+    -- Menor que o mínimo e maior que a tela: fica no mínimo e no máximo; a escala nunca diminui por causa do tamanho.
+    local _,small=P.Resize("janela",W,H,nil,{},nil,{left=p.left,top=p.top,width=10,height=10})
+    near(small.width,300); near(small.height,200); near(small.scale,1)
+    local _,huge=P.Resize("janela",W,H,nil,{},nil,{left=-500,top=-500,width=9000,height=9000})
+    near(huge.width,W); near(huge.height,H); near(huge.left,0); near(huge.top,0); near(huge.scale,1)
+    -- Estado guardado que não cabe mais (tela menor): volta para dentro, no tamanho que cabe.
+    local back=P.Place("janela",1280,720,nil,layer,nil)
+    assert(back.left>=0 and back.top>=0 and back.left+back.width<=1280+1e-6 and back.top+back.height<=720+1e-6,"fora da tela")
+    near(back.scale,1)
+    -- Restaurar tamanho: só w e h saem; posição guardada fica.
+    local restored=P.RestoreSize(layer,"janela")
+    equal(restored.janela.w,nil); equal(restored.janela.h,nil); assert(restored.janela.x~=nil)
+    -- Restaurar posição: só x e y saem; o tamanho fica.
+    local moved=P.Restore(layer,"janela")
+    equal(moved.janela.x,nil); near(moved.janela.w,layer.janela.w)
+    -- Peça sem redimensionar: recusa e ignora w e h guardados.
+    equal(P.Resize("fixa",W,H,nil,{},nil,{left=0,top=0,width=500,height=500}),nil)
+    near(P.Place("fixa",W,H,nil,{fixa={w=90,h=90}},nil).width,100)
+end)

@@ -37,8 +37,9 @@ function UI.Bounds(width, height, t)
     return { left = width - w - unit * 2.2, top = height - h - unit * 14.8, width = w, height = h }
 end
 
+-- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = addon.AccountItemsUI.Area })
+    bounds = UI.Bounds, area = addon.AccountItemsUI.Area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 -- 0.54.0: a linha vem do corpo (52 px do mockup vezes k), não da altura da janela; a rolagem cobre o que não couber.
 function UI.Geometry(width,height,scale,percent)
@@ -61,7 +62,9 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         root:SetScript("OnKeyDown", function(self, key) safe(UI.Key, self, key) end)
         if UISpecialFrames then table.insert(UISpecialFrames, UI.ROOT) end
         ui.root = root
+        -- 0.55.0: durante o redimensionar, só esta janela se refaz (UI.Layout lê a prévia por Window.WithPreview).
         ui.win = addon.Window.New(root, { Piece=stage, Settings = st.settings, Close = function() UI.Toggle(false) end,
+            Relayout = function(resizing) safe(UI.Layout, resizing) end,
             Error = function(fault, stage)
                 addon.DiagnosticAPI.Record("interface", stage.."_window_failed", fault, { stage = stage })
             end })
@@ -257,6 +260,8 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         -- os dois a cada desenho desfazia a memória do retângulo.
         b:Show()
         Kit.anchor(b, ui.win.body, x, y, w, h)
+        -- 0.55.0: área de clique mínima (Typography.CLICK × corpo) sem mudar o desenho: "Mais ›" e os filtros baixos.
+        addon.FontAPI.HitArea(b, w, h, st.settings and st.settings.Read("textSize") or 100)
         b.baseW, b.baseH, b.baseRadius = w, h, st.geometry.pad * .42
         local inset = st.geometry.pad * .25
         local textLeft = inset
@@ -886,6 +891,9 @@ function UI.Toggle(force)
     if open then
         if combat() then return false end
         build()
+        -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
+        if not st.keepHooked then st.keepHooked = true; ui.root:HookScript("OnHide", function() addon.Window.Save(PIECE) end) end
+        if addon.Window.Recall(PIECE) and ui.search then ui.search:SetText(st.query or "") end
         st.keyboard, st.focus = false, st.tab
         ui.root:Show()
         ui.win.Show()
@@ -906,6 +914,22 @@ end
 
 function UI.Initialize(settings, options)
     st.settings, st.pieces = settings, options.Pieces
+    -- 0.55.0 (Roadmap 3.12): aba, modo, coluna, ordem do ouro, busca e rolagem, por perfil; valor fora do que existe
+    -- (Projetos ainda é "Em breve") é ignorado; coluna e deslocamento passam pelo limite do desenho.
+    addon.Window.Keep(PIECE, { settings = settings, shown = function() return ui.root ~= nil and ui.root:IsShown() end,
+        save = function()
+            return { tab = st.tab, mode = st.mode, column = st.column > 1 and st.column or nil, gold = st.goldAscending or nil,
+                query = st.query ~= "" and st.query or nil, offset = st.offset > 0 and st.offset or nil }
+        end,
+        load = function(map)
+            local function whole(v, most) return type(v) == "number" and v == math.floor(v) and v >= 1 and v <= most end
+            if whole(map.tab, 2) then st.tab = map.tab end
+            if whole(map.mode, #MODES) then st.mode = map.mode end
+            if whole(map.column, 16) then st.column = map.column end
+            if type(map.gold) == "boolean" then st.goldAscending = map.gold end
+            if type(map.query) == "string" then st.query = map.query:sub(1, 64) end
+            if type(map.offset) == "number" and map.offset >= 0 then st.offset = math.floor(map.offset) end
+        end })
     API.Listen(function() safe(UI.Layout) end)
     settings.Subscribe(function(keys)
         for _, key in ipairs(keys) do

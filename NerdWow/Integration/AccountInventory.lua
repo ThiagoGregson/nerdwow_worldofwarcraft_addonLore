@@ -15,7 +15,8 @@ local API={}
 addon.AccountInventoryAPI=API
 local Acc,S=addon.AccountInventory,addon.ItemSearch
 local st={store=nil,settings=nil,dirty={},combat=false,queued=false,bankOpen=false,guild=nil,version=0,listeners={},
-    infos={},waiting={},perf={scans=0,totalMs=0,maxMs=0,last=nil},photographed={},testInfo=nil,realStore=nil,appear={}}
+    infos={},waiting={},perf={scans=0,totalMs=0,maxMs=0,last=nil},photographed={},testInfo=nil,realStore=nil,appear={},
+    requested={},failed={},appearPending={},notices=0}
 API.SETTLE=.4
 API.GUILD_SLOTS=98
 
@@ -702,6 +703,15 @@ end
 -- TRANSMOG_COLLECTION_ITEM_UPDATE refazem), itens antigos sem aparência registrada e armas/armaduras de missão que não
 -- entram na coleção. Nesses casos a resposta fica desconhecida (nil) e o item não é movido por regra de aparência.
 -- Cache por itemString, limpo por TRANSMOG_COLLECTION_SOURCE_ADDED, _REMOVED e _UPDATED.
+-- Um pedido de dados por item na sessão (RequestLoadItemDataByID); item que o jogo recusou (ITEM_DATA_LOAD_RESULT com
+-- falha) não é pedido de novo. Devolve true quando pediu agora.
+local function request(itemID)
+    local C=G("C_Item")
+    if not itemID or st.requested[itemID] or st.failed[itemID] or not (C and C.RequestLoadItemDataByID) then return false end
+    st.requested[itemID]=true; st.waiting[itemID]=true
+    pcall(C.RequestLoadItemDataByID,itemID)
+    return true
+end
 local function appearanceOf(itemString,item)
     if item.classID~=2 and item.classID~=4 then return "nenhuma" end
     local cached=st.appear[itemString]
@@ -712,12 +722,15 @@ local function appearanceOf(itemString,item)
     if C and C.IsDressableItemByID and call(C.IsDressableItemByID,link)==false then st.appear[itemString]="nenhuma"; return "nenhuma" end
     local appearanceID,sourceID=call(T.GetItemInfo,link)
     if type(appearanceID)~="number" or type(sourceID)~="number" then
-        if item.itemID and not st.waiting[item.itemID] and C and C.RequestLoadItemDataByID then st.waiting[item.itemID]=true; pcall(C.RequestLoadItemDataByID,item.itemID) end
+        -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): item de missão ou antigo, sem aparência registrada,
+        -- continua sem ela depois de carregar. O pedido sai uma vez por item na sessão; antes, cada ITEM_DATA_LOAD_RESULT
+        -- refazia Groups() inteiro e pedia de novo, num laço sem fim (Refresh completo a cada ~0,25 s com a bolsa aberta).
+        if request(item.itemID) then st.appearPending[itemString]=item.itemID end
         return nil
     end
     if T.AccountCanCollectSource then
         local hasData,canCollect=call(T.AccountCanCollectSource,sourceID)
-        if hasData==false then return nil end
+        if hasData==false then st.appearPending[itemString]=item.itemID or true; return nil end
         if canCollect==false then st.appear[itemString]="nenhuma"; return "nenhuma" end
     end
     local known=T.PlayerHasTransmogItemModifiedAppearance and call(T.PlayerHasTransmogItemModifiedAppearance,sourceID)==true
@@ -744,8 +757,8 @@ function API.Info(itemString, noRequest)
     -- 0.28.0: itemLevel (4º, nível básico) e itemStackCount (8º, pilha máxima) para a ordem e o juntar da organização.
     local name,_,quality,baseLevel,reqLevel,_,_,stack,_,icon,_,classID,subclassID,bindType,expansionID,_,reagent=call(C.GetItemInfo,link)
     if type(name)~="string" then
-        if not noRequest and itemID and not st.waiting[itemID] and C.RequestLoadItemDataByID then st.waiting[itemID]=true; pcall(C.RequestLoadItemDataByID,itemID) end
-        local item=cached or {pending=true,itemID=itemID,link=link}
+        if not noRequest then request(itemID) end
+        local item=cached or {pending=true,itemID=itemID,link=link,failed=itemID and st.failed[itemID] or nil}
         st.infos[itemString]=item
         return item
     end
@@ -760,23 +773,51 @@ function API.Info(itemString, noRequest)
     st.infos[itemString]=item
     return item
 end
-local function appearanceChanged()
+-- 0.55.0: aviso só com mudança real. Um aviso agendado por vez (0,25 s junta a rajada); st.notices conta os avisos de
+-- dados de item e de aparência (o teste confere que um item que nunca carrega não gera aviso sem fim).
+local function noticeSoon()
+    if st.loadQueued then return end
+    st.loadQueued=true
+    after(.25,function() st.loadQueued=false; st.notices=st.notices+1; notify() end)
+end
+-- Coleção mudou de verdade (fonte ganha ou perdida, coleção refeita): todas as aparências guardadas caem.
+-- TRANSMOG_COLLECTION_ITEM_UPDATE só avisa que chegaram dados de transmog de algum item: refaz apenas as aparências
+-- pendentes e avisa se alguma passou a ter resposta.
+local function appearanceChanged(event)
+    if event=="TRANSMOG_COLLECTION_ITEM_UPDATE" then
+        local resolved=false
+        for itemString in pairs(st.appearPending) do
+            st.appearPending[itemString]=nil
+            local item=st.infos[itemString]
+            if item and not item.pending then
+                item.appearance=appearanceOf(itemString,item)
+                if item.appearance~=nil then resolved=true end
+            end
+        end
+        if resolved then noticeSoon() end
+        return
+    end
     st.appear={}
     for _,item in pairs(st.infos) do item.appearance=nil end
-    if not st.appearQueued then
-        st.appearQueued=true
-        after(.25,function() st.appearQueued=false; notify() end)
-    end
+    noticeSoon()
 end
 API.AppearanceChanged=appearanceChanged
-local function dataLoaded(itemID)
+-- ITEM_DATA_LOAD_RESULT(itemID, sucesso). Falha: o item não existe para o jogo (ausência permitida, não erro); fica
+-- pendente na sessão, sem novo pedido nem aviso. Sucesso: avisa só se algum dado ou aparência esperava por ele.
+local function dataLoaded(itemID,success)
     if not itemID then return end
     st.waiting[itemID]=nil
-    for key,item in pairs(st.infos) do if item.pending and item.itemID==itemID then st.infos[key]=nil end end
-    if not st.loadQueued then
-        st.loadQueued=true
-        after(.25,function() st.loadQueued=false; notify() end)
+    if success==false then st.failed[itemID]=true; return end
+    local changed=false
+    for key,item in pairs(st.infos) do if item.pending and item.itemID==itemID then st.infos[key]=nil; changed=true end end
+    for key,id in pairs(st.appearPending) do
+        if id==itemID then
+            st.appearPending[key]=nil
+            local item=st.infos[key]
+            if item and not item.pending then item.appearance=nil; changed=true end
+        end
     end
+    if changed then noticeSoon() end
 end
 
 -- Grupos para a busca e a dica ---------------------------------------------------------------------------------------
@@ -840,6 +881,8 @@ end
 function API.Invalidate(changed) notify(changed) end
 function API.Listen(key,fn) st.listeners[key]=fn end
 function API.Version() return st.version end
+-- Avisos de dados de item e de aparência desde o início (testes e autoteste: parada, nenhum aviso sem mudança).
+function API.Notices() return st.notices end
 function API.Perf() return st.perf end
 function API.BankOpen() return st.bankOpen end
 function API.GuildOpen() return st.guildOpen==true end
@@ -920,8 +963,8 @@ function API.Initialize(options)
             if event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and readable(a)==guildBanker then guildClosed(); return end
             if event=="GUILDBANK_UPDATE_TABS" then guildTabsArrived(); return end
             if event=="GUILDBANKBAGSLOTS_CHANGED" then guildSlotsChanged(); return end
-            if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a)); return end
-            if event:find("^TRANSMOG_COLLECTION_") then appearanceChanged(); return end
+            if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a),readable(b)); return end
+            if event:find("^TRANSMOG_COLLECTION_") then appearanceChanged(event); return end
             if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then st.forceNotify=true; mark("equip") end
         end,"inventory_event")()
     end)

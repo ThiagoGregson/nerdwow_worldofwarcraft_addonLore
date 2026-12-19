@@ -32,6 +32,9 @@ addon.GeneralOptions={Register=function(r)
     s.Register("pieceAlpha",{type="number",default=100,min=40,max=100,step=5,profile=true})
     s.Register("gridSnap",{type="boolean",default=true,profile=true})
     s.Register("pairMove",{type="boolean",default=true,profile=true})
+    -- 0.55.0: estado das janelas (aba, filtros, seleção, rolagem) por perfil, em texto compacto (WindowLayout.EncodeState).
+    s.Register("winState",{type="string",default="",maxLength=4000,profile=true,
+        validate=function(value) return addon.WindowLayout.DecodeState(value)~=nil end})
     -- Até a 0.16.x, theme guardava "auto" ou o tema fixo: vira themeAuto + theme, sem aviso.
     s.RegisterMigration(function(root)
         if root.themeAuto~=nil or type(root.theme)~="string" then return end
@@ -83,6 +86,7 @@ addon.GeneralOptions={Register=function(r)
         root.themeDefaults=2
     end)
     r.RegisterAction("windows.reset",function(services) return services.ResetWindows() end)
+    r.RegisterAction("windows.resetSize",function(services) return services.ResetWindowSizes() end)
     r.RegisterAction("pieces.reset",function(services) return services.ResetPieces() end)
     -- Grupos, ordem e textos do mockup: página Geral da Tela 2 (tela-2-configuracoes.html,
     -- section.cw-page[data-page="geral"]: "Tamanho e posição", "Aparência" e "NerdWow no jogo").
@@ -108,6 +112,9 @@ addon.GeneralOptions={Register=function(r)
         stamp="configStampPieces",button="Voltar posições",description="Devolve todas as peças ao lugar original."})
     r.RegisterOption("general",{id="resetWindows",order=11,group="Modo de edição",kind="action",action="windows.reset",title="Janelas",
         stamp="configStampPieces",button="Restaurar posição",description="Devolve as janelas ao lugar original sem mover os cantos e o minimapa."})
+    -- 0.55.0 (Roadmap 3.12): as janelas redimensionáveis voltam ao tamanho padrão; o lugar fica.
+    r.RegisterOption("general",{id="resetWindowSizes",order=12,group="Modo de edição",kind="action",action="windows.resetSize",title="Tamanho das janelas",
+        stamp="configStampSizes",button="Restaurar tamanho",description="Devolve as janelas ao tamanho original. Para mudar o tamanho, arraste uma borda ou um canto da janela."})
     -- Página Temas da Tela 2 (section.cw-page[data-page="temas"]): cartões dos sete temas, efeito fada e automático.
     r.RegisterChapter({id="themes",order=12.5,part="Aparência",title="Temas",description="Couro, metal e selo de cada tema, em todo o NerdWow."})
     r.RegisterOption("themes",{id="theme",order=1,group="Tema",kind="select",field="theme",turnsOff="themeAuto",swatches=true,fullWidth=true,

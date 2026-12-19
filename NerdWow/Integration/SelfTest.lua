@@ -400,7 +400,10 @@ local function readability(scene, size, frame)
             local ppu = F.PixelsPerUnit(f)
             if type(w) == "number" and type(h) == "number" and ppu and w > 0 and h > 0 then
                 controls = controls + 1
-                local side = math.min(w, h) * ppu
+                -- 0.55.0: a área de clique (GetHitRectInsets) conta, não só o desenho: o "×" pequeno pega o entorno.
+                local left, right, top, bottom
+                if type(f.GetHitRectInsets) == "function" then left, right, top, bottom = call(f, "GetHitRectInsets") end
+                local side = addon.SelfTest.ClickSide(w, h, plain(left), plain(right), plain(top), plain(bottom)) * ppu
                 if side < least - .5 then
                     tiny = tiny + 1
                     if side < tiniest then tiniest, tinyName = side, firstText(f) or kind end
@@ -425,8 +428,9 @@ local function readability(scene, size, frame)
         for _, child in ipairs(list(f, "GetChildren")) do walk(child) end
     end
     walk(frame)
-    result({ scene = scene, textSize = size, check = "text_floor", passed = small == 0 and body >= menu - .01 and texts > 0,
-        detail = string.format("%d textos; %d abaixo de %d px%s; corpo %.2f px, Menu %.2f px", texts, small, T.MINIMUM,
+    result({ scene = scene, textSize = size, check = "text_floor", passed = addon.SelfTest.TextFloor(texts, small, body, menu),
+        detail = string.format("%d textos%s; %d abaixo de %d px%s; corpo %.2f px, Menu %.2f px", texts,
+            texts == 0 and " (cena sem texto: só o piso vale)" or "", small, T.MINIMUM,
             smallName and string.format(" (menor %.1f px: %s)", smallest, smallName:sub(1, 40)) or "", body, menu) })
     result({ scene = scene, textSize = size, check = "click_area", passed = tiny == 0,
         detail = string.format("%d controles; %d abaixo de %.1f px%s", controls, tiny, least,
@@ -965,7 +969,18 @@ local function performanceScene()
         Inv.UseStoreForTest(nil)
         for _,tab in ipairs({"bags","items"}) do
             if Bags.Toggle(true,tab) then
-                if not measureState(tab=="bags" and "bolsas" or "itens",Bags.Surface().root) then run.perfCleanup(); return end
+                local name=tab=="bags" and "bolsas" or "itens"
+                -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): parada, a bolsa não se redesenha. Os pedidos
+                -- de dados da primeira abertura assentam antes (settle); depois, nenhum Refresh durante a medição.
+                wait(PERF.settle)
+                local before=Bags.Surface()
+                local refreshes,skipped=before.refreshes or 0,before.skipped or 0
+                if not measureState(name,Bags.Surface().root) then run.perfCleanup(); return end
+                local after=Bags.Surface()
+                local redraws=(after.refreshes or 0)-refreshes
+                result({scene="desempenho",check=name.."_redesenhos",passed=redraws==0,
+                    detail=string.format("%d redesenhos em %.1f s parada (%d eventos sem mudança ignorados)",redraws,
+                        PERF.settle+PERF.seconds,(after.skipped or 0)-skipped)})
             else run.writer.Skip({scene="desempenho",check=(tab=="bags" and "bolsas" or "itens").."_fps",detail="janela não abriu"}) end
         end
         Bags.Toggle(false)
@@ -2386,6 +2401,98 @@ end
 local function attemptAll(list)
     for _, step in ipairs(list) do if type(step[1]) == "function" then pcall(unpack(step)) end end
 end
+
+-- 0.55.0 (Roadmap 3.12): janelas redimensionáveis e estado lembrado, com os dados fictícios de cada janela. Por janela e
+-- tamanho de texto: o mínimo e o máximo passam pelas mesmas verificações de corte e sobreposição (measure) e o texto fica do
+-- mesmo tamanho; reabrir (depois de esquecer o que estava em memória, como num /reload) volta à mesma posição, tamanho e
+-- aba; um estado gravado fora da tela volta para dentro. As alças são as mesmas do jogador (ResizeBegin/Move/End).
+local function windowsScene()
+    local deps = run.deps
+    local profiles = deps.Profiles
+    if not profiles or not addon.Window.profiles then
+        run.writer.Skip({ scene = "janelas", check = "resize", detail = "perfis indisponíveis" }); return
+    end
+    local F = addon.SelfTestFixtures
+    local list = {
+        { id = "qlog", name = "missoes", UI = addon.QuestWindow, fixture = F.AccountQuests, needs = "C_QuestLog" },
+        { id = "mounts", name = "colecoes", UI = addon.CollectionsUI, fixture = F.AccountCollections, needs = "C_MountJournal",
+            tab = function(UI) UI.SetTab(2) end },
+        { id = "economy", name = "economia", UI = addon.EconomyUI, fixture = F.Economy, needs = "C_CurrencyInfo",
+            tab = function(UI) UI.SetTab(2) end },
+        { id = "accountItems", name = "bolsas", UI = addon.BagsWindowUI, fixture = F.Bags, bags = true },
+    }
+    local function inside(frame)
+        local screen = rectOf(UIParent)
+        local r = rectOf(frame)
+        if not screen or not r then return false, "sem retângulo" end
+        local ok = r.left >= -1 and r.bottom >= -1 and r.left + r.width <= screen.width + 1 and r.bottom + r.height <= screen.height + 1
+        return ok, string.format("%.0f,%.0f %.0f×%.0f na tela %.0f×%.0f", r.left, r.bottom, r.width, r.height, screen.width, screen.height)
+    end
+    local function same(a, b) return a and b and math.abs(a.left - b.left) < 1 and math.abs(a.bottom - b.bottom) < 1
+        and math.abs(a.width - b.width) < 1 and math.abs(a.height - b.height) < 1 end
+    for _, entry in ipairs(list) do
+        local UI = entry.UI
+        if UI and UI.Toggle and (not entry.needs or global(entry.needs)) then
+            run.economyOpened = not entry.bags and UI or run.economyOpened
+            run.bagsOpened = entry.bags and UI or run.bagsOpened
+            UI.UseFixture(entry.fixture())
+            for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+                local theme = useTheme()
+                deps.Settings.Apply({ textSize = size, themeAuto = false, theme = theme })
+                profiles.SetPieces({})
+                UI.Toggle(false); wait(API.SETTLE)
+                local opened = entry.bags and UI.Toggle(true, "bags") or (not entry.bags and UI.Toggle(true))
+                wait(API.SETTLE)
+                local s = UI.Surface()
+                local parts = s.window
+                local scene = "janelas_" .. entry.name
+                result({ scene = scene, textSize = size, check = "resizable", passed = opened == true and parts and parts.resizable == true and parts.resize ~= nil })
+                if opened and parts and parts.resize then
+                    local title = addon.FontAPI.Physical(parts.title)
+                    for _, extreme in ipairs({ { "minimo", -1 }, { "maximo", 1 } }) do
+                        local r = parts.resize
+                        local began = r.Begin({ B = true, R = true })
+                        if began then r.Move(extreme[2] * 6000, extreme[2] * 6000) end
+                        local ended = began and r.End(false)
+                        wait(API.SETTLE)
+                        s = UI.Surface(); parts = s.window
+                        local name = scene .. "_" .. extreme[1]
+                        result({ scene = name, textSize = size, check = "resize_saved", passed = ended == true })
+                        local ok, why = inside(s.frame)
+                        result({ scene = name, textSize = size, check = "resize_on_screen", passed = ok, detail = why })
+                        local now = addon.FontAPI.Physical(parts.title)
+                        result({ scene = name, textSize = size, check = "resize_text_size", passed = title ~= nil and now ~= nil and math.abs(title - now) < .01,
+                            detail = string.format("%.2f px antes, %.2f px depois", title or -1, now or -1) })
+                        measure(name, size, s.root, nil, nil, s.window)
+                        shot(name, size, s.frame)
+                    end
+                    -- Reabrir: mesma posição, tamanho e aba.
+                    if entry.tab then entry.tab(UI); wait(API.SETTLE) end
+                    if entry.bags then UI.Toggle(true, "items"); wait(API.SETTLE) end
+                    s = UI.Surface()
+                    local before, tab = rectOf(s.frame), s.tab
+                    UI.Toggle(false); wait(API.SETTLE)
+                    addon.Window.ForgetRecall(entry.id)
+                    UI.Toggle(true)
+                    wait(API.SETTLE)
+                    s = UI.Surface()
+                    result({ scene = scene, textSize = size, check = "reopen_same", passed = same(before, rectOf(s.frame)) and s.tab == tab,
+                        detail = string.format("aba %s antes, %s depois", tostring(tab), tostring(s.tab)) })
+                    -- Estado gravado fora da tela (outro monitor, outra resolução): volta para dentro.
+                    profiles.SetPieces({ [entry.id] = { x = -900, y = 400, w = 900, h = 400 } })
+                    wait(API.SETTLE)
+                    s = UI.Surface()
+                    local ok, why = inside(s.frame)
+                    result({ scene = scene, textSize = size, check = "offscreen_back", passed = ok, detail = why })
+                end
+                UI.Toggle(false)
+            end
+            UI.UseFixture(nil)
+            if entry.bags then run.bagsOpened = nil else run.economyOpened = nil end
+        end
+    end
+    profiles.SetPieces({})
+end
 -- Desfazer de cada tipo de cena depois de um erro interno: só o que aquela cena abre e fecharia no próprio fim.
 local undo = {}
 undo.performance = function() if run.perfCleanup then run.perfCleanup() end end
@@ -2397,6 +2504,12 @@ undo.bags = function()
     local UI = addon.BagsWindowUI
     attemptAll({ { UI.SimulateCombatForTest, false }, { UI.Toggle, false }, { UI.UseFixture, nil } })
     run.bagsOpened = nil
+end
+undo.windows = function()
+    for _, UI in ipairs({ addon.QuestWindow, addon.CollectionsUI, addon.EconomyUI, addon.BagsWindowUI }) do
+        attemptAll({ { UI.Toggle, false }, { UI.UseFixture, nil } })
+    end
+    run.economyOpened, run.bagsOpened = nil, nil
 end
 undo.book = function()
     attemptAll({ { addon.ConfigurationUI.Close }, { addon.ConfigurationUI.SetSampleProfileForTest, nil } })
@@ -2482,6 +2595,7 @@ local function body()
         { id = "bolsas", bags = true },
         { id = "economia", economy = true },
         { id = "organizar", organize = true },
+        { id = "janelas", windows = true },
     }
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
@@ -2502,6 +2616,7 @@ local function body()
             runScene("colecoes", "account", accountScene, true)
             runScene("missoes", "account", accountScene, false, true)
         elseif scene.organize then runScene(scene.id, "organize", organizeScene, scene)
+        elseif scene.windows then runScene(scene.id, "windows", windowsScene)
         else runScene(scene.id, "view", viewScene, scene) end
         if not run then return end
     end

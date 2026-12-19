@@ -40,11 +40,14 @@ function UI.Bounds(width, height, t)
     return { left = width - w - unit * 4, top = height - h - unit * 7, width = w, height = h }
 end
 
+-- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = area })
+    bounds = UI.Bounds, area = area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
+-- 0.55.0: quantas abas, filtros e ordens existem (estado lembrado: valor fora disso é ignorado).
+UI.STATE={tab=3,mode=4,sort=function() return st.tab==3 and #achSort or #sorts end}
 
 function UI.Geometry(w,h,font,k)
     return Kit.AccountGeometry(w,h,k or font/12.6)
@@ -586,6 +589,9 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         if open then
             if combat() then return false end
             build()
+            -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
+            if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",function() addon.Window.Save(PIECE) end) end
+            if addon.Window.Recall(PIECE) then ui.search:SetText(st.query or "") end
             st.keyboard, st.focus = false, st.tab
             ui.root:Show()
             ui.win.Show()
@@ -609,6 +615,26 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
     function UI.Initialize(settings, options)
         if UI.SetTab and A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
         st.settings, st.pieces = settings, options.Pieces
+        -- 0.55.0 (Roadmap 3.12): aba, filtro, ordem, busca, item selecionado e rolagem, por perfil. Número fora do que a
+        -- janela tem (UI.STATE) é ignorado; selecionado e deslocamento passam pelo limite do Refresh(true).
+        local function whole(value,most)
+            local n=type(most)=="function" and most() or most
+            return type(value)=="number" and value==math.floor(value) and value>=1 and value<=(n or 0)
+        end
+        addon.Window.Keep(PIECE,{settings=settings,shown=function() return ui.root~=nil and ui.root:IsShown() end,
+            save=function()
+                return {tab=UI.SetTab and st.tab or nil,mode=st.mode,sort=st.sort,query=st.query~="" and st.query or nil,
+                    selected=(st.selected or 1)>1 and st.selected or nil,offset=(st.offset or 0)>0 and st.offset or nil}
+            end,
+            load=function(map)
+                local limits=UI.STATE or {}
+                if UI.SetTab and whole(map.tab,limits.tab) then st.tab=map.tab; st.cache={}; st.rows,st.counts={},nil end
+                if whole(map.mode,limits.mode) then st.mode=map.mode end
+                if whole(map.sort,limits.sort) then st.sort=map.sort end
+                if type(map.query)=="string" then st.query=map.query:sub(1,64) end
+                if whole(map.selected,1e6) then st.selected=map.selected end
+                if type(map.offset)=="number" and map.offset>=0 then st.offset=math.floor(map.offset) end
+            end})
 
         settings.Subscribe(function(keys)
             for _, key in ipairs(keys) do

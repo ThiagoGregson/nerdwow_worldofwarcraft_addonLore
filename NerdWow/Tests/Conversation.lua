@@ -415,6 +415,10 @@ local function renderer(n,asynchronous)
         function f:EnableKeyboard(value) keyboardFrame(); assert(type(value)=="boolean"); self.keyboard=value end
         function f:SetPropagateKeyboardInput(value) keyboardFrame(); assert(type(value)=="boolean"); self.propagate=value end
         function f:EnableMouseWheel(value) self.wheel=value end
+        -- 0.55.0: área de clique além do desenho (FontAPI.HitArea) e redimensionar pelas bordas (Window.Grips).
+        function f:SetHitRectInsets(l,r,t,b) self.hitInsets={l,r,t,b} end
+        function f:GetHitRectInsets() local h=self.hitInsets or {0,0,0,0}; return h[1],h[2],h[3],h[4] end
+        function f:IsMouseEnabled() return self.mouse==true end
         function f:RegisterForClicks(value) self.clicks=value end
         function f:SetEnabled(value) self.enabled=value end
         function f:IsEnabled() return self.enabled~=false end

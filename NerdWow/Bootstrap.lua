@@ -500,16 +500,16 @@ Wow.Listen(function(event, loadedName, experience, money)
             -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
             addon.BankOrganizerAPI.Initialize({Settings=settings,OrganizerSettings=organizerSettings})
             -- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua), que também é a bolsa do jogo.
-            addon.BagsWindowUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.BagsWindowUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
             -- 0.33.0: janela do organizador (Tela 9), peça própria.
-            addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
             addon.EconomyAPI.Initialize(inventory)
-            addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
             addon.MountAPI.Initialize(inventory)
             addon.Achievements.Initialize(inventory)
-            addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
             addon.QuestRegister.Initialize(inventory)
-            addon.QuestWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+            addon.QuestWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end
         -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).
@@ -567,6 +567,8 @@ Wow.Listen(function(event, loadedName, experience, money)
         -- Combate fecha o modo de edição salvando o que já foi feito.
         addon.EditMode.Handle(event)
         local effectEvent=effects and effects.Handle(event,loadedName)
+        -- 0.55.0: estado lembrado das janelas abertas (Window.Keep) antes de sair do mundo.
+        if event=="PLAYER_LEAVING_WORLD" then addon.Window.SaveOpen() end
         if event=="PLAYER_LEAVING_WORLD" then addon.ConfigurationUI.Close() else addon.ConfigurationUI.RefreshInfo() end
         -- Fim de combate só devolve atalhos/dica e restauração nativa pendente; nada reabre efeitos.
         if event=="PLAYER_REGEN_ENABLED" then cinema.Handle(event); return end

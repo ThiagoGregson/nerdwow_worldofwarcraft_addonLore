@@ -4,7 +4,8 @@ local _, addon = ...
 -- mudar. A posição é guardada como deslocamento em unidades de 1% da altura do UIParent, a partir
 -- do lugar padrão: o mesmo valor vale em 16:9, 21:9 e 32:9. O eixo y cresce para cima, como no jogo.
 -- Retângulos aqui usam origem no canto superior esquerdo do UIParent (left, top, width, height).
-local Pieces = { GRID = 1, LIMIT = 100 }
+-- SIZE_LIMIT (0.55.0): maior largura guardada, em unidades de 1% da altura (32:9 tem ~356 de largura).
+local Pieces = { GRID = 1, LIMIT = 100, SIZE_LIMIT = 400 }
 addon.Pieces = Pieces
 
 local specs, order = {}, {}
@@ -30,11 +31,14 @@ end
 
 -- spec = { id, title, chapter, anchor, bounds(width, height, typography) -> retângulo padrão,
 --   area(width, height, typography) -> limites {left, top, right, bottom} (opcional; padrão: a tela),
---   movable, scalable, fades, hideable, pair, mirror, x, y, scale, alpha, shown }
+--   movable, scalable, fades, hideable, pair, mirror, x, y, scale, alpha, shown,
+--   resizable (0.55.0, padrão desligado), minSize(width, height, typography) -> {width, height} mínimo usável (opcional;
+--   padrão: 60% do retângulo padrão) }
 function Pieces.Register(spec)
     if type(spec) ~= "table" or not identifier(spec.id) or type(spec.title) ~= "string" or spec.title == ""
         or not identifier(spec.chapter) or not ANCHORS[spec.anchor] or type(spec.bounds) ~= "function"
-        or spec.area ~= nil and type(spec.area) ~= "function" then return nil, "invalid_piece" end
+        or spec.area ~= nil and type(spec.area) ~= "function"
+        or spec.minSize ~= nil and type(spec.minSize) ~= "function" then return nil, "invalid_piece" end
     if specs[spec.id] then return nil, "duplicate_piece" end
     if spec.pair ~= nil and (not identifier(spec.pair) or spec.pair == spec.id) then return nil, "invalid_piece_pair" end
     for _, key in ipairs({ "x", "y", "scale", "alpha" }) do
@@ -48,10 +52,18 @@ function Pieces.Register(spec)
     value.fades, value.hideable, value.mirror = flag(spec.fades, true), flag(spec.hideable, false), flag(spec.mirror, false)
     value.x, value.y, value.scale, value.alpha = spec.x or 0, spec.y or 0, spec.scale or 1, spec.alpha or 1
     value.shown = flag(spec.shown, true)
+    value.resizable = flag(spec.resizable, false)
     specs[spec.id] = value; order[#order + 1] = spec.id
     return true
 end
 function Pieces.Get(id) return copy(specs[id]) end
+-- 0.55.0: mínimo usável como fração do retângulo padrão (bounds) — para o campo minSize das peças redimensionáveis.
+function Pieces.Least(bounds, fw, fh)
+    return function(width, height, typography)
+        local b = bounds(width, height, typography)
+        return { width = b.width * fw, height = b.height * fh }
+    end
+end
 function Pieces.List()
     local result = {}
     for _, id in ipairs(order) do result[#result + 1] = copy(specs[id]) end
@@ -64,7 +76,8 @@ function Pieces.Partner(id)
     if other and other.pair == id then return spec.pair end
 end
 
--- Camada de posições de um perfil: { [id] = { x, y, scale, alpha, shown } }, só o que difere do padrão.
+-- Camada de posições de um perfil: { [id] = { x, y, scale, alpha, shown, w, h } }, só o que difere do padrão.
+-- w e h (0.55.0): tamanho escolhido pelo jogador, em unidades de 1% da altura do UIParent, antes da escala da peça.
 -- Valores fora do formato são descartados campo a campo; peças ainda não registradas são preservadas
 -- (um perfil salvo numa versão mais nova não perde as peças que esta não conhece).
 function Pieces.Clean(layout)
@@ -79,6 +92,8 @@ function Pieces.Clean(layout)
             if finite(entry.scale) and entry.scale >= .5 and entry.scale <= 2 then clean.scale = entry.scale end
             if finite(entry.alpha) and entry.alpha >= 0 and entry.alpha <= 1 then clean.alpha = entry.alpha end
             if type(entry.shown) == "boolean" then clean.shown = entry.shown end
+            if finite(entry.w) and entry.w >= 1 and entry.w <= Pieces.SIZE_LIMIT then clean.w = entry.w end
+            if finite(entry.h) and entry.h >= 1 and entry.h <= Pieces.LIMIT then clean.h = entry.h end
             if filled(clean) then result[id] = clean end
         end
     end
@@ -112,10 +127,19 @@ local function area(spec, width, height, typography)
     return math.max(0, left), math.max(0, top), math.min(width, right), math.min(height, bottom)
 end
 
--- Retângulo efetivo da peça na tela: o padrão escalado em torno da âncora, deslocado e mantido
--- dentro da área permitida. A escala diminui sozinha quando a peça escalada não cabe na área.
--- Devolve também `x`/`y` efetivos (depois do limite), a escala aplicada e a caixa lógica (`base`).
-function Pieces.Place(id, width, height, typography, layout, general)
+-- Limites de tamanho de uma peça redimensionável (caixa lógica, antes da escala): mínimo usável e máximo que cabe na
+-- área com a escala pedida. O mínimo nunca passa do padrão (a peça padrão é sempre válida).
+local function sizeLimits(spec, base, width, height, typography, scale, left, top, right, bottom)
+    local least = spec.minSize and spec.minSize(width, height, typography) or nil
+    local minW = math.min(base.width, finite(least and least.width) and least.width or base.width * .6)
+    local minH = math.min(base.height, finite(least and least.height) and least.height or base.height * .6)
+    local maxW = math.max(minW, (right - left) / scale)
+    local maxH = math.max(minH, (bottom - top) / scale)
+    return minW, minH, maxW, maxH
+end
+
+-- Cálculo comum: caixa lógica (padrão ou tamanho do jogador, limitado), escala, origem sem deslocamento (x0, y0).
+local function compute(id, width, height, typography, layout, general)
     local spec = specs[id]
     if not spec or not finite(width) or not finite(height) or width <= 0 or height <= 0 then return nil end
     local base = spec.bounds(width, height, typography)
@@ -123,17 +147,41 @@ function Pieces.Place(id, width, height, typography, layout, general)
         or not finite(base.height) or base.width <= 0 or base.height <= 0 then return nil end
     local value = Pieces.Resolve(id, layout, general)
     local left, top, right, bottom = area(spec, width, height, typography)
-    local k = math.min(value.scale, (right - left) / base.width, (bottom - top) / base.height)
+    local unit = height / 100
+    -- 0.55.0: tamanho do jogador. Fica entre o mínimo usável e o que cabe na área; a escala da peça nunca diminui para
+    -- caber um tamanho guardado (o texto não encolhe): o tamanho é que se ajusta à tela.
+    local box, limits = base, nil
+    local entry = type(layout) == "table" and type(layout[id]) == "table" and layout[id] or {}
+    if spec.resizable then
+        local minW, minH, maxW, maxH = sizeLimits(spec, base, width, height, typography, math.max(value.scale, 1e-6), left, top, right, bottom)
+        limits = { minWidth = minW, minHeight = minH, maxWidth = maxW, maxHeight = maxH }
+        if finite(entry.w) or finite(entry.h) then
+            box = { left = base.left, top = base.top,
+                width = finite(entry.w) and math.max(minW, math.min(maxW, entry.w * unit)) or base.width,
+                height = finite(entry.h) and math.max(minH, math.min(maxH, entry.h * unit)) or base.height }
+        end
+    end
+    local k = math.min(value.scale, (right - left) / box.width, (bottom - top) / box.height)
     if k <= 0 then return nil end
     local fx, fy = ANCHORS[spec.anchor][1], ANCHORS[spec.anchor][2]
+    -- O ponto da âncora vem sempre do retângulo padrão: x e y guardados continuam valendo com outro tamanho.
     local ax, ay = base.left + base.width * fx, base.top + base.height * fy
-    local w, h = base.width * k, base.height * k
-    local unit = height / 100
-    local x0, y0 = ax - w * fx, ay - h * fy
-    local x = math.max(left, math.min(right - w, x0 + value.x * unit))
-    local y = math.max(top, math.min(bottom - h, y0 - value.y * unit))
-    return { left = x, top = y, width = w, height = h, scale = k, alpha = value.alpha, shown = value.shown,
-        x = (x - x0) / unit, y = (y0 - y) / unit, base = base }
+    local w, h = box.width * k, box.height * k
+    return { spec = spec, value = value, base = base, box = box, k = k, w = w, h = h, unit = unit, limits = limits,
+        x0 = ax - w * fx, y0 = ay - h * fy, left = left, top = top, right = right, bottom = bottom }
+end
+
+-- Retângulo efetivo da peça na tela: o padrão escalado em torno da âncora, deslocado e mantido
+-- dentro da área permitida. A escala diminui sozinha quando a peça escalada não cabe na área.
+-- Devolve também `x`/`y` efetivos (depois do limite), a escala aplicada e a caixa lógica (`base`).
+-- 0.55.0: peça redimensionável devolve `limits` (mínimo e máximo da caixa lógica) e `sized` quando usa o tamanho guardado.
+function Pieces.Place(id, width, height, typography, layout, general)
+    local c = compute(id, width, height, typography, layout, general)
+    if not c then return nil end
+    local x = math.max(c.left, math.min(c.right - c.w, c.x0 + c.value.x * c.unit))
+    local y = math.max(c.top, math.min(c.bottom - c.h, c.y0 - c.value.y * c.unit))
+    return { left = x, top = y, width = c.w, height = c.h, scale = c.k, alpha = c.value.alpha, shown = c.value.shown,
+        x = (x - c.x0) / c.unit, y = (c.y0 - y) / c.unit, base = c.base, limits = c.limits, sized = c.box ~= c.base }
 end
 
 local function round(value, step)
@@ -199,4 +247,42 @@ function Pieces.Restore(layout, id, options)
     local partner = options and options.pair and Pieces.Partner(id)
     if partner then clear(partner) end
     return result, changed
+end
+
+-- 0.55.0: redimensionar. rect = { left, top, width, height } pedido na tela (unidades do UIParent, já com a escala da
+-- peça). Grava w e h (caixa lógica) e o deslocamento que põe o canto pedido no lugar; o resultado respeita o mínimo, a
+-- área e a tela. Devolve a nova camada (cópia) e o retângulo efetivo (Place).
+function Pieces.Resize(id, width, height, typography, layout, general, rect)
+    local spec = specs[id]
+    if not spec or not spec.resizable or type(rect) ~= "table" or not finite(rect.left) or not finite(rect.top)
+        or not finite(rect.width) or not finite(rect.height) or rect.width <= 0 or rect.height <= 0 then return nil end
+    local result = Pieces.Clean(layout)
+    local first = compute(id, width, height, typography, result, general)
+    if not first then return nil end
+    local scale, unit = first.k, first.unit
+    local entry = copy(result[id]) or {}
+    entry.w, entry.h = rect.width / scale / unit, rect.height / scale / unit
+    result[id] = entry
+    local c = compute(id, width, height, typography, result, general)
+    if not c then return nil end
+    -- Tamanho efetivo (depois do limite) em unidades; o canto que não andou fica no lugar.
+    entry.w, entry.h = c.box.width / unit, c.box.height / unit
+    local left = math.max(c.left, math.min(c.right - c.w, rect.left))
+    local top = math.max(c.top, math.min(c.bottom - c.h, rect.top))
+    if spec.movable then
+        set(result, id, (left - c.x0) / unit, (c.y0 - top) / unit)
+        entry = result[id] or {}
+        entry.w, entry.h = c.box.width / unit, c.box.height / unit
+    end
+    result[id] = entry
+    return result, Pieces.Place(id, width, height, typography, result, general)
+end
+
+-- 0.55.0: "Restaurar tamanho": a peça volta ao tamanho padrão; posição, escala e opacidade ficam.
+function Pieces.RestoreSize(layout, id)
+    local result = Pieces.Clean(layout)
+    if not specs[id] then return nil end
+    local entry = result[id]
+    if entry then entry.w, entry.h = nil, nil; if not filled(entry) then result[id] = nil end end
+    return result
 end

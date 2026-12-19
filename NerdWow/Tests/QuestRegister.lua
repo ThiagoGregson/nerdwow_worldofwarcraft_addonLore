@@ -231,3 +231,113 @@ t.test("registro: integridade do cartão e arrasto pelo cabeçalho",function()
     local a,b=W.Position(900,-5,300,400,1000,720)
     equal(a,700); equal(b,0)
 end)
+
+-- 0.55.0 (Roadmap 3.12): janelas redimensionáveis pelas bordas e cantos e estado lembrado por perfil.
+t.test("registro: redimensionar pelas bordas ao vivo, mínimo e máximo na tela, texto do mesmo tamanho, combate recusa",function()
+    local s=t.configuration.mountScene(1920,1080)
+    local e=s.r.env
+    t.loadModule("Integration/QuestRegister.lua",s.n,e)
+    t.loadModule("Integration/QuestWindow.lua",s.n,e)
+    local U,W=s.n.QuestWindow,s.n.Window
+    local saved={}
+    W.profiles={Active=function() return "A" end,Pieces=function() return saved end,SetPieces=function(layout) saved=layout; return true end}
+    -- O provedor do Bootstrap: a camada do perfil com a prévia do arraste por cima.
+    U.Initialize(s.settings,{Pieces=function() return W.WithPreview(saved) end})
+    U.UseFixture(s.n.QuestRegister.Fixture())
+    e.InCombatLockdown=function() return false end
+    assert(U.Toggle(true))
+    local v=U.Surface()
+    local parts=v.window
+    assert(parts.resizable,"a janela de missões não é redimensionável")
+    equal(#parts.grips,8)
+    local corner
+    for _,g in ipairs(parts.grips) do if g.edges.B and g.edges.R then corner=g end end
+    assert(corner,"canto de baixo à direita")
+    local view=s.n.DiagnosticAPI.Dimensions(e.UIParent)
+    local function rect()
+        return s.n.Pieces.Place("qlog",view.viewportWidth,view.viewportHeight,s.n.FontAPI.Scale(s.settings.Read("textSize")),
+            W.WithPreview(saved),{scale=s.settings.Read("interfaceScale"),alpha=s.settings.Read("pieceAlpha")})
+    end
+    local start=rect()
+    local titleSize=s.n.FontAPI.Physical(parts.title)
+    local x,y=500,500
+    e.GetCursorPosition=function() return x,y end
+    local scale=e.UIParent:GetEffectiveScale()
+    -- Arrastar o canto para dentro: a prévia muda a janela ao vivo, uma vez por mudança; parado, nada se refaz.
+    corner:GetScript("OnMouseDown")(corner,"LeftButton")
+    x,y=x-2000*scale,y+2000*scale
+    corner:GetScript("OnUpdate")(corner,.016)
+    local live=U.Surface().window.relayouts
+    equal(live,1)
+    for _=1,30 do corner:GetScript("OnUpdate")(corner,.016) end
+    equal(U.Surface().window.relayouts,live)
+    assert(W.preview.qlog,"prévia do arraste")
+    local small=rect()
+    assert(small.limits and math.abs(small.width-small.limits.minWidth*small.scale)<.01,"largura abaixo do mínimo usável")
+    assert(math.abs(small.height-small.limits.minHeight*small.scale)<.01,"altura abaixo do mínimo usável")
+    -- O canto de cima à esquerda fica no lugar.
+    assert(math.abs(small.left-start.left)<.01 and math.abs(small.top-start.top)<.01,"o canto oposto andou")
+    -- O quadro da janela está em unidades da camada própria (escala k da peça).
+    local frameWidth=v.frame:GetWidth()*small.scale
+    assert(math.abs(frameWidth-small.width)<.5,string.format("o quadro não acompanhou a prévia: %.1f, esperado %.1f",frameWidth,small.width))
+    corner:GetScript("OnMouseUp")(corner,"LeftButton")
+    equal(W.preview.qlog,nil)
+    assert(saved.qlog and saved.qlog.w and saved.qlog.h,"soltar não gravou o tamanho")
+    -- Texto do mesmo tamanho com a janela pequena.
+    U.Layout()
+    assert(math.abs(s.n.FontAPI.Physical(U.Surface().window.title)-titleSize)<.01,"o texto mudou de tamanho")
+    -- Para fora: nunca passa da área nem da tela.
+    corner:GetScript("OnMouseDown")(corner,"LeftButton")
+    x,y=x+9000*scale,y-9000*scale
+    corner:GetScript("OnUpdate")(corner,.016)
+    corner:GetScript("OnMouseUp")(corner,"LeftButton")
+    U.Layout()
+    local big=rect()
+    assert(big.left>=-.01 and big.top>=-.01 and big.left+big.width<=view.viewportWidth+.01 and big.top+big.height<=view.viewportHeight+.01,
+        "janela fora da tela no máximo")
+    assert(big.width>start.width and big.height>=start.height,"o máximo não cresceu")
+    assert(math.abs(s.n.FontAPI.Physical(U.Surface().window.title)-titleSize)<.01,"o texto mudou de tamanho no máximo")
+    -- Tamanho guardado maior que a tela (outro monitor): volta para dentro.
+    saved.qlog={w=900,h=400,x=-500,y=300}
+    local inside=rect()
+    assert(inside.left>=-.01 and inside.top>=-.01 and inside.left+inside.width<=view.viewportWidth+.01
+        and inside.top+inside.height<=view.viewportHeight+.01,"estado fora da tela não voltou")
+    -- Combate: a alça recusa com um aviso discreto e nada muda.
+    local before=saved.qlog
+    e.InCombatLockdown=function() return true end
+    corner:GetScript("OnMouseDown")(corner,"LeftButton")
+    equal(U.Surface().window.combatNotices,1)
+    equal(corner:GetScript("OnUpdate"),nil)
+    equal(saved.qlog,before)
+    e.InCombatLockdown=function() return false end
+    -- Restaurar tamanho: só w e h saem.
+    assert(W.RestoreSize("qlog"))
+    equal(saved.qlog.w,nil); equal(saved.qlog.h,nil); equal(saved.qlog.x,-500)
+end)
+
+t.test("registro: reabrir lembra filtro, ordem, busca e seleção por perfil; valor que não existe é ignorado",function()
+    local s,U=scene()
+    local W=s.n.Window
+    assert(U.Toggle(true))
+    U.Query("zona:Azsuna")
+    assert(U.Toggle(false))
+    local text=s.settings.Read("winState")
+    assert(text:find("qlog:",1,true),"estado não gravado ao fechar: "..text)
+    assert(#text<200,"estado grande demais: "..#text)
+    -- Outra sessão: a janela relê o perfil na primeira abertura.
+    U.Query("")
+    U.Toggle(false)
+    W.ForgetRecall("qlog")
+    assert(U.Toggle(true))
+    local box
+    for _,f in ipairs(s.r.frames) do if f.kind=="EditBox" and f.GetText and f:GetText()=="zona:Azsuna" then box=f end end
+    assert(box,"a busca não voltou")
+    U.Toggle(false)
+    -- Valores que a janela não tem (filtro 9, ordem 7) e lixo no campo são ignorados sem erro.
+    assert(s.settings.Set("winState","qlog:mode=n9,sort=n7,selected=s%41"))
+    W.ForgetRecall("qlog")
+    assert(U.Toggle(true))
+    U.Toggle(false)
+    local map=s.n.WindowLayout.DecodeState(s.settings.Read("winState"))
+    assert(map.qlog.mode~=9 and map.qlog.sort~=7,"valor inexistente aceito")
+end)

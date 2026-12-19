@@ -68,7 +68,9 @@ local function area(width,height)
     if bottom-top<10*u then top=math.max(0,bottom-10*u) end
     return {left=left,top=top,right=width,bottom=bottom}
 end
-addon.Pieces.Register({id="accountItems",title="Bolsas e profissões",chapter="bag",anchor="BOTTOMRIGHT",bounds=bounds,area=area})
+-- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
+addon.Pieces.Register({id="accountItems",title="Bolsas e profissões",chapter="bag",anchor="BOTTOMRIGHT",bounds=bounds,area=area,
+    resizable=true,minSize=addon.Pieces.Least(bounds,.8,.6)})
 UI.Bounds,UI.Area=bounds,area
 
 -- Texto -----------------------------------------------------------------------------------------------------------

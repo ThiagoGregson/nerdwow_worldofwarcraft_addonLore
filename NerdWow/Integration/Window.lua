@@ -590,6 +590,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if C.right then maxWidth=math.min(maxWidth,C.right-x) end
         local width=math.max(least,math.min(maxWidth,measured+least))
         Kit.anchor(b,ui.win.body,x,y,width,h)
+        addon.FontAPI.HitArea(b,width,h,st.settings and st.settings.Read("textSize") or 100)
         style(b,"chip",width,h,h*.5); b.chip=count~=nil
         if icon then Kit.anchor(b.icon,b,inset*.5,h*.21,h*.58,h*.58) end
         main(b,value,start,0,width-start-inset-countWidth-gap,h,"winSegment",ink)
@@ -1014,6 +1015,77 @@ function Window.Restore(id)
     if addon.ConfigurationUI and addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
     return ok
 end
+-- 0.55.0: "Restaurar tamanho" (menu do cabeçalho e Configurações → Geral): as janelas voltam ao tamanho padrão; a
+-- posição fica.
+function Window.RestoreSize(id)
+    if not Window.profiles or inCombat() then return false end
+    local layout=Window.profiles.Pieces()
+    for _,key in ipairs(ids) do
+        if (not id or id==key) and layout[key] then layout[key].w,layout[key].h=nil,nil end
+    end
+    local ok=Window.profiles.SetPieces(layout)
+    if addon.ConfigurationUI and addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
+    return ok
+end
+-- Prévia do arraste de redimensionar: a entrada da peça ainda não gravada no perfil. Quem lê a camada para posicionar
+-- (Bootstrap, provedor Pieces das janelas) passa por WithPreview; só a janela arrastada muda, sem avisar as outras.
+Window.preview={}
+function Window.WithPreview(layout)
+    local any=false
+    for _ in pairs(Window.preview) do any=true; break end
+    if not any then return layout end
+    local result={}
+    for id,entry in pairs(layout or {}) do result[id]=entry end
+    for id,entry in pairs(Window.preview) do result[id]=entry end
+    return result
+end
+
+-- Estado lembrado (0.55.0, Roadmap 3.12) -------------------------------------------------------------------------------
+-- Cada janela registra o que lembrar: save() devolve { chave = valor simples } e load(mapa) aplica o que ainda vale
+-- (aba, filtro ou item que não existem mais são ignorados pela própria janela). O estado vai para o campo winState do
+-- perfil em uso (WindowLayout.EncodeState): ao fechar a janela e ao sair do jogo com ela aberta. Reabrir na mesma
+-- sessão já encontra o estado em memória; Recall só carrega na primeira abertura e depois de trocar de perfil.
+local kept={}
+local function stateMap(settings)
+    return addon.WindowLayout.DecodeState(settings.Read("winState") or "") or {}
+end
+function Window.Keep(id,spec) kept[id]=spec end
+-- Sair do jogo, /reload ou tela de carregamento (PLAYER_LEAVING_WORLD, no Bootstrap) com a janela aberta também guarda.
+function Window.SaveOpen()
+    for key,entry in pairs(kept) do
+        local ok,shown=addon.DiagnosticAPI.Try(entry.shown or function() return false end)
+        if not ok then addon.DiagnosticAPI.Record("interface","window_state_failed",shown,{stage="shown",window=key})
+        elseif shown then Window.Save(key) end
+    end
+end
+function Window.Save(id)
+    local spec=kept[id]
+    if not spec or not spec.settings then return false end
+    local ok,value=addon.DiagnosticAPI.Try(spec.save)
+    if not ok then addon.DiagnosticAPI.Record("interface","window_state_failed",value,{stage="save",window=id}); return false end
+    local all=stateMap(spec.settings)
+    local filled=false
+    if type(value)=="table" then for _ in pairs(value) do filled=true; break end end
+    all[id]=filled and value or nil
+    local text=addon.WindowLayout.EncodeState(all)
+    if text==(spec.settings.Read("winState") or "") then return true end
+    return spec.settings.Set("winState",text)==true
+end
+function Window.Recall(id)
+    local spec=kept[id]
+    if not spec or not spec.settings then return false end
+    local profile=Window.profiles and Window.profiles.Active() or "?"
+    if spec.recalled==profile then return false end
+    spec.recalled=profile
+    local map=stateMap(spec.settings)[id]
+    if not map then return false end
+    local ok,fault=addon.DiagnosticAPI.Try(spec.load,map)
+    if not ok then addon.DiagnosticAPI.Record("interface","window_state_failed",fault,{stage="load",window=id}); return false end
+    return true
+end
+-- Testes e autoteste: esquece o que foi carregado (a próxima abertura relê o perfil, como depois de um /reload).
+function Window.ForgetRecall(id) for key,spec in pairs(kept) do if not id or key==id then spec.recalled=nil end end end
+
 function Window.Position(x,y,w,h,vw,vh)
     return math.max(0,math.min(x,vw-w)),math.max(0,math.min(y,vh-h))
 end
@@ -1052,6 +1124,7 @@ function Window.Handle(w,head,parent,id)
             if MenuUtil and MenuUtil.CreateContextMenu then
                 MenuUtil.CreateContextMenu(head,function(_,menu)
                     menu:CreateButton("Restaurar posição",function() Window.Restore(id) end)
+                    if w.resizable then menu:CreateButton("Restaurar tamanho",function() Window.RestoreSize(id) end) end
                 end)
             end
             return
@@ -1078,6 +1151,146 @@ function Window.Handle(w,head,parent,id)
         layout[id]=e
         Window.profiles.SetPieces(layout)
     end)
+end
+-- Redimensionar pelas bordas e cantos (0.55.0, Roadmap 3.12) -------------------------------------------------------
+-- Oito alças finas por dentro do aro (quatro bordas e quatro cantos), acima do conteúdo: ao passar o mouse a alça
+-- acende e o cursor muda; apertar e arrastar muda o retângulo. A prévia vai para Window.preview (sem gravar no perfil
+-- nem avisar as outras janelas) e só a janela arrastada se refaz (options.Relayout(true)), no máximo uma vez por
+-- quadro e só quando o retângulo mudou; parado, o OnUpdate da alça só compara. Soltar grava w, h, x e y no perfil
+-- (SetPieces). Em combate nada muda: as janelas com casas seguras (bolsa) não podem refazer âncoras, e todas seguem a
+-- mesma regra; apertar a alça mostra um aviso discreto. A conta: Pieces.Resize (mínimo usável, máximo na tela).
+-- Tamanhos das alças em px físicos.
+Window.GRIP={edge=6,corner=18}
+local GRIPS={{"L"},{"R"},{"T"},{"B"},{"T","L"},{"T","R"},{"B","L"},{"B","R"}}
+function Window.Grips(w,frame,options)
+    local settings=options.Settings
+    local function read(key) return settings and settings.Read(key) end
+    local drag
+    w.grips={}
+    w.combatNotices=0
+    local function general() return {scale=read("interfaceScale"),alpha=read("pieceAlpha")} end
+    local function placement(layout)
+        local d=addon.DiagnosticAPI.Dimensions(UIParent)
+        local sizes=addon.FontAPI.Scale(read("textSize"))
+        return d,sizes,addon.Pieces.Place(w.id,d.viewportWidth,d.viewportHeight,sizes,layout,general())
+    end
+    function w.ResizeBegin(edges)
+        if inCombat() or not Window.profiles or drag then return false end
+        local layout=Window.WithPreview(Window.profiles.Pieces())
+        local _,_,placed=placement(layout)
+        if not placed or not placed.limits then return false end
+        local k=placed.scale
+        drag={edges=edges,profile=Window.profiles.Active(),k=k,
+            start={left=placed.left,top=placed.top,width=placed.width,height=placed.height},
+            minW=placed.limits.minWidth*k,minH=placed.limits.minHeight*k,maxW=placed.limits.maxWidth*k,maxH=placed.limits.maxHeight*k}
+        return true
+    end
+    -- dx para a direita e dy para baixo, em unidades do UIParent, desde o começo do arraste. Devolve o retângulo efetivo.
+    function w.ResizeMove(dx,dy)
+        local d=drag
+        if not d or inCombat() then return nil end
+        local r=d.start
+        local left,top,width,height=r.left,r.top,r.width,r.height
+        local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
+        if d.edges.L then width=clamp(r.width-dx,d.minW,d.maxW); left=r.left+r.width-width
+        elseif d.edges.R then width=clamp(r.width+dx,d.minW,d.maxW) end
+        if d.edges.T then height=clamp(r.height-dy,d.minH,d.maxH); top=r.top+r.height-height
+        elseif d.edges.B then height=clamp(r.height+dy,d.minH,d.maxH) end
+        local key=string.format("%.1f:%.1f:%.1f:%.1f",left,top,width,height)
+        if key==d.last then return d.placed end
+        d.last=key
+        local view,sizes=addon.DiagnosticAPI.Dimensions(UIParent),addon.FontAPI.Scale(read("textSize"))
+        local layer,placed=addon.Pieces.Resize(w.id,view.viewportWidth,view.viewportHeight,sizes,Window.profiles.Pieces(),general(),
+            {left=left,top=top,width=width,height=height})
+        if not layer then return d.placed end
+        Window.preview[w.id]=layer[w.id] or {}
+        d.placed=placed
+        w.relayouts=(w.relayouts or 0)+1
+        options.Relayout(true)
+        return placed
+    end
+    function w.ResizeEnd(cancel)
+        local d=drag
+        drag=nil
+        if not d then return false end
+        local entry=Window.preview[w.id]
+        Window.preview[w.id]=nil
+        if cancel or inCombat() or not entry or d.profile~=Window.profiles.Active() then
+            if not inCombat() then options.Relayout(false) end
+            return false
+        end
+        local layout=Window.profiles.Pieces()
+        layout[w.id]=entry
+        return Window.profiles.SetPieces(layout)
+    end
+    function w.Resizing() return drag~=nil end
+    local function notice(grip)
+        w.combatNotices=w.combatNotices+1
+        local tip=GameTooltip
+        if tip and tip.SetOwner then
+            tip:SetOwner(grip,"ANCHOR_CURSOR")
+            tip:SetText("Em combate: redimensione a janela depois do combate.",1,1,1)
+            tip:Show()
+        end
+    end
+    for _,list in ipairs(GRIPS) do
+        local g=CreateFrame("Frame",nil,frame)
+        g:EnableMouse(true)
+        g.edges={}
+        for _,edge in ipairs(list) do g.edges[edge]=true end
+        g.hl=g:CreateTexture(nil,"OVERLAY")
+        g.hl:SetAllPoints(g); g.hl:SetColorTexture(1,1,1,.22); g.hl:Hide()
+        g:SetScript("OnEnter",function(self)
+            self.over=true
+            if inCombat() then return end
+            self.hl:Show()
+            if SetCursor then SetCursor("UI_RESIZE_CURSOR") end
+        end)
+        g:SetScript("OnLeave",function(self)
+            self.over=false
+            if not drag then self.hl:Hide() end
+            if ResetCursor then ResetCursor() end
+            local tip=GameTooltip
+            if tip and tip.IsOwned and tip:IsOwned(self) then tip:Hide() end
+        end)
+        g:SetScript("OnMouseDown",function(self,button)
+            if button~="LeftButton" then return end
+            if inCombat() then notice(self); return end
+            if not w.ResizeBegin(self.edges) then return end
+            local scale=UIParent:GetEffectiveScale()
+            local cx,cy=GetCursorPosition()
+            self:SetScript("OnUpdate",function()
+                if inCombat() then self:SetScript("OnUpdate",nil); self.hl:Hide(); w.ResizeEnd(true); return end
+                local x,y=GetCursorPosition()
+                w.ResizeMove((x-cx)/scale,-(y-cy)/scale)
+            end)
+        end)
+        g:SetScript("OnMouseUp",function(self)
+            self:SetScript("OnUpdate",nil)
+            if not self.over then self.hl:Hide() end
+            w.ResizeEnd(false)
+        end)
+        g:SetScript("OnHide",function(self)
+            if self:GetScript("OnUpdate") then self:SetScript("OnUpdate",nil); w.ResizeEnd(true) end
+            self.hl:Hide()
+        end)
+        w.grips[#w.grips+1]=g
+    end
+    -- Lugar das alças (unidades do quadro): bordas de Window.GRIP.edge e cantos de Window.GRIP.corner px físicos.
+    function w.PlaceGrips(width,height)
+        local ppu=addon.FontAPI.PixelsPerUnit(frame) or 1
+        local e,c=Window.GRIP.edge/ppu,Window.GRIP.corner/ppu
+        local level=frame:GetFrameLevel()+70
+        local spots={L={0,c,e,height-2*c},R={width-e,c,e,height-2*c},T={c,0,width-2*c,e},B={c,height-e,width-2*c,e},
+            TL={0,0,c,c},TR={width-c,0,c,c},BL={0,height-c,c,c},BR={width-c,height-c,c,c}}
+        for _,g in ipairs(w.grips) do
+            local key=(g.edges.T and "T" or g.edges.B and "B" or "")..(g.edges.L and "L" or g.edges.R and "R" or "")
+            local spot=spots[key]
+            Kit.anchor(g,frame,spot[1],spot[2],spot[3],spot[4])
+            if g:GetFrameLevel()~=level then g:SetFrameLevel(level) end
+            g:Show()
+        end
+    end
 end
 function Window.New(parent,options)
     options=options or {}
@@ -1149,6 +1362,10 @@ function Window.New(parent,options)
         st.dust[i]={texture=t,orb=i%3==0,age=0,life=0}
     end
     Window.Handle(w,head,parent,w.id)
+    -- 0.55.0: alças de redimensionar só em peça redimensionável e com Relayout (a janela se refaz durante o arraste).
+    local pieceSpec=w.id and addon.Pieces.Get(w.id)
+    w.resizable=pieceSpec~=nil and pieceSpec.resizable==true and type(options.Relayout)=="function"
+    if w.resizable then Window.Grips(w,frame,options) end
     if w.id then
         frame:SetScript("OnMouseDown",function() front(parent) end)
         if frame.RegisterEvent and GetMouseFoci then
@@ -1374,6 +1591,7 @@ function Window.New(parent,options)
         local glass=theme.glass==true
         local px=L.px
         frame:ClearAllPoints(); frame:SetPoint("TOPLEFT",parent,"TOPLEFT",L.x,-L.top); frame:SetSize(width,height)
+        if w.PlaceGrips then w.PlaceGrips(width,height) end
         local accountScale
         if spec.accountTextSize then
             sizes,accountScale=Kit.AccountScale(frame,spec.accountTextSize,sizes)
@@ -1724,7 +1942,9 @@ function Window.New(parent,options)
     function w.Parts()
         return {frame=frame,content=content,head=head,body=body,bodyView=ui.bodyView,canvasOverflow=w.canvasOverflow or 0,foot=foot,slot=slot,close=close,title=ui.title,subtitle=ui.subtitle,
             crest=ui.crest,sheenMask=ui.sheenMask,corners=ui.corners,band=ui.band,stars=ui.stars,dust=st.dust,under=under,fx=fx,seam=seam,
-            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost,total=ui.total,totalCaption=ui.totalCaption}
+            animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost,total=ui.total,totalCaption=ui.totalCaption,
+            resizable=w.resizable,grips=w.grips,relayouts=w.relayouts or 0,combatNotices=w.combatNotices or 0,
+            resize=w.resizable and {Begin=w.ResizeBegin,Move=w.ResizeMove,End=w.ResizeEnd} or nil}
     end
     windows[#windows+1]=w
     w.frame,w.content,w.head,w.body,w.foot,w.slot,w.close=frame,content,head,body,foot,slot,close

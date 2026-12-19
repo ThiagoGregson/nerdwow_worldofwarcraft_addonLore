@@ -273,3 +273,32 @@ test("tipografia: corpo da escala nunca abaixo do corpo do Menu e piso de 13 px 
         end
     end
 end)
+
+-- 0.55.0 (REGRA OBRIGATÓRIA de 19/12/2026): Menu, menu de contexto e minimapa passam pelo piso físico; controles pequenos
+-- ganham área de clique em volta sem mudar o desenho; text_floor aprova cena sem texto e cobra o corpo só com texto.
+test("legibilidade fora das janelas: piso físico, área de clique além do desenho e text_floor sem texto",function()
+    local n=t.core(); local r=t.surfaces.renderer(n)
+    viewport(r,{1920,1080},1); r.simulateEffectiveScale=768/1080
+    local small=r.parent:CreateFontString(); local scaled=r.env.CreateFrame("Frame",nil,r.parent); scaled:SetScale(.6)
+    local inside=scaled:CreateFontString()
+    near(n.FontAPI.Floor(small,10),13); near(n.FontAPI.Floor(small,20),20)
+    near(n.FontAPI.Floor(inside,10),13/.6)
+    -- Corpo físico de 1080p: 18 px; mínimo do clique 1,25 × corpo × Tamanho do texto.
+    local T,S=n.Typography,n.SelfTest
+    for _,percent in ipairs({85,100,130}) do
+        local need=T.PhysicalBody(1080,percent)*T.CLICK
+        local b=r.env.CreateFrame("Button",nil,r.parent)
+        local side=n.FontAPI.HitArea(b,10,8,percent)
+        near(side,need)
+        near(S.ClickSide(10,8,b:GetHitRectInsets()),need)
+        -- Já grande o bastante: nenhuma margem.
+        local big=r.env.CreateFrame("Button",nil,r.parent)
+        n.FontAPI.HitArea(big,need+5,need+1,percent)
+        local l,rr,tp,bt=big:GetHitRectInsets(); equal(l+rr+tp+bt,0)
+        -- No quadro escalado, a margem compensa a escala.
+        local tiny=r.env.CreateFrame("Button",nil,scaled)
+        near(n.FontAPI.HitArea(tiny,10,10,percent)*.6,need)
+    end
+    equal(S.TextFloor(0,0,18,16.64),true); equal(S.TextFloor(0,0,10,16.64),true)
+    equal(S.TextFloor(4,1,18,16.64),false); equal(S.TextFloor(4,0,15,16.64),false); equal(S.TextFloor(4,0,18,16.64),true)
+end)

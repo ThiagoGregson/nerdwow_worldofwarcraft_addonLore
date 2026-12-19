@@ -82,6 +82,30 @@ function API.ReadSlot(bag, slot, r)
     return entry
 end
 
+-- 0.55.0: assinatura do conteúdo das casas (link, pilha, trava e item novo de cada casa), sem montar o modelo. A janela
+-- Bolsas e profissões compara com a anterior: evento sem mudança real não redesenha. nil quando a API falta.
+function API.Signature()
+    if not API.Available() then return nil end
+    local numSlots, info = namespace("C_Container", "GetContainerNumSlots"), namespace("C_Container", "GetContainerItemInfo")
+    local isNew = namespace("C_NewItems", "IsNewItem")
+    local r = reader()
+    local parts = {}
+    for _, id in ipairs(API.BagIDs()) do
+        local size = r.Number(r.Call(numSlots, id), 0) or 0
+        parts[#parts + 1] = id .. "#" .. size
+        for slot = 1, math.min(size, addon.Bag.MAX_SLOTS) do
+            local e = r.Table(r.Call(info, id, slot))
+            if e then
+                local fresh = type(isNew) == "function" and r.Boolean(r.Call(isNew, id, slot)) == true
+                parts[#parts + 1] = slot .. "=" .. tostring(r.String(e.hyperlink) or r.Number(e.itemID, 1) or "?") .. "x"
+                    .. tostring(r.Number(e.stackCount, 1) or 1) .. (r.Boolean(e.isLocked) == true and "L" or "")
+                    .. (fresh and "N" or "")
+            end
+        end
+    end
+    return table.concat(parts, ";")
+end
+
 -- Leitura completa das bolsas equipadas; nil quando a API falta.
 function API.Read()
     if not API.Available() then return nil, "api_unavailable" end

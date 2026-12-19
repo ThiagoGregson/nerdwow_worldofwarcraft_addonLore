@@ -16,11 +16,14 @@ end
 
 UI.Bounds=addon.CollectionsUI.Bounds
 UI.Geometry=addon.CollectionsUI.Geometry
+-- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = addon.CollectionsUI.Area })
+    bounds = UI.Bounds, area = addon.CollectionsUI.Area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
+-- 0.55.0: filtros (Todas, Prontas, Rastreadas, Com conquista, Com projeto) e ordens (zona, nome) do estado lembrado.
+UI.STATE={mode=5,sort=2}
 
 
 -- 12.1.7: GetCoinTextureString não existe como global (35 falhas qlog_window_failed na 0.45.0 e na 0.46.0, que

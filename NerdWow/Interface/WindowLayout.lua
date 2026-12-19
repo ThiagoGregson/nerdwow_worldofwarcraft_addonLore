@@ -61,3 +61,74 @@ function Layout.Window(width,height,hudTop)
     L.footY,L.footX=.5*uo*p,1.2*u*p
     return L
 end
+
+-- 0.55.0 (Roadmap 3.12, "Janelas lembram onde estavam"): estado das janelas no perfil (campo winState), em texto
+-- compacto e só com valores simples. Formato: "id:chave=valor,chave=valor;id2:..." com valor "s" + texto (bytes fora de
+-- [%w _%-%.@/] em %XX), "n" + número ou "b1"/"b0". Nada do texto é executado; o que foge do formato invalida o campo
+-- inteiro (Settings recusa e mantém o anterior). Limites: 16 janelas, 16 chaves por janela, texto de até 128 bytes.
+Layout.STATE_LIMITS={windows=16,keys=16,text=128}
+local function identifier(value) return type(value)=="string" and value:match("^[%a][%w_]*$")~=nil and #value<=32 end
+local function escape(value) return (value:gsub("[^%w _%-%.@/]",function(c) return string.format("%%%02X",c:byte()) end)) end
+local function encodeValue(value)
+    if type(value)=="boolean" then return value and "b1" or "b0" end
+    if type(value)=="number" and value==value and math.abs(value)<1e9 then
+        if value==math.floor(value) then return "n"..string.format("%d",value) end
+        return "n"..string.format("%.4f",value):gsub("0+$","")
+    end
+    if type(value)=="string" and #value<=Layout.STATE_LIMITS.text then return "s"..escape(value) end
+    return nil
+end
+local function decodeValue(raw)
+    local kind,body=raw:sub(1,1),raw:sub(2)
+    if kind=="b" and (body=="1" or body=="0") then return body=="1" end
+    if kind=="n" and body:match("^%-?%d+%.?%d*$") then local n=tonumber(body); if n and math.abs(n)<1e9 then return n end end
+    if kind=="s" and not body:find("[^%w _%-%.@/%%]") then
+        local bad=false
+        local text=body:gsub("%%(..)",function(hex) local n=tonumber(hex,16); if not n or not hex:match("^%x%x$") then bad=true; return "" end; return string.char(n) end)
+        if not bad and #text<=Layout.STATE_LIMITS.text then return text end
+    end
+    return nil
+end
+-- Texto do campo a partir de { [id] = { chave = valor } }; chaves e valores fora do formato ficam de fora.
+function Layout.EncodeState(map)
+    local ids={}
+    for id,entry in pairs(type(map)=="table" and map or {}) do if identifier(id) and type(entry)=="table" then ids[#ids+1]=id end end
+    table.sort(ids)
+    local parts={}
+    for i=1,math.min(#ids,Layout.STATE_LIMITS.windows) do
+        local id=ids[i]
+        local keys={}
+        for key in pairs(map[id]) do if identifier(key) then keys[#keys+1]=key end end
+        table.sort(keys)
+        local pairsOut={}
+        for j=1,#keys do
+            local raw=#pairsOut<Layout.STATE_LIMITS.keys and encodeValue(map[id][keys[j]])
+            if raw then pairsOut[#pairsOut+1]=keys[j].."="..raw end
+        end
+        if #pairsOut>0 then parts[#parts+1]=id..":"..table.concat(pairsOut,",") end
+    end
+    return table.concat(parts,";")
+end
+-- Leitura: { [id] = { chave = valor } } ou nil e "state_invalid".
+function Layout.DecodeState(text)
+    if text=="" then return {} end
+    if type(text)~="string" or #text>4000 then return nil,"state_invalid" end
+    local map,windows={},0
+    for part in (text..";"):gmatch("([^;]*);") do
+        local id,body=part:match("^([%a][%w_]*):(.+)$")
+        if not id or not identifier(id) or map[id] then return nil,"state_invalid" end
+        windows=windows+1
+        if windows>Layout.STATE_LIMITS.windows then return nil,"state_invalid" end
+        local entry,keys={},0
+        for item in (body..","):gmatch("([^,]*),") do
+            local key,raw=item:match("^([%a][%w_]*)=(.+)$")
+            local value=raw and decodeValue(raw)
+            if not key or not identifier(key) or value==nil or entry[key]~=nil then return nil,"state_invalid" end
+            keys=keys+1
+            if keys>Layout.STATE_LIMITS.keys then return nil,"state_invalid" end
+            entry[key]=value
+        end
+        map[id]=entry
+    end
+    return map
+end

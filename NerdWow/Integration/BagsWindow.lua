@@ -17,7 +17,7 @@ local Kit=addon.Window.Kit
 local S,M,BB=addon.ItemSearch,addon.BagsModel,addon.BagButtons
 local TITLE,PIECE="Bolsas e profissões","accountItems"
 local st={tab="bags",query="",owner=nil,place="bags",exp=nil,itemWho="all",itemState="all",offset=0,focus=1,keyboard=false,
-    controls={},rows={},suggestions={},suggestion=1,scroll=0,generation=0,tooltipOpen=nil}
+    controls={},rows={},suggestions={},suggestion=1,scroll=0,generation=0,tooltipOpen=nil,waitingIDs={},refreshes=0,skipped=0}
 local ui={}
 local WARBAND_ICON="Interface\\Icons\\Achievement_GuildPerk_MobileBanking"
 local BAG_ICON="Interface\\Icons\\INV_Misc_Bag_08"
@@ -104,7 +104,10 @@ local function characters()
 end
 local function info(itemString)
     if st.fixture then return st.fixture.info[itemString] or {pending=true} end
-    return api().Info(itemString)
+    local data=api().Info(itemString)
+    -- 0.55.0: item ainda sem dados que a janela mostra; só a chegada dele (GET_ITEM_INFO_RECEIVED) pede redesenho.
+    if data and data.pending and data.itemID and not data.failed then st.waitingIDs[data.itemID]=true end
+    return data
 end
 local function holdings()
     if st.fixture then return st.fixture.tabs end
@@ -1265,6 +1268,8 @@ function UI.Refresh()
         return
     end
     st.dirty=false
+    st.refreshes=st.refreshes+1
+    st.liveSig=addon.BagAPI and addon.BagAPI.Signature and addon.BagAPI.Signature() or nil
     st.liveCache,st.holdCache,st.stackTotal,st.tipCache=nil,nil,nil,nil
     st.itemTotal=#groups()
     if st.tab=="items" then
@@ -1394,6 +1399,7 @@ local function buildExtras()
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
         if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end
         if UI.OnClose then UI.OnClose() end
+        addon.Window.Save(PIECE)
     end)
     UI.Prime()
 end
@@ -1415,6 +1421,8 @@ function UI.Toggle(force,tab)
         if combat() then return false end
         build(); buildExtras()
     end
+    -- 0.55.0: estado lembrado do perfil (primeira abertura e depois de trocar de perfil); a aba pedida vale mais.
+    if not combat() and addon.Window.Recall(PIECE) and ui.search then ui.search:SetText(st.query or "") end
     if tab and (tab=="bags" or tab=="items") and tab~=st.tab then
         if combat() then st.pendingTab=tab else st.tab=tab; st.offset=0 end
     end
@@ -1450,8 +1458,32 @@ function UI.Prelayout()
     return ok
 end
 
+-- 0.55.0 (Roadmap 3.12): o que a janela lembra por perfil (Window.Keep). Valor que não vale mais (personagem que saiu,
+-- expansão, lugar ou estado desconhecido) é ignorado; deslocamento e rolagem passam pelo limite do Refresh; item que não
+-- está mais na lista cai no primeiro.
+function UI.SaveState()
+    return {tab=st.tab,place=st.place,owner=st.owner,exp=st.exp,who=st.itemWho,state=st.itemState,
+        query=st.query~="" and st.query or nil,item=st.itemKey~=nil and tostring(st.itemKey) or nil,
+        offset=st.offset>0 and st.offset or nil,scroll=(st.scroll or 0)>0 and st.scroll or nil}
+end
+function UI.LoadState(map)
+    local function known(list,value) for _,v in ipairs(list) do if v.key==value and not v.soon then return true end end; return false end
+    local guids={}
+    for _,c in ipairs(characters()) do guids[c.guid]=true end
+    if map.tab=="bags" or map.tab=="items" then st.tab=map.tab end
+    if known(M.PLACES,map.place) then st.place=map.place end
+    if map.owner=="all" or guids[map.owner] then st.owner=map.owner end
+    if type(map.exp)=="number" and S.Expansion(map.exp) then st.exp=map.exp end
+    if map.who=="all" or map.who=="warband" or guids[map.who] then st.itemWho=map.who end
+    if known(ITEM_STATES,map.state) then st.itemState=map.state end
+    if type(map.query)=="string" then st.query=map.query:sub(1,64) end
+    if type(map.item)=="string" then st.itemKey=map.item end
+    if type(map.offset)=="number" and map.offset>=0 then st.offset=math.floor(map.offset) end
+    if type(map.scroll)=="number" and map.scroll>=0 then st.scroll=map.scroll end
+end
 function UI.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
+    addon.Window.Keep(PIECE,{settings=settings,save=UI.SaveState,load=UI.LoadState,shown=function() return UI.IsShown() end})
     local a=api()
     if a then a.Listen("bagsWindow",function(changed)
         st.fixtureGroups=nil
@@ -1475,20 +1507,31 @@ function UI.Initialize(settings,options)
     for _,name in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
         "BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","BAG_NEW_ITEMS_UPDATED","BAG_CONTAINER_UPDATE","MERCHANT_SHOW","MERCHANT_CLOSED",
         "BANKFRAME_OPENED","BANKFRAME_CLOSED","GET_ITEM_INFO_RECEIVED"}) do pcall(events.RegisterEvent,events,name) end
-    -- 0.54.0: rajadas (GET_ITEM_INFO_RECEIVED, ITEM_LOCK_CHANGED, BAG_UPDATE_DELAYED) viram um Refresh a cada
-    -- UI.EVENT_GAP segundos no máximo, em vez de um por quadro; o primeiro evento de uma calmaria ainda redesenha no
-    -- quadro seguinte. Esperando a fonte, nada é agendado (safe devolve na hora).
-    local queued,last=false,-math.huge
+    -- 0.54.0: rajadas viram um Refresh a cada UI.EVENT_GAP segundos no máximo; o primeiro evento de uma calmaria ainda
+    -- redesenha no quadro seguinte. Esperando a fonte, nada é agendado (safe devolve na hora).
+    -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): evento sem mudança real não redesenha.
+    --   * casas (BAG_UPDATE_DELAYED, ITEM_LOCK_CHANGED, BAG_NEW_ITEMS_UPDATED, BAG_CONTAINER_UPDATE): a assinatura das casas
+    --     (BagAPI.Signature) é comparada com a do último Refresh; igual, nada roda;
+    --   * GET_ITEM_INFO_RECEIVED: só o item que a janela mostra sem dados (st.waitingIDs) e que chegou com sucesso; os
+    --     pedidos de outras partes do jogo e de outros addons são ignorados;
+    --   * vendedor e banco abrindo ou fechando mudam o que a janela oferece: redesenham sempre.
+    local queued,last,forced=false,-math.huge,false
     local function now() local f=G("GetTime"); return f and f() or 0 end
-    local function schedule()
+    local function schedule(force)
+        if force then forced=true end
         if queued or st.fontWait then return end
         queued=true
         C_Timer.After(math.max(0,last+UI.EVENT_GAP-now()),function()
             queued=false; last=now()
-            if ui.root and ui.root:IsShown() then safe(UI.Refresh) end
+            local must=forced; forced=false
+            if not (ui.root and ui.root:IsShown()) then return end
+            if not must and st.tab=="bags" and addon.BagAPI and addon.BagAPI.Signature and st.liveSig~=nil
+                and addon.BagAPI.Signature()==st.liveSig then st.skipped=st.skipped+1; return end
+            safe(UI.Refresh)
         end)
     end
-    events:SetScript("OnEvent",function(_,name)
+    local CONTENT={BAG_UPDATE_DELAYED=true,ITEM_LOCK_CHANGED=true,BAG_NEW_ITEMS_UPDATED=true,BAG_CONTAINER_UPDATE=true}
+    events:SetScript("OnEvent",function(_,name,a,b)
         if name=="PLAYER_ENTERING_WORLD" then
             C_Timer.After(1,function() if not combat() then safe(UI.Prelayout) end end)
             return
@@ -1508,7 +1551,18 @@ function UI.Initialize(settings,options)
             if ui.root and ui.root:IsShown() then safe(UI.Layout) else st.layoutDone=false end
             return
         end
-        if ui.root and ui.root:IsShown() then schedule() else st.dirty=true end
+        if name=="GET_ITEM_INFO_RECEIVED" then
+            local id=type(a)=="number" and a or tonumber(a)
+            if not id or not st.waitingIDs[id] or b==false then return end
+            st.waitingIDs[id]=nil
+            if ui.root and ui.root:IsShown() then schedule(true) else st.dirty=true end
+            return
+        end
+        if ui.root and ui.root:IsShown() then
+            -- Na aba Itens as casas não aparecem: só a foto da conta (aviso do inventário) muda a lista.
+            if CONTENT[name] and st.tab=="items" then return end
+            schedule(not CONTENT[name])
+        else st.dirty=true end
     end)
 end
 
@@ -1535,7 +1589,7 @@ function UI.Surface()
     return {root=ui.root,window=p,frame=p.frame,theme=st.theme and st.theme.key,shown=ui.root:IsShown(),tab=st.tab,
         geometry=st.geometry,controls=st.controls,regions=addon.Window.AccountRegions(ui.win),cells=st.cellList,
         layouts=st.layouts,summary=st.summary,rows=st.rows,selected=st.selected,secure=st.secureShown==true,
-        gridReused=st.gridReused or 0,offset=st.offset,
+        gridReused=st.gridReused or 0,offset=st.offset,refreshes=st.refreshes,skipped=st.skipped,
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true}
 end

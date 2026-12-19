@@ -432,6 +432,8 @@ local function layoutCard(c,open)
     local xw,xh=ts.line(c.close.text,"×",ROLES.close,t.inkSoft)
     Kit.anchor(c.close,c,W-.4*e-cs,.4*e,cs,cs); c.close.w=cs
     Kit.anchor(c.close.text,c.close,(cs-xw)/2,(cs-xh)/2); UI.PaintClose(c.close)
+    -- 0.55.0: o "×" fica do tamanho do desenho; a área de clique cresce em volta até o mínimo (Typography.CLICK × corpo).
+    addon.FontAPI.HitArea(c.close,cs,cs,read("textSize") or 100)
     c:SetSize(W,h); c.h=h; c.open=open
     paintCard(c,W,h,open)
     return h
@@ -507,6 +509,7 @@ local function layoutHistory(y,avail)
     Kit.anchor(h.title,h,pad,yy)
     local cw,chh=ts.line(h.clear.text,"Limpar tudo",ROLES.clear,h.clear.hover and "ffffff" or t.inkSoft)
     Kit.anchor(h.clear,h,W-pad-cw,yy+(hh-chh)/2,cw,chh); Kit.anchor(h.clear.text,h.clear,0,0)
+    addon.FontAPI.HitArea(h.clear,cw,chh,read("textSize") or 100)
     yy=yy+math.max(hh,chh)+.45*e
     -- Filtros (.ntf-hf).
     local fx0,rowH=pad,0
@@ -722,8 +725,13 @@ UI.SyncSecure=syncSecure
 -- Histórico -----------------------------------------------------------------------------------------------------------
 function UI.ToggleHistory(open)
     if open==nil then open=not st.history end
+    local was=st.history
+    -- 0.55.0: o filtro do histórico vem do perfil (estado lembrado) na primeira abertura; a rolagem fica onde estava
+    -- nesta sessão (o histórico é da sessão) e passa pelo limite do desenho.
+    if open==true and not was then addon.Window.Recall("notifications") end
     st.history=open==true
-    if st.history then st.q.Seen(); st.scroll=0 end
+    if st.history then st.q.Seen() end
+    if was and not st.history then addon.Window.Save("notifications") end
     st.dirty=true; UI.Layout()
 end
 function UI.HistoryAct(n)
@@ -1170,6 +1178,11 @@ end
 function UI.Initialize(settings,options)
     options=options or {}
     st.settings,st.pieces=settings,options.Pieces
+    addon.Window.Keep("notifications",{settings=settings,shown=function() return st.history==true end,
+        save=function() return {filter=st.filter~="all" and st.filter or nil} end,
+        load=function(map)
+            for _,f in ipairs(N.FILTERS) do if f[1]==map.filter then st.filter=f[1]; st.scroll=0 end end
+        end})
     -- Sem a API de botões seguros (cliente simulado ou restrito), nada aparece: nada de cartão com ação que não age.
     if not rawget(_G,"CreateFrame") or not rawget(_G,"SecureHandlerWrapScript") then return end
     N.SetSecret(G("issecretvalue"))

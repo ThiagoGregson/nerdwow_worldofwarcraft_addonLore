@@ -19,6 +19,7 @@ addon.Text = {
     -- Avisos do rodapé (no lugar de "Configurações salvas automaticamente" por alguns segundos).
     configStampReset="Tudo voltou ao padrão",
     configStampPieces="Peças de volta ao lugar",
+    configStampSizes="Janelas no tamanho original",
     configStampPreset="Perfil “%s” aplicado",
     configEdit="Modo de edição",
     configReset="Restaurar padrões",

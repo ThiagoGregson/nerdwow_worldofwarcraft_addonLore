@@ -1,7 +1,7 @@
 {
     "schemaVersion":  1,
-    "version":  "0.54.0",
-    "reason":  "escala tipográfica única: corpo ≥ corpo do Menu, alturas de linhas, chips, abas e botões derivadas do corpo",
+    "version":  "0.55.0",
+    "reason":  "0.54.0: escala tipográfica única (corpo ≥ Menu, linhas, chips, abas e botões pelo corpo); 0.55.0: piso de 13 px no menu do jogo, no menu de contexto e no minimapa (largura do menu e altura do relógio acompanham), opção Restaurar tamanho em Configurações → Geral e cenas novas de janelas redimensionadas (janelas_*)",
     "scenes":  [
                    "missoes_*",
                    "colecoes_*",
@@ -11,6 +11,10 @@
                    "itens_*",
                    "notificacoes*",
                    "configuracoes*",
-                   "sobre*"
+                   "sobre*",
+                   "menu_jogo*",
+                   "menu_contexto*",
+                   "minimapa*",
+                   "janelas_*"
                ]
 }

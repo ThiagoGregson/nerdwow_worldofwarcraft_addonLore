@@ -63,11 +63,17 @@ local function theme()
     return addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=faction},addon.DialogueThemes.Fixed(preferences))
 end
 local function fx(t,name) return t[name] or t.glow end
+-- 0.55.0 (REGRA OBRIGATÓRIA de 19/12/2026): coordenadas, relógio e rótulos passam pelo piso físico (FontAPI.Floor), também
+-- com o minimapa encolhido para caber; devolve o tamanho aplicado, que mede as placas.
 local function font(object,role,size,hex,alpha)
+    size=addon.FontAPI.Floor(object,size)
     addon.FontAPI.Apply(object,role,size)
     object:SetShadowOffset(1,-1); object:SetShadowColor(0,0,0,1)
     if hex then Kit.ink(object,hex,alpha) end
+    return size
 end
+-- Área de clique mínima dos controles (Typography.CLICK × corpo, também em 130%): o desenho não muda.
+local function hit(frame,w,h) addon.FontAPI.HitArea(frame,w,h,textScale()*100) end
 local function art(texture,name)
     local a=ART[name]
     if not a then texture:Hide(); return nil end
@@ -543,8 +549,9 @@ local function refreshLive()
     ui.over.coords:SetText(text)
     ui.over.coords:SetShown(on("minimapCoords")); ui.over.coordsBg.SetShown(on("minimapCoords"))
     if on("minimapCoords") then
-        local w=(ui.over.coords:GetUnboundedStringWidth() or 0)+1.1*L.fonts.coords
-        local h=L.fonts.coords*1.45
+        local size=st.coordsFont or L.fonts.coords
+        local w=(ui.over.coords:GetUnboundedStringWidth() or 0)+1.1*size
+        local h=size*1.45
         ui.over.coordsBg.Place((L.d-w)/2,L.d*.92-h,w,h,h/2); ui.over.coordsBg.Color("000000",.55)
         Kit.anchor(ui.over.coords,ui.over,(L.d-w)/2,L.d*.92-h,w,h)
     end
@@ -563,6 +570,7 @@ local function draw(L,t,alpha)
         local y=(head.height-b)/2
         paintRound(ui.tracking,b,t,"icon_mp_track"); Kit.anchor(ui.tracking,ui.head,pad,y,b,b); ui.tracking:SetShown(on("minimapTracking"))
         paintRound(ui.calendar,b,t,nil); Kit.anchor(ui.calendar,ui.head,head.width-pad-b,y,b,b); ui.calendar:SetShown(on("minimapCalendar"))
+        hit(ui.tracking,b,b); hit(ui.calendar,b,b)
         -- Folhinha do calendário (.mmap-cal b): 56% do botão, faixa vermelha em 30% e o dia em marrom escuro.
         local cs=b*.56
         ui.calendar.page.Place((b-cs)/2,(b-cs)/2,cs,cs,cs*.14,nil,nil,{.3})
@@ -575,6 +583,7 @@ local function draw(L,t,alpha)
         local zoneLeft=pad+(on("minimapTracking") and b+.12*u or .3*u)
         local zoneRight=head.width-pad-(on("minimapCalendar") and b+.12*u or .3*u)
         Kit.anchor(ui.zone,ui.head,zoneLeft,0,zoneRight-zoneLeft,head.height); ui.zone:SetShown(on("minimapZone"))
+        hit(ui.zone,zoneRight-zoneLeft,head.height)
         font(ui.zone.label,"winTitle",L.fonts.zone,zoneColor())
         Kit.anchor(ui.zone.label,ui.zone,0,0,zoneRight-zoneLeft,head.height)
         Kit.anchor(ui.zone.hl,ui.zone,0,0,zoneRight-zoneLeft,head.height); Kit.tint(ui.zone.hl,t.glow,.18)
@@ -600,7 +609,7 @@ local function draw(L,t,alpha)
     local rs=disc.rim*256/240
     Kit.anchor(ui.over.rim,ui.over,(L.d-rs)/2,(L.d-rs)/2,rs,rs); ui.over.rim:SetVertexColor(1,1,1,1); ui.over.rim:SetShown(rimArt~=nil)
     Kit.anchor(ui.over.sweep,ui.over,(L.d-rs)/2,(L.d-rs)/2,rs,rs); ui.over.sweep:SetShown(t.glass==true)
-    font(ui.over.coords,"winCode",L.fonts.coords,"fff4d4")
+    st.coordsFont=font(ui.over.coords,"winCode",L.fonts.coords,"fff4d4")
     -- Peças da borda (.mmap-orbit).
     local function place(b,angle,size)
         local ox,oy=MF.Orbit(angle,disc.orbit)
@@ -612,6 +621,7 @@ local function draw(L,t,alpha)
         font(b.sign,"winTitle",.62*u*textSize,t.ink); b.sign:SetText(sign); b.sign:ClearAllPoints(); b.sign:SetPoint("CENTER",b,"CENTER",0,0)
     end
     place(ui.zoomIn,MF.ANGLES.zoomIn,bs); place(ui.zoomOut,MF.ANGLES.zoomOut,bs)
+    for _,b in ipairs({ui.zoomIn,ui.zoomOut,ui.mail,ui.compartment}) do hit(b,bs,bs) end
     ui.zoomIn:SetShown(on("minimapZoomButtons")); ui.zoomOut:SetShown(on("minimapZoomButtons"))
     paintRound(ui.mail,bs,t,"icon_mp_mail","f6f1de"); place(ui.mail,MF.ANGLES.mail,bs)
     local ms=bs*.28
@@ -623,13 +633,15 @@ local function draw(L,t,alpha)
     -- Relógio.
     ui.clock:SetShown(L.clock.shown)
     if L.clock.shown then
-        font(ui.clock.label,"winTitle",L.fonts.clock,t.ink)
+        local cf=font(ui.clock.label,"winTitle",L.fonts.clock,t.ink)
         ui.clock.label:SetText(clockText())
+        local ch=math.max(L.clock.height,cf*1.4)
         local cw=math.max(2.4*u,(ui.clock.label:GetUnboundedStringWidth() or 0)+2*L.clock.padX)
-        Kit.anchor(ui.clock,ui.root,(w-cw)/2,L.clock.top,cw,L.clock.height)
-        plate(ui.clock,cw,L.clock.height,t,alpha)
-        Kit.anchor(ui.clock.label,ui.clock,0,0,cw,L.clock.height)
-        Kit.anchor(ui.clock.hl,ui.clock,0,0,cw,L.clock.height); Kit.tint(ui.clock.hl,t.glow,.18)
+        Kit.anchor(ui.clock,ui.root,(w-cw)/2,L.clock.top,cw,ch)
+        plate(ui.clock,cw,ch,t,alpha)
+        Kit.anchor(ui.clock.label,ui.clock,0,0,cw,ch)
+        Kit.anchor(ui.clock.hl,ui.clock,0,0,cw,ch); Kit.tint(ui.clock.hl,t.glow,.18)
+        hit(ui.clock,cw,ch)
     end
     -- Botões seguros: só fora de combate (draw só roda fora dele).
     local cluster=G("MinimapCluster")

@@ -31,6 +31,19 @@ function SelfTest.PerformanceBudget(average,baseline,cpu,peak,loops)
     if cpu then passesCpu=cpu<=budget.average and peak<=budget.peak end
     return passesFps,passesCpu,loops==0
 end
+-- 0.55.0: text_floor. Reprova texto abaixo do piso; o corpo da escala ≥ corpo do Menu só se aplica quando a cena tem
+-- texto (cantos só com ícones passam: "0 textos" não é falha). texts e small: contagens; body e menu: px físicos.
+function SelfTest.TextFloor(texts,small,body,menu)
+    if (small or 0)>0 then return false end
+    if (texts or 0)==0 then return true end
+    return type(body)=="number" and type(menu)=="number" and body>=menu-.01
+end
+-- 0.55.0: lado clicável de um controle (unidades do quadro): o menor lado da área de clique, com as margens de
+-- GetHitRectInsets (negativas aumentam a área além do desenho).
+function SelfTest.ClickSide(w,h,left,right,top,bottom)
+    local function n(v) return type(v)=="number" and v or 0 end
+    return math.min(w-n(left)-n(right),h-n(top)-n(bottom))
+end
 -- Variantes da preferência bagEnabled: "ligada" (aba Bolsas do NerdWow) e "desligada" (bolsas da Blizzard, cena vendedor).
 SelfTest.BAG_VARIANTS = { [true] = "ligada", [false] = "desligada" }
 -- Temas (Temas.md; decisão de 12/12/2026, Decisões-confirmadas.md): só o Nerdistórias está aprovado. Toda abertura

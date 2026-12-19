@@ -51,6 +51,33 @@ function Fonts.Physical(object)
     end)
     return ok and value or nil
 end
+-- 0.55.0 (REGRA OBRIGATÓRIA de 19/12/2026): tamanho (unidades do objeto) que garante o piso físico da escala
+-- (Typography.MINIMUM) na escala efetiva atual do objeto. Para quem dimensiona pelo próprio desenho (Menu, menu de
+-- contexto, minimapa, peças escaladas): o texto pode crescer, nunca encolher abaixo do piso.
+function Fonts.Floor(object,size)
+    local ppu=Fonts.PixelsPerUnit(object)
+    if not positive(size) or not ppu then return size end
+    return math.max(size,addon.Typography.MINIMUM/ppu)
+end
+-- Lado mínimo (px físicos) da área de clique: Typography.CLICK × corpo físico no Tamanho do texto (percent).
+function Fonts.ClickSide(percent)
+    local _,height=GetPhysicalScreenSize()
+    height=restricted(height)
+    if not positive(height) then return nil end
+    return addon.Typography.PhysicalBody(height,percent or 100)*addon.Typography.CLICK
+end
+-- 0.55.0: área de clique mínima sem mudar o desenho. Um controle de w × h (unidades do próprio quadro) menor que o
+-- mínimo ganha área em volta, por igual (SetHitRectInsets negativo): o ícone fica do tamanho dele, o clique pega o
+-- entorno. Só fora de combate (quadros protegidos recusam em combate). Devolve o lado clicável em unidades do quadro.
+function Fonts.HitArea(frame,w,h,percent)
+    if not frame or type(frame.SetHitRectInsets)~="function" or not positive(w) or not positive(h) then return nil end
+    local side,ppu=Fonts.ClickSide(percent),Fonts.PixelsPerUnit(frame)
+    if not side or not ppu then return nil end
+    local need=side/ppu
+    local dx,dy=math.max(0,(need-w)/2),math.max(0,(need-h)/2)
+    frame:SetHitRectInsets(-dx,-dx,-dy,-dy)
+    return math.min(w+2*dx,h+2*dy)
+end
 local function setFont(object,path,size,flags)
     -- EditBox requires a string even though FontString accepts absent flags.
     -- Keep this normalization at the only SetFont boundary, including probes.

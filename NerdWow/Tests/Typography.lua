@@ -40,7 +40,8 @@ test("escala pura por altura física mantém piso e proporções em cinco resolu
     local n=t.core()
     for _,size in ipairs(resolutions) do for _,scale in ipairs(scales) do for _,percent in ipairs(percentages) do
         local p=assert(n.Typography.Build(size[2],scale,percent))
-        local body=(3+size[2]/72)*percent/100
+        -- Corpo: fórmula linear, com o piso de leitura do Menu (.52·32/1080 da altura física).
+        local body=math.max(3+size[2]/72,size[2]*.52*32/1080)*percent/100
         near(p.body*scale,body); near(p.note*scale,math.max(13,body*.85))
         -- Escala única: pequeno .85 (piso 13), normal 1, médio 1.15, grande 1.3, abertura 1.6.
         near(p.heading/p.body,1); near(p.speech/p.body,1); near(p.italic/p.body,1)
@@ -49,12 +50,13 @@ test("escala pura por altura física mantém piso e proporções em cinco resolu
         near(p.initial/p.body,2); near(p.unit*18,p.body)
         for _,spec in ipairs(n.Typography.Roles()) do
             assert(p[spec.role]*scale>=13-.00001)
-            -- Papéis do livro: razão do mockup sobre o corpo de 17 px, com o mesmo piso.
-            if spec.ratio then near(p[spec.role]*scale,math.max(13,body*spec.ratio)) else near(p[spec.role],p[spec.step]) end
+            -- Escala única (19/12/2026): todo papel, inclusive os das janelas, é um degrau; nenhum fica abaixo da nota.
+            near(p[spec.role],p[spec.step]); assert(p[spec.role]>=p.note-.00001,spec.role)
         end
     end end end
     near(n.Typography.Build(1080,1).body,18); near(n.Typography.Build(1440,1).body,23)
-    near(n.Typography.Build(2160,1).body,33)
+    -- Em 4K o corpo do Menu (33,28 px) supera a fórmula linear (33 px): vale o do Menu.
+    near(n.Typography.Build(2160,1).body,2160*.52*32/1080)
     local low=n.Typography.Build(720,1,80); equal(low.body,13); equal(low.note,13)
 end)
 
@@ -64,7 +66,7 @@ test("papéis tipográficos são definidos num só lugar com face e degrau váli
     local roles=n.Typography.Roles(); equal(#roles,42)
     for _,spec in ipairs(roles) do
         assert(faces[spec.face],spec.role)
-        if spec.ratio then assert(spec.ratio>0 and spec.ratio<2,spec.role); equal(spec.step,nil) else assert(n.Typography.STEPS[spec.step],spec.role) end
+        equal(spec.ratio,nil); assert(n.Typography.STEPS[spec.step],spec.role)
         equal(n.Typography.Face(spec.role),spec.face)
     end
     equal(n.Typography.Face("Cinzel-Bold"),nil); equal(n.Typography.Face("title"),"bold"); equal(n.Typography.Face("body"),"regular")
@@ -88,7 +90,7 @@ test("adaptador segue PixelUtil e tamanho físico não depende da largura ou esc
         near(r.parent:GetEffectiveScale(),scale*768/size[2])
         local p=n.FontAPI.Scale(100)
         equal(p.physicalHeight,size[2]); near(p.pixelsPerUIUnit,scale)
-        near(p.body*scale,3+size[2]/72)
+        near(p.body*scale,math.max(3+size[2]/72,size[2]*.52*32/1080))
     end end
     local secret={}; r.env.issecretvalue=function(value) return value==secret end
     r.env.GetPhysicalScreenSize=function() return 3440,secret end
@@ -253,4 +255,21 @@ test("brasão ícone de item e interruptor acompanham texto sem escalar a janela
     local title=toggle.parent.title.size
     s.settings.Set("textSize",130); near(toggle.wax.width/before,1); near(toggle.parent.title.size/title,130/85)
     equal(toggle.enabled,true); s.n.ConfigurationUI.Close()
+end)
+
+-- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): o corpo da escala nunca fica abaixo do corpo do Menu, em toda altura física
+-- e em todo "Tamanho do texto"; o piso de 13 px vale para todos os papéis.
+test("tipografia: corpo da escala nunca abaixo do corpo do Menu e piso de 13 px em todos os papéis",function()
+    local T=t.core().Typography
+    near(T.MenuBody(1080,100),16.64); near(T.MenuBody(2160,100),33.28)
+    for _,height in ipairs({720,1080,1440,1600,2160}) do
+        for _,percent in ipairs({85,90,100,115,130}) do
+            local body,menu=T.PhysicalBody(height,percent),T.MenuBody(height,percent)
+            assert(body>=menu-1e-9,string.format("%d px · %d%%: corpo %.2f < Menu %.2f",height,percent,body,menu))
+            local built=T.Build(height,height/768,percent)
+            for _,spec in ipairs(T.Roles()) do
+                assert(built[spec.role]*built.pixelsPerUIUnit>=T.MINIMUM-1e-9,spec.role.." abaixo do piso em "..height.." px")
+            end
+        end
+    end
 end)

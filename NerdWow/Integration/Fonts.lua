@@ -31,6 +31,26 @@ function Fonts.Scale(percent)
     if not value then error("layout_unavailable") end
     return value
 end
+-- Pixels físicos por unidade de UI de uma região (PixelUtil: escala efetiva sobre 768/altura física).
+function Fonts.PixelsPerUnit(region)
+    local _,height=GetPhysicalScreenSize()
+    height=restricted(height)
+    local effective=restricted((region or UIParent):GetEffectiveScale())
+    if not positive(height) or not positive(effective) then return nil end
+    return effective/(768/height)
+end
+-- Tamanho físico (px) da fonte que o cliente aplicou num texto ou campo: GetFont × pixels por unidade. nil quando o
+-- cliente não informa (sem fonte, valor secreto ou numérico inválido).
+function Fonts.Physical(object)
+    if not object or not object.GetFont or not object.GetEffectiveScale then return nil end
+    local ok,value=pcall(function()
+        local _,size=object:GetFont()
+        if issecretvalue and issecretvalue(size) then return nil end
+        local ppu=Fonts.PixelsPerUnit(object)
+        return positive(size) and ppu and size*ppu or nil
+    end)
+    return ok and value or nil
+end
 local function setFont(object,path,size,flags)
     -- EditBox requires a string even though FontString accepts absent flags.
     -- Keep this normalization at the only SetFont boundary, including probes.

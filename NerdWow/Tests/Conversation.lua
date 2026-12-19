@@ -396,6 +396,8 @@ local function renderer(n,asynchronous)
         function f:GetNumPoints() return #(self.points or {}) end
         function f:GetPoint(index) return unpack((self.points or {})[index or 1] or {}) end
         function f:GetParent() return self.parent end
+        -- 0.54.0: troca de pai (o corpo das janelas vira filho da tela rolável, Window.Render com minBodyHeight).
+        function f:SetParent(value) self.parent=value end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
         function f:SetAlpha(value) self.alpha=value end
         function f:GetAlpha() return self.alpha or 1 end

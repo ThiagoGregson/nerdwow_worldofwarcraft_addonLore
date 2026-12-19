@@ -1106,7 +1106,8 @@ function UI.LayoutAbout()
         "winCardNote",inner-2*pad,1.3)
     foot:SetJustifyH("CENTER")
     local footHeight=math.ceil(hf+sizes.winCardNote*.35)+2*.5*e
-    L.height=math.ceil(bodyHeight+footHeight+2*px+2*L.rim)
+    -- 0.54.0: nunca maior que a tela; o que não couber rola dentro do corpo (Window.Render, minBodyHeight).
+    L.height=math.min(math.ceil(bodyHeight+footHeight+2*px+2*L.rim),height-1.2*su)
     -- Lugar: acima do canto do botão Sobre, alinhada à borda do canto (como o mockup); se cobrir o chat ou as barras,
     -- para o lado livre. Sem o botão num canto visível, centrada acima do HUD.
     local opener=ui.buttons.about
@@ -1121,8 +1122,14 @@ function UI.LayoutAbout()
         L.top=math.max(.6*L.uo,1.6*L.uo+math.max(0,(hud-3.2*L.uo-L.height)/2))
         a.placed="center"
     end
-    local geometry=a.win.Render({layout=L,theme=t,sizes=sizes,type=ts,headless=true,closeRole="winCardTitle",footHeight=footHeight})
+    local geometry=a.win.Render({layout=L,theme=t,sizes=sizes,type=ts,headless=true,closeRole="winCardTitle",footHeight=footHeight,
+        minBodyHeight=bodyHeight})
     a.win.body:SetClipsChildren(true)
+    if not a.wheel then
+        a.wheel=true
+        a.win.body:EnableMouseWheel(true)
+        a.win.body:SetScript("OnMouseWheel",function(_,delta) a.win.CanvasWheel(delta) end)
+    end
     foot:ClearAllPoints(); foot:SetPoint("TOPLEFT",a.win.foot,"TOPLEFT",pad,-.5*e)
     a.geometry=geometry
     a.win.SetMotion(st.settings.Read("animations")~=false,true)

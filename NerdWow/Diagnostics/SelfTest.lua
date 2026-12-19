@@ -13,7 +13,17 @@ addon.SelfTest = SelfTest
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsas" }
 -- 0.19.0: os limites do capítulo Geral (85 a 130) e o padrão.
 SelfTest.TEXT_SIZES = { 85, 100, 130 }
-SelfTest.PERFORMANCE = { seconds=3, settle=.75, average=.2, peak=2, drop=.15 }
+-- 0.54.0: peakPercentile: o pico do orçamento é o percentil 95 dos quadros medidos (Dev/Medição-de-desempenho.md,
+-- "Critério de pico"); o maior quadro isolado continua no detalhe da verificação.
+SelfTest.PERFORMANCE = { seconds=3, settle=.75, average=.2, peak=2, drop=.15, peakPercentile=.95 }
+-- Percentil p (0..1) de uma lista de números (cópia ordenada; nil com a lista vazia).
+function SelfTest.Percentile(list,p)
+    if type(list)~="table" or #list==0 then return nil end
+    local sorted={}
+    for i,v in ipairs(list) do sorted[i]=v end
+    table.sort(sorted)
+    return sorted[math.max(1,math.min(#sorted,math.ceil(#sorted*p)))]
+end
 function SelfTest.PerformanceBudget(average,baseline,cpu,peak,loops)
     local budget=SelfTest.PERFORMANCE
     local passesFps=average>0 and (not baseline or average>=baseline*(1-budget.drop))

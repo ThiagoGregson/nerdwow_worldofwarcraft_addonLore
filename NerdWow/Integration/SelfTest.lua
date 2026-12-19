@@ -373,6 +373,65 @@ local function releaseIsolation(current)
     current.isolation = nil
     if addon.Window and addon.Window.Release then pcall(addon.Window.Release, session) end
 end
+-- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026; Dev/Tipografia.md, "Verificação no autoteste"): em toda cena com print,
+-- antes dele, todo texto visível da superfície tem tamanho físico (FontAPI.Physical) de pelo menos o piso da escala
+-- (Typography.MINIMUM), o corpo da escala não fica abaixo do corpo do Menu no mesmo tamanho de texto (text_floor), e
+-- cada controle visível que recebe clique mede pelo menos Typography.CLICK × corpo nos dois lados (click_area).
+local CLICKABLE = { Button = true, CheckButton = true, EditBox = true, Slider = true, ItemButton = true }
+local function readability(scene, size, frame)
+    local T, F = addon.Typography, addon.FontAPI
+    if not frame or not T or not F or not F.Physical or not F.PixelsPerUnit then return end
+    local _, height = GetPhysicalScreenSize()
+    height = plain(height)
+    if type(height) ~= "number" or height <= 0 then
+        run.writer.Skip({ scene = scene, textSize = size, check = "text_floor", detail = "altura física indisponível" }); return
+    end
+    local percent = size or (run.deps.Settings.Read("textSize") or 100)
+    local body, menu = T.PhysicalBody(height, percent), T.MenuBody(height, percent)
+    local least = body * T.CLICK
+    local texts, small, smallest, smallName = 0, 0, math.huge, nil
+    local controls, tiny, tiniest, tinyName = 0, 0, math.huge, nil
+    local function visible(object) return call(object, "IsVisible") == true and (call(object, "GetEffectiveAlpha") or 1) > 0 end
+    local function walk(f)
+        if not visible(f) then return end
+        local kind = call(f, "GetObjectType")
+        if CLICKABLE[kind] and call(f, "IsMouseEnabled") ~= false and call(f, "IsEnabled") ~= false then
+            local w, h = call(f, "GetWidth"), call(f, "GetHeight")
+            local ppu = F.PixelsPerUnit(f)
+            if type(w) == "number" and type(h) == "number" and ppu and w > 0 and h > 0 then
+                controls = controls + 1
+                local side = math.min(w, h) * ppu
+                if side < least - .5 then
+                    tiny = tiny + 1
+                    if side < tiniest then tiniest, tinyName = side, firstText(f) or kind end
+                end
+            end
+        end
+        for _, part in ipairs(list(f, "GetRegions")) do
+            if call(part, "GetObjectType") == "FontString" and call(part, "IsVisible") == true then
+                local value = call(part, "GetText")
+                if type(value) == "string" and value ~= "" then
+                    local physical = F.Physical(part)
+                    if physical then
+                        texts = texts + 1
+                        if physical < T.MINIMUM - .05 then
+                            small = small + 1
+                            if physical < smallest then smallest, smallName = physical, value end
+                        end
+                    end
+                end
+            end
+        end
+        for _, child in ipairs(list(f, "GetChildren")) do walk(child) end
+    end
+    walk(frame)
+    result({ scene = scene, textSize = size, check = "text_floor", passed = small == 0 and body >= menu - .01 and texts > 0,
+        detail = string.format("%d textos; %d abaixo de %d px%s; corpo %.2f px, Menu %.2f px", texts, small, T.MINIMUM,
+            smallName and string.format(" (menor %.1f px: %s)", smallest, smallName:sub(1, 40)) or "", body, menu) })
+    result({ scene = scene, textSize = size, check = "click_area", passed = tiny == 0,
+        detail = string.format("%d controles; %d abaixo de %.1f px%s", controls, tiny, least,
+            tinyName and string.format(" (menor %.1f px: %s)", tiniest, tostring(tinyName):sub(1, 40)) or "") })
+end
 local capture
 local function shot(scene, size, frame)
     if not run or type(Screenshot) ~= "function" then
@@ -407,6 +466,7 @@ local function shot(scene, size, frame)
             result({scene=scene,textSize=size,check="account_chip_contrast",passed=contrast})
         end
     end
+    readability(scene, size, frame)
     capture(scene, size, frame)
     releaseIsolation(run)
 end
@@ -791,7 +851,7 @@ local function performanceScene()
     if type(fps)~="function" or type(clock)~="function" or combat() then
         run.writer.Skip({scene="desempenho",check="fps",detail="FPS indisponível ou em combate"}); return
     end
-    local W,Org,Inv=addon.BankOrganizerWindow,addon.BankOrganizerAPI,addon.AccountInventoryAPI
+    local W,Org,Inv,Bags=addon.BankOrganizerWindow,addon.BankOrganizerAPI,addon.AccountInventoryAPI,addon.BagsWindowUI
     local F=addon.SelfTestFixtures
     local windows={{"missoes",addon.QuestWindow,F.AccountQuests},{"colecoes",addon.CollectionsUI,F.AccountCollections},{"economia",addon.EconomyUI,F.Economy}}
     local settings=run.deps.Settings
@@ -810,6 +870,7 @@ local function performanceScene()
         resumeGroups()
         W.EndIdleAudit(); W.Toggle(false); Org.UseSampleForTest(nil); Inv.UseStoreForTest(nil)
         for _,entry in ipairs(windows) do entry[2].Toggle(false); entry[2].UseFixture(nil) end
+        if Bags then Bags.Toggle(false) end
     end
     settings.Apply({textSize=100,themeAuto=false,theme=addon.SelfTest.THEME_APPROVED})
     W.Toggle(false)
@@ -822,6 +883,7 @@ local function performanceScene()
         wait(PERF.settle)
         local start=clock()
         local fpsSum,fpsMin,cpuSum,cpuMax,n,c=0,math.huge,0,0,0,0
+        local cpuSamples={}
         local cpuReason="C_AddOnProfiler.LastTime indisponível"
         local cpuFault
         if organizer then W.BeginIdleAudit() end
@@ -837,7 +899,7 @@ local function performanceScene()
                     read=nil
                 end
                 local cpu=ok and plain(value)
-                if type(cpu)=="number" and cpu>=0 then c=c+1; cpuSum=cpuSum+cpu; cpuMax=math.max(cpuMax,cpu) end
+                if type(cpu)=="number" and cpu>=0 then c=c+1; cpuSum=cpuSum+cpu; cpuMax=math.max(cpuMax,cpu); cpuSamples[c]=cpu end
             end
         end)
         sampler:Show()
@@ -848,14 +910,18 @@ local function performanceScene()
         local frames,regions,textures,playing,loops=visibleWork(root)
         local average=n>0 and fpsSum/n or 0
         local cpu=c>0 and cpuSum/c or -1
+        -- 0.54.0 (Dev/Medição-de-desempenho.md, "Critério de pico"): o pico que vale é o percentil 95 dos quadros
+        -- medidos; um quadro isolado (coleta de lixo, carga da máquina) aparece no detalhe, mas não reprova.
+        local peak=addon.SelfTest.Percentile(cpuSamples,addon.SelfTest.PERFORMANCE.peakPercentile) or 0
         assert(run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
-            c>0 and cpuMax*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c}))
-        local fpsOK,cpuOK,motionOK=addon.SelfTest.PerformanceBudget(average,baseline,c>0 and cpu or nil,cpuMax,loops)
+            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c}))
+        local fpsOK,cpuOK,motionOK=addon.SelfTest.PerformanceBudget(average,baseline,c>0 and cpu or nil,peak,loops)
         result({scene="desempenho",check=scene.."_fps",passed=fpsOK,
             detail=string.format("FPS médio %.2f, base %.2f, queda máxima %.0f%%",average,baseline or average,PERF.drop*100)})
         if c>0 then
             result({scene="desempenho",check=scene.."_cpu",passed=cpuOK and not cpuFault,
-                detail=cpuFault and cpuReason or string.format("%.3f/%.3f ms, limites %.1f/%.1f ms",cpu,cpuMax,PERF.average,PERF.peak)})
+                detail=cpuFault and cpuReason or string.format("média %.3f ms, p95 %.3f ms (pico isolado %.3f ms), limites %.1f/%.1f ms",
+                    cpu,peak,cpuMax,PERF.average,PERF.peak)})
         else run.writer.Skip({scene="desempenho",check=scene.."_cpu",detail=cpuReason}) end
         result({scene="desempenho",check=scene.."_animacoes",passed=motionOK,detail=tostring(loops).." grupos em repetição"})
         baseline=baseline or average
@@ -891,6 +957,18 @@ local function performanceScene()
         UI.UseFixture(entry[3]()); assert(UI.Toggle(true))
         if not measureState(entry[1],UI.Surface().root) then run.perfCleanup(); return end
         UI.Toggle(false); UI.UseFixture(nil)
+    end
+    -- 0.54.0: Bolsas e profissões parada, com as casas seguras reais (dados do próprio personagem, sem print) nas
+    -- abas Bolsas e Itens; o mesmo orçamento das outras janelas, e nenhuma animação em repetição.
+    if Bags and Bags.Toggle then
+        Bags.UseFixture(nil)
+        Inv.UseStoreForTest(nil)
+        for _,tab in ipairs({"bags","items"}) do
+            if Bags.Toggle(true,tab) then
+                if not measureState(tab=="bags" and "bolsas" or "itens",Bags.Surface().root) then run.perfCleanup(); return end
+            else run.writer.Skip({scene="desempenho",check=(tab=="bags" and "bolsas" or "itens").."_fps",detail="janela não abriu"}) end
+        end
+        Bags.Toggle(false)
     end
     run.perfCleanup()
 end
@@ -1884,6 +1962,25 @@ end
 -- escondidas, cada casa do personagem atual tem o seu botão seguro e abrir e fechar dentro e fora de combate (simulado,
 -- pelo mesmo caminho, quando não há combate real) não reancora nada nem gera ADDON_ACTION_BLOCKED; as funções de bolsa
 -- da Blizzard continuam seguras (os ganchos são posteriores). Depois, com a fixture na composição do mockup
+-- 0.54.0: ícones das cenas bolsas_* e itens_lista pelo próprio cliente (C_Item.GetItemIconByID, dado local do
+-- Item.db2, sem consulta ao servidor) para cada itemID real dos dados fictícios; o caminho escrito nos dados fica de
+-- reserva. Antes, um nome de ícone que não existe no Retail deixava a casa vazia no print.
+local function clientIcons(info)
+    local C = rawget(_G, "C_Item")
+    local byID = C and C.GetItemIconByID
+    if type(byID) ~= "function" then return 0 end
+    local changed = 0
+    for _, item in pairs(info or {}) do
+        if type(item) == "table" and type(item.itemID) == "number" then
+            local ok, icon = pcall(byID, item.itemID)
+            if not ok then result({ scene = "bolsas", check = "icones", passed = false, detail = "GetItemIconByID: " .. tostring(icon) }) end
+            if ok and (type(icon) == "number" and icon > 0 or type(icon) == "string" and icon ~= "") then
+                item.icon = icon; changed = changed + 1
+            end
+        end
+    end
+    return changed
+end
 -- (SelfTestFixtures.Bags: casas de consulta, nenhum item real usado, movido ou vendido), os prints das quatro
 -- exibições da aba Bolsas e da aba Itens nos três tamanhos de texto, com repouso sem OnUpdate e fontes na escala física.
 local BAG_MODES = { { id = "bolsas_por_bolsa", mode = "bag", sections = 4 }, { id = "bolsas_bolsa_unica", mode = "one", sections = 1 },
@@ -1962,10 +2059,14 @@ local function bagsScene(scene)
     if anyNativeBag() then NerdWowSelfTestCloseNativeBags(); wait(API.SETTLE) end
     deps.Settings.Set("bagView", "bag"); deps.Settings.Set("bagSort", "pos"); deps.Settings.Set("bagEmpty", true)
     deps.Settings.Set("bagSlotSize", 100); deps.Settings.Set("invSort", "type")
+    -- 0.54.0: filtros salvos de exemplo na aba Itens (os do jogador voltam no fim, com as outras preferências).
+    deps.Settings.Set("invFilters", addon.ItemSearch.EncodeSaved({ { name = "Tecidos", query = "tecido" },
+        { name = "Raros da conta", query = "q:raro" }, { name = "Lixo", query = "lixo" } }))
     run.bagsOpened = UI
     bagsLive(record)
     if not run then return end
     local fixture = addon.SelfTestFixtures.Bags()
+    clientIcons(fixture.info)
     UI.UseFixture(fixture)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()

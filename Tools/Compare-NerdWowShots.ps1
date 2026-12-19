@@ -1,12 +1,16 @@
 ﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$InputFile,
+    [string]$InputFile,
     [string]$OutDir,
     [string]$PairsFile,
     [string]$ApprovedFile,
     [string]$ReferenceDir,
     [string]$CaptureScript,
-    [switch]$NoCapture
+    [switch]$NoCapture,
+    # 0.54.0: lista de cenas aprovadas que uma versão mudou de propósito (Compare\reaprovar.json, ao lado do registro).
+    [string]$ReapprovalFile,
+    # Só lista as cenas aprovadas que precisam ser reaprovadas, sem comparar nada nem apagar referência.
+    [switch]$ListReapproval
 )
 
 # A referência do jogo decide por SSIM regional. A comparação com o mockup é informativa.
@@ -18,11 +22,42 @@ if (-not $PairsFile) { $PairsFile = Join-Path $PSScriptRoot 'Compare\pairs.json'
 if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
 if (-not $CaptureScript) { $CaptureScript = Join-Path $PSScriptRoot 'Capture-NerdWowMockup.ps1' }
 if (-not $OutDir) { $OutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff')) }
-New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $ReferenceDir = Get-VisualReferenceRoot $ReferenceDir
-$data = [IO.File]::ReadAllText($InputFile, $utf8) | ConvertFrom-Json
 $registry = [IO.File]::ReadAllText($ApprovedFile, $utf8) | ConvertFrom-Json
 if ($registry.schemaVersion -ne 1) { throw 'Versão do registro de referências inválida.' }
+
+# Reaprovação (0.54.0): uma versão que muda o desenho de propósito lista em reaprovar.json os padrões das cenas
+# afetadas. Toda referência dessas cenas aprovada numa versão anterior fica marcada "reaprovar": a nota SSIM segue
+# calculada contra ela, mas a referência antiga não é apagada; Approve-NerdWowScene.ps1 registra a nova.
+if (-not $ReapprovalFile) { $ReapprovalFile = Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($ApprovedFile))) 'reaprovar.json' }
+$reapproval = $null
+if ([IO.File]::Exists($ReapprovalFile)) {
+    $reapproval = [IO.File]::ReadAllText($ReapprovalFile, $utf8) | ConvertFrom-Json
+    if ($reapproval.schemaVersion -ne 1 -or [string]$reapproval.version -notmatch '^\d+\.\d+\.\d+$') {
+        Write-Output "COMPARAÇÃO: Lista de reaprovação inválida: '$ReapprovalFile'."
+        exit 2
+    }
+}
+function Get-Reapproval($Reference) {
+    if ($null -eq $reapproval -or $null -eq $Reference) { return $null }
+    $old = [string]$Reference.version
+    if ($old -notmatch '^\d+\.\d+\.\d+$' -or [version]$old -ge [version]$reapproval.version) { return $null }
+    foreach ($pattern in @($reapproval.scenes)) {
+        if ($Reference.scene -like $pattern) {
+            return "Aprovada na $old; a $($reapproval.version) mudou esta cena ($($reapproval.reason)). Reaprove com Approve-NerdWowScene.ps1; a referência antiga fica guardada."
+        }
+    }
+    return $null
+}
+$stale = @($registry.scenes | Where-Object { $_ -and (Get-Reapproval $_) })
+if ($reapproval) {
+    Write-Output "REAPROVAR ($($reapproval.version)): $($stale.Count) referência(s) aprovada(s) antes da mudança."
+    foreach ($item in $stale) { Write-Output "  REAPROVAR: $($item.scene) · tema $($item.theme) · texto $($item.textSize)% (aprovada na $($item.version))" }
+}
+if ($ListReapproval) { exit 0 }
+if (-not $InputFile) { throw 'Informe -InputFile (ou use -ListReapproval).' }
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+$data = [IO.File]::ReadAllText($InputFile, $utf8) | ConvertFrom-Json
 
 
 if (-not ('NerdWowImageCompare' -as [type])) {
@@ -211,6 +246,11 @@ try {
                 $failed=@($entry.regionScores.Keys | Where-Object { $entry.regionScores[$_] -lt 85 })
                 $entry.status=if ($failed.Count) { 'reprovado' } else { 'aprovado' }
                 if ($failed.Count) { $entry.reason='Abaixo de 85: ' + ($failed -join ', ') }
+                $again=Get-Reapproval $reference
+                if ($again) {
+                    # A nota contra a referência antiga é informativa: a cena mudou de propósito e espera nova aprovação.
+                    $entry.status='reaprovar'; $entry.reason=(@($entry.reason,$again) | Where-Object { $_ }) -join ' '
+                }
             } catch { $entry.status='erro'; $entry.reason=$_.Exception.Message }
         }
         $results.Add($entry)
@@ -277,6 +317,8 @@ try {
     Write-VisualJson (Join-Path $OutDir 'notas.json') $results.ToArray()
     Write-Checkpoint 'concluída' '' $i ''
     Write-Output "  Relatório: $report"
+    $again=@($results | Where-Object status -eq 'reaprovar')
+    if ($again.Count) { Write-Output "  Reaprovar: $($again.Count) par(es) com referência anterior à $($reapproval.version) (veja REAPROVAR acima)." }
     if (@($results | Where-Object status -eq 'erro').Count) { exit 2 }
     if (@($results | Where-Object status -eq 'reprovado').Count) { exit 1 }
     exit 0

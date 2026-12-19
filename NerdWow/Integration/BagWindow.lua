@@ -22,7 +22,18 @@ local CLICK_BUTTON = "LeftButton"
 local OPENERS = { "OpenAllBags", "OpenBackpack", "OpenBag" }
 local CLOSERS = { "CloseAllBags", "CloseBackpack", "CloseBag" }
 local TOGGLES = { "ToggleAllBags", "ToggleBackpack", "ToggleBag" }
-local st = { buttons = {}, parents = {}, hidden = false, owner = nil, pendingRestore = false }
+local st = { buttons = {}, parents = {}, muted = {}, hidden = false, owner = nil, pendingRestore = false }
+-- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): escondidas, as bolsas padrão ainda recebiam eventos registrados no
+-- OnLoad (missões e contêineres: QUEST_ACCEPTED e UNIT_QUEST_LOG_CHANGED chamam UpdateIfShown, que vê IsShown()
+-- verdadeiro com o pai escondido e refaz a bolsa inteira). Enquanto escondidas, esses eventos são desligados
+-- (UnregisterEvent, fora de combate) e religados exatamente como estavam ao devolver a bolsa padrão. BAG_OPEN e
+-- BAG_CLOSED ficam: são o caminho do jogo para abrir e fechar as bolsas, que os ganchos acompanham.
+Window.MUTED_EVENTS = {
+    "QUEST_ACCEPTED", "UNIT_QUEST_LOG_CHANGED", "BAG_CONTAINER_UPDATE", "BAG_UPDATE", "BAG_UPDATE_DELAYED",
+    "BAG_UPDATE_COOLDOWN", "ITEM_LOCK_CHANGED", "INVENTORY_SEARCH_UPDATE", "BAG_NEW_ITEMS_UPDATED",
+    "BAG_SLOT_FLAGS_UPDATED", "PLAYER_MONEY", "UNIT_INVENTORY_CHANGED", "PLAYER_SPECIALIZATION_CHANGED",
+    "DISPLAY_SIZE_CHANGED", "BAG_OVERFLOW_WITH_FULL_INVENTORY", "ACCOUNT_MONEY", "TOKEN_AUCTION_SOLD",
+}
 
 local function G(name) return rawget(_G, name) end
 local function combat() local f = G("InCombatLockdown"); return f == nil or f() == true end
@@ -85,6 +96,16 @@ local function hideNative()
         if name ~= addon.NativeBags.REPLACEMENT and type(frame) == "table" and frame.GetParent and frame.SetParent then
             if st.parents[name] == nil then st.parents[name] = frame:GetParent() or false end
             frame:SetParent(st.holder)
+            if type(frame.IsEventRegistered) == "function" and type(frame.UnregisterEvent) == "function" then
+                local muted = st.muted[name] or {}
+                for _, event in ipairs(Window.MUTED_EVENTS) do
+                    if frame:IsEventRegistered(event) then
+                        frame:UnregisterEvent(event)
+                        muted[#muted + 1] = event
+                    end
+                end
+                st.muted[name] = muted
+            end
         end
     end
     st.hidden = true
@@ -96,9 +117,18 @@ local function restoreNative()
     for name, parent in pairs(st.parents) do
         local frame = G(name)
         if frame and frame.SetParent then frame:SetParent(parent or UIParent) end
+        for _, event in ipairs(st.muted[name] or {}) do
+            if frame and frame.RegisterEvent then frame:RegisterEvent(event) end
+        end
     end
-    st.parents, st.hidden, st.pendingRestore = {}, false, false
+    st.parents, st.muted, st.hidden, st.pendingRestore = {}, {}, false, false
     return true
+end
+-- Eventos desligados por quadro padrão escondido (autoteste e testes): { [nome] = { evento, ... } }.
+function Window.MutedEvents()
+    local copy = {}
+    for name, list in pairs(st.muted) do copy[name] = { unpack(list) } end
+    return copy
 end
 function Window.NativeHidden()
     for _, name in ipairs(addon.NativeBags.NAMES) do

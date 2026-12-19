@@ -72,6 +72,20 @@ end
 -- ({tl,tr,bl,br}). Cor sólida, degradê vertical de duas cores (Color) ou de várias paradas (Stops).
 local QUAD={{0,.5,0,.5},{.5,1,0,.5},{0,.5,.5,1},{.5,1,.5,1}}
 Kit.QUAD=QUAD
+-- 0.54.0: Place, Stops e Color lembram o último pedido e não refazem âncoras nem degradês iguais (redesenhar a mesma
+-- página, como ao rolar uma lista, repetia milhares de SetPoint e SetGradient idênticos).
+local function samePlace(o,x,y,w,h,r,a,b,c)
+    local m=o.memo
+    if m and m[1]==x and m[2]==y and m[3]==w and m[4]==h and m[5]==r and m[6]==a and m[7]==b and m[8]==c then return true end
+    if m then m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8]=x,y,w,h,r,a,b,c else o.memo={x,y,w,h,r,a,b,c} end
+    o.paintKey=nil
+    return false
+end
+local function stopsKey(stops)
+    local parts={}
+    for i,stop in ipairs(stops) do parts[i]=stop[1]..":"..tostring(stop[2])..":"..tostring(stop[3]) end
+    return table.concat(parts,"|")
+end
 function Kit.roundRect(parent,layer,sub,slices)
     local o={c={},s={}}
     slices=slices or 1
@@ -80,6 +94,9 @@ function Kit.roundRect(parent,layer,sub,slices)
     -- cuts: frações (0..1) da altura onde a faixa do meio se divide (paradas do degradê).
     function o.Place(x,y,w,h,r,corners,relative,cuts)
         relative=relative or parent
+        local cornerKey=corners and ((corners[1] and "1" or "0")..(corners[2] and "1" or "0")..(corners[3] and "1" or "0")..(corners[4] and "1" or "0")) or ""
+        local cutKey=cuts and table.concat(cuts,",") or ""
+        if samePlace(o,x,y,w,h,r,relative,cornerKey,cutKey) then return end
         r=math.max(0,math.min(r,w/2,h/2))
         local radius={}
         for i=1,4 do radius[i]=(not corners or corners[i]) and r or 0 end
@@ -106,6 +123,9 @@ function Kit.roundRect(parent,layer,sub,slices)
     end
     -- stops: {{posição 0..1, hex, alfa}, ...} em ordem.
     function o.Stops(stops)
+        local key=stopsKey(stops)
+        if o.paintKey==key then return end
+        o.paintKey=key
         local function at(p)
             local a,b=stops[1],stops[#stops]
             for i=1,#stops-1 do if p>=stops[i][1] and p<=stops[i+1][1] then a,b=stops[i],stops[i+1]; break end end
@@ -139,6 +159,7 @@ function Kit.ringRect(parent,layer,sub,ring)
     for i=1,4 do o.s[i]=Kit.texture(parent,layer,sub) end
     function o.Place(x,y,w,h,r,width,relative)
         relative=relative or parent
+        if samePlace(o,x,y,w,h,r,width,relative,nil) then return end
         r=math.max(0,math.min(r,w/2,h/2))
         local spots={{x,y},{x+w-r,y},{x,y+h-r},{x+w-r,y+h-r}}
         for i=1,4 do
@@ -148,7 +169,12 @@ function Kit.ringRect(parent,layer,sub,ring)
         Kit.anchor(o.s[1],relative,x+r,y,w-2*r,width); Kit.anchor(o.s[2],relative,x+r,y+h-width,w-2*r,width)
         Kit.anchor(o.s[3],relative,x,y+r,width,h-2*r); Kit.anchor(o.s[4],relative,x+w-width,y+r,width,h-2*r)
     end
-    function o.Color(hex,alpha) for _,t in ipairs(o.c) do Kit.tint(t,hex,alpha) end; for _,t in ipairs(o.s) do Kit.tint(t,hex,alpha) end end
+    function o.Color(hex,alpha)
+        local key=tostring(hex)..":"..tostring(alpha)
+        if o.colorKey==key then return end
+        o.colorKey=key
+        for _,t in ipairs(o.c) do Kit.tint(t,hex,alpha) end; for _,t in ipairs(o.s) do Kit.tint(t,hex,alpha) end
+    end
     function o.SetShown(value) for _,t in ipairs(o.c) do t:SetShown(value) end; for _,t in ipairs(o.s) do t:SetShown(value) end end
     function o.SetBlendMode(mode) for _,t in ipairs(o.c) do t:SetBlendMode(mode) end; for _,t in ipairs(o.s) do t:SetBlendMode(mode) end end
     return o
@@ -169,6 +195,7 @@ function Kit.Typesetter(sizes,frame)
     -- Texto com largura dada; devolve altura e largura natural. A altura da região ganha folga (o texto fica no topo):
     -- nunca fica menor que o texto medido, o que truncaria a última linha.
     function ts.text(object,value,role,width,lineHeight)
+        object.fitStamp=nil
         if value==nil or value=="" then object:SetText(""); object:Hide(); return 0,0 end
         local size=sizes()[role]
         ts.font(object,role)
@@ -185,6 +212,7 @@ function Kit.Typesetter(sizes,frame)
     end
     -- Rótulo de uma linha com a largura medida (+1 de folga): botões, contadores, valores.
     function ts.line(object,value,role,hex,alpha)
+        object.fitStamp=nil
         local size=sizes()[role]
         ts.font(object,role,hex,alpha); object:SetWordWrap(false); object:SetSpacing(0)
         -- Sem âncora, o cliente pode medir 0: ancora provisoriamente; quem chama posiciona depois.
@@ -310,17 +338,43 @@ function Kit.tab(win,x,y,w,h,t,motion,index)
 end
 
 -- Miolo comum das janelas da conta. As peças usam o mesmo pool de controles, foco e tipos do quadro.
--- Medidas CSS efetivamente renderizadas na Identidade (altura externa de 902,69 px).
-local ACCOUNT_HEIGHT=902.69
-local ACCOUNT_FONTS={winTitle=18.48,winSubtitle=11.2,winClose=14.7,winSearch=12.88,winSearchHint=12.88,
-    winNav=14,winCount=10.5,winGroup=9.8,winRow=12.6,winRowNote=10.22,winSegment=10.64,
-    winButton=11.2,winCardTitle=15.4,winCardNote=10.22,winStat=15.4,winStatNote=9.52,winEconomyGold=25}
-function Kit.AccountScale(frame,percent,sizes)
-    local k=frame:GetHeight()/ACCOUNT_HEIGHT*percent/100
+-- REGRA OBRIGATÓRIA de 19/12/2026 (Decisões-confirmadas.md, "Usabilidade e texto"): o texto vem da escala única
+-- (Typography.lua, pixels físicos + Tamanho do texto) e a janela se adapta a ele, nunca o contrário. A 0.47.1/0.47.2
+-- derivava fonte e geometria da altura da janela para imitar o mockup; isso saiu.
+-- Unidade da composição: k = corpo/12,6, em unidades do quadro por px do mockup (no mockup, o corpo das janelas da conta
+-- tem 12,6 px). Equivale à unidade corpo/18 da 0.9.0 vezes 18/12,6: linhas, filtros, abas, campos, botões, casas, ícones e
+-- estrelas crescem com o corpo. Medidas do mockup em px: Kit.ACCOUNT_DESIGN.
+Kit.ACCOUNT_BODY=12.6
+Kit.ACCOUNT_DESIGN={height=902.69}
+-- Tamanhos do quadro (sizes) e unidade k. A escala da peça (encaixe ou "Escala" do jogador) abaixo de 1 é compensada: o
+-- texto nunca fica menor que a escala física; acima de 1 o jogador pediu texto maior. frame: o quadro da janela.
+function Kit.Readable(sizes,frame)
+    local parent=UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+    local own=frame and frame.GetEffectiveScale and frame:GetEffectiveScale() or parent
+    local scale=parent>0 and own/parent or 1
+    local factor=scale>0 and scale<1 and 1/scale or 1
     local result={}
-    for role,value in pairs(sizes) do result[role]=value end
-    for role,px in pairs(ACCOUNT_FONTS) do result[role]=px*k end
-    return result,k
+    for role,value in pairs(sizes) do
+        if type(value)=="number" and role~="percent" and role~="physicalHeight" and role~="pixelsPerUIUnit"
+            and role~="physicalBody" then result[role]=value*factor else result[role]=value end
+    end
+    result.readableFactor=factor
+    return result
+end
+function Kit.AccountScale(frame,percent,sizes)
+    local result=Kit.Readable(sizes,frame)
+    return result,result.winRow/Kit.ACCOUNT_BODY
+end
+-- Unidade k de uma tabela da escala, sem quadro (limites das peças, em unidades do UIParent).
+function Kit.AccountUnit(sizes) return sizes.winRow/Kit.ACCOUNT_BODY end
+-- Tamanho inicial de uma janela da conta (Pieces.Register bounds): o desenho do mockup (width × height em px) vezes k,
+-- limitado ao que cabe (maxWidth, maxHeight em unidades do UIParent) e nunca menor que o mínimo (minWidth, minHeight, em
+-- px do mockup) que a composição pede. Devolve largura e altura.
+function Kit.AccountSize(sizes,design,maxWidth,maxHeight)
+    local k=Kit.AccountUnit(sizes)
+    local w=math.min(maxWidth,math.max(design.width*k,(design.minWidth or 0)*k))
+    local h=math.min(maxHeight,math.max(design.height*k,(design.minHeight or 0)*k))
+    return w,h,k
 end
 function Kit.AccountGeometry(width,height,k)
     local row=29.12*k
@@ -328,8 +382,8 @@ function Kit.AccountGeometry(width,height,k)
     return {pad=pad,row=row,w=width-2*pad,height=height,capacity=math.max(1,math.floor(height/row)-4),
         scale=k,tab=31.48*k,search=28.44*k,chip=19.67*k,personChip=18.73*k,action=21.83*k,
         searchY=52*k,chipY=86.31*k,questChipY=110.92*k,resultY=110.5*k,questResultY=135.1*k,
-        listY=133.16*k,questListY=157.77*k,rowHeight=39.31*k,progressRowHeight=45.02*k,rowGap=3.92*k,
-        group=14.21*k,objective=29.05*k,person=29.19*k}
+        listY=133.16*k,questListY=157.77*k,rowHeight=42*k,progressRowHeight=47*k,rowGap=3.92*k,
+        group=15.5*k,objective=29.05*k,person=29.19*k}
 end
 function Kit.accountPaint(b,t,focused)
     local style=b.accountStyle
@@ -434,11 +488,34 @@ end
 
 function Kit.AccountComponents(st,ui,button,fit,label,panel)
     local C={}
+    -- 0.54.0: largura natural de um texto num papel, medida num rótulo escondido do próprio papel e guardada enquanto o
+    -- tipógrafo for o mesmo. Medir no rótulo do botão trocava a fonte dele duas vezes por desenho (papel da medida e
+    -- papel final), e cada troca é um SetFont com conferência.
+    local meters,widths,heights,owner={},{},{},nil
+    local function measure(value,role)
+        local ts=st.typeset
+        if owner~=ts then widths,heights,owner={},{},ts end
+        local key=role.."\0"..value
+        local width=widths[key]
+        if width then return width,heights[role] end
+        local fs=meters[role]
+        if not fs then fs=Kit.label(ui.win.body,"OVERLAY"); meters[role]=fs end
+        local height
+        width,height=ts.line(fs,value,role)
+        fs:SetText(""); fs:Hide()
+        widths[key],heights[role]=width,height
+        return width,height
+    end
+    C.measure=measure
+    -- Altura de uma linha do papel (tamanho × entrelinha normal do tipógrafo).
+    local function lineHeight(role) local _,height=measure("Ág",role); return height end
     local function mark(region,object)
         local regions=ui.win.accountRegions
         local list=regions[region] or {}; regions[region]=list; list[#list+1]=object
     end
     function C.begin()
+        -- Borda direita das linhas de filtros: um filtro que não cabe inteiro nela não é posto.
+        C.right=st.geometry and st.geometry.pad and st.geometry.w and st.geometry.pad+st.geometry.w or nil
         ui.win.accountRegions={}
         ui.win.accountEmpty=false
         ui.win.accountCards={}
@@ -499,12 +576,19 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local ink=b.accountClass or st.theme.inkSoft
         local inset=h*.40
         local start=inset+(icon and h*.65 or 0)
-        local measured=st.typeset.line(b.label,value,"winSegment",ink)
+        local measured=measure(value,"winSegment")
         local number=count~=nil and tostring(count)
-        local countWidth=number and st.typeset.line(b.label,number,"winSegment",ink)+1 or 0
+        local countWidth=number and measure(number,"winSegment")+1 or 0
         local gap=number and h*.13 or 0
-        local width=math.max(start+inset+countWidth+gap+1,
-            math.min(maxWidth,measured+start+inset+countWidth+gap+1))
+        local least=start+inset+countWidth+gap+1
+        -- 0.54.0: o filtro que não cabe até a borda direita sai inteiro (nunca passa da janela nem encolhe o texto).
+        if C.right and x+least+math.min(measured,h*2)>C.right+.01 then
+            b:Hide(); b.action=nil
+            if st.controls[b.index]==b then table.remove(st.controls,b.index) end
+            return 0,b
+        end
+        if C.right then maxWidth=math.min(maxWidth,C.right-x) end
+        local width=math.max(least,math.min(maxWidth,measured+least))
         Kit.anchor(b,ui.win.body,x,y,width,h)
         style(b,"chip",width,h,h*.5); b.chip=count~=nil
         if icon then Kit.anchor(b.icon,b,inset*.5,h*.21,h*.58,h*.58) end
@@ -522,7 +606,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         for i,tab in ipairs(tabs) do
             local b=button(tab.title,x,y,w/#tabs-2,h,tab.action,i==active,tab.title..(tab.count and " · "..tab.count or ""))
             buttons[i]=b
-            natural[i]=st.typeset.line(b.label,tab.title,"winNav",st.theme.ink)
+            natural[i]=measure(tab.title,"winNav")
             minimum[i]=2*pad+1
             if tab.count then
                 local counter=text(b,"count",tostring(tab.count),0,0,w,h,"winCount",st.theme.inkSoft,"CENTER")
@@ -574,17 +658,27 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
         local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
         if spec.value then
-            right=math.max(right,st.typeset.line(b.label,spec.value,"winCount")+h*.18)
+            right=math.max(right,measure(spec.value,"winCount")+h*.18)
         end
         local room=math.max(1,w-star-left-right-h*.12)
         local subLeft=left
+        -- 0.54.0: título e subtítulo empilhados pela altura medida de cada linha (escala única), centrados acima da
+        -- barra de progresso; frações fixas da linha deixavam as duas tintas se tocarem com texto grande.
+        local titleH=lineHeight("winNav")
+        local subH=lineHeight("winCardNote")
+        -- Folga: a tinta de uma linha pode passar da entrelinha normal (até 1,4 × o tamanho, critério do teste de
+        -- geometria); o vão cobre esse excesso da linha de cima.
+        local gap=h*.03+titleH*(1.4/NORMAL-1)
+        local top,subTop=(h*.86-titleH-gap-subH)/2,nil
+        if top>=0 then subTop=top+titleH+gap
+        else top,titleH,subTop,subH=h*.04,h*.49,h*.58,h*.27 end
         if spec.project then
-            local width=st.typeset.line(b.label,"Projeto · ","winCardNote")+1
-            text(b,"project","Projeto · ",left,h*.58,width,h*.27,"winCardNote","9ff5b8")
+            local width=measure("Projeto · ","winCardNote")+1
+            text(b,"project","Projeto · ",left,subTop,width,subH,"winCardNote","9ff5b8")
             subLeft=left+width
         end
-        main(b,spec.title,left,h*.04,room,h*.49,"winNav",spec.color)
-        text(b,"sub",spec.subtitle or "",subLeft,h*.58,room-(subLeft-left),h*.27,"winCardNote",st.theme.inkSoft)
+        main(b,spec.title,left,top,room,titleH,"winNav",spec.color)
+        text(b,"sub",spec.subtitle or "",subLeft,subTop,room-(subLeft-left),subH,"winCardNote",st.theme.inkSoft)
         if spec.value then
             pill(b,w-star-right,h*.25,right-h*.10,h*.48,spec.valueColor or st.theme.metal)
             text(b,"value",spec.value,w-star-right,h*.15,right-h*.13,h*.65,"winCount",spec.valueColor or st.theme.inkSoft,"CENTER")
@@ -597,14 +691,28 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         mark("rows",b); mark("rows",toggle)
         return b,toggle
     end
+    -- Bloco do item escolhido: ícone, título, subtítulo e estado. 0.54.0: h é o mínimo; o bloco cresce até caber as três
+    -- linhas pela altura de linha de cada papel (escala única) e devolve a altura usada em b.detailHeight.
     function C.detail(title,subtitle,status,icon,color,x,y,w,h,action)
+        local h1,h2,h3=lineHeight("winCardTitle"),lineHeight("winRowNote"),lineHeight("winSegment")
+        -- Folga: a tinta de uma linha pode passar da entrelinha normal (até 1,4 × o tamanho, critério do teste de
+        -- geometria); cada vão cobre o excesso da linha de cima.
+        local excess=1.4/NORMAL-1
+        local pad=h*.02
+        local gap1,gap2=pad+h1*excess,pad+h2*excess
+        h=math.max(h,h1+h2+h3+gap1+gap2+2*pad+h3*excess)
         local b=button(title,x,y,w,h,action or function() end,false,title.." · "..subtitle.." · "..status,icon)
         style(b,"flat",w,h); b.detail=true
-        local iconSize=h*.88
-        iconFrame(b,h*.05,h*.05,iconSize,color)
-        main(b,title,h,h*.02,w-h*1.08,h*.38,"winCardTitle",color)
-        text(b,"sub",subtitle,h,h*.39,w-h*1.08,h*.28,"winRowNote",st.theme.inkSoft)
-        text(b,"state",status,h,h*.67,w-h*1.08,h*.30,"winSegment",st.theme.ink)
+        local iconSize=math.min(h*.88,w*.25)
+        iconFrame(b,h*.05,(h-iconSize)/2,iconSize,color)
+        local left=iconSize+h*.12
+        local y1=(h-h1-h2-h3-gap1-gap2)/2
+        local y2=y1+h1+gap1
+        local y3=y2+h2+gap2
+        main(b,title,left,y1,w-left-h*.08,h1,"winCardTitle",color)
+        text(b,"sub",subtitle,left,y2,w-left-h*.08,h2,"winRowNote",st.theme.inkSoft)
+        text(b,"state",status,left,y3,w-left-h*.08,h3,"winSegment",st.theme.ink)
+        b.detailHeight=h
         mark("details",b)
         return b
     end
@@ -683,7 +791,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         text(b,"sub",subtitle,h*.75,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
         if status~="" then
             local ink=status=="Livre" and "9ff5b8" or st.theme.inkSoft
-            local badge=math.max(h*.45,st.typeset.line(b.label,status,"winCount")+h*.22)
+            local badge=math.max(h*.45,measure(status,"winCount")+h*.22)
             local start=w-badge-h*.12
             main(b,name,h*.75,0,math.max(1,start-h*.88),h*.5,"winSegment",color)
             if fraction then
@@ -702,7 +810,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local b=button(value,x,y,w,h,action,done,value.." · "..count,done and "icon_n_check" or "ring9_1")
         style(b,"objective",w,h); b.objective=true
         Kit.tint(b.icon,done and "2bd94f" or st.theme.inkSoft,done and 1 or .6)
-        local countWidth=st.typeset.line(b.label,count,"winCount")+1
+        local countWidth=measure(count,"winCount")+1
         local right=(textWidth or w)-h*.12
         main(b,value,h*.85,0,right-countWidth-h*1.05,h*.80,"winRowNote")
         text(b,"value",count,right-countWidth,0,countWidth,h*.80,"winCount",done and "9ff5b8" or st.theme.ink,"RIGHT")
@@ -714,12 +822,13 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local b=button(chapter,x,y,w,h,nil,false,chapter.." · "..title.." · "..count)
         style(b,"objective",w,h); disable(b)
         local inset=h*.22
-        local countWidth=st.typeset.line(b.label,count,"winCount")+1
-        main(b,chapter,inset,0,w*.45-inset,h*.60,"winRowNote")
-        C.tag(title,x+w*.46,y+h*.04,w*.52,h*.58,action)
+        local countWidth=measure(count,"winCount")+1
         local right=w-inset-countWidth
+        -- O capítulo para antes da contagem (um "Sem leitura" largo encostava nele em telas estreitas).
+        main(b,chapter,inset,0,math.max(1,math.min(w*.45-inset,right-2*inset)),h*.60,"winRowNote")
+        C.tag(title,x+w*.46,y+h*.02,w*.52,h*.54,action)
         Kit.meter(b,inset,h*.80,right-2*inset,math.max(2,h*.065),fraction,"ffd100")
-        text(b,"value",count,right,h*.59,countWidth,h*.38,"winCount",st.theme.ink,"RIGHT")
+        text(b,"value",count,right,h*.62,countWidth,h*.36,"winCount",st.theme.ink,"RIGHT")
     end
     return C
 end
@@ -823,11 +932,13 @@ function Window.AccountRegions(w)
     end
     return results
 end
+-- Tamanho físico de um texto visível contra o papel da escala (pixels físicos, com o Tamanho do texto da janela).
 function Window.AccountFontAtLeast(w,part,role)
-    local height=w.frame:GetHeight()*w.frame:GetEffectiveScale()
-    if not w.accountTextSize or height<=0 or not shown(part) or not part.GetFont or not part.GetEffectiveScale then return false end
-    local _,size=part:GetFont()
-    return type(size)=="number" and size*part:GetEffectiveScale()/height>=.9*ACCOUNT_FONTS[role]/ACCOUNT_HEIGHT*w.accountTextSize/100
+    if not w.accountTextSize or not shown(part) then return false end
+    local physical=addon.FontAPI.Physical(part)
+    local ok,scale=pcall(addon.FontAPI.Scale,w.accountTextSize)
+    if not physical or not ok or not scale[role] then return false end
+    return physical>=scale[role]*scale.pixelsPerUIUnit-.01
 end
 function Window.AccountAudit(w)
     local function fontAtLeast(part,role) return Window.AccountFontAtLeast(w,part,role) end
@@ -1240,7 +1351,8 @@ function Window.New(parent,options)
         run()
     end
     -- Desenha a janela. spec = { layout (WindowLayout.Window), theme, sizes (Typography), type (Kit.Typesetter),
-    -- title, subtitle, slotWidth, slotHeight, footHeight, headless, closeRole }. Devolve a geometria do conteúdo.
+    -- title, subtitle, slotWidth, slotHeight, footHeight, headless, closeRole, minBodyHeight, minBody }. Devolve a
+    -- geometria do conteúdo (bodyHeight é a altura da tela do corpo; viewHeight, a parte visível).
     -- headless (0.23.1): sem barra de título (a Sobre do mockup abre direto com a marca); fica só o "×" no canto de
     -- cima, por cima do corpo, no papel closeRole (padrão winClose). O corpo começa no alto do couro.
     function w.Render(spec)
@@ -1485,7 +1597,21 @@ function Window.New(parent,options)
                     ui.totalBorder.Place(0,0,slotWidth,h,h*.24,math.max(.7,headingScale))
                     ui.totalBorder.Color(theme.metal,.40); ui.totalBorder.SetShown(true)
                     function w.AccountHeading(summary,count)
-                        ts.text(ui.subtitle,summary,"winSubtitle",textRoom)
+                        -- O cabeçalho foi medido com o subtítulo do desenho: um resumo maior que a altura reservada
+                        -- termina em reticências (a janela mostra o resumo completo na dica do título).
+                        local reserved=math.max(subtitleHeight,sizes.winSubtitle*NORMAL)
+                        local height=ts.text(ui.subtitle,summary,"winSubtitle",textRoom)
+                        if height>reserved+.5 then
+                            local words={}
+                            for word in summary:gmatch("%S+") do words[#words+1]=word end
+                            local low,high=0,#words
+                            while low<high do
+                                local mid=math.floor((low+high+1)/2)
+                                if ts.text(ui.subtitle,table.concat(words," ",1,mid).."…","winSubtitle",textRoom)<=reserved+.5 then low=mid else high=mid-1 end
+                            end
+                            ts.text(ui.subtitle,table.concat(words," ",1,low).."…","winSubtitle",textRoom)
+                        end
+                        w.headingSummary=summary
                         Kit.ink(ui.subtitle,theme.inkSoft)
                         Kit.anchor(ui.subtitle,head,textLeft,centerY-block/2+titleLine)
                         local captionWidth,captionHeight=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkSoft)
@@ -1532,14 +1658,58 @@ function Window.New(parent,options)
         Kit.anchor(ui.footLine2,foot,0,-2*px,iw,px); Kit.tint(ui.footLine2,theme.metal,.16)
         local bodyTop=spec.headless and 0 or headHeight+2*px
         local bodyHeight=ih-bodyTop-footHeight-2*px
-        Kit.anchor(body,content,0,bodyTop,iw,bodyHeight)
+        local viewHeight=bodyHeight
+        -- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): a janela se adapta ao texto. Com minBodyHeight (o mínimo que a
+        -- composição pede, em unidades do quadro), um corpo menor que isso vira tela rolável: o corpo fica com a altura
+        -- pedida dentro de um ScrollFrame do tamanho visível e a roda do mouse fora da lista rola a página. Sem
+        -- minBodyHeight, nada muda (o corpo continua filho do conteúdo, sem recorte).
+        -- minBody: o mesmo mínimo em px do mockup, para as janelas da conta (vezes a unidade k do corpo).
+        local minBody=spec.minBodyHeight or (spec.minBody and accountScale and spec.minBody*accountScale) or nil
+        if minBody and not ui.bodyView then
+            ui.bodyView=CreateFrame("ScrollFrame",nil,content)
+            body:SetParent(ui.bodyView); ui.bodyView:SetScrollChild(body)
+            st.canvasOffset=0
+        end
+        if ui.bodyView then
+            local canvas=math.max(bodyHeight,minBody or 0)
+            Kit.anchor(ui.bodyView,content,0,bodyTop,iw,bodyHeight)
+            body:ClearAllPoints(); body:SetPoint("TOPLEFT",ui.bodyView,"TOPLEFT",0,0); body:SetSize(iw,canvas)
+            w.canvasOverflow=math.max(0,canvas-bodyHeight)
+            st.canvasOffset=math.max(0,math.min(st.canvasOffset or 0,w.canvasOverflow))
+            ui.bodyView:SetVerticalScroll(st.canvasOffset)
+            bodyHeight=canvas
+        else
+            Kit.anchor(body,content,0,bodyTop,iw,bodyHeight)
+        end
         -- Efeitos do vidro.
         if glass then placeStars(st.motion and (st.clock/4.5)%1 or 0) else hideStars(); hideDust() end
         if not glass or not st.dustOn or not st.motion then hideDust() end
         run()
-        return {headHeight=headHeight,bodyTop=bodyTop,bodyHeight=bodyHeight,footTop=ih-footHeight,innerWidth=iw,innerHeight=ih,
+        return {headHeight=headHeight,bodyTop=bodyTop,bodyHeight=bodyHeight,viewHeight=viewHeight,footTop=ih-footHeight,innerWidth=iw,innerHeight=ih,
             accountScale=accountScale,typesetter=ts,
             innerX=ix,innerY=iy,slotX=right}
+    end
+    -- Roda do mouse na tela rolável do corpo (só quando a composição não cabe). listRight: a borda direita da lista da
+    -- janela (unidades do corpo); sobre ela, a roda continua rolando a lista. Devolve true quando rolou a página.
+    function w.CanvasWheel(delta,listRight)
+        if not ui.bodyView or (w.canvasOverflow or 0)<=0 then return false end
+        if listRight and GetCursorPosition and body.GetLeft and body:GetLeft() then
+            local x=GetCursorPosition()/body:GetEffectiveScale()-body:GetLeft()
+            if x<listRight then return false end
+        end
+        local step=math.max(1,ui.bodyView:GetHeight()*.18)
+        st.canvasOffset=math.max(0,math.min(w.canvasOverflow,(st.canvasOffset or 0)-delta*step))
+        ui.bodyView:SetVerticalScroll(st.canvasOffset)
+        return true
+    end
+    -- Traz uma região do corpo (top e bottom em unidades do corpo) para a parte visível: foco do teclado.
+    function w.CanvasReveal(top,bottom)
+        if not ui.bodyView or (w.canvasOverflow or 0)<=0 then return end
+        local view=ui.bodyView:GetHeight()
+        local offset=st.canvasOffset or 0
+        if top<offset then offset=top elseif bottom>offset+view then offset=bottom-view end
+        st.canvasOffset=math.max(0,math.min(w.canvasOverflow,offset))
+        ui.bodyView:SetVerticalScroll(st.canvasOffset)
     end
     -- Abertura: deslocamento vertical e opacidade da janela inteira (sombra e efeitos juntos).
     function w.Offset(dy,alpha)
@@ -1552,7 +1722,7 @@ function Window.New(parent,options)
     function w.Hide() frame:Hide(); under:Hide(); fx:Hide() end
     -- Inspeção (testes e autoteste).
     function w.Parts()
-        return {frame=frame,content=content,head=head,body=body,foot=foot,slot=slot,close=close,title=ui.title,subtitle=ui.subtitle,
+        return {frame=frame,content=content,head=head,body=body,bodyView=ui.bodyView,canvasOverflow=w.canvasOverflow or 0,foot=foot,slot=slot,close=close,title=ui.title,subtitle=ui.subtitle,
             crest=ui.crest,sheenMask=ui.sheenMask,corners=ui.corners,band=ui.band,stars=ui.stars,dust=st.dust,under=under,fx=fx,seam=seam,
             animated=frame:GetScript("OnUpdate")~=nil,glass=st.theme and st.theme.glass==true,frost=ui.frost,total=ui.total,totalCaption=ui.totalCaption}
     end

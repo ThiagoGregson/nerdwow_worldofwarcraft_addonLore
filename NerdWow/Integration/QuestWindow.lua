@@ -17,11 +17,7 @@ end
 UI.Bounds=addon.CollectionsUI.Bounds
 UI.Geometry=addon.CollectionsUI.Geometry
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = function(w,h)
-        local area=addon.AccountItemsUI.Area(w,h)
-        area.right=w*.975
-        return area
-    end })
+    bounds = UI.Bounds, area = addon.CollectionsUI.Area })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
@@ -85,6 +81,7 @@ local function render()
     local h=g.action
     local y,bottom=g.questListY,total-r*.80
     local left=w*.46
+    st.listRight=p+left
     local x,width=left+2*p,w-left-p
     local stats=st.stats or {all=0,ready=0,tracked=0,ach=0,project=0,names={},people={},classes={},achievements=0}
     ui.win.AccountHeading(stats.all.." missões nos registros de "..#stats.names.." personagens · "..stats.achievements.." conquistas de missão ligadas",stats.tracked)
@@ -166,7 +163,7 @@ local function render()
         local detailY=y+p*.35
         local icon=v.ready and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\AvailableQuestIcon"
         local detail=parts.detail(row.title,v.area.." · "..v.type.." · "..v.name,summary(v)..(v.tracked and " · rastreada" or ""),icon,"ffd100",inner,detailY,content,r*1.6)
-        detailY=parts.flow(detailY,r*1.6)+g.rowGap
+        detailY=parts.flow(detailY,detail.detailHeight)+g.rowGap
         local description=v.description or (not st.fixture and Q.Description(v.id))
         if description and description~="" then
             detail.description=detail.description.."\n"..description

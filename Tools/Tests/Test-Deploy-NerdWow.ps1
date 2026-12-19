@@ -79,6 +79,10 @@ try {
 
     & $deploy -SourcePath $source -AddOnsPath $addOns -WhatIf
     & $deploy -AddOnsPath $addOns -WhatIf
+    $tocVersion = @([IO.File]::ReadAllLines((Join-Path $source 'NerdWow.toc')) | Where-Object { $_ -match '^##\s*Version:\s*(\S+)' } | ForEach-Object { $Matches[1] })[0]
+    & $deploy -SourcePath $source -AddOnsPath $addOns -Version $tocVersion -WhatIf
+    Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns -Version '9.9.9' -WhatIf } 'Versão divergente'
+    Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns -Version 'abc' -WhatIf } 'Versão informada inválida'
     Assert (-not (Test-Path -LiteralPath $destination)) 'WhatIf criou o destino'
     $passed++
     $first = & $deploy -SourcePath $source -AddOnsPath $addOns

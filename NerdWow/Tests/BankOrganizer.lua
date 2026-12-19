@@ -3052,10 +3052,12 @@ test("organizar junções: mede Guardar 45 pilhas antes e depois da cópia de do
         s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")
         assert(s.win.Open("exec"))
         local peak,peakStage=0,""
+        local samples={}
         local function frame(fn,...)
             local before=os.clock()
             local a,b=fn(...)
             local elapsed=(os.clock()-before)*1000
+            samples[#samples+1]=elapsed
             if elapsed>peak then
                 peak=elapsed
                 local source=debug.getinfo(fn,"S")
@@ -3100,19 +3102,24 @@ test("organizar junções: mede Guardar 45 pilhas antes e depois da cópia de do
         local execution=assert(s.org.Current(),tostring(s.org.PlanError()))
         equal(execution.tripDone,45); equal(execution.merges,45); equal(execution.stopped,nil)
         equal(#s.org.CarryMarks(),0)
-        return peak,copies,peakStage
+        return peak,copies,peakStage,t.percentile(samples,.95)
     end
+    -- 0.54.0 (Medição-de-desempenho.md, "Critério de pico"): um pico isolado depende da carga da máquina. Vale o
+    -- percentil 95 dos quadros de cada rodada e, entre três rodadas, a mediana; o pico fica no relatório.
     local before,oldCopies,beforeStage=measure(true)
-    local after,newCopies,afterStage=measure(false)
-    for _=2,5 do
-        if after<=8 then break end
-        local ms,n,stage=measure(false)
-        if ms<after then after,newCopies,afterStage=ms,n,stage end
+    local runs,after,newCopies,afterStage={},0,0,""
+    for _=1,3 do
+        local ms,n,stage,p95=measure(false)
+        runs[#runs+1]=p95
+        if ms>after then after,afterStage=ms,stage end
+        newCopies=n
     end
-    t.orgDepositBench=string.format("Guardar 45 pilhas na guilda: cópia geral %.1f ms (%s) e %d posições copiadas; previsão local %.1f ms (%s) e %d posições copiadas (LuaJIT, simulação).",
-        before,beforeStage,oldCopies,after,afterStage,newCopies)
+    table.sort(runs)
+    local median=runs[2]
+    t.orgDepositBench=string.format("Guardar 45 pilhas na guilda: cópia geral %.1f ms (%s) e %d posições copiadas; previsão local p95 %.2f ms (mediana de 3 rodadas; pico %.1f ms em %s) e %d posições copiadas (LuaJIT, simulação).",
+        before,beforeStage,oldCopies,median,after,afterStage,newCopies)
     assert(oldCopies>30000); equal(newCopies,90)
-    assert(after<=8,t.orgDepositBench)
+    assert(median<=8,t.orgDepositBench)
 end)
 
 test("organizar desenho: arrastar, trocar, clicar e cancelar sem pegar item do jogo",function()

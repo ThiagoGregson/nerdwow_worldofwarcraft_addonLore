@@ -2350,7 +2350,9 @@ local function renderHeader(plan,visit)
     local L={}; for key,value in pairs(base) do L[key]=value end
     L.x,L.top,L.width,L.height=placed.left/k,placed.top/k,placed.width/k,placed.height/k
     st.L=L
-    local sizes=addon.FontAPI.Scale(read("textSize"))
+    -- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): a peça encolhida (k < 1) não encolhe o texto: Kit.Readable devolve os
+    -- tamanhos da escala divididos por k, e o tamanho físico fica o do papel (as seções rolam o que não couber).
+    local sizes=Kit.Readable(addon.FontAPI.Scale(read("textSize")),ui.root)
     for _,role in ipairs(addon.FontAPI.Roles()) do addon.FontAPI.Prepare(role,sizes.body) end
     local ts=Kit.Typesetter(function() return sizes end)
     local theme=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))},

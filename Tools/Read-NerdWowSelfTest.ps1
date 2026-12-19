@@ -211,7 +211,7 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     }
     $pairs += $MissingPairs
     $status = switch ($Code) { 0 {'aprovado'} 1 {'reprovado'} default {'comparação não concluída'} }
-    if ($Code -eq 0 -and @($pairs | Where-Object status -eq 'aguardando aprovação').Count) { $status = 'aguardando aprovação' }
+    if ($Code -eq 0 -and @($pairs | Where-Object { $_.status -in 'aguardando aprovação','reaprovar' }).Count) { $status = 'aguardando aprovação' }
     if (@($MissingPairs | Where-Object status -eq 'reprovado').Count -gt 0 -and $Code -eq 0) { $status='reprovado' }
     $report = [ordered]@{ schemaVersion = 1; generatedAt = (Get-Date).ToString('o');
         version = Get-Field $Run 'version'; startedAt = Format-Time (Get-Field $Run 'startedAt');
@@ -903,7 +903,7 @@ if ($null -ne $unsaved) {
     exit 2
 }
 if ($problems.Count -eq 0) {
-    if ($compareCode -eq 0 -and @($checkpoint.pairs | Where-Object status -eq 'aguardando aprovação').Count) {
+    if ($compareCode -eq 0 -and @($checkpoint.pairs | Where-Object { $_.status -in 'aguardando aprovação','reaprovar' }).Count) {
         Write-Output 'RESULTADO: AUTOTESTE APROVADO · COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO'
     } else { Write-Output 'RESULTADO: APROVADO' }
     exit 0

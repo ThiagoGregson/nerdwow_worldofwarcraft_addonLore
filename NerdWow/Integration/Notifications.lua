@@ -74,20 +74,20 @@ local function tint(n)
 end
 
 -- Medidas ------------------------------------------------------------------------------------------------------------
--- e = --nfs do mockup: max(13 px, .44u) quando o corpo tem 18; segue o "Tamanho do texto". Cada papel tem piso de 13 px.
+-- e = corpo da escala única (0.54.0); cada papel usa o tamanho dele em Typography.lua (piso de 13 px).
 local ROLES={head="winBadge",time="winStatic",title="winPage",desc="winRowNote",say="winLead",button="winButton",count="winCount",
     close="winClose",foot="winSegment",badge="winProfileName",h4="winGroup",clear="winValue",chip="winNav",chipOn="winNavCurrent",
     group="winNavGroup",small="winCode",row="winCardTitle",ago="winProfile",empty="winEmpty",sent="winSubtitle",input="winSearch"}
-local RATIO={head=.7,time=.7,title=.98,desc=.86,say=.88,button=.82,count=.76,close=1,foot=.8,badge=.68,h4=.74,clear=.78,chip=.74,chipOn=.74,
-    group=.66,small=.72,row=.84,ago=.72,empty=.82,sent=.8,input=.86}
 local function metrics()
     local width,height=viewport()
     local u,p=units(width,height)
     local sizes=addon.FontAPI.Scale(read("textSize"))
-    -- O corpo da pilha também tem o piso de 13 px (a fonte .ntf é max(13px,.44u)): medidas e texto andam juntos.
-    local e=math.max(sizes.minimum or 0,sizes.body*13/18)
+    -- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): cada texto da pilha usa o tamanho do próprio papel da escala única
+    -- (Typography.lua: nota, corpo, cabeçalho, título); antes, o corpo da pilha era 13/18 do corpo (abaixo do Menu).
+    -- e (medidas) é o corpo da escala.
+    local e=sizes.body
     local size={}
-    for key,role in pairs(ROLES) do size[role]=math.max(sizes.minimum or 0,RATIO[key]*e) end
+    for _,role in pairs(ROLES) do size[role]=sizes[role] end
     for _,role in pairs(ROLES) do addon.FontAPI.Prepare(role,size[role]) end
     local percent=(read("textSize") or 100)/100
     -- Largura 15,5u (mínimo 250 px) no tamanho de texto escolhido; nunca menor que 22,9em (a razão do mockup em 1080p).

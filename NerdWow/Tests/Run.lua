@@ -21,6 +21,15 @@ local function test(name, callback)
     assert(ok, name .. ": " .. tostring(failure))
     passed = passed + 1
 end
+-- Percentil p (0..1) de uma lista de números (cópia ordenada; nil com a lista vazia). Critério de tempo robusto à carga
+-- da máquina (Medição-de-desempenho.md, "Critério de pico").
+local function percentile(list, p)
+    if #list == 0 then return nil end
+    local sorted = {}
+    for i, v in ipairs(list) do sorted[i] = v end
+    table.sort(sorted)
+    return sorted[math.max(1, math.min(#sorted, math.ceil(#sorted * p)))]
+end
 local function equal(actual, expected)
     assert(actual == expected, "esperado " .. tostring(expected) .. ", obtido " .. tostring(actual))
 end
@@ -706,7 +715,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.53.0")
+    equal(metadata.Version, "0.54.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 104)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -743,7 +752,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.53.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.54.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1386,7 +1395,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.53.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.54.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1492,7 +1501,7 @@ local minimapSuite=assert(loadstring(sources["Tests/MinimapFrame.lua"],"@Tests/M
 minimapSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
 -- 0.27.0: itens da conta no cliente simulado (fotos, dica e janela), sobre a cena do minimapa.
 local accountSuite=assert(loadstring(sources["Tests/AccountItems.lua"],"@Tests/AccountItems.lua"))
-local accountFixtures={test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize}
+local accountFixtures={test=test,equal=equal,percentile=percentile,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize}
 accountSuite(accountFixtures)
 local cinematicSuite=assert(loadstring(sources["Tests/Cinematic.lua"],"@Tests/Cinematic.lua"))
 cinematicSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,
@@ -1515,7 +1524,7 @@ end
 economySuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 -- 0.28.0: organização dos bancos (Lua puro e execução no cliente simulado).
 local organizerSuite=assert(loadstring(sources["Tests/BankOrganizer.lua"],"@Tests/BankOrganizer.lua"))
-local organizerFixtures={test=test,equal=equal,core=core,serialize=serialize,roundtrip=roundtrip,configuration=configurationFixtures,loadModule=loadModule}
+local organizerFixtures={test=test,equal=equal,percentile=percentile,core=core,serialize=serialize,roundtrip=roundtrip,configuration=configurationFixtures,loadModule=loadModule}
 organizerSuite(organizerFixtures)
 local bagSuite=assert(loadstring(sources["Tests/Bag.lua"],"@Tests/Bag.lua"))
 bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundtrip,A=A,TIME=TIME})
@@ -1530,14 +1539,16 @@ local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadMod
 if only then
     if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
     return string.format("Filtro \"%s\": %d cenários aprovados.\n%s",only,passed,
-        organizerFixtures.orgIdleBench or organizerFixtures.orgPrepBench or organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench or "")
+        organizerFixtures.orgIdleBench or organizerFixtures.orgPrepBench or organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench
+        or (accountFixtures.accountPerf and string.format("Aba Itens: rolagem %.2f ms por passo (%.1f KiB alocados); abrir %.1f ms.",
+            accountFixtures.accountPerf.scrollMs,accountFixtures.accountAllocKB or 0,accountFixtures.accountPerf.openMs)) or "")
 end
 local report=string.format("%d cenários aprovados; runtime: %s / %s. Integração real no Retail pendente.\n%s",
     passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry.."\n"..sentinelCost)
 if accountFixtures.accountPerf then
     local p=accountFixtures.accountPerf
-    report=report..string.format("\nJanela Itens da conta: %d itens abertos em %.1f ms; rolagem %.2f ms por passo com %d linhas fixas (lista virtualizada); busca composta %.1f ms (LuaJIT, cliente simulado).",
-        p.items,p.openMs,p.scrollMs,p.frames,p.queryMs)
+    report=report..string.format("\nAba Itens (Bolsas e profissões): %d itens abertos em %.1f ms; rolagem %.2f ms por passo da roda (mediana de 7 rodadas, JIT e coletor parados como no critério de Medição-de-desempenho.md) e %.1f KiB alocados por passo no simulador (inclui as tabelas que o cliente simulado cria a cada SetPoint), com %d linhas no pool da lista virtual; busca composta %.1f ms (cliente simulado).",
+        p.items,p.openMs,p.scrollMs,accountFixtures.accountAllocKB or 0,p.frames,p.queryMs)
 end
 if organizerFixtures.orgBench then report=report.."\n"..organizerFixtures.orgBench end
 if organizerFixtures.orgGuildBench then report=report.."\n"..organizerFixtures.orgGuildBench end

@@ -282,10 +282,34 @@ test("bolsas e profissões: milhares de itens na aba Itens rolam sem criar quadr
     local surface=W.Surface()
     equal(#surface.rows,4000)
     local frames=#s.r.frames
-    started=os.clock()
-    for _=1,200 do W.Scroll(7) end
-    local scroll=(os.clock()-started)/200
+    -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): o cliente roda Lua 5.1 interpretado; a medida desliga o JIT do
+    -- LuaJIT para ficar perto dele. Sete rodadas de 40 passos da roda (7 linhas cada), com o coletor de lixo parado
+    -- durante cada rodada (o custo dele depende da memória das outras cenas da suíte, não da bolsa); a memória alocada
+    -- por passo fica medida à parte. Vale a mediana das rodadas (uma rodada lenta pela carga da máquina não reprova).
+    -- Meta: menos de 2 ms por passo.
+    local jitOn=jit and jit.status and jit.status()
+    if jit then jit.off() end
+    local rounds,allocated={},{}
+    for _=1,7 do
+        collectgarbage("collect"); collectgarbage("stop")
+        local memory=collectgarbage("count")
+        started=os.clock()
+        for _=1,40 do W.Scroll(7) end
+        rounds[#rounds+1]=(os.clock()-started)/40
+        allocated[#allocated+1]=(collectgarbage("count")-memory)/40
+        collectgarbage("restart")
+        W.Scroll(-1e6)
+    end
+    if jit and jitOn then jit.on() end
+    local scroll=t.percentile(rounds,.5)
+    t.accountAllocKB=t.percentile(allocated,.5)
     equal(#s.r.frames,frames,"quadros criados ao rolar")
+    assert(scroll*1000<2,string.format("rolagem da aba Itens: %.2f ms por passo (meta: menos de 2 ms)",scroll*1000))
+    -- A roda só rola: a seleção fica onde estava. As setas movem a seleção.
+    local before=W.Surface().selected
+    W.Scroll(7); equal(W.Surface().selected,before,"a roda mudou a seleção")
+    local root=W.Surface().root
+    root.scripts.OnKeyDown(root,"DOWN"); equal(W.Surface().selected,before+1,"seta para baixo")
     started=os.clock(); W.Query("q:raro -item 1-"); local query=os.clock()-started
     t.accountPerf={items=4000,openMs=open*1000,scrollMs=scroll*1000,queryMs=query*1000,frames=surface.visible or 0}
 end)
@@ -376,4 +400,197 @@ test("banco da guilda: a abertura não consulta nada e a janela mostra os itens 
     for _=1,400 do if done then break end; s.r.advance(.1) end
     equal(done.ok,false); equal(done.why,"no_answer"); equal(s.guildCur,3)
     assert(holders(s,222730):find("aba 1: 200",1,true),"aba sem resposta apagou a foto")
+end)
+
+-- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa") ---------------------------------------------------------------------
+test("bolsas e profissões: fonte pendente tenta de novo uma vez por aviso de carga, com limite e um registro só",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    bagsFixture(s)
+    local F=s.n.FontAPI
+    local apply,watch=F.Apply,F.Watch
+    local callbacks={}
+    F.Watch=function(callback,key) callbacks[key or "conversation"]=callback; return watch(callback,key) end
+    F.Apply=function() return nil,false end
+    local function count(code) local n=0; for _,r in ipairs(s.records or {}) do if r.code==code then n=n+1 end end; return n end
+    assert(W.Toggle(true,"bags"))
+    local wait,tries=W.FontWait()
+    equal(wait,"font"); equal(tries,1)
+    -- Esperando: abrir de novo, eventos e redesenhos pedidos não tentam nem gravam nada.
+    for _=1,50 do W.Toggle(true,"bags") end
+    wait,tries=W.FontWait(); equal(wait,"font"); equal(tries,1,"tentativas durante a espera")
+    equal(count("bags_window_failed"),0,"font_pending gravado como falha")
+    -- Cada aviso de carga da FontAPI vale uma tentativa; passado o limite, um registro e a bolsa para de tentar.
+    for i=2,W.FONT_RETRIES+1 do
+        assert(callbacks.bagsFont,"aviso de carga não armado na tentativa "..i)
+        callbacks.bagsFont()
+    end
+    wait,tries=W.FontWait()
+    equal(wait,"limit"); equal(tries,W.FONT_RETRIES+1)
+    equal(count("bags_font_pending_limit"),1)
+    equal(callbacks.bagsFont,nil,"aviso ainda armado depois do limite")
+    -- Fonte pronta e janela reaberta pelo jogador: desenha e zera a espera.
+    F.Apply=apply; F.Watch=watch
+    W.Toggle(false); assert(W.Toggle(true,"bags"))
+    wait,tries=W.FontWait(); equal(wait,nil); equal(tries,0)
+    equal(W.Surface().layoutDone,true)
+    equal(count("bags_font_pending_limit"),1)
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
+test("bolsas e profissões: passar o mouse e redesenhar a mesma grade só trocam a seleção",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    local data=bagsFixture(s)
+    assert(s.settings.Set("bagView","bag"))
+    assert(W.Toggle(true,"bags")); W.SetPlace("bags",data.me.guid)
+    local before=W.Surface().gridReused
+    local frames=#s.r.frames
+    for _=1,5 do W.Render() end
+    equal(W.Surface().gridReused,before+5,"grade refeita sem mudança")
+    equal(#s.r.frames,frames,"quadros criados ao redesenhar")
+    -- Refresh (evento das bolsas) traz fotos novas: a grade é refeita.
+    W.Refresh()
+    equal(W.Surface().gridReused,before+5)
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
+-- Botões seguros num ambiente mínimo com as animações do ContainerFrameItemButtonTemplate.
+local function bagButtonsEnv()
+    local n={BagAPI={BagIDs=function() return {0} end},ItemQuality={Color=function() return "ffffff" end}}
+    local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,tonumber=tonumber,
+        rawget=rawget,unpack=unpack,InCombatLockdown=function() return false end,
+        C_Container={GetContainerNumSlots=function() return 2 end}}
+    env._G=env
+    local function region()
+        local r={shown=true}
+        for _,m in ipairs({"SetAllPoints","SetColorTexture","SetPoint","SetJustifyH","SetVertexColor","SetTexture","ClearAllPoints"}) do r[m]=function() end end
+        function r:SetText(v) self.text=v end
+        function r:SetShown(v) self.shown=v==true end
+        function r:Show() self.shown=true end
+        function r:Hide() self.shown=false end
+        return r
+    end
+    local function animation(playing)
+        local a={plays=0,playing=playing==true}
+        function a:Play() self.plays=self.plays+1 end
+        function a:Stop() self.playing=false end
+        function a:IsPlaying() return self.playing end
+        return a
+    end
+    env.CreateFrame=function(kind)
+        local f=region()
+        f.kind=kind
+        function f:SetID(v) self.id=v end
+        function f:CreateTexture() return region() end
+        function f:CreateFontString() return region() end
+        function f:HookScript() end
+        function f:SetScale() end
+        if kind=="ItemButton" then
+            f.icon,f.Count,f.IconBorder,f.JunkIcon,f.NewItemTexture,f.searchOverlay=region(),region(),region(),region(),region(),region()
+            f.newitemglowAnim=animation(false)
+            f.flashAnim=animation(false)
+        end
+        return f
+    end
+    t.loadModule("Integration/BagButtons.lua",n,env)
+    assert(n.BagButtons.Prime(env.CreateFrame("Frame")))
+    return n.BagButtons
+end
+
+test("bolsas: item novo pisca uma vez por abertura e nenhuma animação fica repetindo",function()
+    local B=bagButtonsEnv()
+    local button=B.Button(0,1)
+    -- O brilho repetido do template já tocando (UpdateNewItem de antes): a bolsa precisa pará-lo.
+    button.newitemglowAnim.playing=true
+    local entry={item={icon=1,quality=1,classID=2},count=1,isNew=true,level=600}
+    B.Paint(0,1,entry,{})
+    equal(button.newitemglowAnim:IsPlaying(),false,"brilho repetido do template")
+    equal(button.newitemglowAnim.plays,0)
+    equal(button.flashAnim.plays,1)
+    for _=1,10 do B.Paint(0,1,entry,{}) end
+    equal(button.flashAnim.plays,1,"piscou de novo na mesma abertura")
+    B.Opened(); B.Paint(0,1,entry,{})
+    equal(button.flashAnim.plays,2,"não piscou na nova abertura")
+    equal(B.Animating(),0)
+    -- Item que deixou de ser novo: nada toca.
+    entry.isNew=false; B.Opened(); B.Paint(0,1,entry,{})
+    equal(button.flashAnim.plays,2); equal(button.NewItemTexture.shown,false)
+end)
+
+test("bolsas: bolsas padrão escondidas não recebem eventos e voltam como estavam",function()
+    local n={NativeBags={NAMES={"ContainerFrameCombinedBags","ContainerFrame1","NerdWowAccountItems"},REPLACEMENT="NerdWowAccountItems"}}
+    local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,rawget=rawget,unpack=unpack,
+        InCombatLockdown=function() return false end}
+    env._G=env
+    local root={}
+    env.UIParent=root
+    local function frame(events)
+        local f={parent=root,events={}}
+        for _,e in ipairs(events) do f.events[e]=true end
+        function f:GetParent() return self.parent end
+        function f:SetParent(p) self.parent=p end
+        function f:IsEventRegistered(e) return self.events[e]==true end
+        function f:UnregisterEvent(e) self.events[e]=nil end
+        function f:RegisterEvent(e) self.events[e]=true end
+        function f:Hide() end
+        function f:IsVisible() return false end
+        return f
+    end
+    env.CreateFrame=function() return frame({}) end
+    env.ContainerFrameCombinedBags=frame({"BAG_OPEN","BAG_CLOSED","BAG_CONTAINER_UPDATE","QUEST_ACCEPTED","UNIT_QUEST_LOG_CHANGED"})
+    env.ContainerFrame1=frame({"BAG_OPEN","BAG_CLOSED","QUEST_ACCEPTED","UNIT_QUEST_LOG_CHANGED"})
+    t.loadModule("Integration/BagWindow.lua",n,env)
+    local enabled=true
+    n.BagWindow.Initialize({Read=function(key) if key=="bagEnabled" then return enabled end end,Subscribe=function() end})
+    n.BagWindow.Apply()
+    local bags,one=env.ContainerFrameCombinedBags,env.ContainerFrame1
+    assert(bags.parent~=root and one.parent~=root,"bolsas padrão não foram escondidas")
+    for _,f in ipairs({bags,one}) do
+        equal(f.events.QUEST_ACCEPTED,nil); equal(f.events.UNIT_QUEST_LOG_CHANGED,nil)
+        equal(f.events.BAG_OPEN,true,"BAG_OPEN é o caminho do jogo para abrir"); equal(f.events.BAG_CLOSED,true)
+    end
+    equal(bags.events.BAG_CONTAINER_UPDATE,nil)
+    equal(#n.BagWindow.MutedEvents().ContainerFrame1,2)
+    -- Desligar a troca: pais e eventos voltam exatamente como estavam.
+    enabled=false; n.BagWindow.Apply()
+    equal(bags.parent,root); equal(one.parent,root)
+    equal(bags.events.BAG_CONTAINER_UPDATE,true); equal(bags.events.QUEST_ACCEPTED,true); equal(one.events.UNIT_QUEST_LOG_CHANGED,true)
+    equal(next(n.BagWindow.MutedEvents()),nil)
+end)
+
+test("bolsas e profissões: filtros salvos da aba Itens abrem, salvam e apagam pelo perfil, só por clique",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    local S=s.n.ItemSearch
+    bagsFixture(s)
+    assert(s.settings.Set("invFilters",S.EncodeSaved({{name="Tecidos",query="tecido"}})))
+    assert(W.Toggle(true,"items"))
+    local function control(description)
+        for _,c in ipairs(W.Surface().controls or {}) do
+            if c:IsShown() and c.description==description then return c end
+        end
+    end
+    assert(control("Tecidos"),"filtro salvo fora da linha")
+    equal(control("Apagar filtro"),nil,"Apagar sem filtro aberto")
+    -- Abrir pelo clique: a busca vira a do filtro, e Apagar aparece para ele.
+    local all=#W.Surface().rows
+    control("Tecidos").action()
+    equal(W.Surface().query,"tecido")
+    local rows=#W.Surface().rows
+    assert(rows>0 and rows<all,"busca do filtro não filtrou: "..rows.." de "..all)
+    assert(control("Apagar filtro"),"Apagar com o filtro aberto")
+    -- Salvar a busca atual com outro nome: entra no perfil (texto validado pelo esquema de invFilters).
+    W.Query("q:raro")
+    assert(W.FinishSave("Raros"))
+    local list=S.DecodeSaved(s.settings.Read("invFilters"))
+    equal(#list,2); equal(list[2].name,"Raros"); equal(list[2].query,"q:raro")
+    equal(W.FinishSave("   "),false,"nome vazio")
+    W.Query(""); equal(W.FinishSave("Vazio"),false,"busca vazia")
+    -- Apagar: só o escolhido sai.
+    assert(W.DeleteSaved(1))
+    list=S.DecodeSaved(s.settings.Read("invFilters"))
+    equal(#list,1); equal(list[1].name,"Raros")
+    for _,entry in ipairs(s.records or {}) do assert(entry.code~="bags_window_failed",entry.message) end
+    W.Toggle(false); W.UseFixture(nil)
 end)

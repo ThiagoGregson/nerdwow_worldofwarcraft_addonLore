@@ -18,20 +18,30 @@ local function safe(fn, ...)
     return ok
 end
 
-function UI.Bounds(width, height)
+-- 0.54.0: tamanho pelo texto (desenho 59 × 38 do mockup vezes a unidade do corpo), limitado à área livre; sem a escala
+-- tipográfica, o tamanho proporcional à tela de antes.
+UI.DESIGN = { width = 902.69 * 59 / 38, height = 902.69, minWidth = 1000, minHeight = 460 }
+local function area(w, h)
+    local result = addon.AccountItemsUI.Area(w, h)
+    result.right = w * .975
+    return result
+end
+UI.Area = area
+function UI.Bounds(width, height, t)
     local unit = math.min(width, height * 3440 / 1440) / 100
     local cardUnit = math.max(unit, 17)
-    local w = math.min(59 * cardUnit + 1.24 * unit, width * .9)
-    local h = math.min(38 * cardUnit + 1.24 * unit, 42 * unit, height * .76)
+    local w, h
+    if t and t.winRow then
+        w, h = Kit.AccountSize(t, UI.DESIGN, addon.AccountItemsUI.Room(width, height, area, 4))
+    else
+        w = math.min(59 * cardUnit + 1.24 * unit, width * .9)
+        h = math.min(38 * cardUnit + 1.24 * unit, 42 * unit, height * .76)
+    end
     return { left = width - w - unit * 4, top = height - h - unit * 7, width = w, height = h }
 end
 
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = function(w,h)
-        local area=addon.AccountItemsUI.Area(w,h)
-        area.right=w*.975
-        return area
-    end })
+    bounds = UI.Bounds, area = area })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
@@ -126,6 +136,7 @@ local function render()
     ui.win.accountFlowMargin=p
     local h=g.action
     local left=w*.46
+    st.listRight=p+left
     local x,width=left+2*p,w-left-p
     local y,bottom=g.listY,total-r*.80
     local inner,content=x+p,width-2*p
@@ -195,7 +206,7 @@ local function render()
         end
         local detail=parts.detail(m.name,subtitle,status,m.icon or "icon_i_ck_horse",color,inner,top,content,r*1.6,function() speak(m.name.." · "..status) end)
         detail.itemLink=not fixture and m.link or nil
-        top=parts.flow(top,r*1.6)+g.rowGap
+        top=parts.flow(top,detail.detailHeight)+g.rowGap
         if m.description and m.description~="" then
             detail.description=detail.description.."\n"..m.description
             local used=parts.quote(m.description,inner,top,content,r*1.3,m.achievement and "winRowNote" or "winSubtitle",m.achievement and st.theme.ink or "ffd100")
@@ -537,7 +548,9 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         local faction = addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
         st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
         local subtitle=PIECE=="qlog" and "000 missões nos registros de 00 personagens · 00 conquistas de missão ligadas" or "0000 montarias · 00 personagens rastreados · reinício semanal: terça, 00/00, 00:00 (Brasília)"
-        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, accountTextSize=size, title = TITLE,subtitle = subtitle })
+        -- 0.54.0: altura mínima do corpo (px do mockup) que a composição pede; menor que isso, a página rola.
+        local layout = ui.win.Render({ layout = L, theme = st.theme, sizes = sizes, accountTextSize=size, title = TITLE,subtitle = subtitle,
+            minBody = PIECE=="qlog" and 600 or 580 })
         st.typeset=layout.typesetter
         ui.win.SetMotion(false, false)
         st.geometry = UI.Geometry(layout.innerWidth, layout.bodyHeight, sizes.winRow,layout.accountScale)

@@ -108,6 +108,19 @@ try {
     $withoutMockup = Shot 'missoes_registro' 'jogo.png'
     $withoutMockup.Remove('mockupFile')
     Expect (Run-Case @($withoutMockup) 'sem-configuracao' (Join-Path $root 'sem-pairs.json')) 0 @('aprovado','Configuração do mockup')
+    # 0.54.0: reaprovação listada sem apagar referência; a nota segue calculada contra a referência antiga.
+    $again=Join-Path $root 'reaprovar.json'
+    [IO.File]::WriteAllText($again, (@{schemaVersion=1; version='0.54.0'; reason='teste'; scenes=@('missoes_*')} | ConvertTo-Json -Depth 4), $utf8)
+    $manifestBefore=[IO.File]::ReadAllText($manifest,$utf8)
+    Expect (Invoke-Tool @('-ListReapproval','-ApprovedFile',$manifest,'-ReferenceDir',$images)) 0 @('REAPROVAR \(0\.54\.0\): 1 ','missoes_registro · tema druid · texto 100% \(aprovada na 0\.47\.2\)')
+    Assert (-not ((Invoke-Tool @('-ListReapproval','-ApprovedFile',$manifest,'-ReferenceDir',$images)).Text -match 'teste_recorte')) 'Cena fora do padrão listada'
+    Expect (Run-Case @((Shot 'missoes_registro' 'jogo.png')) 'reaprovacao') 0 @('reaprovar','Reaprove com Approve-NerdWowScene')
+    $note=@(Notes 'reaprovacao')[0]
+    Assert ($note.status -eq 'reaprovar' -and $note.ssim -eq 1 -and $note.referenceVersion -eq '0.47.2') 'Reaprovação sem nota ou com status errado'
+    Assert ([IO.File]::ReadAllText($manifest,$utf8) -eq $manifestBefore) 'O registro de aprovados foi alterado'
+    [IO.File]::WriteAllText($again, '{"schemaVersion":1,"version":"x"}', $utf8)
+    Expect (Invoke-Tool @('-ListReapproval','-ApprovedFile',$manifest,'-ReferenceDir',$images)) 2 @('Lista de reaprovação inválida')
+    [IO.File]::Delete($again)
     $baseline[0].file='..\fora.png'
     [IO.File]::WriteAllText($manifest, (@{schemaVersion=1; scenes=$baseline} | ConvertTo-Json -Depth 6), $utf8)
     Expect (Run-Case @((Shot 'missoes_registro' 'jogo.png')) 'fora') 2 @('Referência fora da pasta')

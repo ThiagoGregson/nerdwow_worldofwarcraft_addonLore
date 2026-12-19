@@ -1,0 +1,16 @@
+{
+    "schemaVersion":  1,
+    "version":  "0.54.0",
+    "reason":  "escala tipográfica única: corpo ≥ corpo do Menu, alturas de linhas, chips, abas e botões derivadas do corpo",
+    "scenes":  [
+                   "missoes_*",
+                   "colecoes_*",
+                   "economia_*",
+                   "organizador_*",
+                   "bolsas*",
+                   "itens_*",
+                   "notificacoes*",
+                   "configuracoes*",
+                   "sobre*"
+               ]
+}

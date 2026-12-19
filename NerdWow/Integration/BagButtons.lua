@@ -12,7 +12,7 @@ local B={TEMPLATE="ContainerFrameItemButtonTemplate",NATIVE=37}
 addon.BagButtons=B
 -- Maior bolsa do 12.x: 38 espaços; mochila com o autenticador: 24.
 B.CAPACITY={[0]=24,[1]=38,[2]=38,[3]=38,[4]=38,[5]=38}
-local st={holders={},pool={},skins={},where={},placed={},count=0,placements=0}
+local st={holders={},pool={},skins={},where={},placed={},flashed={},count=0,placements=0}
 
 local function G(name) return rawget(_G,name) end
 local function combat() local f=G("InCombatLockdown"); return f==nil or f()==true end
@@ -20,6 +20,9 @@ local function shown(region,value) if region then region:SetShown(value==true) e
 local function rgb(hex)
     hex=hex or "ffffff"
     return tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255
+end
+local function stopAnimation(group)
+    if group and group:IsPlaying() then group:Stop() end
 end
 local function slots(bag)
     local C=G("C_Container")
@@ -35,6 +38,23 @@ function B.Where(button) return st.where[button] end
 function B.Placed(button) return st.placed[button]==true end
 -- Quantas vezes uma casa foi ancorada (o autoteste confere que abrir e fechar em combate não reancora nada).
 function B.Placements() return st.placements end
+-- Nova abertura da bolsa: cada item novo volta a piscar uma vez (B.Paint).
+function B.Opened()
+    for button in pairs(st.flashed) do st.flashed[button]=nil end
+end
+-- Animações tocando agora entre as casas (o autoteste exige zero com a bolsa parada: nada repete sem pedido).
+function B.Animating()
+    local n=0
+    for _,pool in pairs(st.pool) do
+        for _,button in ipairs(pool) do
+            for _,key in ipairs({"newitemglowAnim","flashAnim"}) do
+                local group=button[key]
+                if group and group:IsPlaying() then n=n+1 end
+            end
+        end
+    end
+    return n
+end
 
 -- Cria o que falta (fora de combate). parent: o quadro rolável da grade. onEnter/onLeave(bag, slot, button): ganchos
 -- posteriores (HookScript) para a seleção da janela; o script do template roda antes, intacto.
@@ -154,23 +174,38 @@ function B.Paint(bag,slot,entry,options)
         shown(button.JunkIcon,entry.junk==true and options.junkMark~=false)
         local isNew=entry.isNew==true and options.newItems~=false
         shown(button.NewItemTexture,isNew)
-        if button.newitemglowAnim then
-            if isNew and not button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Play()
-            elseif not isNew and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
+        -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): o brilho do template (newitemglowAnim) repete sem fim e
+        -- redesenha a casa a cada quadro; ele nunca toca. O item novo pisca uma vez por abertura (flashAnim, que não
+        -- repete) e fica marcado pela textura parada NewItemTexture.
+        stopAnimation(button.newitemglowAnim)
+        if button.flashAnim then
+            if isNew and not st.flashed[button] then
+                st.flashed[button]=true
+                if not button.flashAnim:IsPlaying() then button.flashAnim:Play() end
+            elseif not isNew then stopAnimation(button.flashAnim) end
         end
-        local level=options.itemLevel~=false and entry.level and (item.classID==2 or item.classID==4) and tostring(entry.level) or ""
+        -- Nível no canto de cima e pilha no de baixo dividem a mesma largura: com pilha, o nível sai.
+        local stacked=(entry.count or 1)>1
+        local level=not stacked and options.itemLevel~=false and entry.level and (item.classID==2 or item.classID==4) and tostring(entry.level) or ""
         skin.level:SetText(level); shown(skin.level,level~="")
     else
         skin.bg:SetColorTexture(.08,.07,.06,.35)
         if button.icon then button.icon:SetTexture(nil); button.icon:Hide() end
         shown(button.Count,false); shown(button.IconBorder,false); shown(button.JunkIcon,false); shown(button.NewItemTexture,false)
-        if button.newitemglowAnim and button.newitemglowAnim:IsPlaying() then button.newitemglowAnim:Stop() end
+        stopAnimation(button.newitemglowAnim); stopAnimation(button.flashAnim)
         skin.level:SetText(""); skin.level:Hide()
     end
     shown(button.searchOverlay,options.dim==true)
     if options.selected then
         skin.ring:SetColorTexture(1,1,1,.16); skin.ring:Show()
     else skin.ring:Hide() end
+end
+-- Só o anel de seleção (também em combate): passar o mouse não repinta nem reancora a casa.
+function B.Select(bag,slot,selected)
+    local button=B.Button(bag,slot)
+    local skin=button and st.skins[button]
+    if not skin then return end
+    if selected then skin.ring:SetColorTexture(1,1,1,.16); skin.ring:Show() else skin.ring:Hide() end
 end
 -- Ícone visível da casa (auditoria do autoteste: toda casa ocupada tem ícone).
 function B.Icon(bag,slot) local b=B.Button(bag,slot); return b and b.icon end

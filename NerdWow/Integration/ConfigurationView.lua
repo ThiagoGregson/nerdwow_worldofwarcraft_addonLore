@@ -995,6 +995,8 @@ function View.New(callbacks)
                 if current then b.fill.SetShown(true); Kit.horizontal(b.fill.s[2],theme.seal,.6,theme.seal,.14)
                     for _,tex in ipairs(b.fill.c) do tint(tex,theme.seal,.45) end
                     Kit.horizontal(b.fill.s[1],theme.seal,.55,theme.seal,.18); Kit.horizontal(b.fill.s[#b.fill.s],theme.seal,.55,theme.seal,.18)
+                    -- Pintura à mão: a próxima Color/Stops não pode ser pulada pela memória do retângulo (Window.lua).
+                    b.fill.paintKey=nil
                 else b.fill.SetShown(b.hovered==true); b.fill.Color("ffffff",.05) end
                 b.edge.SetShown(current); b.bar:SetShown(current); b.glow:Hide()
                 b.iconGlow:SetShown(current); tint(b.iconGlow,theme.glow,.35)

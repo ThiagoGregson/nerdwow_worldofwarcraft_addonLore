@@ -23,10 +23,21 @@ end
 -- Lugar do mockup (section.chars.bags em 1920×1080: 899×595 a 43 px da direita e 285 px da base): 46,8u × 31u, à
 -- direita, acima do canto direito. Área: abaixo do minimapa, acima do canto direito e à direita do chat.
 UI.SIZE={width=46.8,height=31,right=2.2,bottom=14.8}
-local function bounds(width,height)
+-- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): o tamanho vem do texto. Desenho do mockup em px (a altura da janela da conta
+-- é 902,69 px; a largura mantém a proporção 46,8 × 31) vezes a unidade k do corpo, limitado à área livre e à tela.
+-- Sem a escala tipográfica (chamada antiga), vale o tamanho proporcional à tela de antes.
+UI.DESIGN={width=902.69*46.8/31,height=902.69,minWidth=980,minHeight=430}
+-- Limite de uma janela da conta ancorada à direita: largura e altura máximas dentro da área livre.
+function UI.Room(width,height,area,margin)
     local u=units(width,height)
-    local w=math.min(UI.SIZE.width*u,width-4*u)
-    local h=math.min(UI.SIZE.height*u,height*.72)
+    local a=area(width,height)
+    return math.min(width-4*u,a.right-a.left-(margin or 0)*u),math.min(height*.9,a.bottom-a.top)
+end
+local function bounds(width,height,t)
+    local u=units(width,height)
+    local w,h
+    if t and t.winRow then w,h=Kit.AccountSize(t,UI.DESIGN,UI.Room(width,height,UI.Area,UI.SIZE.right))
+    else w,h=math.min(UI.SIZE.width*u,width-4*u),math.min(UI.SIZE.height*u,height*.72) end
     return {left=width-UI.SIZE.right*u-w,top=height-UI.SIZE.bottom*u-h,width=w,height=h}
 end
 local function frameRect(frame,height)

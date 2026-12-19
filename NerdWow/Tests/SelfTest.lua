@@ -16,7 +16,7 @@ test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
     fps,cpu=S.PerformanceBudget(100,nil,nil,nil,0)
     equal(fps,true); equal(cpu,nil)
     local h=assert(S.Open(nil))
-    local writer=assert(h.Begin({version="0.53.0"}))
+    local writer=assert(h.Begin({version="0.54.0"}))
     assert(writer.Performance("base",{8532.1,8000,-1,-1,0,0,0,0,0,0,210,0}))
     equal(writer.Performance("inválida",{0}),false)
     local row=h.Latest().perf[1]
@@ -690,7 +690,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.53.0")
+    equal(run.version,"0.54.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

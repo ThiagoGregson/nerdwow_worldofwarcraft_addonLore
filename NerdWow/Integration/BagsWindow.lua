@@ -22,6 +22,11 @@ local ui={}
 local WARBAND_ICON="Interface\\Icons\\Achievement_GuildPerk_MobileBanking"
 local BAG_ICON="Interface\\Icons\\INV_Misc_Bag_08"
 local BAG_TITLES={[0]="Mochila",[5]="Bolsa de reagentes"}
+-- Altura mínima do corpo (px do mockup): busca, três linhas de filtros, a grade e o resumo com as ações. Menor que isso,
+-- a página rola (Window.Render, minBody).
+UI.MIN_BODY=610
+-- Intervalo mínimo entre redesenhos pedidos por eventos das bolsas (s).
+UI.EVENT_GAP=.2
 
 local function G(name) return rawget(_G,name) end
 -- simulated: combate simulado do autoteste (sem combate real), pelo mesmo caminho do combate de verdade.
@@ -31,11 +36,43 @@ local function combat()
 end
 local function read(key) return st.settings and st.settings.Read(key) end
 local function speak(value) addon.Window.SpeakFocus(read("orgSpeak"),value) end
-local function safe(fn,...)
-    local ok,fault=addon.DiagnosticAPI.Try(fn,...)
-    if not ok then addon.DiagnosticAPI.Record("interface","bags_window_failed",fault,{stage="bags"}) end
-    return ok
+-- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): com a Noto Sans ainda carregando, cada evento da bolsa redesenhava,
+-- errava com font_pending e gravava o erro com pilha (vários por quadro). Agora a espera é um estado: o primeiro
+-- font_pending arma UMA nova tentativa no próximo aviso de carga da FontAPI; enquanto espera, nada redesenha nem grava.
+-- Passado o limite de tentativas, o erro é registrado uma vez (nunca silenciado) e a bolsa para de tentar até reabrir.
+UI.FONT_RETRIES=3
+local function pendingFont(fault)
+    return type(fault)=="table" and fault.message=="font_pending" or fault=="font_pending"
 end
+local function safe(fn,...)
+    if st.fontWait then return false end
+    local ok,fault=addon.DiagnosticAPI.Try(fn,...)
+    if ok then
+        if st.fontTries and st.fontTries>0 then st.fontTries=0 end
+        return true
+    end
+    if not pendingFont(fault) then
+        addon.DiagnosticAPI.Record("interface","bags_window_failed",fault,{stage="bags"})
+        return false
+    end
+    st.fontTries=(st.fontTries or 0)+1
+    st.fontWaits=(st.fontWaits or 0)+1
+    if st.fontTries>UI.FONT_RETRIES then
+        st.fontWait="limit"
+        addon.DiagnosticAPI.Record("interface","bags_font_pending_limit",fault,{stage="bags",tries=st.fontTries-1})
+        return false
+    end
+    st.fontWait="font"
+    addon.FontAPI.Watch(function()
+        addon.FontAPI.Watch(nil,"bagsFont")
+        if st.fontWait~="font" then return end
+        st.fontWait=nil
+        if UI.IsShown() then safe(UI.Layout) else st.layoutDone=false end
+    end,"bagsFont")
+    return false
+end
+-- Estado da espera pela fonte (autoteste e testes): nil, "font" ou "limit"; tentativas seguidas e esperas no total.
+function UI.FontWait() return st.fontWait,st.fontTries or 0,st.fontWaits or 0 end
 local function api() return addon.AccountInventoryAPI end
 local function count(n) local f=G("BreakUpLargeNumbers"); return f and f(n) or tostring(n) end
 local function money(copper)
@@ -342,7 +379,8 @@ local function refreshItems()
     for i,row in ipairs(list) do if row.key==st.itemKey then found=i end end
     st.selected=found or (list[1] and 1 or nil)
     st.itemKey=st.selected and list[st.selected].key or nil
-    st.offset=math.max(0,math.min(st.offset,math.max(0,(st.selected or 1)-1)))
+    -- A lista rolada pela roda fica onde está num Refresh (evento); só sai do fim quando a lista encolheu.
+    st.offset=math.max(0,math.min(st.offset,math.max(0,#list-(st.visible or 1))))
     st.suggestions=S.Suggest(st.query,vocab()) or {}
 end
 
@@ -422,10 +460,27 @@ local function layoutGrid(x,y,w,h)
     ui.gridContent:SetWidth(w)
     local k=g.scale
     local cell=math.max(14,math.floor((read("bagSlotSize") or 100)/100*M.SIZE.default*13.2*k))
+    -- 0.54.0: a casa cabe a pilha de três algarismos no papel winCount (escala única) com folga dos dois lados; sem isso,
+    -- com texto grande, o número de uma casa invadia a vizinha.
+    cell=math.max(cell,math.ceil(parts.measure("999","winCount")*1.7))
     local gap=math.max(2,math.floor(3*k))
     local inset=g.pad*.55
     local columns=math.max(1,math.floor((w-2*inset+gap)/(cell+gap)))
     local prefs={itemLevel=read("bagItemLevel")~=false,newItems=read("bagNewItems")~=false,junkMark=read("bagJunkMark")~=false}
+    -- 0.54.0: a mesma grade (mesmas fotos de Refresh, mesma caixa, mesmas preferências) não é refeita: um Render pedido
+    -- só pela seleção (passar o mouse) troca os anéis. Refresh cria st.layouts novo, o que invalida a marca.
+    local stamp=table.concat({tostring(st.layouts),x,y,w,h,cell,tostring(prefs.itemLevel),tostring(prefs.newItems),
+        tostring(prefs.junkMark),tostring(st.theme),tostring(BB.Ready())},"|")
+    if st.gridStamp==stamp and st.cellList then
+        for _,c in ipairs(st.cellList) do
+            local selected=c.entry~=nil and c.entry==st.selectedEntry
+            if c.secure then BB.Select(c.bag,c.slot,selected) else c.frame.ring:SetShown(selected) end
+        end
+        st.gridReused=(st.gridReused or 0)+1
+        ui.win.bagCells=st.cellList
+        return
+    end
+    st.gridStamp=stamp
     local cy=inset
     local nCell,nText,nIcon=0,0,0
     local secureUsed=false
@@ -479,7 +534,7 @@ local function layoutGrid(x,y,w,h)
                             BB.Place(c.bag,c.slot,cx,cyy,cell)
                             BB.Paint(c.bag,c.slot,c.entry,{dim=c.entry~=nil and not c.hit,selected=selected,itemLevel=prefs.itemLevel,newItems=prefs.newItems,junkMark=prefs.junkMark})
                             secureUsed=true
-                            st.cellList[#st.cellList+1]={frame=BB.Button(c.bag,c.slot),icon=BB.Icon(c.bag,c.slot),filled=c.entry~=nil,secure=true,bag=c.bag,slot=c.slot}
+                            st.cellList[#st.cellList+1]={frame=BB.Button(c.bag,c.slot),icon=BB.Icon(c.bag,c.slot),filled=c.entry~=nil,secure=true,bag=c.bag,slot=c.slot,entry=c.entry}
                         else
                             nCell=nCell+1
                             local b=cellButton(nCell)
@@ -509,7 +564,7 @@ local function layoutGrid(x,y,w,h)
                             end
                             b.ring:SetShown(selected)
                             b:EnableMouse(item~=nil)
-                            st.cellList[#st.cellList+1]={frame=b,icon=b.icon,filled=item~=nil}
+                            st.cellList[#st.cellList+1]={frame=b,icon=b.icon,filled=item~=nil,entry=c.entry}
                         end
                     end
                     cy=cy+math.ceil(#section.cells/columns)*(cell+gap)+gap*2
@@ -571,6 +626,62 @@ local function stacked(segments,free,x,y,w,h,activeKey,pick,limit)
 end
 
 -- Acrescenta um termo no fim da busca (o texto continua sendo a verdade); accept troca a palavra em digitação.
+-- Filtros salvos (0.54.0, de volta da janela Itens da conta): campo invFilters do perfil, no formato de
+-- ItemSearch.EncodeSaved. Abrir, salvar e apagar só por clique do jogador.
+local function savedList() return S.DecodeSaved(read("invFilters") or "") end
+local function setSaved(list) if st.settings then st.settings.Set("invFilters",S.EncodeSaved(list)) end end
+local function activeSaved()
+    local query=S.Fold(st.query or "")
+    if query:match("^%s*$") then return nil end
+    for i,f in ipairs(savedList()) do if S.Fold(f.query)==query then return i,f end end
+end
+function UI.ApplySaved(index)
+    local f=savedList()[index]
+    if not f or combat() then return false end
+    st.query,st.offset=f.query,0
+    if ui.search then ui.search:SetText(f.query) end
+    UI.Refresh()
+    return true
+end
+function UI.FinishSave(name)
+    name=(name or ""):match("^%s*(.-)%s*$")
+    if name=="" or (st.query or ""):match("^%s*$") or combat() then return false end
+    local list=savedList()
+    local replaced=false
+    for _,f in ipairs(list) do if f.name==name then f.query=st.query; replaced=true end end
+    if not replaced then
+        if #list>=S.SAVED_MAX then return false,"limit" end
+        list[#list+1]={name=name,query=st.query}
+    end
+    setSaved(list)
+    return true
+end
+function UI.DeleteSaved(index)
+    local list=savedList()
+    if not list[index] or combat() then return false end
+    table.remove(list,index)
+    setSaved(list)
+    return true
+end
+-- Nome do filtro: janela de texto do jogo (StaticPopup), como o "Copiar link".
+local function askSaveName()
+    if not StaticPopup_Show or not StaticPopupDialogs then return end
+    if not StaticPopupDialogs.NERDWOW_SAVE_FILTER then
+        StaticPopupDialogs.NERDWOW_SAVE_FILTER={text="Nome do filtro (até "..S.SAVED_NAME.." letras)",button1=SAVE or "Salvar",
+            button2=CANCEL or "Cancelar",hasEditBox=true,maxLetters=S.SAVED_NAME,timeout=0,whileDead=true,hideOnEscape=true,
+            OnAccept=function(self)
+                local edit=self.EditBox or self.editBox
+                safe(UI.FinishSave,edit and edit:GetText() or "")
+            end,
+            EditBoxOnEnterPressed=function(self)
+                local parent=self:GetParent()
+                safe(UI.FinishSave,self:GetText() or "")
+                if parent then parent:Hide() end
+            end,
+            OnShow=function(self) local edit=self.EditBox or self.editBox; if edit then edit:SetText(""); edit:SetFocus() end end}
+    end
+    StaticPopup_Show("NERDWOW_SAVE_FILTER")
+end
 local function addToken(token,accept)
     local base=(st.query or ""):match("^%s*(.-)%s*$")
     if accept then st.query=S.Apply(st.query or "",token) else st.query=base=="" and token or (base.." "..token) end
@@ -613,7 +724,7 @@ local function summaryBags(x,y,w,bottom)
         local status=(e.count or 1).." neste espaço · "..where..(totalN>(e.count or 1) and (" · "..totalN.." na conta") or "")
         local detail=parts.detail(item.name or "Carregando…",item.subclassName or item.className or M.TypeName(typeKey),status,item.icon or BAG_ICON,color,inner,top,content,r*1.6)
         detail.itemLink=not st.fixture and item.link or nil
-        top=parts.flow(top,r*1.6)+g.rowGap
+        top=parts.flow(top,detail.detailHeight)+g.rowGap
         local expID=M.Exp(e)
         local tw=content*.3
         parts.tag(M.ExpName(expID,true),inner,top,tw,g.chip,function() st.exp=expID; UI.Refresh() end,M.ExpColor(expID))
@@ -767,16 +878,23 @@ local function holderPlace(h)
     return h.place or ""
 end
 
+-- 0.54.0: a leitura da dica (C_TooltipInfo) fica guardada por link até o próximo Refresh; rolar e passar o mouse não a
+-- refazem a cada desenho.
 local function tooltipLines(item)
     if st.fixture then return st.fixture.tooltips and st.fixture.tooltips[item.itemID] or nil end
     local T=G("C_TooltipInfo")
     if not T or not T.GetHyperlink or not item.link then return nil end
+    st.tipCache=st.tipCache or {}
+    local cached=st.tipCache[item.link]
+    if cached~=nil then return cached or nil end
     local ok,data=pcall(T.GetHyperlink,item.link)
-    if not ok or type(data)~="table" or type(data.lines)~="table" then return nil end
+    if not ok then addon.DiagnosticAPI.Record("interface","bags_tooltip_failed",data,{stage="bags"}) end
+    if not ok or type(data)~="table" or type(data.lines)~="table" then st.tipCache[item.link]=false; return nil end
     local out={}
     for i,line in ipairs(data.lines) do
         if i>1 and type(line.leftText)=="string" and line.leftText~="" then out[#out+1]=line.leftText end
     end
+    st.tipCache[item.link]=out
     return out
 end
 
@@ -798,7 +916,7 @@ local function summaryItems(x,y,w,bottom)
     local status=total>0 and (total.." na conta · "..places..(places==1 and " lugar" or " lugares")) or "Ninguém da conta tem"
     local detail=parts.detail(item.name or "Carregando…",item.subclassName or item.className or M.TypeName(typeKey),status,item.icon or BAG_ICON,qualityColor(item.quality),inner,top,content,r*1.6)
     detail.itemLink=not st.fixture and item.link or nil
-    top=parts.flow(top,r*1.6)+g.rowGap
+    top=parts.flow(top,detail.detailHeight)+g.rowGap
     local tags={{M.ExpName(S.Expansion(item.expansion) and item.expansion or nil,true),M.ExpColor(S.Expansion(item.expansion) and S.Expansion(item.expansion).id or nil)},
         {M.TypeName(typeKey),M.TypeColor(typeKey)}}
     for _,q in ipairs(S.QUALITIES) do if q.id==item.quality then tags[#tags+1]={q.name,qualityColor(item.quality)} end end
@@ -887,8 +1005,13 @@ end
 -- Desenho -------------------------------------------------------------------------------------------------------------
 local function heading()
     local chars=characters()
-    local stacks=0
-    for _,row in ipairs(groups()) do stacks=stacks+#(row.holders or {}) end
+    -- 0.54.0: a soma das pilhas percorre todos os grupos; vale até o próximo Refresh (rolar só redesenha).
+    local stacks=st.stackTotal
+    if not stacks then
+        stacks=0
+        for _,row in ipairs(groups()) do stacks=stacks+#(row.holders or {}) end
+        st.stackTotal=stacks
+    end
     return stacks.." pilhas de itens em "..#chars.." personagens e no Bando de Guerra · profissões e receitas: em breve",trackedCount()
 end
 
@@ -959,6 +1082,7 @@ local function renderBags()
     local top=y4+r*.8
     local bottom=g.height-r*.55
     local left=w*.62
+    st.listRight=p+left
     parts.panel(p,top,left,bottom-top)
     layoutGrid(p+1,top+1,left-2,bottom-top-2)
     summaryBags(p+left+p,top,w-left-p,bottom)
@@ -969,6 +1093,7 @@ local function renderItems()
     local p,w,r=g.pad,g.w,g.row
     ui.gridScroll:Hide()
     if BB.Ready() then BB.HideAll() end
+    st.gridStamp=nil
     ui.win.bagCells=nil
     parts.search(p,g.searchY,w,g.search,"Buscar item…  @  q:  tipo:  lugar:  exp:  aparencia  /",itemSort().name,function()
         local cur=itemSort().key
@@ -999,11 +1124,37 @@ local function renderItems()
         end
         if x>p+w then break end
     end
-    local y3=y2+g.chip+g.rowGap*1.2
+    -- Filtros salvos do perfil: um filtro por botão (abre a busca dele); Salvar e Apagar à direita.
+    local ySaved=y2+g.chip+g.rowGap*1.2
+    local active=activeSaved()
+    local actionW=w*.13
+    local hasQuery=not (st.query or ""):match("^%s*$")
+    local right=p+w-actionW
+    parts.action("Salvar busca",right,ySaved,actionW,g.chip,hasQuery and askSaveName or nil,false)
+    if active then
+        right=right-actionW-g.chip*.17
+        parts.action("Apagar filtro",right,ySaved,actionW,g.chip,function() UI.DeleteSaved(active) end,false)
+    end
+    local saved=savedList()
+    x=p
+    if #saved==0 then
+        label("Filtros salvos: escreva uma busca e use Salvar busca.",p,ySaved+g.chip*.18,right-p-g.chip*.3,"winRowNote",st.theme.inkSoft)
+    else
+        local limit=parts.right
+        parts.right=right-g.chip*.3
+        for i,f in ipairs(saved) do
+            local used=parts.chip(f.name,nil,x,ySaved,w*.2,g.chip,function() UI.ApplySaved(i) end,i==active,nil,"icon_i_nd_star")
+            if used==0 then break end
+            x=x+used
+        end
+        parts.right=limit
+    end
+    local y3=ySaved+g.chip+g.rowGap*1.2
     label(#st.rows..(#st.rows==1 and " item" or " itens")..(st.error and (" · "..st.error) or ""),p,y3,w*.5,"winRowNote",st.theme.inkSoft)
     local top=y3+r*.8
     local bottom=g.height-r*.55
     local left=w*.46
+    st.listRight=p+left
     local rowH=g.rowHeight
     st.visible=math.max(1,math.floor((bottom-top+g.rowGap)/(rowH+g.rowGap)))
     if st.help then
@@ -1019,18 +1170,32 @@ local function renderItems()
     elseif #st.rows==0 then
         parts.empty("Nenhum item com estes filtros.",p,top+p,left,"rows")
     else
-        for i=1,st.visible do
+        -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): lista virtual. Só as linhas visíveis existem, num pool de
+        -- st.visible posições; o item n fica sempre na posição (n-1) % st.visible + 1, então rolar a roda move as linhas
+        -- que continuam na tela (mesmo texto, nada é medido de novo) e refaz só as que entram.
+        local cap=st.visible
+        local used={}
+        for i=1,cap do
             local n=st.offset+i
             local row=st.rows[n]
             if row then
                 local item=row.item
                 local typeKey=S.Type(item) or "diversos"
                 local subtitle=(item.appearance=="faltando" and "Aparência nova · " or "")..M.TypeName(typeKey).." · "..M.ExpName(item.expansion,true)
+                local slot=(n-1)%cap+1
+                used[slot]=true
+                st.nextButtons={ui.objectAt("rowButton",slot),ui.objectAt("rowStar",slot)}
                 parts.row({title=item.name or "Carregando…",subtitle=subtitle,icon=item.icon or BAG_ICON,value="×"..count(row.total),
                     color=qualityColor(item.quality),fraction=0,tracked=isTracked(item.itemID),selected=n==st.selected,
                     select=function() st.selected,st.itemKey=n,row.key; st.tooltipOpen=nil; st.gatherNote=nil; UI.Render() end,
                     track=function() toggleTrack(item.itemID) end},p,top+(i-1)*(rowH+g.rowGap),left,rowH)
+                st.nextButtons=nil
             end
+        end
+        for _,kind in ipairs({"rowButton","rowStar"}) do
+            local list=ui.objects[kind] or {}
+            for slot,o in ipairs(list) do if not used[slot] then o:Hide() end end
+            ui.used[kind]=#list
         end
     end
     summaryItems(p+left+p,top,w-left-p,bottom)
@@ -1100,7 +1265,7 @@ function UI.Refresh()
         return
     end
     st.dirty=false
-    st.liveCache,st.holdCache=nil,nil
+    st.liveCache,st.holdCache,st.stackTotal,st.tipCache=nil,nil,nil,nil
     st.itemTotal=#groups()
     if st.tab=="items" then
         if st.itemFocusID then
@@ -1137,7 +1302,17 @@ function UI.Scroll(delta)
         ui.gridScroll:SetVerticalScroll(st.scroll)
         return
     end
+    -- 0.54.0: a roda rola a lista (só a janela de linhas visíveis muda); a seleção fica onde o jogador a pôs.
     if #st.rows==0 then return end
+    local last=math.max(0,#st.rows-(st.visible or 1))
+    local offset=math.max(0,math.min(last,st.offset+delta))
+    if offset==st.offset then return end
+    st.offset=offset
+    UI.Render()
+end
+-- Teclado (setas e páginas): move a seleção e rola o necessário para mostrá-la.
+function UI.Move(delta)
+    if combat() or st.tab~="items" or #st.rows==0 then return end
     st.selected=math.max(1,math.min(#st.rows,(st.selected or 1)+delta))
     st.itemKey=st.rows[st.selected].key
     st.offset=math.max(st.selected-(st.visible or 1),math.min(st.offset,st.selected-1))
@@ -1159,8 +1334,11 @@ function UI.Key(self,key)
         end
         paintFocus(true)
     elseif key=="ENTER" or key=="SPACE" then local b=st.controls[st.focus]; if b and not b.accountDisabled and b.action then b.action() end
-    elseif key=="UP" or key=="DOWN" then UI.Scroll(key=="UP" and -1 or 1)
-    elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or 8))
+    elseif key=="UP" or key=="DOWN" then
+        if st.tab=="items" then UI.Move(key=="UP" and -1 or 1) else UI.Scroll(key=="UP" and -1 or 1) end
+    elseif key=="PAGEUP" or key=="PAGEDOWN" then
+        local delta=(key=="PAGEUP" and -1 or 1)*(st.visible or 8)
+        if st.tab=="items" then UI.Move(delta) else UI.Scroll(delta) end
     else handled=false end
     self:SetPropagateKeyboardInput(not handled)
 end
@@ -1181,7 +1359,7 @@ function UI.Layout()
     L.x,L.top,L.width,L.height=placed.left/k,placed.top/k,placed.width/k,placed.height/k
     local faction=addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
     st.theme=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=faction},addon.DialogueThemes.Fixed(st.settings.Get()))
-    local layout=ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,
+    local layout=ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,minBody=UI.MIN_BODY,
         subtitle="0000 pilhas de itens em 00 personagens e no Bando de Guerra · profissões e receitas: em breve"})
     st.typeset=layout.typesetter
     ui.win.SetMotion(false,false)
@@ -1241,6 +1419,7 @@ function UI.Toggle(force,tab)
         if combat() then st.pendingTab=tab else st.tab=tab; st.offset=0 end
     end
     local was=ui.root:IsShown()
+    if not was then BB.Opened() end
     ui.root:Show(); ui.win.Show()
     if combat() then
         if not st.layoutDone then ui.root:Hide(); return false end
@@ -1252,10 +1431,9 @@ function UI.Toggle(force,tab)
     st.keyboard,st.focus=false,1
     ui.root:EnableKeyboard(true)
     ui.root:SetPropagateKeyboardInput(true)
-    if not was or not st.layoutDone or st.dirty then
-        if not safe(UI.Layout) then
-            addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,PIECE); safe(UI.Layout) end,PIECE)
-        end
+    -- Reabrir é um novo pedido do jogador: libera a bolsa que desistiu da fonte (o aviso de carga continua armado).
+    if not was and st.fontWait=="limit" then st.fontWait,st.fontTries=nil,0 end
+    if not was or not st.layoutDone or st.dirty then safe(UI.Layout)
     else safe(UI.Refresh) end
     return true
 end
@@ -1286,7 +1464,7 @@ function UI.Initialize(settings,options)
                 if ui.root and ui.root:IsShown() then safe(UI.Layout) else st.layoutDone=false end
                 return
             end
-            if key:match("^bag") or key=="invSort" or key=="invTracked" then
+            if key:match("^bag") or key=="invSort" or key=="invTracked" or key=="invFilters" then
                 if ui.root and ui.root:IsShown() then safe(UI.Refresh) end
                 return
             end
@@ -1297,11 +1475,18 @@ function UI.Initialize(settings,options)
     for _,name in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
         "BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","BAG_NEW_ITEMS_UPDATED","BAG_CONTAINER_UPDATE","MERCHANT_SHOW","MERCHANT_CLOSED",
         "BANKFRAME_OPENED","BANKFRAME_CLOSED","GET_ITEM_INFO_RECEIVED"}) do pcall(events.RegisterEvent,events,name) end
-    local queued=false
+    -- 0.54.0: rajadas (GET_ITEM_INFO_RECEIVED, ITEM_LOCK_CHANGED, BAG_UPDATE_DELAYED) viram um Refresh a cada
+    -- UI.EVENT_GAP segundos no máximo, em vez de um por quadro; o primeiro evento de uma calmaria ainda redesenha no
+    -- quadro seguinte. Esperando a fonte, nada é agendado (safe devolve na hora).
+    local queued,last=false,-math.huge
+    local function now() local f=G("GetTime"); return f and f() or 0 end
     local function schedule()
-        if queued then return end
+        if queued or st.fontWait then return end
         queued=true
-        C_Timer.After(0,function() queued=false; if ui.root and ui.root:IsShown() then safe(UI.Refresh) end end)
+        C_Timer.After(math.max(0,last+UI.EVENT_GAP-now()),function()
+            queued=false; last=now()
+            if ui.root and ui.root:IsShown() then safe(UI.Refresh) end
+        end)
     end
     events:SetScript("OnEvent",function(_,name)
         if name=="PLAYER_ENTERING_WORLD" then
@@ -1350,6 +1535,7 @@ function UI.Surface()
     return {root=ui.root,window=p,frame=p.frame,theme=st.theme and st.theme.key,shown=ui.root:IsShown(),tab=st.tab,
         geometry=st.geometry,controls=st.controls,regions=addon.Window.AccountRegions(ui.win),cells=st.cellList,
         layouts=st.layouts,summary=st.summary,rows=st.rows,selected=st.selected,secure=st.secureShown==true,
+        gridReused=st.gridReused or 0,offset=st.offset,
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true}
 end

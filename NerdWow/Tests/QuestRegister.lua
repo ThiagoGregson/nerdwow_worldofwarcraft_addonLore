@@ -19,7 +19,9 @@ local function moneyFixture(Q)
     return rows
 end
 
-t.test("registro: proporção da fonte em pixels com escala baixa e alta",function()
+-- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): o tamanho físico do texto é o do papel da escala (Typography.lua, pixels
+-- físicos + Tamanho do texto), com escala efetiva baixa ou alta; antes era uma fração da altura da janela.
+t.test("registro: tamanho físico da fonte segue a escala única com escala baixa e alta",function()
     for _,scale in ipairs({.5,1.15}) do
         local s,U=scene(3440,1440)
         s.r.simulateEffectiveScale=scale
@@ -27,17 +29,22 @@ t.test("registro: proporção da fonte em pixels com escala baixa e alta",functi
         assert(U.Toggle(true))
         local v=U.Surface()
         local win=s.n.Window.Isolate(v.frame)
-        local function ratio(part)
-            local _,size=part:GetFont()
-            return size*part:GetEffectiveScale()/(v.frame:GetHeight()*v.frame:GetEffectiveScale())
+        local typography=s.n.FontAPI.Scale(s.settings.Read("textSize"))
+        -- A janela só cresce o texto (escala própria acima da do UIParent); abaixo dela, Kit.Readable compensa.
+        local grow=math.max(1,v.root:GetEffectiveScale()/s.r.env.UIParent:GetEffectiveScale())
+        local function physical(part,role)
+            local value=s.n.FontAPI.Physical(part)
+            local expected=typography[role]*typography.pixelsPerUIUnit*grow
+            return math.abs(value-expected)<.01,string.format("%s: %.3f px, esperado %.3f",role,value,expected)
         end
-        assert(math.abs(ratio(v.window.title)-18.48/902.69)<.0001)
+        local ok,why=physical(v.window.title,"winTitle"); assert(ok,"título fora da escala: "..why)
         local row
         for _,control in ipairs(v.controls) do if control.row then row=control; break end end
-        assert(math.abs(ratio(row.label)-14/902.69)<.0001)
+        ok,why=physical(row.label,"winNav"); assert(ok,"linha fora da escala: "..why)
         assert(s.n.Window.AccountAudit(win))
-        v.window.title:SetScale(.5)
-        assert(not s.n.Window.AccountAudit(win),"Auditoria aceitou título com metade da escala efetiva")
+        -- Metade do tamanho da escala (descontado o que a janela cresceu): a auditoria precisa recusar.
+        v.window.title:SetScale(.5/grow)
+        assert(not s.n.Window.AccountAudit(win),"Auditoria aceitou título com metade do tamanho da escala")
         U.Layout()
         assert(s.n.Window.AccountAudit(win),"Diagramação não compensou a escala da fonte")
     end

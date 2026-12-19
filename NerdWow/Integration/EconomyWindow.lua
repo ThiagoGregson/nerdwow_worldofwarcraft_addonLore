@@ -21,19 +21,28 @@ local function safe(fn, ...)
     return ok
 end
 
-function UI.Bounds(width, height)
+-- 0.54.0: tamanho pelo texto (desenho 46 × 30 do mockup vezes a unidade do corpo), limitado à área livre; sem a escala
+-- tipográfica, o tamanho proporcional à tela de antes.
+UI.DESIGN = { width = 902.69 * 46 / 30, height = 902.69, minWidth = 960, minHeight = 520 }
+function UI.Bounds(width, height, t)
     local unit = math.min(width, height * 3440 / 1440) / 100
     local cardUnit = math.max(unit, 17)
-    local w = math.min(46 * cardUnit + 1.24 * unit, width * .9)
-    local h = math.min(30 * cardUnit + 1.24 * unit, 34 * unit, height * .68)
+    local w, h
+    if t and t.winRow then
+        w, h = Kit.AccountSize(t, UI.DESIGN, addon.AccountItemsUI.Room(width, height, addon.AccountItemsUI.Area, 2.2))
+    else
+        w = math.min(46 * cardUnit + 1.24 * unit, width * .9)
+        h = math.min(30 * cardUnit + 1.24 * unit, 34 * unit, height * .68)
+    end
     return { left = width - w - unit * 2.2, top = height - h - unit * 14.8, width = w, height = h }
 end
 
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
     bounds = UI.Bounds, area = addon.AccountItemsUI.Area })
 
+-- 0.54.0: a linha vem do corpo (52 px do mockup vezes k), não da altura da janela; a rolagem cobre o que não couber.
 function UI.Geometry(width,height,scale,percent)
-    local row=height/11.7*math.min(1,(percent or 100)/130)
+    local row=52*scale
     local pad,gap=row*.31,row*.15
     local w=width-2*pad
     local tab=row*1.02
@@ -58,7 +67,11 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
             end })
         local body = ui.win.body
         body:EnableMouseWheel(true)
-        body:SetScript("OnMouseWheel", function(_, delta) UI.Scroll(-delta * 3) end)
+        -- 0.54.0: com a composição maior que a janela, a roda fora da lista rola a página (Window.CanvasWheel).
+        body:SetScript("OnMouseWheel", function(_, delta)
+            if ui.win.CanvasWheel(delta, st.listRight) then return end
+            UI.Scroll(-delta * 3)
+        end)
         ui.objects = {}
         local search = CreateFrame("EditBox", nil, body, "InputBoxTemplate")
         search:SetAutoFocus(false)
@@ -77,6 +90,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         root:SetScript("OnHide", function() search:ClearFocus(); ui.win.Hide() end)
     end
 
+    local create
     local function object(kind)
         local list = ui.objects[kind]
         if not list then list = {}; ui.objects[kind] = list end
@@ -84,6 +98,21 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         ui.used[kind] = index
         local o = list[index]
         if o then return o end
+        o = create(kind)
+        list[index] = o
+        return o
+    end
+    -- 0.54.0: objeto numa posição fixa do pool (listas virtuais: o mesmo item da lista cai sempre na mesma posição,
+    -- e rolar não refaz as linhas que continuam visíveis). Quem usa marca ui.used[kind] e esconde as posições livres.
+    function ui.objectAt(kind, index)
+        local list = ui.objects[kind]
+        if not list then list = {}; ui.objects[kind] = list end
+        local o = list[index]
+        if not o then o = create(kind); list[index] = o end
+        return o
+    end
+    create = function(kind)
+        local o
         local body = ui.win.body
         if kind == "label" then
             o = Kit.label(body, "OVERLAY")
@@ -96,7 +125,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
             o = body:CreateLine(nil,"ARTWORK",nil,1)
         elseif kind == "portrait" then
             o = Kit.ringRect(body,"OVERLAY",1,"ring9_1")
-        elseif kind == "button" then
+        elseif kind == "button" or kind == "rowButton" or kind == "rowStar" then
             o = CreateFrame("Button", nil, body)
             o.bg = Kit.roundRect(o, "BACKGROUND", 0, 1)
             o.label = Kit.label(o, "OVERLAY")
@@ -119,22 +148,41 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
                 if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
             end)
         end
-        list[index] = o
         return o
     end
 
+    -- 0.54.0: o corte com "…" (busca binária, várias medições) fica guardado por papel, largura e texto enquanto o
+    -- tipógrafo for o mesmo (um UI.Layout novo troca o tipógrafo e esvazia a memória). Redesenhar a mesma página, como
+    -- ao rolar, mede cada texto uma vez só.
+    local fitCache, fitOwner, fitCount = {}, nil, 0
+    local FIT_LIMIT = 6000
     local function fit(fs, value, role, width, color)
+        fs.pending = nil
         local ts = st.typeset
-        if ts.line(fs, value, role, color) <= width then return end
-        local letters = {}
-        for letter in value:gmatch(UTF8) do letters[#letters + 1] = letter end
-        local low, high = 0, #letters - 1
-        while low < high do
-            local mid = math.floor((low + high + 1) / 2)
-            if ts.line(fs, table.concat(letters, "", 1, mid) .. "…", role, color) <= width then low = mid
-            else high = mid - 1 end
+        if fitOwner ~= ts then fitCache, fitOwner, fitCount = {}, ts, 0 end
+        local key = role .. "\0" .. math.floor(width * 4 + .5) .. "\0" .. value
+        local shown = fitCache[key]
+        -- O mesmo objeto já mostra este texto, papel e cor deste tipógrafo (nada o mediu nem trocou depois: ts.line e
+        -- ts.text apagam a marca): só volta a aparecer.
+        local stamp = key .. "\0" .. tostring(color)
+        if shown and fs.fitStamp == stamp and fs.fitOwner == ts and fs:GetText() == shown then fs:Show(); return end
+        if shown then ts.line(fs, shown, role, color); fs.fitStamp, fs.fitOwner = stamp, ts; return end
+        if ts.line(fs, value, role, color) <= width then shown = value
+        else
+            local letters = {}
+            for letter in value:gmatch(UTF8) do letters[#letters + 1] = letter end
+            local low, high = 0, #letters - 1
+            while low < high do
+                local mid = math.floor((low + high + 1) / 2)
+                if ts.line(fs, table.concat(letters, "", 1, mid) .. "…", role, color) <= width then low = mid
+                else high = mid - 1 end
+            end
+            shown = table.concat(letters, "", 1, low) .. "…"
+            ts.line(fs, shown, role, color)
         end
-        ts.line(fs, table.concat(letters, "", 1, low) .. "…", role, color)
+        if fitCount >= FIT_LIMIT then fitCache, fitCount = {}, 0 end
+        fitCache[key], fitCount = shown, fitCount + 1
+        fs.fitStamp, fs.fitOwner = stamp, ts
     end
 
     local function label(value, x, y, width, role, color)
@@ -155,6 +203,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     -- Pintura do kit de um botão: chip, primário, plano ou o padrão (realce do tema). Texturas sem pintura são
     -- brancas (WHITE8X8): nenhum botão aparece antes de passar por aqui.
     local function paint(b, focused)
+        local pending = b.label and b.label.pending
+        if pending then
+            fit(b.label, pending.value, "winRow", pending.width, st.theme.ink)
+            b.label:SetJustifyH(pending.icon and "LEFT" or "CENTER")
+            b.label:SetJustifyV("MIDDLE")
+            Kit.anchor(b.label, b, pending.left, 0, pending.width, pending.h)
+        end
+        if not b.accountStyle and b.baseW then b.bg.Place(0, 0, b.baseW, b.baseH, b.baseRadius) end
         if b.textOnly then
             b.bg.Color("ffffff",0)
             if focused then
@@ -170,7 +226,10 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     end
 
     local function button(value, x, y, w, h, action, selected, description, icon)
-        local b = object("button")
+        -- st.nextButtons: botões já escolhidos pelo chamador (ui.objectAt), usados na ordem antes do pool comum.
+        local queued = st.nextButtons
+        local b = queued and table.remove(queued, 1) or object("button")
+        if queued and #queued == 0 then st.nextButtons = nil end
         if b.accountExtras then for _,part in pairs(b.accountExtras) do part:Hide() end end
         if b.counterBadge then b.counterBadge.SetShown(false) end
         b.counterLabel=nil
@@ -191,11 +250,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         b.index = #st.controls + 1
         st.controls[b.index] = b
         b.selected = selected
-        -- Pintado na mesma chamada em que aparece (o jogo só desenha depois do script), antes de medir o texto (fit).
+        -- Pintado na mesma chamada em que aparece (o jogo só desenha depois do script): o paintFocus do fim de cada
+        -- Render pinta todos os controles. 0.54.0: aqui só o botão novo recebe a pintura padrão; repintar o reaproveitado
+        -- com o padrão e logo depois com o estilo dele trocava o degradê duas vezes por desenho.
+        -- O fundo padrão (cantos pad*.42) também é posto por paint: o estilo do kit (style, Window.lua) põe o dele, e pôr
+        -- os dois a cada desenho desfazia a memória do retângulo.
         b:Show()
         Kit.anchor(b, ui.win.body, x, y, w, h)
-        b.bg.Place(0, 0, w, h, st.geometry.pad * .42)
-        paint(b, false)
+        b.baseW, b.baseH, b.baseRadius = w, h, st.geometry.pad * .42
         local inset = st.geometry.pad * .25
         local textLeft = inset
         b.icon:SetShown(icon ~= nil)
@@ -207,13 +269,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         end
         local textWidth = w - textLeft - inset
         if value=="" or textWidth<=0 then
+            b.label.pending = nil
             b.label:SetText(""); b.label:Hide()
         else
-            fit(b.label, value, "winRow", textWidth, st.theme.ink)
-            b.label:SetJustifyH(icon and "LEFT" or "CENTER")
-            b.label:SetJustifyV("MIDDLE")
-            Kit.anchor(b.label, b, textLeft, 0, textWidth, h)
+            -- 0.54.0: o rótulo padrão (winRow, centrado) vai para a pintura do fim do Render; quem ajusta o rótulo
+            -- depois (fit: linhas, abas, filtros) apaga o pedido, e o texto não é medido duas vezes por desenho.
+            b.label.pending = { value = value, left = textLeft, width = textWidth, h = h, icon = icon ~= nil }
         end
+        if not b.painted then b.painted = true; paint(b, false) end
         b:Show()
         return b
     end
@@ -225,6 +288,11 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
             local focused = index == st.focus and st.keyboard
             paint(b, focused)
             if focused and announce then speak(b.description) end
+            -- Foco do teclado fora da parte visível da página rolável: a página rola até ele.
+            if focused and b.GetTop and ui.win.body:GetTop() and b:GetTop() then
+                local top=ui.win.body:GetTop()-b:GetTop()
+                ui.win.CanvasReveal(top, top+b:GetHeight())
+            end
         end
     end
 
@@ -745,8 +813,8 @@ function UI.Layout()
     st.theme = addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(), { faction = faction }, addon.DialogueThemes.Fixed(st.settings.Get()))
     st.data = st.fixture or API.Data(st.tab == 2)
     local caption=st.data.total and not st.data.complete and "Ouro da conta · parcial" or "Ouro da conta"
-    local layout = ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,
-        subtitle="Ouro, moedas e reputação",accountCaption=caption,accountValueColor=GOLD})
+    local layout = ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,minBody=620,
+        subtitle="Ouro, moedas e reputação · 00 personagens na conta",accountCaption=caption,accountValueColor=GOLD})
     st.typeset=layout.typesetter
     ui.win.SetMotion(false, false)
     st.geometry = UI.Geometry(layout.innerWidth,layout.bodyHeight,layout.accountScale,size)

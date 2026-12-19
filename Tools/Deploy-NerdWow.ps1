@@ -1,7 +1,10 @@
 ﻿[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$SourcePath,
-    [string]$AddOnsPath = 'E:\Jogos\World of Warcraft\_retail_\Interface\AddOns'
+    [string]$AddOnsPath = 'E:\Jogos\World of Warcraft\_retail_\Interface\AddOns',
+    # 0.54.0: versão da entrega (MAJOR.MINOR.PATCH). Informada, o "## Version:" do TOC precisa ser igual a ela, ou nada
+    # é implantado (Versionamento.md: a versão do TOC acompanha a entrega).
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,6 +89,15 @@ try {
         throw "TOC não encontrado: '$tocPath'."
     }
     Assert-NoLink $tocPath
+    if (-not [string]::IsNullOrWhiteSpace($Version)) {
+        if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão informada inválida: '$Version' (use MAJOR.MINOR.PATCH)." }
+        $tocVersions = @([IO.File]::ReadAllLines($tocPath, [Text.Encoding]::UTF8) | Where-Object { $_ -match '^##\s*Version:\s*(\S+)\s*$' } |
+            ForEach-Object { if ($_ -match '^##\s*Version:\s*(\S+)\s*$') { $Matches[1] } })
+        if ($tocVersions.Count -ne 1) { throw "O TOC precisa de exatamente um '## Version:' (encontrados: $($tocVersions.Count))." }
+        if ($tocVersions[0] -ne $Version) {
+            throw "Versão divergente: o TOC diz '$($tocVersions[0])' e a entrega é '$Version'. Atualize o '## Version:' do NerdWow.toc."
+        }
+    }
     $manifest = @{ 'NerdWow.toc' = $tocPath }
     # Bindings.xml (0.25.0): o cliente o lê da raiz do addon sem que o TOC o liste; vai junto quando existe.
     $bindingsPath = Join-Path $source 'Bindings.xml'

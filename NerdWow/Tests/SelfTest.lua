@@ -134,6 +134,25 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     -- Interrompida também reprova a verificação (o status continua interrupted).
     local cut=store.Begin({}); for _=1,S.MAX_SHOTS+1 do cut.Shot({outcome="ok"}) end
     equal(cut.Finish("combat",500),"interrupted"); equal(root.runs[1].failures[1].check,"shots_recorded")
+    -- 0.55.1: a 0.55.0 tirou 169 prints com limite 160. ShotRoom é consultado antes de cada print: sem lugar, o print não
+    -- é tirado (nenhum arquivo fica sem registro) e shots_recorded reprova com a recusa; com lugar, shots_recorded aprova.
+    assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
+    local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
+    roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",at=1797719636,rect={left=1,top=2,width=3,height=4}})
+    equal(roomy.Finish(nil,600),"passed"); equal(root.runs[1].counts.passed,1)
+    local packed=store.Begin({})
+    for _=1,S.MAX_SHOTS do equal(packed.ShotRoom(),true); packed.Shot({scene="conversa",outcome="ok"}) end
+    equal(packed.ShotRoom(),false); equal(packed.ShotRoom(),false)
+    equal(root.runs[1].shotsRefused,2); equal(root.runs[1].shotsDropped,0)
+    equal(packed.Finish(nil,700),"failed")
+    assert(root.runs[1].failures[1].detail:find("^2 print%(s%) não tirado"),root.runs[1].failures[1].detail)
+    -- As execuções anteriores guardam só o que a limpeza do leitor usa (stamp, at, outcome); a mais recente fica inteira.
+    local fresh=store.Begin({}); fresh.Shot({scene="bolsas_por_bolsa",outcome="ok",stamp="121926_193400",rect={left=1,top=1,width=9,height=9}})
+    local older=root.runs[3].shots[1]
+    equal(older.stamp,"121926_193356"); equal(older.at,1797719636); equal(older.outcome,"ok")
+    equal(older.scene,nil); equal(older.rect,nil); equal(root.runs[2].shots[1].scene,nil)
+    equal(root.runs[1].shots[1].scene,"bolsas_por_bolsa"); equal(root.runs[1].shots[1].rect.width,9)
+    fresh.Finish(nil,800)
     clean=store.Begin({}); clean.Result({check="layout",passed=true}); equal(clean.Finish(nil),"passed")
     local stopped=store.Begin({}); equal(stopped.Finish("combat",300),"interrupted"); equal(root.runs[1].reason,"combat")
     store.Begin({screenWidth=1280,screenHeight=720})
@@ -690,7 +709,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.55.0")
+    equal(run.version,"0.55.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -912,6 +931,29 @@ test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bol
     end
     equal(c.bagsState.shown,false)
     equal(c.bagsState.fixture,nil,"fixture devolvida")
+end)
+
+-- 0.55.1: o cliente devolve 134400 (interrogação vermelha) para itemID inexistente; a 0.54.0 trocava por ela o ícone dos
+-- itens fictícios com ID inventado. Nenhuma casa nem linha de bolsas_*, itens_lista e janelas_bolsas recebe a interrogação.
+test("autoteste: dados fictícios de bolsas e itens nunca recebem o ícone de interrogação",function()
+    local c=selfTestClient({bags=true})
+    c.start(); c.flush()
+    c.env.C_Item=c.env.C_Item or {}
+    local asked=0
+    c.env.C_Item.GetItemIconByID=function(id) asked=asked+1; return id>100000 and 134400 or 1000000+id end
+    local seen={}
+    local use=c.namespace.BagsWindowUI.UseFixture
+    c.namespace.BagsWindowUI.UseFixture=function(data) if data then seen[#seen+1]=data end; return use(data) end
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    assert(asked>0 and #seen>0,"a cena de bolsas não usou os dados fictícios")
+    for _,data in ipairs(seen) do
+        for key,item in pairs(data.info) do
+            assert(item.icon~=nil and item.icon~=134400 and not tostring(item.icon):lower():find("questionmark",1,true),key..": "..tostring(item.icon))
+            if item.itemID<=100000 then equal(item.icon,1000000+item.itemID) end
+        end
+    end
+    for _,failure in ipairs(run.failures) do assert(failure.check~="fixture_icons",tostring(failure.detail)) end
 end)
 
 -- 0.22.0: livro com print só no Nerdistórias, nos três tamanhos e quatro cenas; os seis temas aguardando revisão
@@ -1376,6 +1418,40 @@ test("autoteste: aba do chat acesa por mensagem no meio do print continua escond
     equal(c.frames.ChatFrame1Tab.alpha,1); equal(c.frames.ChatFrame2Tab.alpha,.7); equal(c.frames.ChatFrame1.alpha,1)
     -- Fora do print o gancho não faz nada.
     c.frames.ChatFrame1Tab:SetAlpha(.3); equal(c.frames.ChatFrame1Tab.alpha,.3)
+end)
+
+-- 0.55.1: o print conversa 85 da 0.55.0 reprovou shot_private com "visível: GameTooltip": a dica abriu depois de esconder
+-- (mouse parado sobre um botão) e o cliente devolve o alfa ao mostrar uma dica, sem passar pelo SetAlpha em Lua.
+test("autoteste: dica aberta pelo mouse depois de esconder fica fora do print e volta como estava",function()
+    local tip,leaks
+    local c=privacyClient({onShot=function() if tip.shown and tip.alpha~=0 then leaks=leaks+1 end end})
+    leaks=0
+    tip={name="GameTooltip",alpha=1,shown=false}
+    function tip:GetAlpha() return self.alpha end
+    function tip:SetAlpha(value) self.alpha=value end
+    function tip:IsShown() return self.shown end
+    function tip:IsVisible() return self.shown end
+    function tip:GetEffectiveAlpha() return self.alpha end
+    function tip:IsOwned() return false end
+    c.env.GameTooltip=tip
+    local P=c.namespace.ShotPrivacy
+    local hide=P.Hide
+    local opened=0
+    P.Hide=function(...)
+        local session,why=hide(...)
+        if session then tip.shown=true; rawset(tip,"alpha",1); opened=opened+1 end
+        return session,why
+    end
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    assert(opened>0 and c.shotsTaken>0,"nenhum print")
+    equal(leaks,0)
+    local private=failed(run,"shot_private")
+    equal(#private,0,private[1] and private[1].detail)
+    equal(#failed(run,"shot_restored"),0)
+    equal(tip.alpha,1)
+    c.assertRestored()
 end)
 
 -- 0.28.0: o print conversa em 130% reprovou shot_restored com "não voltou: ChatFrame1Tab". A aba estava no meio de um

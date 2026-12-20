@@ -339,7 +339,10 @@ function View.New(parent, options)
         search:ClearAllPoints(); search:SetPoint("TOPLEFT", root, "TOPLEFT", left, -y); search:SetSize(searchWidth, fieldHeight)
         search.line:SetHeight(math.max(1, s))
         if not search:HasFocus() and (search:GetText() or "") ~= state.search then search:SetText(state.search) end
-        font(search.placeholder, "italic", t.italic, MUTED, .7)
+        -- 0.55.1 (regra "Usabilidade e texto"): texto de exemplo no papel do corpo e na tinta suave do papel, opaca
+        -- (6,6:1 sobre o pergaminho; antes, itálico em tinta apagada a 70%, 2,8:1). nerdContrastBg: o fundo para text_contrast.
+        font(search.placeholder, "body", t.body, SHARED.paperInkSoft, 1)
+        search.placeholder.nerdHint = true; search.placeholder.nerdContrastBg = model.theme and model.theme.paper or SHARED.paper
         search.placeholder:SetText(state.search == "" and addon.Text.merchantSearch or "")
         search.placeholder:ClearAllPoints(); search.placeholder:SetPoint("LEFT", search, "LEFT", 0, 0)
         search.placeholder:SetSize(searchWidth, fieldHeight)

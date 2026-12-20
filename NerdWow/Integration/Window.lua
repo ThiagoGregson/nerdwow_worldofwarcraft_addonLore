@@ -298,10 +298,29 @@ end
 function Kit.chip(bg,t,active,hover)
     bg.Color(active and (t.fx2 or t.glow) or "ffffff",active and .32 or hover and .14 or .065)
 end
+-- 0.55.1: texto de exemplo (placeholder) de um campo do kit. Fica no próprio campo (acima das texturas dele, nunca no
+-- corpo da janela, onde o EditBox o cobria), no papel do corpo ("winSearch") e na tinta Themes.HintInk, opaca, com
+-- contraste mínimo de 4,5:1 sobre o fundo do campo. Aparece com o campo vazio e sem foco. hint.nerdHint marca o texto
+-- para a verificação text_contrast do autoteste. fit(fs,value,role,width,color) é o corte com "…" do kit da janela
+-- (AccountControls): o texto que não cabe na largura é cortado, nunca encolhido (regra "Usabilidade e texto").
+function Kit.hint(edit,fit,value,t,x,width)
+    local hint=edit.nerdHintText
+    if not hint then hint=Kit.label(edit,"OVERLAY"); hint.nerdHint=true; edit.nerdHintText=hint end
+    if not value or value=="" or (edit:GetText() or "")~="" or edit:HasFocus() then hint:Hide(); return hint end
+    hint:SetWordWrap(false)
+    fit(hint,value,"winSearch",math.max(1,width),addon.DialogueThemes.HintInk(t))
+    hint:SetJustifyH("LEFT"); hint:SetJustifyV("MIDDLE")
+    hint:ClearAllPoints(); hint:SetPoint("LEFT",edit,"LEFT",x or 0,0)
+    hint:Show()
+    return hint
+end
 function Kit.search(edit,g,x,y,w,h,t)
     if not edit.find then
         edit.find=Kit.texture(edit,"ARTWORK",0,"icon_n_search")
         edit.box=Kit.roundRect(edit,"BACKGROUND",0,1)
+        -- O fundo do campo é o do kit: as texturas do InputBoxTemplate (moldura cinza e faixa escura) cobriam o texto
+        -- de exemplo e riscavam o campo.
+        for _,key in ipairs({"Left","Middle","Right"}) do if edit[key] then edit[key]:SetAlpha(0) end end
     end
     Kit.anchor(edit,g.body,x+h,y,w-h,h)
     edit.box.Place(-h,0,w,h,h*.32); edit.box.Color("000000",.38)
@@ -637,7 +656,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     function C.search(x,y,w,h,hint,order,change,help)
         st.typeset.font(ui.search,"winSearch",st.theme.ink)
         Kit.search(ui.search,ui.win,x,y,w*.66,h,st.theme); ui.search:Show()
-        if st.query=="" and not ui.search:HasFocus() then label(hint,x+h,y+h*.14,w*.66-h,"winRow",st.theme.ink) end
+        Kit.hint(ui.search,fit,st.query=="" and hint or nil,st.theme,0,w*.66-h*1.2)
         local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
         style(b,"action",w*.26,h); main(b,order.."  ›",h*.25,0,w*.26-h*.5,h,"winButton")
         local helpButton=style(button("?",x+w*.945,y,w*.055,h,help,st.help,"Ajuda da busca"),"action",w*.055,h)
@@ -887,6 +906,9 @@ function Window.Audit(w)
     if w.id=="accountItems" and w.bagCells then
         for _,cell in ipairs(w.bagCells) do
             if shown(cell.frame) and cell.filled and not painted(cell.icon) then return false,"Espaço de bolsa sem ícone" end
+            -- 0.55.1: a interrogação vermelha (134400) é a falta de ícone desenhada pelo cliente: também reprova.
+            local id=shown(cell.frame) and cell.filled and cell.icon.GetTextureFileID and cell.icon:GetTextureFileID()
+            if id==134400 then return false,"Espaço de bolsa com ícone de interrogação" end
         end
     end
     if w.id=="bankOrganizer" and w.bankCards then

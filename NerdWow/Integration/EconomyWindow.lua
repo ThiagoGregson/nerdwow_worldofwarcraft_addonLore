@@ -651,9 +651,7 @@ local function account(data,g)
     local searchX=nextX+g.gap*2
     local searchW=math.min(w*.52,x+w-searchX)
     st.typeset.font(ui.search,"winRow",st.theme.ink); Kit.search(ui.search,ui.win,searchX,y,searchW,size,st.theme)
-    if st.query=="" and not ui.search:HasFocus() then
-        label("Buscar personagem, classe ou reino…",searchX+size,y+r*.12,searchW-size,"winRowNote",st.theme.ink)
-    end
+    Kit.hint(ui.search,fit,st.query=="" and "Buscar personagem, classe ou reino…" or nil,st.theme,0,searchW-size*1.2)
     region("busca",ui.search,y,size,"left")
     if not st.columns[mode] then st.columns[mode]=Economy.Columns(chars,mode) end
     local cols=st.columns[mode]

@@ -1116,7 +1116,9 @@ function View.New(callbacks)
         anchor(search,slot,0,0,width,height); search:SetTextInsets(left,right,0,0)
         ts.font(search,"winSearch",theme.ink); search:SetMaxLetters(60)
         if not search:HasFocus() and search:GetText()~=st.query then search:SetText(st.query or "") end
-        local hintWidth=ts.line(ui.searchHint,addon.Text.configSearch,"winSearchHint",theme.inkSoft,.75)
+        -- 0.55.1: texto de exemplo no papel do corpo e na tinta Themes.HintInk, opaca (contraste ≥ 4,5:1; antes, alfa .75).
+        ui.searchHint.nerdHint=true
+        local hintWidth=ts.line(ui.searchHint,addon.Text.configSearch,"winSearch",addon.DialogueThemes.HintInk(theme),1)
         anchor(ui.searchHint,slot,left,(height-size*NORMAL)/2)
         ui.searchHint:SetWidth(math.max(1,math.min(hintWidth,width-left-right)))
         search.paint=function()

@@ -119,6 +119,9 @@ function MinimapUI.Create(options)
         skin = value
         local size = skin and skin.size or 32
         button:SetSize(size, size)
+        -- 0.55.1: com o aro do NerdWow, a área de clique acompanha o Tamanho do texto (skin.Hit, Typography.CLICK × corpo);
+        -- os 2 px de recuo do botão nativo encolhiam o alvo para 28,9 px em 130%.
+        if skin and skin.Hit then skin.Hit(button, size) else button:SetHitRectInsets(2, 2, 2, 2) end
         for _, texture in ipairs(native) do texture:SetShown(skin == nil) end
         button:GetHighlightTexture():SetAlpha(skin and 0 or 1)
         button:GetPushedTexture():SetAlpha(skin and 0 or 1)

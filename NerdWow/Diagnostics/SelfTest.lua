@@ -6,8 +6,14 @@ local _, addon = ...
 -- de 220 B no SavedVariables (cena, tamanho, tema, variante, hora, retângulo), 160 × 3 execuções ≈ 105 KB. Nada é
 -- descartado em silêncio: falhas, notas, temas e prints acima do limite são contados (failuresDropped, notesDropped,
 -- themesDropped, shotsDropped) e print perdido reprova a verificação shots_recorded no fim da execução.
+-- 0.55.1: MAX_SHOTS 160 → 200. A execução real da 0.55.0 tirou 169 prints (160 gravados e 9 perdidos): as cenas janelas_*
+-- da 0.55.0 somaram 24. O limite fica na quantidade real com folga de cerca de 18%, e nenhum print é tirado sem lugar no
+-- relatório: writer.ShotRoom é consultado antes do Screenshot(); sem lugar, o print não é tirado e shots_recorded reprova
+-- com a cena (shotsRefused). Para o arquivo continuar compacto, Begin reduz os prints das execuções anteriores ao que a
+-- limpeza do leitor usa (stamp, at e outcome, cerca de 90 B cada): 200 completos + 2 × 200 reduzidos ≈ 90 KB, menos que
+-- os 138 KB de 3 × 160 completos da 0.55.0.
 local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20, MAX_THEMES = 12,
-    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 160 }
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 200 }
 addon.SelfTest = SelfTest
 -- 0.53.0: "bolsa" (pergaminho) e "bolsa_vendedor" saíram; a aba Bolsas é a cena "bolsas" (quatro exibições e itens_lista).
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsas" }
@@ -148,6 +154,20 @@ local function trimRuns(runs)
     return total-write
 end
 
+-- 0.55.1: prints das execuções anteriores à mais recente ficam só com o que a limpeza do leitor usa
+-- (Read-NerdWowSelfTest.ps1 -LimparPrintsAntigos: stamp, at e outcome). Cena, tema, tamanho e retângulo só servem à
+-- comparação, que lê apenas a execução mais recente.
+local function compactOlderShots(runs)
+    for index=2,#runs do
+        local shots=runs[index].shots
+        if type(shots)=="table" then
+            for position,shot in ipairs(shots) do
+                if type(shot)=="table" then shots[position]={ stamp = shot.stamp, at = shot.at, outcome = shot.outcome } end
+            end
+        end
+    end
+end
+
 local function handle(root)
     local h = {}
     -- Uma execução gravada como "running" ficou sem fim (reload, queda ou logout no meio).
@@ -158,7 +178,7 @@ local function handle(root)
         info = type(info) == "table" and info or {}
         if not validBankKind(info.bankKind) then return nil, "invalid_bank_kind" end
         local run = { status = "running", counts = { checks = 0, passed = 0, failed = 0, skipped = 0 },
-            failures = {}, notes = {}, failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0,
+            failures = {}, notes = {}, failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0, shotsRefused = 0,
             version = text(info.version, 32), clientVersion = text(info.clientVersion, 32), clientBuild = text(info.clientBuild, 32),
             clientInterface = count(info.clientInterface) and info.clientInterface or nil,
             tocInterface = count(info.tocInterface) and info.tocInterface or nil,
@@ -172,6 +192,7 @@ local function handle(root)
         run.ratio = SelfTest.Ratio(run.screenWidth, run.screenHeight)
         table.insert(root.runs, 1, run)
         trimRuns(root.runs)
+        compactOlderShots(root.runs)
         local writer = {}
         local function entry(input)
             return { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
@@ -238,6 +259,15 @@ local function handle(root)
         -- Print de uma cena (campo aditivo run.shots): stamp é a hora local "MMDDYY_HHMMSS" do pedido, a mesma
         -- do nome WoWScrnShot_<stamp>.jpg que o cliente grava em Screenshots; outcome: ok, failed ou timeout.
         -- rect (aditivo, 0.20.0): retângulo da superfície em pixels da tela, origem no canto superior esquerdo.
+        -- 0.55.1: lugar para mais um print, consultado antes do Screenshot(). Sem lugar, conta a recusa (shotsRefused) e
+        -- devolve false: o chamador não tira o print, e Finish reprova shots_recorded. Assim nenhum arquivo de print fica
+        -- no disco sem registro no relatório.
+        function writer.ShotRoom()
+            if run.status ~= "running" then return false end
+            if #(run.shots or {}) < SelfTest.MAX_SHOTS then return true end
+            run.shotsRefused = math.min(SAFE_INTEGER, (run.shotsRefused or 0) + 1)
+            return false
+        end
         function writer.Shot(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.shots = run.shots or {}
@@ -267,10 +297,15 @@ local function handle(root)
         end
         function writer.Finish(reason, finishedAt)
             if run.status ~= "running" then return run.status end
-            if run.shotsDropped > 0 then
+            -- 0.55.1: shots_recorded sempre registrado: aprovado quando todo print pedido coube no relatório.
+            local refused = run.shotsRefused or 0
+            if run.shotsDropped > 0 or refused > 0 then
                 writer.Result({ passed = false, scene = "autoteste", check = "shots_recorded",
-                    detail = string.format("%d print(s) tirado(s) sem registro no relatório: limite de %d prints por execução",
-                        run.shotsDropped, SelfTest.MAX_SHOTS) })
+                    detail = run.shotsDropped > 0 and string.format("%d print(s) tirado(s) sem registro no relatório: limite de %d prints por execução",
+                        run.shotsDropped, SelfTest.MAX_SHOTS)
+                        or string.format("%d print(s) não tirado(s): relatório cheio (limite de %d prints por execução)", refused, SelfTest.MAX_SHOTS) })
+            elseif run.shots and #run.shots > 0 then
+                writer.Result({ passed = true, scene = "autoteste", check = "shots_recorded" })
             end
             run.reason = text(reason, 48)
             run.finishedAt = count(finishedAt) and finishedAt or nil

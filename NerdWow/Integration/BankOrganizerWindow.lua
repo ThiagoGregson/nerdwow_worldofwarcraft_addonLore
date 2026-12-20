@@ -301,7 +301,9 @@ local function edit(key,value,x,y,w,o)
     b.paintEdge()
     b:SetTextInsets(.6*e,.6*e,0,0); st.ts.font(b,"winSearch",st.theme.ink)
     if not b:HasFocus() and (b:GetText() or "")~=(value or "") then b:SetText(value or "") end
-    st.ts.line(b.hint,o.hint or "","winSearch",st.theme.inkSoft,.6); Kit.anchor(b.hint,b,.6*e,(h-st.sizes.winSearch*Kit.NORMAL)/2)
+    -- 0.55.1: texto de exemplo na tinta Themes.HintInk, opaca (contraste ≥ 4,5:1 sobre o campo; antes, alfa .6).
+    b.hint.nerdHint=true
+    st.ts.line(b.hint,o.hint or "","winSearch",addon.DialogueThemes.HintInk(st.theme),1); Kit.anchor(b.hint,b,.6*e,(h-st.sizes.winSearch*Kit.NORMAL)/2)
     b.hint:SetShown((b:GetText() or "")=="")
     b.onText,b.onEnter=o.onText,o.onEnter
     b.paint=b.paintEdge

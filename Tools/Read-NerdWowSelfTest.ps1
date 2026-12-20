@@ -197,7 +197,10 @@ function Format-Time($Epoch) {
 if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
 $ReferenceDir = Get-VisualReferenceRoot $ReferenceDir
 
-function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs, [string]$Reason) {
+# 0.55.1: o relatório é gravado assim que a execução é lida (-Quiet, motivo "leitura em andamento") e de novo no fim, em
+# qualquer saída (finally). Antes, a primeira gravação só acontecia ao iniciar a comparação: uma leitura interrompida antes
+# dela (Ctrl+C, janela fechada) deixava o relatório da execução anterior no lugar sem nenhum aviso.
+function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$ReportDir, [object[]]$MissingPairs, [string]$Reason, [switch]$Quiet) {
     $utf8 = [Text.UTF8Encoding]::new($false)
     $pairs = @()
     $checkpointPath = $null
@@ -221,7 +224,8 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('# Último relatório do comparador NerdWow')
     $lines.Add('')
-    $lines.Add("Autoteste $($report.version) · $($report.startedAt) · $status")
+    if ($null -eq $Run) { $lines.Add("Autoteste — nenhuma execução lida · $status") }
+    else { $lines.Add("Autoteste $($report.version) · $($report.startedAt) · $status") }
     $lines.Add("Gerado em $($report.generatedAt)")
     if ($Reason) { $lines.Add("Motivo — $Reason") }
     if ($report.progress) { $lines.Add("Etapa — $($report.progress)") }
@@ -262,8 +266,10 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     } finally {
         foreach ($temp in @($jsonTemp,$markdownTemp)) { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
     }
-    Write-Output "  Execução lida: $($report.version) · $($report.startedAt) · $status"
-    Write-Output "  Último relatório: $markdownFile e $jsonFile"
+    if ($Quiet) { return }
+    $read = if ($null -eq $Run) { 'nenhuma execução' } else { "$($report.version) · $($report.startedAt)" }
+    Write-Output "  Execução lida: $read · $status"
+    Write-Output "  Último relatório: $markdownFile e $jsonFile (gravado em $((Get-Date).ToString('dd/MM/yyyy HH:mm:ss')))"
 }
 
 function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
@@ -507,6 +513,10 @@ if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $run
 
 # Autoteste ------------------------------------------------------------------------------------
 $run = $runs[0]
+# 0.55.1: a execução lida e o relatório aparecem logo, e o relatório já passa a ser o desta execução.
+Write-Output ("Execução lida: NerdWow {0} · autoteste de {1}" -f (Get-Field $run 'version'), (Format-Time (Get-Field $run 'startedAt')))
+Write-Output ("Relatório: {0}" -f (Join-Path $CompareReportDir 'ultimo-relatorio.md'))
+Write-LatestComparison $run 2 '' $CompareReportDir @() 'Leitura em andamento: o relatório final é gravado no fim desta leitura. Se esta linha ficou, a leitura foi interrompida antes do fim.' -Quiet
 $reportReason = 'A execução gravada não tem prints para comparar.'
 if ($LimparPrintsAntigos) {
     if ($unsaved) { Write-Output 'Limpeza de prints: 0 arquivos, 0 MB liberados. Há uma execução ainda não gravada.' }
@@ -584,6 +594,12 @@ $shotsDropped = Get-Field $run 'shotsDropped'
 if ($shotsDropped -is [double] -and $shotsDropped -gt 0) {
     Write-Output "  PRINTS PERDIDOS: $(Format-Number $shotsDropped) print(s) tirados além do limite do relatório"
     $problems.Add("$(Format-Number $shotsDropped) prints sem registro no relatório")
+}
+# 0.55.1: print não tirado por falta de lugar no relatório (o jogo consulta o lugar antes de cada print).
+$shotsRefused = Get-Field $run 'shotsRefused'
+if ($shotsRefused -is [double] -and $shotsRefused -gt 0) {
+    Write-Output "  PRINTS NÃO TIRADOS: $(Format-Number $shotsRefused) cena(s) sem print porque o relatório estava cheio"
+    $problems.Add("$(Format-Number $shotsRefused) prints não tirados (relatório cheio)")
 }
 foreach ($note in @(Get-List (Get-Field $run 'notes'))) {
     $size = Get-Field $note 'textSize'

@@ -89,6 +89,41 @@ function Themes.Mix(a, b, amount)
     local function lerp(x, y) return math.floor(x + (y - x) * amount + .5) end
     return string.format("%02x%02x%02x", lerp(r1, r2), lerp(g1, g2), lerp(b1, b2))
 end
+-- 0.55.1 (Decisões-confirmadas.md, "Usabilidade e texto"): contraste de leitura pela fórmula do WCAG 2.x, entre duas
+-- cores hex. CONTRAST_MIN é o mínimo do texto de exemplo (placeholder) e dos textos secundários.
+Themes.CONTRAST_MIN = 4.5
+-- Superfície de referência das janelas (cartão do kit: branco a 6,5% sobre o couro claro, a mais clara do vidro) e o
+-- fundo dos campos (preto a 38% sobre ela, Window.lua Kit.search). Medir contra a superfície mais clara é o pior caso
+-- para texto claro.
+Themes.SURFACE_LIGHT, Themes.FIELD_DARK = .065, .38
+function Themes.Luminance(hex)
+    local r, g, b = channels(hex)
+    local function linear(c) c = c / 255; return c <= .04045 and c / 12.92 or ((c + .055) / 1.055) ^ 2.4 end
+    return .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b)
+end
+function Themes.Contrast(a, b)
+    local la, lb = Themes.Luminance(a), Themes.Luminance(b)
+    if la < lb then la, lb = lb, la end
+    return (la + .05) / (lb + .05)
+end
+function Themes.Surface(t) return Themes.Mix(t.cover1, "ffffff", Themes.SURFACE_LIGHT) end
+function Themes.FieldBackground(t) return Themes.Mix(Themes.Surface(t), "000000", Themes.FIELD_DARK) end
+-- A cor clareada (em passos de 5% rumo ao branco) até o contraste mínimo sobre bg; a própria cor quando já basta.
+function Themes.Readable(fg, bg, minimum)
+    minimum = minimum or Themes.CONTRAST_MIN
+    for step = 0, 20 do
+        local color = Themes.Mix(fg, "ffffff", step / 20)
+        if Themes.Contrast(color, bg) >= minimum then return color end
+    end
+    return "ffffff"
+end
+-- Tinta do texto de exemplo dos campos: a tinta secundária, opaca, com contraste mínimo sobre o fundo do campo.
+function Themes.HintInk(t) return Themes.Readable(t.inkSoft, Themes.FieldBackground(t)) end
+-- Cor que o olho vê: fg com opacidade alpha (0..1) sobre bg.
+function Themes.Effective(fg, alpha, bg)
+    alpha = math.max(0, math.min(1, tonumber(alpha) or 1))
+    return Themes.Mix(bg, fg, alpha)
+end
 -- color-mix(in srgb, a p, b) do CSS: p de a e o resto de b.
 local function cssMix(a, p, b) return Themes.Mix(b, a, p) end
 -- Tons derivados, iguais em proporção em todos os temas. Metal e tinta suave seguem as variáveis padrão do
@@ -106,7 +141,9 @@ local function derive(result)
     result.metalLo = result.metalLo or cssMix(result.secondary, .42, "000000")
     result.seam = result.seam or cssMix(result.secondary, .3, "000000")
     result.seamAlpha = result.seamAlpha or 1
-    result.inkSoft = result.inkSoft or cssMix(result.ink, .7, result.cover1)
+    -- 0.55.1: texto secundário com contraste mínimo de 4,5:1 sobre a superfície da janela (Themes.Readable). O
+    -- Nerdistórias já passa (6,3:1) e não muda; Aliança, Druida e Caçador clareiam um pouco.
+    result.inkSoft = Themes.Readable(result.inkSoft or cssMix(result.ink, .7, result.cover1), Themes.Surface(result))
     result.tray = cssMix(result.cover2, .78, "000000")
     result.cover1Alpha = result.cover1Alpha or 1
     result.cover2Alpha = result.cover2Alpha or 1

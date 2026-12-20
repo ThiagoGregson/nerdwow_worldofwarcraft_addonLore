@@ -89,6 +89,25 @@ test("seis temas declaram os brasões nativos confirmados na 12.1.7, o Nerdistó
     equal(themes.CREST_RESERVES[1],132487); equal(themes.CREST_RESERVES[2],134400)
 end)
 
+-- 0.55.1 (regra "Usabilidade e texto"): contraste WCAG mínimo de 4,5:1 para o texto de exemplo dos campos (sobre o fundo
+-- do campo) e para o texto secundário (sobre a superfície da janela), em todos os temas.
+test("contraste: texto de exemplo e texto secundário com pelo menos 4,5:1 em todos os temas",function()
+    local n=core(); local T=n.DialogueThemes
+    assert(math.abs(T.Contrast("ffffff","000000")-21)<.01)
+    equal(T.Readable("ffffff","000000"),"ffffff")
+    equal(T.Effective("ffffff",0,"000000"),"000000"); equal(T.Effective("ffffff",1,"000000"),"ffffff")
+    -- O Nerdistórias (aprovado) não muda de tinta.
+    equal(T.Resolve(nil,nil,"nerdistorias").inkSoft,"c5b9d2")
+    for _,key in ipairs(T.ORDER) do
+        local t=T.Resolve(nil,nil,key)
+        assert(T.Contrast(T.HintInk(t),T.FieldBackground(t))>=T.CONTRAST_MIN,key..": texto de exemplo")
+        assert(T.Contrast(t.inkSoft,T.Surface(t))>=T.CONTRAST_MIN,key..": texto secundário")
+    end
+    -- O texto de exemplo a 60% de opacidade, como na 0.55.0, fica abaixo do mínimo: a medida considera a opacidade.
+    local t=T.Resolve(nil,nil,"nerdistorias"); local bg=T.FieldBackground(t)
+    assert(T.Contrast(T.Effective(t.inkSoft,.6,bg),bg)<T.CONTRAST_MIN)
+end)
+
 test("brasão ausente usa a reserva verificada e nunca deixa o selo vazio",function()
     local n=core(); local r=renderer(n); local recorded={}
     n.DiagnosticAPI.Bind(function(entry) recorded[#recorded+1]=entry end)

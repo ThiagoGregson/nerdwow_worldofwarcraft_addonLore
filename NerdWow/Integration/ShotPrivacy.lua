@@ -62,6 +62,12 @@ P.WINDOWS={"CharacterFrame","PlayerSpellsFrame","SpellBookFrame","ProfessionsBoo
     "AddonList","HelpFrame","QuestLogPopupDetailFrame","WeeklyRewardsFrame","ItemInteractionFrame"}
 -- Alvo e foco: escondidos quando a unidade (ou o alvo dela) é outro jogador, ou quando não dá para saber.
 P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},{frame="FocusFrame",units={"focus","focustarget"}}}
+-- 0.55.1: dicas (tooltips) da Blizzard. Entram em toda sessão, abertas ou não: o print conversa 85 da 0.55.0 reprovou
+-- shot_private com "visível: GameTooltip" porque a dica se abriu depois de esconder (o mouse parado sobre um botão da
+-- cena), ficou fora da sessão, e o cliente devolve o alfa ao mostrar uma dica. Settle reaplica o zero logo antes da
+-- conferência e do print, na mesma execução, sem chamar Hide nem OnHide da dica (que contaminariam o GameTooltip).
+P.TOOLTIPS={"GameTooltip","ItemRefTooltip","ShoppingTooltip1","ShoppingTooltip2","ItemRefShoppingTooltip1",
+    "ItemRefShoppingTooltip2","EmbeddedItemTooltip"}
 -- Pilha de notificações do NerdWow: cartões reais podem ter sussurro e convite. Fica visível só nas cenas dela, em
 -- que o autoteste segura os avisos reais (NotificationsUI.HoldReal) e mostra só amostras fictícias.
 P.OWN="NerdWowNotifications"
@@ -131,10 +137,12 @@ end
 
 -- O que será escondido agora: { name, frame }. options.keepOwn: não esconde a pilha de notificações.
 local function targets(options)
-    local list={}
+    local list,seen={},{}
+    -- Um quadro só entra uma vez: o segundo registro guardaria o alfa zero como original e o quadro não voltaria.
     local function add(name,frame)
         frame=frame or G(name)
-        if type(frame)=="table" and type(frame.SetAlpha)=="function" and type(frame.GetAlpha)=="function" then
+        if type(frame)=="table" and not seen[frame] and type(frame.SetAlpha)=="function" and type(frame.GetAlpha)=="function" then
+            seen[frame]=true
             list[#list+1]={name=name,frame=frame}
         end
     end
@@ -146,9 +154,8 @@ local function targets(options)
     if options and options.banks then
         add("NerdWowBankOrganizer")
         add("NerdWowAccountItems")
-        add("GameTooltip")
-        add("ItemRefTooltip")
     end
+    for _,name in ipairs(P.TOOLTIPS) do add(name) end
     for _,entry in ipairs(P.UNITS) do
         local frame=G(entry.frame)
         if call(frame,"IsShown")==true then
@@ -164,7 +171,6 @@ local function targets(options)
         pcall(each,function(dialog) index=index+1; add("StaticPopup#"..index,dialog) end)
     end
     for _,name in ipairs({"ReadyCheckFrame","GroupLootHistoryFrame"}) do if call(G(name),"IsShown")==true then add(name) end end
-    if call(G("GameTooltip"),"IsShown")==true then add("GameTooltip") end
     return list
 end
 
@@ -222,6 +228,33 @@ function P.Hide(store,options)
     end
     s.options=options
     return s
+end
+
+-- 0.55.1: logo antes de Check e do print, na mesma execução (nenhum evento do mouse entra entre eles): o que surgiu
+-- depois do Hide (dica aberta pelo mouse, popup) entra na sessão com o alfa de agora, e todo quadro da sessão que voltou
+-- a aparecer (o cliente devolve o alfa ao mostrar uma dica) volta ao zero. O zero daqui não conta como alfa pedido pela
+-- Blizzard (forcing): no Restore, cada quadro volta ao alfa de antes. Devolve quantos quadros precisaram do zero.
+function P.Settle(s)
+    if type(s)~="table" or s.restored then return 0 end
+    local count=0
+    for _,entry in ipairs(targets(s.options)) do
+        local item=s.byFrame[entry.frame]
+        if not item then
+            local alpha=call(entry.frame,"GetAlpha")
+            if type(alpha)=="number" then
+                item={name=entry.name,frame=entry.frame,alpha=alpha}
+                s.frames[#s.frames+1]=item; s.byFrame[entry.frame]=item
+                keepHidden(entry.frame)
+            end
+        end
+        if item and call(entry.frame,"GetAlpha")~=0 then
+            item.forcing=true
+            pcall(entry.frame.SetAlpha,entry.frame,0)
+            item.forcing=false
+            count=count+1
+        end
+    end
+    return count
 end
 
 -- Confere no instante do print: tudo o que foi escondido está com alfa 0, nenhuma janela de chat ficou de fora e as

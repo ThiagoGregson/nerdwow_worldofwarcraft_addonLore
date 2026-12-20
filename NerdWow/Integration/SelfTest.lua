@@ -391,6 +391,36 @@ local function readability(scene, size, frame)
     local least = body * T.CLICK
     local texts, small, smallest, smallName = 0, 0, math.huge, nil
     local controls, tiny, tiniest, tinyName = 0, 0, math.huge, nil
+    -- 0.55.1: text_contrast. Texto de exemplo dos campos (FontString.nerdHint, sobre o fundo do campo ou nerdContrastBg)
+    -- e textos secundários (cor da tinta suave do tema, sobre a superfície da janela, Themes.Surface) com contraste de
+    -- pelo menos Themes.CONTRAST_MIN (4,5:1), já com a opacidade do texto. A superfície de referência é a mais clara do
+    -- vidro (pior caso para texto claro).
+    local Th = addon.DialogueThemes
+    local theme = Th and Th.Resolve(nil, nil, run.theme or addon.SelfTest.THEME_APPROVED)
+    local hints, seconds, dim, dimmest, dimName = 0, 0, 0, math.huge, nil
+    local function hex(r, g, b)
+        local function c(v) return math.max(0, math.min(255, math.floor((tonumber(v) or 0) * 255 + .5))) end
+        return string.format("%02x%02x%02x", c(r), c(g), c(b))
+    end
+    local function near(a, b)
+        for i = 1, 5, 2 do if math.abs(tonumber(a:sub(i, i + 1), 16) - tonumber(b:sub(i, i + 1), 16)) > 3 then return false end end
+        return true
+    end
+    local function contrast(part, value)
+        if not theme or not Th.Contrast then return end
+        local r, g, b, a = call(part, "GetTextColor")
+        if type(r) ~= "number" then return end
+        local color = hex(r, g, b)
+        local bg
+        if part.nerdHint then bg = part.nerdContrastBg or Th.FieldBackground(theme); hints = hints + 1
+        elseif near(color, theme.inkSoft) then bg = Th.Surface(theme); seconds = seconds + 1
+        else return end
+        local ratio = Th.Contrast(Th.Effective(color, (a or 1) * (call(part, "GetAlpha") or 1), bg), bg)
+        if ratio < Th.CONTRAST_MIN - .005 then
+            dim = dim + 1
+            if ratio < dimmest then dimmest, dimName = ratio, value end
+        end
+    end
     local function visible(object) return call(object, "IsVisible") == true and (call(object, "GetEffectiveAlpha") or 1) > 0 end
     local function walk(f)
         if not visible(f) then return end
@@ -414,6 +444,7 @@ local function readability(scene, size, frame)
             if call(part, "GetObjectType") == "FontString" and call(part, "IsVisible") == true then
                 local value = call(part, "GetText")
                 if type(value) == "string" and value ~= "" then
+                    contrast(part, value)
                     local physical = F.Physical(part)
                     if physical then
                         texts = texts + 1
@@ -435,6 +466,11 @@ local function readability(scene, size, frame)
     result({ scene = scene, textSize = size, check = "click_area", passed = tiny == 0,
         detail = string.format("%d controles; %d abaixo de %.1f px%s", controls, tiny, least,
             tinyName and string.format(" (menor %.1f px: %s)", tiniest, tostring(tinyName):sub(1, 40)) or "") })
+    if theme then
+        result({ scene = scene, textSize = size, check = "text_contrast", passed = dim == 0,
+            detail = string.format("%d textos de exemplo, %d secundários; %d abaixo de %.1f:1%s", hints, seconds, dim, Th.CONTRAST_MIN,
+                dimName and string.format(" (menor %.2f:1: %s)", dimmest, dimName:sub(1, 40)) or "") })
+    end
 end
 local capture
 local function shot(scene, size, frame)
@@ -475,6 +511,12 @@ local function shot(scene, size, frame)
     releaseIsolation(run)
 end
 capture = function(scene, size, frame)
+    -- 0.55.1: sem lugar no relatório o print não é tirado; nenhum arquivo fica sem registro e a falha aparece aqui.
+    if run.writer.ShotRoom and not run.writer.ShotRoom() then
+        result({ scene = scene, textSize = size, check = "shots_recorded", passed = false,
+            detail = "print não tirado: relatório cheio (limite " .. tostring(addon.SelfTest and addon.SelfTest.MAX_SHOTS or "?") .. ")" })
+        return
+    end
     local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil, banks=run.deps.Banks })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
@@ -483,6 +525,8 @@ capture = function(scene, size, frame)
     run.privacy = session
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
+    -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
+    addon.ShotPrivacy.Settle(session)
     local private, visible = addon.ShotPrivacy.Check(session)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
@@ -1980,21 +2024,55 @@ end
 -- 0.54.0: ícones das cenas bolsas_* e itens_lista pelo próprio cliente (C_Item.GetItemIconByID, dado local do
 -- Item.db2, sem consulta ao servidor) para cada itemID real dos dados fictícios; o caminho escrito nos dados fica de
 -- reserva. Antes, um nome de ícone que não existe no Retail deixava a casa vazia no print.
-local function clientIcons(info)
+-- 0.55.1: o cliente devolve 134400 (INV_Misc_QuestionMark, a interrogação vermelha) para um itemID que não existe, e
+-- vários itens dos dados fictícios têm ID inventado: a 0.54.0 trocava o caminho certo pela interrogação. Agora cada
+-- ícone é conferido numa textura de prova escondida (SetTexture + GetTextureFileID/GetTexture, sem pedido ao servidor):
+-- vale o primeiro candidato que o cliente desenha e que não é a interrogação, nesta ordem: ícone do itemID real, caminho
+-- dos dados, reserva da classe do item (ICON_RESERVES, ícones conferidos nos prints aprovados do vendedor e das missões).
+-- Sem candidato válido, fixture_icons reprova com o item. Vale para bolsas_*, itens_lista e janelas_bolsas.
+local QUESTION_ICON = 134400
+local ICON_RESERVES = { [0] = 133964, [2] = 134708, [3] = 134514, [4] = 133071, [7] = 132889, [9] = 134939, [12] = 134937,
+    [15] = 133784, any = 132926 }
+local iconProbe
+local function drawable(icon)
+    if icon == nil or icon == QUESTION_ICON or icon == "" then return false end
+    if type(icon) == "string" and icon:lower():find("questionmark", 1, true) then return false end
+    if not iconProbe then
+        if type(UIParent) ~= "table" or type(UIParent.CreateTexture) ~= "function" then return true end
+        iconProbe = UIParent:CreateTexture(nil, "BACKGROUND")
+        iconProbe:SetSize(1, 1); iconProbe:SetAlpha(0); iconProbe:Hide()
+    end
+    iconProbe:SetTexture(nil)
+    if not pcall(iconProbe.SetTexture, iconProbe, icon) then return false end
+    -- Com GetTextureFileID, só um arquivo que o cliente resolveu vale (ID numérico); no pior caso o caminho cai na
+    -- reserva conferida, nunca na interrogação.
+    if type(iconProbe.GetTextureFileID) == "function" then
+        local id = plain(iconProbe:GetTextureFileID())
+        return type(id) == "number" and id > 0 and id ~= QUESTION_ICON
+    end
+    return plain(iconProbe:GetTexture()) ~= nil
+end
+local function fixtureIcons(info, scene)
     local C = rawget(_G, "C_Item")
     local byID = C and C.GetItemIconByID
-    if type(byID) ~= "function" then return 0 end
-    local changed = 0
+    local missing = {}
     for _, item in pairs(info or {}) do
-        if type(item) == "table" and type(item.itemID) == "number" then
-            local ok, icon = pcall(byID, item.itemID)
-            if not ok then result({ scene = "bolsas", check = "icones", passed = false, detail = "GetItemIconByID: " .. tostring(icon) }) end
-            if ok and (type(icon) == "number" and icon > 0 or type(icon) == "string" and icon ~= "") then
-                item.icon = icon; changed = changed + 1
+        if type(item) == "table" then
+            local candidates = {}
+            if type(byID) == "function" and type(item.itemID) == "number" then
+                local ok, icon = pcall(byID, item.itemID)
+                if ok then candidates[#candidates + 1] = plain(icon) end
             end
+            candidates[#candidates + 1] = item.icon
+            candidates[#candidates + 1] = ICON_RESERVES[item.classID] or ICON_RESERVES.any
+            candidates[#candidates + 1] = ICON_RESERVES.any
+            local chosen
+            for _, icon in ipairs(candidates) do if drawable(icon) then chosen = icon; break end end
+            if chosen then item.icon = chosen else missing[#missing + 1] = tostring(item.name or item.itemID) end
         end
     end
-    return changed
+    result({ scene = scene, check = "fixture_icons", passed = #missing == 0,
+        detail = #missing > 0 and ("sem ícone do jogo: " .. table.concat(missing, ", ", 1, math.min(#missing, 6))) or nil })
 end
 -- (SelfTestFixtures.Bags: casas de consulta, nenhum item real usado, movido ou vendido), os prints das quatro
 -- exibições da aba Bolsas e da aba Itens nos três tamanhos de texto, com repouso sem OnUpdate e fontes na escala física.
@@ -2081,7 +2159,7 @@ local function bagsScene(scene)
     bagsLive(record)
     if not run then return end
     local fixture = addon.SelfTestFixtures.Bags()
-    clientIcons(fixture.info)
+    fixtureIcons(fixture.info, "bolsas")
     UI.UseFixture(fixture)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
@@ -2435,7 +2513,11 @@ local function windowsScene()
         if UI and UI.Toggle and (not entry.needs or global(entry.needs)) then
             run.economyOpened = not entry.bags and UI or run.economyOpened
             run.bagsOpened = entry.bags and UI or run.bagsOpened
-            UI.UseFixture(entry.fixture())
+            local data = entry.fixture()
+            -- 0.55.1: as casas de janelas_bolsas com os mesmos ícones conferidos das cenas bolsas_* (antes, sem conferência,
+            -- um caminho que não existe deixava a casa sem ícone: "Espaço de bolsa sem ícone" no mínimo e no máximo).
+            if entry.bags then fixtureIcons(data.info, "janelas_bolsas") end
+            UI.UseFixture(data)
             for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
                 local theme = useTheme()
                 deps.Settings.Apply({ textSize = size, themeAuto = false, theme = theme })

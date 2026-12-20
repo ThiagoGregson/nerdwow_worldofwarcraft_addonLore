@@ -451,6 +451,23 @@ try {
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 2 @('Sentinela passivo: 1 de 33', 'sem execução gravada')
     $lastReport = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert ($null -eq $lastReport.version -and $lastReport.reason -match 'sem execução gravada') 'Falha manteve dados do relatório anterior'
+    # 0.55.1: o relatório sem execução diz isso; a execução lida e o caminho do relatório aparecem antes do resto; o relatório
+    # já é desta execução antes da comparação; print não tirado por falta de lugar reprova; falha de gravação nunca fica muda.
+    $markdownNone = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)
+    Assert ($markdownNone.Contains('Autoteste — nenhuma execução lida')) 'Relatório sem execução sem aviso claro'
+    Write-Fixture $account (Saved 'passed' '' $oldError '["shotsRefused"] = 3,')
+    $early = Invoke-Reader @('-RetailPath', $retail, '-NoCompare')
+    Expect $early 1 @('PRINTS NÃO TIRADOS: 3 cena\(s\)', 'prints não tirados \(relatório cheio\)', 'Relatório: .*ultimo-relatorio\.md',
+        'Último relatório: .*\(gravado em ')
+    $readAt = $early.Text.IndexOf('Execução lida: NerdWow 0.15.0')
+    Assert ($readAt -ge 0 -and $readAt -lt $early.Text.IndexOf('Autoteste de ')) "Execução lida não aparece no início:`n$($early.Text)"
+    $blockedReport = Join-Path $fixtureRoot 'relatorio-bloqueado'
+    Write-Fixture $blockedReport 'arquivo no lugar da pasta'
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $reader -RetailPath $retail -NoCompare -CompareReportDir $blockedReport 2>&1
+    $code = $LASTEXITCODE
+    $text = (@($output | ForEach-Object { [string]$_ }) -join "`n")
+    Assert ($code -eq 2 -and $text -match 'Erro no leitor:' -and $text -match 'Falha ao atualizar os relatórios' -and $text -match 'Falha ao gravar o motivo') "Falha de gravação silenciada ($code):`n$text"
+    $passed++
 
     Write-Output "$passed cenários do leitor do autoteste aprovados; arquivos lidos preservados nas fixtures."
 } finally {

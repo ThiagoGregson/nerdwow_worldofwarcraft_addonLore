@@ -464,7 +464,7 @@ function UI.LayoutMenu()
     m.search.bg.Place(0,0,w-2*pad,sh,f*.8); m.search.bg.Color("000000",.36)
     Kit.anchor(m.search.icon,m.search,f*.75,(sh-f)/2,f,f); Kit.tint(m.search.icon,t.inkSoft,1)
     m.search:SetTextInsets(f*2.3,f*.75,0,0); font(m.search,"winSearch",f,t.ink)
-    font(m.search.hint,"winSearchHint",f,t.inkSoft,.8); m.search.hint:ClearAllPoints(); m.search.hint:SetPoint("LEFT",m.search,"LEFT",f*2.3,0)
+    m.search.hint.nerdHint=true; font(m.search.hint,"winSearch",f,addon.DialogueThemes.HintInk(t),1); m.search.hint:ClearAllPoints(); m.search.hint:SetPoint("LEFT",m.search,"LEFT",f*2.3,0)
     y=y+sh+.3*cu
     -- Linhas.
     local list=Corners.MenuList(st.query,available)

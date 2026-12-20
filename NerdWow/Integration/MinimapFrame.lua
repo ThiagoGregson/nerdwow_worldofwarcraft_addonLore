@@ -505,7 +505,7 @@ end
 local function paintSkin(L,t,scale)
     if not minimapButton or not minimapButton.Skin then return end
     local size=L.disc.addon/scale
-    minimapButton.Skin({size=size,edge=MF.ORBIT*L.u/scale,Paint=function(b)
+    minimapButton.Skin({size=size,edge=MF.ORBIT*L.u/scale,Hit=function(b,side) hit(b,side,side) end,Paint=function(b)
         b.skinParts=b.skinParts or {}
         local p=b.skinParts
         if not p.plate then

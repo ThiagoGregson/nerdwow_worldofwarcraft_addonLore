@@ -886,201 +886,6 @@
                                 }
                    },
                    {
-                       "scene":  "bolsas_por_bolsa",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_bolsa-nerdistorias-85-0.55.1-6e5f96af34214c2a9f71563e3b6b75c2.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_bolsa",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_bolsa-nerdistorias-100-0.55.1-5ae85fb6dfc7466a829fdfa944386ad4.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_bolsa",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_bolsa-nerdistorias-130-0.55.1-8f6fa906b9fc44ecb6341c2f5f161a91.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  327,
-                                    "width":  2220,
-                                    "height":  896
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_bolsa_unica",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_bolsa_unica-nerdistorias-85-0.55.1-bb3d86d30daa45f59767882b815e0fb7.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_bolsa_unica",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_bolsa_unica-nerdistorias-100-0.55.1-573193649dba4ff38e76f7478ef2299a.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_bolsa_unica",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_bolsa_unica-nerdistorias-130-0.55.1-3fbe19be34904cb998f207145a4b198a.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  327,
-                                    "width":  2220,
-                                    "height":  896
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_categoria",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_categoria-nerdistorias-85-0.55.1-ef44ecbe226246cd8bce90515989ca8d.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_categoria",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_categoria-nerdistorias-100-0.55.1-44b0dd588204463da1bce8ebabfbc6b6.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_categoria",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_categoria-nerdistorias-130-0.55.1-b5f3e843990045d5a2d07f2f28131442.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  327,
-                                    "width":  2220,
-                                    "height":  896
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_expansao",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_expansao-nerdistorias-85-0.55.1-5f6bc6f1ded640a0b17e304ce22c72e4.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_expansao",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_expansao-nerdistorias-100-0.55.1-0e45a863e0624e02b32001d9bdc7ea6c.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "bolsas_por_expansao",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.55.1",
-                       "file":  "bolsas_por_expansao-nerdistorias-130-0.55.1-af20ab3cfb90419fbf438848414397c4.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  327,
-                                    "width":  2220,
-                                    "height":  896
-                                }
-                   },
-                   {
-                       "scene":  "itens_lista",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.55.1",
-                       "file":  "itens_lista-nerdistorias-85-0.55.1-54783b2277374325a854814c82f0150f.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "itens_lista",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "itens_lista-nerdistorias-100-0.55.1-3c8a0473fdba4f8c90d4b77d7dda5817.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  324,
-                                    "width":  2220,
-                                    "height":  899
-                                }
-                   },
-                   {
-                       "scene":  "itens_lista",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.55.1",
-                       "file":  "itens_lista-nerdistorias-130-0.55.1-551d304fcf80400fb70605cad6fd6d52.jpg",
-                       "rect":  {
-                                    "left":  1064,
-                                    "top":  327,
-                                    "width":  2220,
-                                    "height":  896
-                                }
-                   },
-                   {
                        "scene":  "janelas_missoes_minimo",
                        "theme":  "nerdistorias",
                        "textSize":  85,
@@ -1393,11 +1198,141 @@
                                 }
                    },
                    {
+                       "scene":  "bolsas_por_bolsa",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_bolsa-nerdistorias-85-0.56.1-7d1a87ddc00944edbd06c6fedae4b9e8.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_bolsa_unica",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_bolsa_unica-nerdistorias-85-0.56.1-408cc73e4f8d4cb0a5927a853bdf2de0.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_categoria",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_categoria-nerdistorias-85-0.56.1-08b993971f714ee381843965c9430ed8.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_expansao",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_expansao-nerdistorias-85-0.56.1-bbdadd1adebd4475aefc7e327240499c.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "itens_lista",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.56.1",
+                       "file":  "itens_lista-nerdistorias-85-0.56.1-b308ae856c404db8ac3de9f05053ba20.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_bolsa",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_bolsa-nerdistorias-100-0.56.1-e587ed60b7874fbfbafd43ef630c68c0.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_bolsa_unica",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_bolsa_unica-nerdistorias-100-0.56.1-fea06ff2ba6341b8a4f750ba5e1f2110.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_categoria",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_categoria-nerdistorias-100-0.56.1-85df6488dc8e453c84724828ecb223b0.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_expansao",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_expansao-nerdistorias-100-0.56.1-ccccdf92de8d484abf1d8b53190d6996.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "itens_lista",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.56.1",
+                       "file":  "itens_lista-nerdistorias-100-0.56.1-8678fbef1f284f5c8a294205eee9b4e9.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  324,
+                                    "width":  2220,
+                                    "height":  899
+                                }
+                   },
+                   {
                        "scene":  "itens_lista_fosco_leve",
                        "theme":  "nerdistorias",
                        "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "itens_lista_fosco_leve-nerdistorias-100-0.55.1-65f96e52b1a94f70aee5f4d4d4a37aba.jpg",
+                       "version":  "0.56.1",
+                       "file":  "itens_lista_fosco_leve-nerdistorias-100-0.56.1-04bd184143084b2ab6d9856216da818d.jpg",
                        "rect":  {
                                     "left":  1064,
                                     "top":  324,
@@ -1409,13 +1344,78 @@
                        "scene":  "itens_lista_fosco_forte",
                        "theme":  "nerdistorias",
                        "textSize":  100,
-                       "version":  "0.55.1",
-                       "file":  "itens_lista_fosco_forte-nerdistorias-100-0.55.1-42c8abdbb2b9439e9ceb1374d082956f.jpg",
+                       "version":  "0.56.1",
+                       "file":  "itens_lista_fosco_forte-nerdistorias-100-0.56.1-125b918e3fb84aca9b4136680a442fa1.jpg",
                        "rect":  {
                                     "left":  1064,
                                     "top":  324,
                                     "width":  2220,
                                     "height":  899
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_bolsa",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_bolsa-nerdistorias-130-0.56.1-ca53823639384c5e980a3d3e806abd60.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  327,
+                                    "width":  2220,
+                                    "height":  896
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_bolsa_unica",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_bolsa_unica-nerdistorias-130-0.56.1-4ee31dcd1b5948daacdae56bdfbc471a.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  327,
+                                    "width":  2220,
+                                    "height":  896
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_categoria",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_categoria-nerdistorias-130-0.56.1-b3c8bc72a94d44f0b4df4bb68467dbcf.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  327,
+                                    "width":  2220,
+                                    "height":  896
+                                }
+                   },
+                   {
+                       "scene":  "bolsas_por_expansao",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.56.1",
+                       "file":  "bolsas_por_expansao-nerdistorias-130-0.56.1-a2653b5dc9474fe5a1fbd2d6580d0fef.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  327,
+                                    "width":  2220,
+                                    "height":  896
+                                }
+                   },
+                   {
+                       "scene":  "itens_lista",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.56.1",
+                       "file":  "itens_lista-nerdistorias-130-0.56.1-4c05388fb05e4e52a6e22317bf2cb15e.jpg",
+                       "rect":  {
+                                    "left":  1064,
+                                    "top":  327,
+                                    "width":  2220,
+                                    "height":  896
                                 }
                    }
                ]

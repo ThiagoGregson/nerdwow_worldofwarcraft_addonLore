@@ -132,7 +132,7 @@ local function detail(ctx,x,y,w,bottom)
         for _,skill in ipairs(group.skills or {group}) do
             if top+g.person+r*2>=bottom then break end
             parts.person(title(skill),skill.registered and (#skill.rows.." receitas registradas") or "Abra a profissão para registrar as receitas",
-                skill.rank.." / "..skill.max,Kit.classColor(group.class),inner,top,content,g.person,nil,false,group.icon,skill.max>0 and skill.rank/skill.max or 0)
+                skill.rank.." / "..skill.max,Kit.classColor(group.class),inner,top,content,g.person,nil,false,group.icon,skill.max>0 and skill.rank/skill.max or 0,nil,true)
             top=parts.flow(top,g.person)+g.rowGap
         end
         local note=group.registered and (#group.rows.." receitas registradas.") or "Abra a profissão com este personagem para registrar as receitas."
@@ -196,7 +196,7 @@ local function detail(ctx,x,y,w,bottom)
         local stat=(reagent.total>=reagent.slot.need and "Tem " or "")..own.." + "..account.." / "..reagent.slot.need
         parts.person(reagent.name,#places>0 and table.concat(places," · ") or "Ninguém da conta tem",stat,nil,inner,top,content,reagentH,
             function() ctx.openItem(reagent.slot.ids[1]) end,false,ctx.itemInfo(reagent.slot.ids[1]).icon,math.min(1,reagent.total/reagent.slot.need),
-            reagent.total>=reagent.slot.need and "icon_n_check" or nil)
+            reagent.total>=reagent.slot.need and "icon_n_check" or nil,true)
         top=parts.flow(top,reagentH)+g.rowGap
         used[#used+1]=reagent
     end
@@ -338,7 +338,7 @@ function V.Render(ctx)
                     local gr=entry.group
                     local class=Kit.classColor(gr.class)
                     parts.person(gr.name.." · "..gr.character,(gr.expansion or "").." · "..(types[gr.kind] or "").." · "..#gr.rows.." receitas",gr.rank.." / "..gr.max,class and Kit.readableClass(class),
-                        p,rowY,left,rowH,function() select(ctx,entry) end,v.selected==entry.key,gr.icon,gr.max>0 and gr.rank/gr.max or 0)
+                        p,rowY,left,rowH,function() select(ctx,entry) end,v.selected==entry.key,gr.icon,gr.max>0 and gr.rank/gr.max or 0,nil,true)
                 else
                     local value=not entry.learned and "Aprender" or (entry.craftable or 0)>0 and ("×"..entry.craftable) or "—"
                     local subtitle=(entry.appearance and "Aparência nova · " or "")..(entry.output.name or "").." · "..entry.group.name

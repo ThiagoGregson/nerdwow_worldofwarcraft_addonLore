@@ -1,7 +1,10 @@
 ﻿[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string]$SourcePath,
-    [string]$AddOnsPath = 'E:\Jogos\World of Warcraft\_retail_\Interface\AddOns',
+    # 0.56.2: sem caminho fixo. Sem -AddOnsPath, o destino é <_retail_>\Interface\AddOns, com a pasta do jogo de
+    # -RetailPath, de Tools\local.json ou do registro do Windows (GamePath.ps1).
+    [string]$AddOnsPath,
+    [string]$RetailPath,
     # 0.54.0: versão da entrega (MAJOR.MINOR.PATCH). Informada, o "## Version:" do TOC precisa ser igual a ela, ou nada
     # é implantado (Versionamento.md: a versão do TOC acompanha a entrega).
     [string]$Version
@@ -9,6 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'GamePath.ps1')
 
 function Get-AbsolutePath([string]$Path) {
     return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
@@ -56,6 +60,11 @@ try {
         $SourcePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'NerdWow'
     }
     $source = Get-AbsolutePath $SourcePath
+    if ([string]::IsNullOrWhiteSpace($AddOnsPath)) {
+        $game = Resolve-NerdWowRetailPath -RetailPath $RetailPath
+        $AddOnsPath = Join-Path $game.Path 'Interface\AddOns'
+        Write-Host "Pasta do jogo: $($game.Path) (origem: $($game.Source))"
+    } else { Write-Host "Destino informado: $AddOnsPath (parâmetro -AddOnsPath)" }
     $addOns = Get-AbsolutePath $AddOnsPath
     $destination = Get-AbsolutePath (Join-Path $addOns 'NerdWow')
     if ((Split-Path -Leaf $source) -ine 'NerdWow') {

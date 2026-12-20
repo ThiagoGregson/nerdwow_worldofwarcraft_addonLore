@@ -5,13 +5,18 @@ param(
     [ValidateRange(1, 500)][int]$Texto = 100,
     [string]$ReferenceDir,
     [string]$ApprovedFile,
-    [string]$RetailPath = 'E:\Jogos\World of Warcraft\_retail_',
+    # 0.56.2: sem caminho fixo (GamePath.ps1: parâmetro, Tools\local.json ou registro do Windows).
+    [string]$RetailPath,
     [string]$Account
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Compare\References.ps1')
+. (Join-Path $PSScriptRoot 'GamePath.ps1')
+$game = Resolve-NerdWowRetailPath -RetailPath $RetailPath
+Write-Output "Pasta do jogo: $($game.Path) (origem: $($game.Source))"
+$RetailPath = $game.Path
 if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
 $ApprovedFile = [IO.Path]::GetFullPath($ApprovedFile)
 $ReferenceDir = Get-VisualReferenceRoot $ReferenceDir

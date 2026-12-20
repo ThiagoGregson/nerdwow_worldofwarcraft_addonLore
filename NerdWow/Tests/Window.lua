@@ -155,3 +155,18 @@ test("isolamento dos prints preserva interface fixa, janela testada e devolve as
     equal(bagRoot:GetAlpha(),1); equal(qlogRoot:GetAlpha(),0); equal(ecoRoot:GetAlpha(),0)
     W.Release(again); equal(ecoRoot:GetAlpha(),1)
 end)
+
+-- 0.56.2: o autoteste mede as janelas no tamanho e na posição padrão. A camada padrão tira só x, y, w e h das janelas do
+-- kit; escala, opacidade e visibilidade, e as outras peças, ficam; a camada original não muda.
+test("camada padrão das janelas tira posição e tamanho só das janelas do kit",function()
+    local s=t.configuration.scene()
+    local W=s.n.Window
+    local layout={qlog={x=-5,y=2,w=120,h=70,scale=1.1},accountItems={w=190,h=78},quest={x=-41,y=1.5},bag={x=2,y=-2,alpha=.8}}
+    local default=W.DefaultLayout(layout)
+    equal(default.qlog.x,nil); equal(default.qlog.w,nil); equal(default.qlog.scale,1.1)
+    equal(default.accountItems,nil,"entrada só com tamanho some")
+    equal(default.quest.x,-41); equal(default.bag.alpha,.8)
+    equal(layout.qlog.w,120,"a camada original fica intacta"); equal(layout.accountItems.h,78)
+    local empty=W.DefaultLayout(nil)
+    equal(next(empty),nil)
+end)

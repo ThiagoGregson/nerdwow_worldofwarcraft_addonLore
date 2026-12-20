@@ -248,6 +248,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         b.textOnly=nil
         b.accountStyle=nil
         b.accountStar=nil
+        b.accountItemIcon=nil
         b.accountDisabled=nil
         if b.SetEnabled then b:SetEnabled(true) end
         b.objective=nil

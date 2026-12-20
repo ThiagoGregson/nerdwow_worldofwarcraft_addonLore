@@ -386,6 +386,9 @@ function Kit.AccountScale(frame,percent,sizes)
 end
 -- Unidade k de uma tabela da escala, sem quadro (limites das peças, em unidades do UIParent).
 function Kit.AccountUnit(sizes) return sizes.winRow/Kit.ACCOUNT_BODY end
+-- 0.56.2: vão mínimo entre o ícone de uma linha do kit e o texto, em fração da altura da linha (C.row: ícone a h*.12,
+-- até .78h, texto em h). C.person com ícone de item usa o mesmo vão.
+Kit.ROW_ICON_GAP=.10
 -- Tamanho inicial de uma janela da conta (Pieces.Register bounds): o desenho do mockup (width × height em px) vezes k,
 -- limitado ao que cabe (maxWidth, maxHeight em unidades do UIParent) e nunca menor que o mínimo (minWidth, minHeight, em
 -- px do mockup) que a composição pede. Devolve largura e altura.
@@ -682,6 +685,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local iconSize=math.min(h*.78,28.7*st.geometry.scale)
         iconFrame(b,h*.12,(h-iconSize)/2,iconSize,spec.color)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
+        -- O texto em h: no mínimo Kit.ROW_ICON_GAP × h depois do ícone (h*.12 + .78h + .10h).
         local left,right=h,spec.value and math.min(w*.23,h*1.45) or 0
         if spec.value then
             right=math.max(right,measure(spec.value,"winCount")+h*.18)
@@ -809,22 +813,32 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if not action then disable(b) end
         return b
     end
-    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction,statusIcon)
+    -- itemIcon (0.56.2, Profissões): o ícone de item é um quadrado cheio e, no lugar padrão (pad*.25, .66h), encostava no
+    -- texto. Com itemIcon, o ícone segue a regra das linhas do kit (C.row): moldura a h*.12 da borda, no máximo
+    -- 28,7 × k, e o texto começa Kit.ROW_ICON_GAP × h depois dele. Sem itemIcon, nada muda.
+    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction,statusIcon,itemIcon)
         local b=button(name,x,y,w,h,action,active,name.." · "..subtitle.." · "..status,icon or "icon_n_user")
         style(b,"person",w,h); Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
-        local room=w-h*.78
-        main(b,name,h*.75,0,math.max(1,w*.61-h*.75),h*.5,"winSegment",color)
-        text(b,"sub",subtitle,h*.75,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
+        local textLeft=h*.75
+        if itemIcon and icon then
+            local iconSize=math.min(h*.66,28.7*st.geometry.scale)
+            iconFrame(b,h*.12,(h-iconSize)/2,iconSize,color)
+            textLeft=h*.12+iconSize+h*Kit.ROW_ICON_GAP
+        end
+        b.accountItemIcon=itemIcon==true and icon~=nil
+        local room=w-textLeft-h*.03
+        main(b,name,textLeft,0,math.max(1,w*.61-textLeft),h*.5,"winSegment",color)
+        text(b,"sub",subtitle,textLeft,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
         if status~="" then
             local ink=status=="Livre" and "9ff5b8" or st.theme.inkSoft
             local statusIconWidth=statusIcon and h*.4 or 0
             local badge=math.max(h*.45,measure(status,"winCount")+h*.22+statusIconWidth)
             local start=w-badge-h*.12
-            main(b,name,h*.75,0,math.max(1,start-h*.88),h*.5,"winSegment",color)
+            main(b,name,textLeft,0,math.max(1,start-textLeft-h*.13),h*.5,"winSegment",color)
             if fraction then
                 local valueWidth=math.max(badge,w*.24)
                 local valueX=w-valueWidth-h*.12
-                text(b,"sub",subtitle,h*.75,h*.50,math.max(1,valueX-h*.88),h*.5,"winRowNote",st.theme.inkSoft)
+                text(b,"sub",subtitle,textLeft,h*.50,math.max(1,valueX-textLeft-h*.13),h*.5,"winRowNote",st.theme.inkSoft)
                 Kit.meter(b,valueX,h*.77,valueWidth,math.max(1.5,h*.065),fraction,color or st.theme.glow)
             end
             pill(b,start,h*.06,badge,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
@@ -1062,6 +1076,20 @@ function Window.RestoreSize(id)
     local ok=Window.profiles.SetPieces(layout)
     if addon.ConfigurationUI and addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
     return ok
+end
+-- 0.56.2: o autoteste mede as janelas no tamanho e na posição padrão. Cópia da camada sem x, y, w e h das janelas do
+-- kit (escala, opacidade e visibilidade ficam; as outras peças ficam como estão). A camada do jogador é guardada pelo
+-- autoteste e volta no fim.
+function Window.DefaultLayout(layout)
+    local result={}
+    for id,entry in pairs(type(layout)=="table" and layout or {}) do
+        local copy,filled={},false
+        for key,value in pairs(type(entry)=="table" and entry or {}) do copy[key]=value end
+        for _,key in ipairs(ids) do if key==id then copy.x,copy.y,copy.w,copy.h=nil,nil,nil,nil end end
+        for _ in pairs(copy) do filled=true; break end
+        if filled then result[id]=copy end
+    end
+    return result
 end
 -- Prévia do arraste de redimensionar: a entrada da peça ainda não gravada no perfil. Quem lê a camada para posicionar
 -- (Bootstrap, provedor Pieces das janelas) passa por WithPreview; só a janela arrastada muda, sem avisar as outras.

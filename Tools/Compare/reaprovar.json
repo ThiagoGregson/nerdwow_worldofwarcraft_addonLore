@@ -1,11 +1,11 @@
 {
-    "schemaVersion":  1,
-    "version":  "0.56.1",
-    "reason":  "Pendências visuais de Profissões da 0.56.0 e ocultação efetiva do aro e controles nativos do minimapa",
-    "scenes":  [
-                   "bolsas_*",
-                   "itens_*",
-                   "janelas_bolsas_*",
-                   "minimapa"
-               ]
+    "schemaVersion": 1,
+    "version": "0.56.2",
+    "reason": "Autoteste no tamanho padrão das janelas (antes usava o tamanho lembrado do jogador), grade de Bolsas limitada à parte visível e ícones de Profissões com o vão das linhas do kit",
+    "scenes": [
+        "bolsas_*",
+        "itens_*",
+        "profissoes_*",
+        "janelas_bolsas_*"
+    ]
 }

@@ -243,6 +243,34 @@ test("profissões: receitas virtuais, Arcanita, filtros e estado lembrado",funct
     for _,entry in ipairs(s.records or {}) do assert(entry.code~="bags_window_failed",entry.message) end
     W.Toggle(false); W.UseFixture(nil)
 end)
+
+-- 0.56.2: ícones de item em Profissões (reagentes, cabeçalho de profissão na lista e perícias) seguem a regra das linhas
+-- do kit: moldura a h*.12 da borda e o texto pelo menos Kit.ROW_ICON_GAP × h depois do ícone, nos três tamanhos.
+test("profissões: ícones de reagente e de profissão com o vão das linhas do kit até o texto",function()
+    local s=scene(3440,1440)
+    local W=s.n.BagsWindowUI
+    local gap=s.n.Window.Kit.ROW_ICON_GAP
+    local fixture=s.n.SelfTestFixtures.ProfessionBags()
+    W.UseFixture(fixture)
+    for _,size in ipairs({85,100,130}) do
+        assert(s.settings.Set("textSize",size))
+        W.Toggle(false); assert(W.Toggle(true,"professions"))
+        local checked=0
+        for _,b in ipairs(W.Surface().controls or {}) do
+            if b.accountItemIcon and b.shown~=false then
+                local icon,label=b.icon.points[1],b.label.points[1]
+                local h=b.height
+                local iconRight=icon[4]+b.icon.width
+                assert(label[4]-iconRight>=gap*h-1e-6,string.format("%d%%: %s encosta no ícone (vão %.2f, mínimo %.2f)",
+                    size,tostring(b.description),label[4]-iconRight,gap*h))
+                assert(icon[4]>=.12*h-1e-6,"ícone colado na borda")
+                checked=checked+1
+            end
+        end
+        assert(checked>=2,size.."%: só "..checked.." ícones de item conferidos")
+    end
+    W.Toggle(false); W.UseFixture(nil)
+end)
 test("profissões: coleta própria em lote, rejeita livro de terceiros e rastreio por clique",function()
     local s=scene(1920,1080)
     local n,env=s.n,s.r.env
@@ -350,6 +378,49 @@ test("bolsas e profissões: quatro modos da aba Bolsas, lixo só com vendedor e 
     equal(s.n.BagButtons.Placements(),before,"casas reancoradas em combate")
     W.SimulateCombatForTest(false)
     assert(W.SetTab("items"))
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
+-- 0.56.2: Por bolsa (e os outros modos) com a janela reduzida: o corpo vira tela rolável mais alta que o visível. A grade
+-- termina dentro da parte visível e a rolagem máxima cobre todo o conteúdo, então o fim da rolagem mostra a última bolsa
+-- inteira. Antes, a grade media a tela inteira do corpo e o fim dela ficava abaixo do visível.
+test("bolsas: a grade termina na parte visível do corpo e o fim da rolagem mostra a última bolsa, nos três tamanhos",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    local data=bagsFixture(s)
+    local overflowed=0
+    for _,size in ipairs({85,100,130}) do
+        assert(s.settings.Set("textSize",size))
+        for _,sized in ipairs({false,true}) do
+            local layout=s.profiles.Pieces()
+            layout.accountItems=sized and {w=1,h=1} or nil
+            s.profiles.SetPieces(layout)
+            for _,mode in ipairs({"bag","one","cat","exp"}) do
+                assert(s.settings.Set("bagView",mode))
+                W.Toggle(false); assert(W.Toggle(true,"bags")); W.SetPlace("bags",data.me.guid)
+                local surface=W.Surface()
+                local view=surface.window.bodyView
+                local grid=surface.grid
+                local label=size.."% "..mode..(sized and " reduzida" or " padrão")
+                assert(view and grid and grid.points and grid.points[1],label..": sem grade")
+                local gridTop=-grid.points[1][5]
+                local gridBottom=gridTop+grid.height
+                local canvas=surface.window.body.height
+                -- A grade cabe na tela do corpo; cabe na parte visível de uma vez, ou inteira com a página rolada até ela;
+                -- e nunca é mais baixa que a bolsa mais alta (salvo quando nem a tela do corpo comporta).
+                assert(gridBottom<=canvas+1e-6,string.format("%s: grade até %.1f, corpo até %.1f",label,gridBottom,canvas))
+                assert(gridBottom<=view.height+1e-6 or grid.height<=view.height+1e-6,
+                    string.format("%s: grade de %.1f (até %.1f) não cabe no visível de %.1f",label,grid.height,gridBottom,view.height))
+                assert(grid.height>=math.min(surface.gridTallest,view.height-2,canvas-gridTop)-1e-6,
+                    string.format("%s: grade de %.1f mais baixa que a bolsa mais alta (%.1f)",label,grid.height,surface.gridTallest))
+                equal(surface.scrollMax,math.max(0,surface.contentHeight-grid.height),label..": rolagem máxima")
+                if surface.window.canvasOverflow>0 then overflowed=overflowed+1 end
+                W.Scroll(1e9); equal(W.Surface().scroll,surface.scrollMax,label..": fim da rolagem")
+                W.Scroll(-1e9)
+            end
+        end
+    end
+    assert(overflowed>0,"nenhum caso com o corpo maior que a janela: o cenário não exercita o defeito")
     W.Toggle(false); W.UseFixture(nil)
 end)
 

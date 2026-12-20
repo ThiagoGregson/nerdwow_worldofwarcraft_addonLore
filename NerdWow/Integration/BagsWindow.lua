@@ -486,11 +486,13 @@ local function hoverSecure(bag,slot)
 end
 
 -- Grade ---------------------------------------------------------------------------------------------------------------
-local function layoutGrid(x,y,w,h)
+-- h: altura pedida (até o fim da parte visível do corpo); most (0.56.2): o máximo, a tela do corpo; view: a altura da
+-- parte visível. Em Por bolsa (cada seção é uma bolsa), a grade cresce até o bloco da bolsa mais alta (título, casas e
+-- espaçamento), sem passar da parte visível, para a última bolsa caber inteira no fim da rolagem; se a grade não cabe
+-- abaixo dos controles (janela reduzida), a página rola até ela. Nos outros modos a seção é um grupo (Bolsa única é uma
+-- seção só) e vale a altura pedida. Devolve a altura usada.
+local function layoutGrid(x,y,w,h,most,view)
     local g=st.geometry
-    Kit.anchor(ui.gridScroll,ui.win.body,x,y,w,h)
-    ui.gridScroll:Show()
-    ui.gridContent:SetWidth(w)
     local k=g.scale
     local cell=math.max(14,math.floor((read("bagSlotSize") or 100)/100*M.SIZE.default*13.2*k))
     -- 0.54.0: a casa cabe a pilha de três algarismos no papel winCount (escala única) com folga dos dois lados; sem isso,
@@ -499,6 +501,23 @@ local function layoutGrid(x,y,w,h)
     local gap=math.max(2,math.floor(3*k))
     local inset=g.pad*.55
     local columns=math.max(1,math.floor((w-2*inset+gap)/(cell+gap)))
+    local headH=g.group*1.35
+    local tallest=0
+    local byBag=(read("bagView") or "bag")=="bag"
+    for _,layout in ipairs(byBag and st.layouts or {}) do
+        for _,section in ipairs(layout.sections) do
+            if #section.cells>0 or section.free then
+                tallest=math.max(tallest,headH+math.ceil(#section.cells/columns)*(cell+gap)+gap*2)
+            end
+        end
+    end
+    if byBag and #st.layouts==1 then tallest=tallest+g.group*1.2 end
+    st.gridTallest=byBag and tallest+2*inset or 0
+    h=math.min(most or h,math.max(h,math.min(st.gridTallest,view or h)))
+    Kit.anchor(ui.gridScroll,ui.win.body,x,y,w,h)
+    ui.gridScroll:Show()
+    ui.gridContent:SetWidth(w)
+    st.gridTop,st.gridHeight=y,h
     local prefs={itemLevel=read("bagItemLevel")~=false,newItems=read("bagNewItems")~=false,junkMark=read("bagJunkMark")~=false}
     -- 0.54.0: a mesma grade (mesmas fotos de Refresh, mesma caixa, mesmas preferências) não é refeita: um Render pedido
     -- só pela seleção (passar o mouse) troca os anéis. Refresh cria st.layouts novo, o que invalida a marca.
@@ -511,13 +530,14 @@ local function layoutGrid(x,y,w,h)
         end
         st.gridReused=(st.gridReused or 0)+1
         ui.win.bagCells=st.cellList
-        return
+        return h
     end
     st.gridStamp=stamp
     local cy=inset
     local nCell,nText,nIcon=0,0,0
     local secureUsed=false
     st.cellList={}
+    st.gridLastHeader=nil
     if BB.Ready() then BB.Begin() end
     local function text(value,tx,ty,tw,role,color)
         nText=nText+1
@@ -537,7 +557,6 @@ local function layoutGrid(x,y,w,h)
         t:Show()
         return t
     end
-    local headH=g.group*1.35
     for _,layout in ipairs(st.layouts) do
         local multi=#st.layouts>1
         if multi then
@@ -556,6 +575,7 @@ local function layoutGrid(x,y,w,h)
                     if section.color then icon(nil,inset,cy+headH*.3,headH*.42,section.color); tx=inset+headH*.62
                     elseif section.icon then icon(section.icon,inset,cy+headH*.08,headH*.84); tx=inset+headH end
                     local title=text(section.title,tx,cy+headH*.12,w*.55,"winGroup",st.theme.ink)
+                    st.gridLastHeader=title
                     text(section.note,tx+math.min(w*.55,title:GetWidth())+g.pad*.5,cy+headH*.14,w*.3,"winRowNote",st.theme.inkSoft)
                     cy=cy+headH
                     for i,c in ipairs(section.cells) do
@@ -601,6 +621,7 @@ local function layoutGrid(x,y,w,h)
                         end
                     end
                     cy=cy+math.ceil(#section.cells/columns)*(cell+gap)+gap*2
+                    st.gridLastBlock=headH+math.ceil(#section.cells/columns)*(cell+gap)+gap*2
                 end
             end
         end
@@ -622,6 +643,7 @@ local function layoutGrid(x,y,w,h)
     st.scroll=math.min(st.scroll or 0,st.scrollMax)
     ui.gridScroll:SetVerticalScroll(st.scroll)
     ui.win.bagCells=st.cellList
+    return h
 end
 
 -- Barra empilhada (ocupação) e legenda que filtra. limit: base do painel; a legenda que não cabe nela fica de fora (a
@@ -1123,10 +1145,14 @@ local function renderBags()
     -- Grade e resumo.
     local top=y4+r*.8
     local bottom=g.height-r*.55
+    -- 0.56.2: a grade termina na parte visível do corpo. Medida pela tela inteira do corpo, o fim da rolagem da grade
+    -- caía abaixo do visível e a última bolsa aparecia cortada (Por bolsa, texto grande, janela reduzida). O resumo ao
+    -- lado continua na tela inteira, que rola pela roda fora da grade.
+    local gridBottom=math.max(top+r*3,math.min(bottom,(g.view or g.height)-r*.55))
     local left=w*.62
     st.listRight=p+left
-    parts.panel(p,top,left,bottom-top)
-    layoutGrid(p+1,top+1,left-2,bottom-top-2)
+    local gridHeight=layoutGrid(p+1,top+1,left-2,gridBottom-top-2,bottom-top-2,(g.view or g.height)-2)
+    parts.panel(p,top,left,gridHeight+2)
     summaryBags(p+left+p,top,w-left-p,bottom)
 end
 
@@ -1461,6 +1487,9 @@ function UI.Layout()
     st.typeset=layout.typesetter
     ui.win.SetMotion(false,false)
     st.geometry=Kit.AccountGeometry(layout.innerWidth,layout.bodyHeight,layout.accountScale or sizes.winRow/12.6)
+    -- 0.56.2: parte visível do corpo. Com a composição maior que a janela (texto grande ou janela reduzida), o corpo vira
+    -- tela rolável mais alta que o visível (bodyHeight > viewHeight); a grade das bolsas cabe na parte visível.
+    st.geometry.view=layout.viewHeight
     ui.search:SetScript("OnTextChanged",function(self,user)
         if user and not combat() then st.query=self:GetText(); st.offset=0; st.scroll=0; if st.tab=="professions" then st.prof.offset=0 end; UI.Refresh() end
     end)
@@ -1701,6 +1730,49 @@ function UI.SimulateCombatForTest(on)
     if not on and ui.root and ui.root:IsShown() and (st.deferred or st.dirty) then safe(UI.Refresh) end
 end
 function UI.SetPlace(place,owner) st.place=place or "bags"; if owner then st.owner=owner end; UI.Refresh() end
+-- 0.56.2 (autoteste): rola a grade das bolsas até o fim e confere que a última bolsa aparece inteira: o título da última
+-- seção e a casa ou o texto mais baixo da grade ficam dentro da parte visível (a grade recortada pelo corpo visível da
+-- janela). Medido na tela (lugar × escala efetiva). Devolve passou e o detalhe.
+function UI.ScrollEndAudit()
+    if st.tab~="bags" or not ui.gridScroll or not ui.gridScroll:IsVisible() then return false,"grade das bolsas fechada" end
+    UI.Scroll(1e9)
+    -- Como o jogador: se a grade não cabe na parte visível, a página rola até ela.
+    if ui.win.CanvasReveal and st.gridTop then ui.win.CanvasReveal(st.gridTop,st.gridTop+st.gridHeight) end
+    local function box(region)
+        if not region or not region.IsShown or not region:IsShown() or not region.GetTop then return nil end
+        local top,bottom,scale=region:GetTop(),region:GetBottom(),region:GetEffectiveScale()
+        if type(top)~="number" or type(bottom)~="number" or type(scale)~="number" then return nil end
+        return top*scale,bottom*scale
+    end
+    local viewTop,viewBottom=box(ui.gridScroll)
+    if not viewTop then return false,"grade sem retângulo" end
+    local p=ui.win.Parts()
+    for _,clip in ipairs({p.bodyView,p.frame}) do
+        local t,b=box(clip)
+        if t then viewTop,viewBottom=math.min(viewTop,t),math.max(viewBottom,b) end
+    end
+    local lowest
+    for _,c in ipairs(st.cellList or {}) do
+        local _,b=box(c.frame)
+        if b and (not lowest or b<lowest) then lowest=b end
+    end
+    for _,fs in ipairs(ui.gridTexts or {}) do
+        local _,b=box(fs)
+        if b and (not lowest or b<lowest) then lowest=b end
+    end
+    local headerTop=box(st.gridLastHeader)
+    if not lowest or not headerTop then return false,"grade sem casas ou sem título de seção" end
+    -- O título da última seção conta em Por bolsa (a seção é a bolsa) quando a bolsa cabe na grade; uma bolsa mais alta
+    -- que a parte visível (texto grande na janela mínima) não cabe inteira em rolagem nenhuma, e o detalhe diz isso.
+    local byBag=(read("bagView") or "bag")=="bag"
+    local fits=(st.gridLastBlock or 0)<=(st.gridHeight or 0)
+    local tolerance=1
+    local passed=lowest>=viewBottom-tolerance and (not byBag or not fits or headerTop<=viewTop+tolerance)
+    if ui.win.CanvasReveal then ui.win.CanvasReveal(0,0) end
+    return passed,string.format("rolagem %.0f de %.0f; fim da grade %.1f, visível até %.1f; título da última seção %.1f, visível desde %.1f%s",
+        st.scroll or 0,st.scrollMax or 0,lowest,viewBottom,headerTop,viewTop,
+        byBag and not fits and "; a última bolsa é mais alta que a parte visível da janela" or "")
+end
 function UI.Surface()
     if not ui.root then return {} end
     local p=ui.win.Parts()
@@ -1710,7 +1782,8 @@ function UI.Surface()
         gridReused=st.gridReused or 0,offset=st.offset,refreshes=st.refreshes,skipped=st.skipped,
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true,
-        professions=st.prof,professionModel=st.profModel}
+        professions=st.prof,professionModel=st.profModel,scroll=st.scroll,scrollMax=st.scrollMax,contentHeight=st.contentHeight,
+        gridTallest=st.gridTallest}
 end
 BINDING_NAME_NERDWOW_ACCOUNT_ITEMS="Abrir os itens da conta"
 -- Atalho "Abrir os itens da conta" (Bindings.xml): pela fachada (Integration/AccountItems.lua), na aba Itens.

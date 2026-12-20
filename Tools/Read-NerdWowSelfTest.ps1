@@ -1,6 +1,7 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$RetailPath = 'E:\Jogos\World of Warcraft\_retail_',
+    # 0.56.2: sem caminho fixo (GamePath.ps1: parâmetro, Tools\local.json ou registro do Windows).
+    [string]$RetailPath,
     [string]$Account,
     [string]$SavedVariablesFile,
     [string]$TaintLogFile,
@@ -194,6 +195,7 @@ function Format-Time($Epoch) {
 
 # Última comparação legível pelo planejador. Só contém metadados dos pares e as medidas do comparador.
 . (Join-Path $PSScriptRoot 'Compare\References.ps1')
+. (Join-Path $PSScriptRoot 'GamePath.ps1')
 if (-not $ApprovedFile) { $ApprovedFile = Join-Path $PSScriptRoot 'Compare\aprovados.json' }
 $ReferenceDir = Get-VisualReferenceRoot $ReferenceDir
 
@@ -328,7 +330,9 @@ $missingPairs = New-Object System.Collections.Generic.List[object]
 $problems = New-Object System.Collections.Generic.List[string]
 try {
 # Arquivos -------------------------------------------------------------------------------------
-$retail = [IO.Path]::GetFullPath($RetailPath)
+$game = Resolve-NerdWowRetailPath -RetailPath $RetailPath
+$retail = $game.Path
+Write-Output "Pasta do jogo: $retail (origem: $($game.Source))"
 if ([string]::IsNullOrWhiteSpace($SavedVariablesFile)) {
     $accounts = Join-Path $retail 'WTF\Account'
     $found = @(Get-ChildItem -LiteralPath $accounts -Directory -ErrorAction SilentlyContinue |

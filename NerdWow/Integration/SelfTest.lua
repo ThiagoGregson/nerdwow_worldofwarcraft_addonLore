@@ -34,6 +34,14 @@ local function now()
     return ok and plain(value) or nil
 end
 
+-- Igualdade profunda de valores simples e tabelas (configurações e camadas de peças).
+local function same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for key, value in pairs(a) do if not same(value, b[key]) then return false end end
+    for key in pairs(b) do if a[key] == nil then return false end end
+    return true
+end
+
 -- Medição -------------------------------------------------------------------------------------
 local function rectOf(object, owner)
     local left, bottom, width, height = call(object, "GetRect")
@@ -349,6 +357,32 @@ local function pixelRect(frame)
     return { left = math.max(0, math.floor(rect.left * kx + .5)), top = math.max(0, math.floor((uiHeight - rect.bottom - rect.height) * ky + .5)),
         width = math.floor(rect.width * kx + .5), height = math.floor(rect.height * ky + .5) }
 end
+-- 0.56.2: retângulo padrão (pixels físicos, como pixelRect) da janela redimensionável id no texto e na escala atuais:
+-- Pieces.Place com a camada sem posição e tamanho das janelas (Window.DefaultLayout). nil para peça não redimensionável.
+local function defaultPixelRect(id)
+    local spec = id and addon.Pieces.Get(id)
+    local profiles, settings = run.deps.Profiles, run.deps.Settings
+    if not spec or not spec.resizable or not profiles then return nil end
+    local width, height = GetPhysicalScreenSize()
+    width, height = plain(width), plain(height)
+    local d = addon.DiagnosticAPI.Dimensions(UIParent)
+    local uiWidth, uiHeight = d.viewportWidth, d.viewportHeight
+    if type(width) ~= "number" or type(height) ~= "number" or type(uiWidth) ~= "number" or type(uiHeight) ~= "number"
+        or uiWidth <= 0 or uiHeight <= 0 then return nil end
+    local placed = addon.Pieces.Place(id, uiWidth, uiHeight, addon.FontAPI.Scale(settings.Read("textSize")),
+        addon.Window.DefaultLayout(profiles.Pieces()), { scale = settings.Read("interfaceScale"), alpha = settings.Read("pieceAlpha") })
+    if not placed then return nil end
+    local kx, ky = width / uiWidth, height / uiHeight
+    return { left = math.max(0, math.floor(placed.left * kx + .5)), top = math.max(0, math.floor(placed.top * ky + .5)),
+        width = math.floor(placed.width * kx + .5), height = math.floor(placed.height * ky + .5) }, placed, kx, ky
+end
+-- Diferença máxima, em pixels, entre o retângulo do print e o padrão (arredondamento das duas medidas).
+local DEFAULT_RECT_TOLERANCE = 2
+local function rectDistance(a, b)
+    if not a or not b then return math.huge end
+    return math.max(math.abs(a.left - b.left), math.abs(a.top - b.top), math.abs(a.width - b.width), math.abs(a.height - b.height))
+end
+local function rectText(r) return r and string.format("%d,%d %d×%d", r.left, r.top, r.width, r.height) or "sem retângulo" end
 
 -- 0.24.2: o print é da tela inteira. No instante dele, ShotPrivacy esconde o chat, os nomes e placas de outros
 -- jogadores, os quadros de grupo e de alvo e a pilha de notificações (fora das cenas dela), e devolve tudo logo
@@ -509,6 +543,16 @@ local function shot(scene, size, frame)
             result({scene=scene,textSize=size,check="account_detail_flow",passed=sequence})
             result({scene=scene,textSize=size,check="account_counts_fit",passed=counts})
             result({scene=scene,textSize=size,check="account_chip_contrast",passed=contrast})
+        end
+    end
+    -- 0.56.2: o print de uma janela redimensionável sai no tamanho e na posição padrão (o do jogador fica guardado até o
+    -- fim). Os extremos janelas_*_minimo e _maximo têm a conferência própria (resize_limits_default).
+    if current and not scene:find("_minimo$") and not scene:find("_maximo$") then
+        local expected = defaultPixelRect(current.id)
+        if expected then
+            local actual = pixelRect(frame)
+            result({ scene = scene, textSize = size, check = "default_size", passed = rectDistance(actual, expected) <= DEFAULT_RECT_TOLERANCE,
+                detail = "print " .. rectText(actual) .. ", padrão " .. rectText(expected) })
         end
     end
     readability(scene, size, frame)
@@ -866,6 +910,9 @@ local function cleanup()
     for key, value in pairs(run.settings) do
         pcall(function() if settings.Read(key) ~= value then settings.Set(key, value) end end)
     end
+    -- 0.56.2: a próxima abertura de cada janela relê o estado lembrado do jogador (winState devolvido acima), e não o
+    -- que o autoteste deixou em memória.
+    pcall(addon.Window.ForgetRecall)
     run.closing = false
 end
 
@@ -1104,6 +1151,17 @@ local function finish(reason)
     end
     current.writer.Result({ scene = "geral", check = "settings_restored", passed = cleaned and #mismatched == 0,
         detail = #mismatched > 0 and ("divergentes: " .. table.concat(mismatched, ", ")) or nil })
+    -- 0.56.2: posição, tamanho (camada das peças) e winState do jogador voltam exatamente como estavam, também depois
+    -- de uma interrupção.
+    if not current.deps.Banks and current.pieces and current.deps.Profiles then
+        local ok, pieces = pcall(current.deps.Profiles.Pieces)
+        local okState, state = pcall(current.deps.Settings.Read, "winState")
+        local piecesBack = ok and same(pieces, current.pieces)
+        local stateBack = okState and state == current.settings.winState
+        current.writer.Result({ scene = "geral", check = "windows_restored", passed = cleaned and piecesBack and stateBack,
+            detail = not (piecesBack and stateBack) and ((piecesBack and "" or "posição ou tamanho divergente; ")
+                .. (stateBack and "" or "winState divergente")) or nil })
+    end
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
     if current.writer.JournalEvidence and addon.JournalLoot then current.writer.JournalEvidence(addon.JournalLoot.Status()) end
@@ -2177,6 +2235,7 @@ local function bagsScene(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        local defaults = deps.Profiles and deps.Profiles.Pieces()
         for _, m in ipairs(BAG_MODES) do
             deps.Settings.Set("bagView", m.mode)
             UI.Toggle(true, "bags"); UI.SetPlace("bags", fixture.me.guid); wait(API.SETTLE)
@@ -2194,6 +2253,21 @@ local function bagsScene(scene)
                 record(m.id, size, "bags_consult_only", s.secure == false, "a fixture não pode usar casas seguras")
                 measure(m.id, size, s.root, nil, nil, s.window)
                 shot(m.id, size, s.frame)
+                -- 0.56.2: no fim da rolagem, a última bolsa aparece inteira: no tamanho padrão e com a janela reduzida ao
+                -- mínimo (a grade rola mais e o corpo vira tela rolável). A camada padrão volta antes do próximo modo.
+                local whole, why = UI.ScrollEndAudit()
+                record(m.id, size, "bags_scroll_end", whole, why)
+                local resize = s.window and s.window.resize
+                if resize and defaults and resize.Begin({ B = true, R = true }) then
+                    resize.Move(-6000, -6000)
+                    resize.End(false); wait(API.SETTLE)
+                    whole, why = UI.ScrollEndAudit()
+                    record(m.id, size, "bags_scroll_end_min", whole, why)
+                    deps.Profiles.SetPieces(defaults); wait(API.SETTLE)
+                else
+                    record(m.id, size, "bags_scroll_end_min", false, "redimensionar indisponível")
+                end
+                UI.Scroll(-1e9)
             end
         end
         UI.SetTab("items"); wait(API.SETTLE)
@@ -2252,6 +2326,21 @@ local function bagsScene(scene)
             record("profissoes_lista",size,"recipe_count",model and model.count==13)
             record("profissoes_lista",size,"craftable",selected and selected.id==17187 and selected.craftable==4 and selected.own==0)
             record("profissoes_lista",size,"shopping",model and model.tracked==2 and model.missing>0)
+            -- 0.56.2: ícones de item (reagentes, cabeçalho de profissão e perícias) com o vão das linhas do kit até o texto.
+            local checked,touching,worst=0,0,nil
+            for _,b in ipairs(surface.controls or {}) do
+                if b.accountItemIcon and b:IsShown() and b.icon and b.icon:IsShown() and b.label and b.label:IsShown() then
+                    local iconRight,textLeft,height=b.icon:GetRight(),b.label:GetLeft(),b:GetHeight()
+                    if iconRight and textLeft and height and height>0 then
+                        checked=checked+1
+                        local gap=(textLeft-iconRight)/height
+                        worst=math.min(worst or gap,gap)
+                        if gap<addon.Window.Kit.ROW_ICON_GAP-.005 then touching=touching+1 end
+                    end
+                end
+            end
+            record("profissoes_lista",size,"profession_icon_gap",checked>0 and touching==0,
+                string.format("%d de %d ícones abaixo do vão de %.2f × altura (menor %.3f)",touching,checked,addon.Window.Kit.ROW_ICON_GAP,worst or -1))
             measure("profissoes_lista",size,surface.root,nil,nil,surface.window)
             shot("profissoes_lista",size,surface.frame)
             local before=UI.Surface().refreshes
@@ -2517,12 +2606,6 @@ local function organizeScene(scene)
     Inv.UseStoreForTest(nil)
 end
 
-local function same(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-    for key, value in pairs(a) do if not same(value, b[key]) then return false end end
-    for key in pairs(b) do if a[key] == nil then return false end end
-    return true
-end
 local function attemptAll(list)
     for _, step in ipairs(list) do if type(step[1]) == "function" then pcall(unpack(step)) end end
 end
@@ -2578,6 +2661,11 @@ local function windowsScene()
                 result({ scene = scene, textSize = size, check = "resizable", passed = opened == true and parts and parts.resizable == true and parts.resize ~= nil })
                 if opened and parts and parts.resize then
                     local title = addon.FontAPI.Physical(parts.title)
+                    -- 0.56.2: o mínimo e o máximo partem do tamanho padrão (camada limpa acima), nunca do tamanho do jogador.
+                    local expected, placed, kx, ky = defaultPixelRect(entry.id)
+                    local start = pixelRect(s.frame)
+                    result({ scene = scene, textSize = size, check = "default_size", passed = expected ~= nil and rectDistance(start, expected) <= DEFAULT_RECT_TOLERANCE,
+                        detail = "aberta " .. rectText(start) .. ", padrão " .. rectText(expected) })
                     for _, extreme in ipairs({ { "minimo", -1 }, { "maximo", 1 } }) do
                         local r = parts.resize
                         local began = r.Begin({ B = true, R = true })
@@ -2587,6 +2675,18 @@ local function windowsScene()
                         s = UI.Surface(); parts = s.window
                         local name = scene .. "_" .. extreme[1]
                         result({ scene = name, textSize = size, check = "resize_saved", passed = ended == true })
+                        local limits = placed and placed.limits
+                        if limits then
+                            local k = placed.scale
+                            local wantW = (extreme[2] < 0 and limits.minWidth or limits.maxWidth) * k * kx
+                            local wantH = (extreme[2] < 0 and limits.minHeight or limits.maxHeight) * k * ky
+                            local got = pixelRect(s.frame)
+                            local fits = got ~= nil and math.abs(got.width - wantW) <= DEFAULT_RECT_TOLERANCE and math.abs(got.height - wantH) <= DEFAULT_RECT_TOLERANCE
+                            result({ scene = name, textSize = size, check = "resize_limits_default", passed = fits,
+                                detail = string.format("%s; esperado %.0f×%.0f pelo padrão", rectText(got), wantW, wantH) })
+                        else
+                            result({ scene = name, textSize = size, check = "resize_limits_default", passed = false, detail = "sem limites do padrão" })
+                        end
                         local ok, why = inside(s.frame)
                         result({ scene = name, textSize = size, check = "resize_on_screen", passed = ok, detail = why })
                         local now = addon.FontAPI.Physical(parts.title)
@@ -2731,6 +2831,11 @@ local function body()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
+    -- 0.56.2: as cenas medem as janelas no tamanho e na posição padrão e sem o estado lembrado. A camada e o winState do
+    -- jogador já estão em run.pieces e run.settings e voltam no fim (cleanup), inclusive numa interrupção.
+    if run.deps.Profiles then run.deps.Profiles.SetPieces(addon.Window.DefaultLayout(run.deps.Profiles.Pieces())) end
+    run.deps.Settings.Set("winState", "")
+    addon.Window.ForgetRecall()
     local glass = addon.DialogueThemes.Resolve(nil, nil, addon.SelfTest.THEME_APPROVED)
     run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })
     for _, scene in ipairs(scenes) do

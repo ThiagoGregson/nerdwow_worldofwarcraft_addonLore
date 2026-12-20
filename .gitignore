@@ -39,6 +39,8 @@ credentials*.json
 # ---------------------------------------------------------------------------
 # Ambiente local de desenvolvimento
 # Workspaces do VS Code costumam conter caminhos absolutos da máquina.
+# Caminho do jogo desta máquina (Tools\GamePath.ps1): cada máquina cria o seu.
+/Tools/local.json
 # ---------------------------------------------------------------------------
 .vscode/
 *.code-workspace

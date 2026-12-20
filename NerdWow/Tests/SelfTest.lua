@@ -422,12 +422,17 @@ fakeBags=function(c)
     function UI.Query(value) s.query=value end
     function UI.UseFixture(data) s.fixture=data end
     function UI.SimulateCombatForTest(on) s.combat=on==true end
+    -- 0.56.2: fim da rolagem e redimensionar ao mínimo (o dublê não desenha: conta as conferências).
+    function UI.Scroll() end
+    function UI.ScrollEndAudit() s.scrollAudits=(s.scrollAudits or 0)+1; return s.scrollWhole~=false,"dublê" end
+    local resize={Begin=function() s.resized=(s.resized or 0)+1; return true end,Move=function() end,End=function() return true end}
     function UI.Surface()
         local one=c.settings().bagView=="one"
         local rows={}
         for i=1,12 do rows[i]={item={name="Item "..i},total=i} end
         return {shown=s.shown,root=c.env.UIParent,frame=frame,tab=s.tab,theme=c.settings().theme,secure=s.fixture==nil,
-            layouts={{sections=one and {1} or {1,2,3,4}}},summary={used=26,capacity=84,junk={stacks=2}},rows=rows,controls={}}
+            layouts={{sections=one and {1} or {1,2,3,4}}},summary={used=26,capacity=84,junk={stacks=2}},rows=rows,controls={},
+            window={resize=resize}}
     end
     n.BagsWindowUI=UI
     local window=n.BagWindow
@@ -709,7 +714,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.56.1")
+    equal(run.version,"0.56.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1010,6 +1015,42 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
         if failure.check=="theme" or failure.check=="glass_frost" then error(tostring(failure.detail)) end
     end
     equal(state.shown,false)
+end)
+
+-- 0.56.2: as cenas medem as janelas no tamanho e na posição padrão; a posição, o tamanho e o winState do jogador voltam
+-- exatamente como estavam, no fim e numa interrupção (combate no meio das cenas).
+test("autoteste: janelas no tamanho padrão durante as cenas e estado do jogador devolvido, inclusive interrompido",function()
+    for _,interrupt in ipairs({false,true}) do
+        local c=selfTestClient({bags=true})
+        c.start(); c.flush()
+        local P=c.namespace.Window.profiles
+        local layout=P.Pieces()
+        layout.qlog={x=-5,y=1,w=150,h=70}; layout.accountItems={w=190,h=78}; layout.quest={x=-41,y=1.5}
+        assert(P.SetPieces(layout))
+        local state="economy:mode=n1,tab=n2;qlog:mode=n1,sort=n1"
+        local root=c.settings()
+        root.winState=state
+        for _,profile in pairs(root.profiles or {}) do if profile.values then profile.values.winState=state end end
+        local before=serialize(c.settings())
+        local seen
+        c.command("autoteste")
+        c.drainSelfTest(function()
+            if c.namespace.SelfTestAPI.Running() and not seen and c.bagsState.shown then
+                seen={pieces=P.Pieces(),state=c.settings().winState}
+                return interrupt
+            end
+        end)
+        if interrupt then c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=false end
+        c.drainSelfTest()
+        assert(seen,"as cenas não chegaram às bolsas")
+        equal(seen.pieces.qlog,nil,"tamanho do jogador nas cenas"); equal(seen.pieces.accountItems,nil)
+        equal(seen.pieces.quest.x,-41,"peça que não é janela fica"); equal(seen.state,"")
+        local run=c.root().runs[1]
+        if interrupt then equal(run.reason,"combat") else equal(run.reason,nil) end
+        equal(serialize(c.settings()),before)
+        equal(P.Pieces().qlog.w,150); equal(c.settings().winState,state)
+        for _,r in ipairs(run.failures) do assert(r.check~="windows_restored",tostring(r.detail)) end
+    end
 end)
 
 test("autoteste: combate interrompe, registra e restaura; Interface divergente reprova",function()

@@ -1300,6 +1300,27 @@ local function paintEye(b,size)
 end
 UI.PaintEye=paintEye
 
+-- Lugar de um canto com as preferências de agora (Pieces.Place); atualiza a contagem de botões que dá o tamanho dele.
+local function placeSide(side,lists,width,height)
+    local extra=side=="left" and st.lfg~="off" and 1 or 0
+    st.counts[side]=#lists[side]+extra
+    local preferences=st.settings.Get()
+    return addon.Pieces.Place(side=="left" and "cornerLeft" or "cornerRight",width,height,
+        addon.FontAPI.Scale(preferences.textSize),st.pieces and st.pieces() or {},
+        {scale=preferences.interfaceScale,alpha=preferences.pieceAlpha})
+end
+-- 0.56.3: lugar de um canto com as preferências de agora (mesmo formato de Surface().placed), sem esperar o UI.Apply do
+-- quadro seguinte. A área livre das janelas da conta usa este (ver MinimapFrameUI.PlannedRect). false: canto desligado,
+-- vazio ou escondido; nil: os cantos ainda não começaram (vale o quadro medido).
+function UI.PlannedRect(side)
+    if not st.ready then return nil end
+    local lists=Corners.Resolve(st.settings.Read)
+    local width,height=viewport()
+    local placed=placeSide(side,lists,width,height)
+    local count=st.counts[side] or 0
+    if st.settings.Read("cornersEnabled")==false or count==0 or not placed or not placed.shown then return false end
+    return placed
+end
 -- Refaz botões, ordem, posição, escala, opacidade e o olho. Só fora de combate; em combate fica pendente.
 function UI.Apply()
     if not st.ready then return end
@@ -1312,17 +1333,12 @@ function UI.Apply()
     st.lfg=readLfg()
     local width,height=viewport()
     local u=units(width,height)
-    local preferences=st.settings.Get()
-    local layout=st.pieces and st.pieces() or {}
-    local general={scale=preferences.interfaceScale,alpha=preferences.pieceAlpha}
     for _,side in ipairs({"left","right"}) do
         local corner=ui.corners[side]
         local ids=lists[side]
         local extra=side=="left" and st.lfg~="off" and 1 or 0
-        st.counts[side]=#ids+extra
         for key,b in pairs(ui.buttons) do if type(key)=="string" and key:sub(1,#side+1)==side..":" then b:Hide() end end
-        local placed=addon.Pieces.Place(side=="left" and "cornerLeft" or "cornerRight",width,height,
-            addon.FontAPI.Scale(preferences.textSize),layout,general)
+        local placed=placeSide(side,lists,width,height)
         st.placed=st.placed or {}
         st.placed[side]=enabled and #ids+extra>0 and placed and placed.shown and placed or nil
         if not enabled or #ids+extra==0 or not placed or not placed.shown then corner:Hide()

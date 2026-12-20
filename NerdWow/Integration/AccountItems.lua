@@ -48,23 +48,46 @@ local function frameRect(frame,height)
     local k=s/p
     return {left=l*k,top=height-t*k,right=r*k,bottom=height-b*k}
 end
-local function area(width,height)
-    local u=units(width,height)
-    local top,bottom,left=0,height,0
-    local mm=addon.MinimapFrameUI and addon.MinimapFrameUI.Rect and addon.MinimapFrameUI.Rect()
-    if mm then top=mm.top+mm.height+.4*u
-    else local r=frameRect(G("MinimapCluster"),height); if r then top=r.bottom+.4*u end end
-    local corners=addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
-    -- Canto direito: o lugar calculado pelos cantos (Pieces.Place, origem no alto); sem ele, o quadro medido.
-    local placedRight=corners and corners.placed and corners.placed.right
-    if placedRight then bottom=placedRight.top-.4*u
-    elseif corners and corners.right then local r=frameRect(corners.right,height); if r then bottom=r.top-.4*u end end
+-- Espaço de referência do autoteste (0.56.3; Processos/Autoteste.md, "Espaço de referência"). As janelas da conta
+-- ocupam a área livre à direita do chat, e a largura do chat é do jogador: com o chat mais largo, o tamanho padrão
+-- encolhia e os prints deixavam de bater com as referências. Com a referência ligada, a borda esquerda da área é a das
+-- referências aprovadas (828 px numa tela de 3440 × 1440, em que a unidade u vale 34,4 px: 24,07u), qualquer que seja o
+-- chat. Só o autoteste liga; no uso normal a área segue o chat de verdade.
+UI.REFERENCE_LEFT=828/34.4
+function UI.UseReference(on) st.reference=on==true end
+function UI.Reference() return st.reference==true end
+local function chatLeft(width,height,u)
+    if st.reference then return UI.REFERENCE_LEFT*u end
+    local left=0
     if addon.CornersUI and addon.CornersUI.ChatRects then
         for _,c in ipairs(addon.CornersUI.ChatRects(width,height) or {}) do
             local right=(c.left or 0)+(c.width or 0)
             if right<width*.6 then left=math.max(left,right+.6*u) end
         end
     end
+    return left
+end
+-- 0.56.3: o minimapa e o canto direito dão o lugar com as preferências de agora (PlannedRect). Antes, a área lia o lugar
+-- do último UI.Apply deles, que roda um quadro depois da troca do Tamanho do texto: a janela ficava com o topo e a altura
+-- do tamanho anterior (2 a 8 px). Peça desligada ou que ainda não começou: vale o quadro medido.
+local function area(width,height)
+    local u=units(width,height)
+    local top,bottom=0,height
+    local M=addon.MinimapFrameUI
+    local mm=M and M.PlannedRect and M.PlannedRect(width,height)
+    if mm==nil then mm=M and M.Rect and M.Rect() end
+    if mm then top=mm.top+mm.height+.4*u
+    else local r=frameRect(G("MinimapCluster"),height); if r then top=r.bottom+.4*u end end
+    local C=addon.CornersUI
+    local placedRight=C and C.PlannedRect and C.PlannedRect("right")
+    if placedRight==nil then
+        local corners=C and C.Surface and C.Surface()
+        placedRight=corners and corners.placed and corners.placed.right
+        -- Canto direito: o lugar calculado pelos cantos (Pieces.Place, origem no alto); sem ele, o quadro medido.
+        if not placedRight and corners and corners.right then local r=frameRect(corners.right,height); if r then bottom=r.top-.4*u end end
+    end
+    if placedRight then bottom=placedRight.top-.4*u end
+    local left=chatLeft(width,height,u)
     if bottom-top<10*u then top=math.max(0,bottom-10*u) end
     return {left=left,top=top,right=width,bottom=bottom}
 end

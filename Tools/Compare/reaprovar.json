@@ -1,11 +1,10 @@
 {
     "schemaVersion": 1,
-    "version": "0.56.2",
-    "reason": "Autoteste no tamanho padrão das janelas (antes usava o tamanho lembrado do jogador), grade de Bolsas limitada à parte visível e ícones de Profissões com o vão das linhas do kit",
+    "version": "0.56.3",
+    "reason": "Bolsas, Itens e Profissões ainda com referências da 0.56.1, feitas no tamanho lembrado do jogador; na 0.56.3 o autoteste abre as janelas no tamanho padrão do espaço de referência (independente do chat), com ícones de Profissões no vão das linhas do kit",
     "scenes": [
         "bolsas_*",
         "itens_*",
-        "profissoes_*",
-        "janelas_bolsas_*"
+        "profissoes_*"
     ]
 }

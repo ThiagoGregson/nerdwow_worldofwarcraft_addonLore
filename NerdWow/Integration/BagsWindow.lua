@@ -485,6 +485,44 @@ local function hoverSecure(bag,slot)
     end)
 end
 
+-- Cabeçalho fixo da seção (0.56.3): quando o título de uma seção já saiu pelo alto da grade e as casas dela ainda estão
+-- visíveis (bolsa mais alta que a parte visível: texto grande na janela mínima), o título fica preso no alto da grade
+-- enquanto ela rola. Assim o jogador sempre sabe qual bolsa está vendo. Quadro comum, filho da grade (não das casas):
+-- mostrar, esconder e trocar o texto valem também em combate, sem tocar nas casas seguras.
+local function updateStick()
+    local stick=ui.stick
+    if not stick then return end
+    local geo=st.stickGeom
+    local scroll=st.scroll or 0
+    local found
+    if geo and scroll>.5 then
+        for index,section in ipairs(st.gridSections or {}) do
+            if section.top<scroll-.5 and section.bottom>scroll+geo.headH then found=index end
+        end
+    end
+    st.stickIndex=found
+    if not found then stick:Hide(); return end
+    local section=st.gridSections[found]
+    Kit.anchor(stick,ui.gridScroll,0,0,geo.w,geo.headH)
+    stick.bg:SetColorTexture(1,1,1,1)
+    local r,g,b=rgb(st.theme and st.theme.cover2 or "1a1410"); stick.bg:SetVertexColor(r,g,b,.97)
+    local tx=geo.inset
+    if section.color then
+        stick.icon:SetTexture(nil); stick.icon:SetColorTexture(1,1,1,1)
+        local ir,ig,ib=rgb(section.color); stick.icon:SetVertexColor(ir,ig,ib,1)
+        Kit.anchor(stick.icon,stick,geo.inset,geo.headH*.3,geo.headH*.42,geo.headH*.42); stick.icon:Show(); tx=geo.inset+geo.headH*.62
+    elseif section.icon then
+        if not tostring(section.icon):find("\\",1,true) and type(section.icon)=="string" then Kit.symbol(stick.icon,section.icon)
+        else stick.icon:SetTexture(section.icon); stick.icon:SetTexCoord(.08,.92,.08,.92) end
+        stick.icon:SetVertexColor(1,1,1,1)
+        Kit.anchor(stick.icon,stick,geo.inset,geo.headH*.08,geo.headH*.84,geo.headH*.84); stick.icon:Show(); tx=geo.inset+geo.headH
+    else stick.icon:Hide() end
+    fit(stick.label,section.title,"winGroup",geo.w*.55,st.theme and st.theme.ink)
+    Kit.anchor(stick.label,stick,tx,geo.headH*.12)
+    stick:SetFrameLevel(ui.gridContent:GetFrameLevel()+40)
+    stick:Show()
+end
+
 -- Grade ---------------------------------------------------------------------------------------------------------------
 -- h: altura pedida (até o fim da parte visível do corpo); most (0.56.2): o máximo, a tela do corpo; view: a altura da
 -- parte visível. Em Por bolsa (cada seção é uma bolsa), a grade cresce até o bloco da bolsa mais alta (título, casas e
@@ -530,6 +568,7 @@ local function layoutGrid(x,y,w,h,most,view)
         end
         st.gridReused=(st.gridReused or 0)+1
         ui.win.bagCells=st.cellList
+        updateStick()
         return h
     end
     st.gridStamp=stamp
@@ -538,6 +577,8 @@ local function layoutGrid(x,y,w,h,most,view)
     local secureUsed=false
     st.cellList={}
     st.gridLastHeader=nil
+    st.gridSections={}
+    st.stickGeom={headH=headH,inset=inset,w=w}
     if BB.Ready() then BB.Begin() end
     local function text(value,tx,ty,tw,role,color)
         nText=nText+1
@@ -576,6 +617,8 @@ local function layoutGrid(x,y,w,h,most,view)
                     elseif section.icon then icon(section.icon,inset,cy+headH*.08,headH*.84); tx=inset+headH end
                     local title=text(section.title,tx,cy+headH*.12,w*.55,"winGroup",st.theme.ink)
                     st.gridLastHeader=title
+                    local entry={top=cy,title=section.title,icon=section.icon,color=section.color,label=title}
+                    st.gridSections[#st.gridSections+1]=entry
                     text(section.note,tx+math.min(w*.55,title:GetWidth())+g.pad*.5,cy+headH*.14,w*.3,"winRowNote",st.theme.inkSoft)
                     cy=cy+headH
                     for i,c in ipairs(section.cells) do
@@ -621,6 +664,7 @@ local function layoutGrid(x,y,w,h,most,view)
                         end
                     end
                     cy=cy+math.ceil(#section.cells/columns)*(cell+gap)+gap*2
+                    entry.bottom=cy
                     st.gridLastBlock=headH+math.ceil(#section.cells/columns)*(cell+gap)+gap*2
                 end
             end
@@ -643,6 +687,7 @@ local function layoutGrid(x,y,w,h,most,view)
     st.scroll=math.min(st.scroll or 0,st.scrollMax)
     ui.gridScroll:SetVerticalScroll(st.scroll)
     ui.win.bagCells=st.cellList
+    updateStick()
     return h
 end
 
@@ -1417,6 +1462,7 @@ function UI.Scroll(delta)
         local step=(st.geometry and st.geometry.row or 20)*1.2
         st.scroll=math.max(0,math.min(st.scrollMax or 0,(st.scroll or 0)+delta/3*step))
         ui.gridScroll:SetVerticalScroll(st.scroll)
+        updateStick()
         return
     end
     if st.tab=="professions" then
@@ -1514,11 +1560,23 @@ local function buildExtras()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel",function(_,delta) UI.Scroll(-delta*3) end)
     ui.gridScroll,ui.gridContent=scroll,content
+    -- Cabeçalho fixo (updateStick): recebe o mouse para que a casa escondida embaixo dele não seja clicada às cegas; a
+    -- roda continua rolando a grade.
+    local stick=CreateFrame("Frame",nil,scroll)
+    stick.bg=stick:CreateTexture(nil,"BACKGROUND"); stick.bg:SetAllPoints(stick)
+    stick.icon=stick:CreateTexture(nil,"ARTWORK")
+    stick.label=Kit.label(stick,"OVERLAY"); stick.label:SetWordWrap(false)
+    stick:EnableMouse(true); stick:EnableMouseWheel(true)
+    stick:SetScript("OnMouseWheel",function(_,delta) UI.Scroll(-delta*3) end)
+    stick:Hide()
+    ui.stick=stick
     ui.notice=Kit.label(ui.win.body,"OVERLAY"); ui.notice:SetWordWrap(false); ui.notice:Hide()
     ui.root:HookScript("OnShow",function() if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end end)
     ui.root:HookScript("OnHide",function()
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
         if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end
+        -- Itens novos vistos nesta abertura deixam de ser novos, como ao fechar a bolsa da Blizzard (BagButtons.Closed).
+        BB.Closed()
         if UI.OnClose then UI.OnClose() end
         addon.Window.Save(PIECE)
     end)
@@ -1760,18 +1818,36 @@ function UI.ScrollEndAudit()
         local _,b=box(fs)
         if b and (not lowest or b<lowest) then lowest=b end
     end
-    local headerTop=box(st.gridLastHeader)
+    -- 0.56.3: bolsa mais alta que a parte visível (texto grande na janela mínima): o título dela vem do cabeçalho fixo.
+    local sections=st.gridSections or {}
+    local stuck=ui.stick and ui.stick:IsShown() and st.stickIndex~=nil and st.stickIndex==#sections
+    local headerTop=box(stuck and ui.stick.label or st.gridLastHeader)
     if not lowest or not headerTop then return false,"grade sem casas ou sem título de seção" end
-    -- O título da última seção conta em Por bolsa (a seção é a bolsa) quando a bolsa cabe na grade; uma bolsa mais alta
-    -- que a parte visível (texto grande na janela mínima) não cabe inteira em rolagem nenhuma, e o detalhe diz isso.
+    -- O título da última seção conta em Por bolsa (a seção é a bolsa): no lugar dele ou no cabeçalho fixo.
     local byBag=(read("bagView") or "bag")=="bag"
-    local fits=(st.gridLastBlock or 0)<=(st.gridHeight or 0)
     local tolerance=1
-    local passed=lowest>=viewBottom-tolerance and (not byBag or not fits or headerTop<=viewTop+tolerance)
+    local passed=lowest>=viewBottom-tolerance and (not byBag or headerTop<=viewTop+tolerance)
     if ui.win.CanvasReveal then ui.win.CanvasReveal(0,0) end
     return passed,string.format("rolagem %.0f de %.0f; fim da grade %.1f, visível até %.1f; título da última seção %.1f, visível desde %.1f%s",
         st.scroll or 0,st.scrollMax or 0,lowest,viewBottom,headerTop,viewTop,
-        byBag and not fits and "; a última bolsa é mais alta que a parte visível da janela" or "")
+        stuck and "; título no cabeçalho fixo (a última bolsa é mais alta que a parte visível)" or "")
+end
+-- Autoteste (0.56.3): a seção que ocupa o alto da grade tem o título à vista, no lugar dele ou no cabeçalho fixo, e
+-- nunca nos dois (título repetido).
+function UI.StickyAudit()
+    if st.tab~="bags" or not ui.gridScroll or not ui.gridScroll:IsVisible() or not ui.stick then return false,"grade das bolsas fechada" end
+    local scroll=st.scroll or 0
+    local current
+    for _,section in ipairs(st.gridSections or {}) do
+        if section.top<=scroll+.5 and (section.bottom or section.top)>scroll then current=section end
+    end
+    if not current then return true,string.format("rolagem %.0f: nenhuma seção no alto da grade",scroll) end
+    local gridTop=ui.gridScroll:GetTop()
+    local labelTop=current.label and current.label:IsShown() and current.label:GetTop()
+    local inPlace=type(gridTop)=="number" and type(labelTop)=="number" and labelTop<=gridTop+.5
+    local stuck=ui.stick:IsShown() and current.label~=nil and ui.stick.label:GetText()==current.label:GetText()
+    local where=inPlace and stuck and "no lugar e no cabeçalho fixo" or inPlace and "no lugar" or stuck and "no cabeçalho fixo" or "escondido"
+    return inPlace~=stuck,string.format("rolagem %.0f de %.0f: título de %s %s",scroll,st.scrollMax or 0,tostring(current.title),where)
 end
 function UI.Surface()
     if not ui.root then return {} end
@@ -1783,7 +1859,7 @@ function UI.Surface()
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true,
         professions=st.prof,professionModel=st.profModel,scroll=st.scroll,scrollMax=st.scrollMax,contentHeight=st.contentHeight,
-        gridTallest=st.gridTallest}
+        gridTallest=st.gridTallest,stick=ui.stick,stickIndex=st.stickIndex,sections=st.gridSections}
 end
 BINDING_NAME_NERDWOW_ACCOUNT_ITEMS="Abrir os itens da conta"
 -- Atalho "Abrir os itens da conta" (Bindings.xml): pela fachada (Integration/AccountItems.lua), na aba Itens.

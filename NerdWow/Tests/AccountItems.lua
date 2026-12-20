@@ -424,6 +424,136 @@ test("bolsas: a grade termina na parte visível do corpo e o fim da rolagem most
     W.Toggle(false); W.UseFixture(nil)
 end)
 
+-- 0.56.3: bolsa mais alta que a parte visível (130% na janela mínima): enquanto as casas de uma seção ocupam o alto da
+-- grade e o título dela já saiu por cima, o título fica no cabeçalho fixo; com o título à vista, o cabeçalho some.
+test("bolsas: cabeçalho fixo mostra a seção do alto da grade enquanto ela rola, também em combate",function()
+    local s=fixtureScene()
+    local W=s.n.BagsWindowUI
+    local data=bagsFixture(s)
+    assert(s.settings.Set("textSize",130)); assert(s.settings.Set("bagView","bag"))
+    local layout=s.profiles.Pieces(); layout.accountItems={w=1,h=1}; s.profiles.SetPieces(layout)
+    W.Toggle(false); assert(W.Toggle(true,"bags")); W.SetPlace("bags",data.me.guid)
+    local surface=W.Surface()
+    local stick=surface.stick
+    assert(stick,"sem cabeçalho fixo")
+    equal(stick:IsShown(),false,"cabeçalho fixo no início da rolagem")
+    local sections=surface.sections
+    assert(#sections>1,"Por bolsa sem seções")
+    local tall
+    for _,section in ipairs(sections) do
+        if section.bottom-section.top>surface.grid.height then tall=section end
+    end
+    assert(tall,"nenhuma bolsa mais alta que a grade: o cenário não exercita o cabeçalho fixo")
+    local stuckSeen,steps=0,0
+    for _,combat in ipairs({false,true}) do
+        W.SimulateCombatForTest(combat)
+        W.Scroll(-1e9)
+        repeat
+            local now=W.Surface()
+            local scroll=now.scroll
+            local current
+            for _,section in ipairs(sections) do if section.top<=scroll+.5 and section.bottom>scroll then current=section end end
+            local hidden=current and current.top<scroll-.5
+            local label=string.format("%s rolagem %.1f",combat and "combate" or "fora de combate",scroll)
+            if stick:IsShown() then
+                stuckSeen=stuckSeen+1
+                assert(current and hidden,label..": cabeçalho fixo com o título da seção à vista")
+                equal(stick.label:GetText(),current.label:GetText(),label..": título do cabeçalho fixo")
+            elseif hidden then
+                -- Sem cabeçalho: só quando a seção já está saindo (sobra menos que a altura do título).
+                assert(current.bottom-scroll<=surface.grid.height and current.bottom<=scroll+now.grid.height,label..": título escondido sem cabeçalho fixo")
+            end
+            local before=scroll
+            W.Scroll(1)
+            steps=steps+1
+        until W.Surface().scroll==before or steps>2000
+    end
+    W.SimulateCombatForTest(false)
+    assert(stuckSeen>0,"o cabeçalho fixo nunca apareceu")
+    W.Scroll(1e9)
+    local finalSurface=W.Surface()
+    local last=sections[#sections]
+    if last.top<finalSurface.scroll-.5 then equal(stick:IsShown(),true,"fim da rolagem sem o título da última bolsa") end
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
+-- 0.56.3: o Tamanho do texto muda o minimapa e o canto direito, que se reposicionam no quadro seguinte (C_Timer.After 0).
+-- A janela redesenha na mesma hora; a área livre dela já usa o lugar novo das duas peças (PlannedRect), e não o do último
+-- desenho delas. Antes, o print saía com o topo e a altura do tamanho anterior (default_size reprovado por 2 a 8 px).
+test("janelas da conta: área livre com o minimapa e o canto do Tamanho do texto atual, antes do redesenho deles",function()
+    local s=scene(3440,1440)
+    local env=s.r.env
+    local A=s.n.AccountItemsUI
+    local d=s.n.DiagnosticAPI.Dimensions(env.UIParent)
+    local w,h=d.viewportWidth,d.viewportHeight
+    assert(s.n.MinimapFrameUI.PlannedRect(w,h),"minimapa sem lugar planejado")
+    assert(s.n.CornersUI.PlannedRect("right"),"canto direito sem lugar planejado")
+    local u=math.min(w,h*3440/1440)/100
+    -- O lugar planejado é o mesmo que o redesenho do quadro seguinte usa.
+    local queue={}
+    local after=env.C_Timer.After
+    env.C_Timer.After=function(_,callback) queue[#queue+1]=callback end
+    for _,size in ipairs({85,130,100}) do
+        assert(s.settings.Set("textSize",size))
+        local planned,corner=s.n.MinimapFrameUI.PlannedRect(w,h),s.n.CornersUI.PlannedRect("right")
+        assert(#queue>0,size..": o minimapa e os cantos deveriam esperar o quadro seguinte")
+        while #queue>0 do table.remove(queue,1)() end
+        local drawn,placed=s.n.MinimapFrameUI.Rect(),s.n.CornersUI.Surface().placed.right
+        for _,key in ipairs({"left","top","width","height"}) do
+            assert(math.abs(planned[key]-drawn[key])<1e-6,size..": minimapa "..key)
+            assert(math.abs(corner[key]-placed[key])<1e-6,size..": canto "..key)
+        end
+    end
+    env.C_Timer.After=after
+    -- Entre a troca e o redesenho, o último desenho está velho: a área segue o planejado.
+    local M,C=s.n.MinimapFrameUI,s.n.CornersUI
+    local plannedMinimap,plannedCorner=M.PlannedRect,C.PlannedRect
+    M.PlannedRect=function() return {left=w-300,top=10,width=280,height=320} end
+    C.PlannedRect=function() return {left=w-400,top=h-200,width=380,height=150} end
+    local area=A.Area(w,h)
+    assert(math.abs(area.top-(10+320+.4*u))<1e-6,string.format("topo %.2f: não veio do minimapa planejado",area.top))
+    assert(math.abs(area.bottom-(h-200-.4*u))<1e-6,string.format("base %.2f: não veio do canto planejado",area.bottom))
+    -- Peça desligada (false): o minimapa da Blizzard e nenhum canto, como antes.
+    M.PlannedRect=function() return false end
+    C.PlannedRect=function() return false end
+    area=A.Area(w,h)
+    equal(area.bottom,h,"canto desligado")
+    M.PlannedRect,C.PlannedRect=plannedMinimap,plannedCorner
+end)
+
+-- 0.56.3: espaço de referência do autoteste. Com ele, a borda esquerda da área livre é a das referências aprovadas, com o
+-- chat estreito ou largo; sem ele (uso normal), a área começa depois do chat de verdade.
+test("janelas da conta: espaço de referência independente do chat; no uso normal a área segue o chat",function()
+    local s=scene(3440,1440)
+    local env=s.r.env
+    local A=s.n.AccountItemsUI
+    local d=s.n.DiagnosticAPI.Dimensions(env.UIParent)
+    local w,h=d.viewportWidth,d.viewportHeight
+    local u=math.min(w,h*3440/1440)/100
+    local chat=env.ChatFrame1
+    local right=chat.GetRight
+    local function widen(fraction)
+        local scale=chat:GetEffectiveScale()/env.UIParent:GetEffectiveScale()
+        chat.GetRight=function() return w*fraction/scale end
+    end
+    local lefts,normal={},{}
+    for _,fraction in ipairs({.1,.5}) do
+        widen(fraction)
+        A.UseReference(true); lefts[#lefts+1]=A.Area(w,h).left
+        local p=s.n.Pieces.Place("accountItems",w,h,s.n.FontAPI.Scale(100),{},{})
+        lefts[#lefts+1]=p.left; lefts[#lefts+1]=p.width
+        A.UseReference(false); normal[#normal+1]=A.Area(w,h).left
+    end
+    chat.GetRight=right
+    equal(A.Reference(),false)
+    assert(math.abs(lefts[1]-A.REFERENCE_LEFT*u)<1e-6,string.format("borda da referência %.2f, esperado %.2f",lefts[1],A.REFERENCE_LEFT*u))
+    for i=1,3 do assert(math.abs(lefts[i]-lefts[i+3])<1e-6,string.format("referência mudou com o chat: %.2f / %.2f",lefts[i],lefts[i+3])) end
+    assert(normal[2]>normal[1]+u,string.format("uso normal não seguiu o chat largo: %.2f / %.2f",normal[1],normal[2]))
+    -- 828 px numa tela de 3440 px: a borda das cenas *_maximo aprovadas.
+    local px=lefts[1]*3440/w
+    assert(math.abs(px-828)<.5,string.format("borda da referência em %.2f px físicos",px))
+end)
+
 test("bolsas e profissões: milhares de itens na aba Itens rolam sem criar quadros e sem travar",function()
     local s=scene()
     local A=s.n.AccountInventory
@@ -711,11 +841,22 @@ test("bolsas e profissões: reabrir lembra aba, filtros e busca; personagem, lug
     W.Toggle(false)
 end)
 
-local function bagButtonsEnv()
-    local n={BagAPI={BagIDs=function() return {0} end},ItemQuality={Color=function() return "ffffff" end}}
+-- Marca de item novo do jogo (C_NewItems) num conjunto "bolsa:casa"; removed conta as chamadas de RemoveNewItem.
+local function newItemsApi(...)
+    local api={marked={},removed=0}
+    for _,key in ipairs({...}) do api.marked[key]=true end
+    function api.IsNewItem(bag,slot) return api.marked[bag..":"..slot]==true end
+    function api.RemoveNewItem(bag,slot) api.removed=api.removed+1; api.marked[bag..":"..slot]=nil end
+    return api
+end
+local function bagButtonsEnv(news)
+    local n={BagAPI={BagIDs=function() return {0} end},ItemQuality={Color=function() return "ffffff" end},
+        BagWindow={enabled=true}}
+    function n.BagWindow.Enabled() return n.BagWindow.enabled end
+    local combat=false
     local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,tonumber=tonumber,
-        rawget=rawget,unpack=unpack,InCombatLockdown=function() return false end,
-        C_Container={GetContainerNumSlots=function() return 2 end}}
+        rawget=rawget,unpack=unpack,next=next,InCombatLockdown=function() return combat end,
+        C_Container={GetContainerNumSlots=function() return 2 end},C_NewItems=news or newItemsApi("0:1","0:2")}
     env._G=env
     local function region()
         local r={shown=true}
@@ -739,7 +880,7 @@ local function bagButtonsEnv()
         function f:SetID(v) self.id=v end
         function f:CreateTexture() return region() end
         function f:CreateFontString() return region() end
-        function f:HookScript() end
+        function f:HookScript(name,fn) self.hooks=self.hooks or {}; self.hooks[name]=fn end
         function f:SetScale() end
         if kind=="ItemButton" then
             f.icon,f.Count,f.IconBorder,f.JunkIcon,f.NewItemTexture,f.searchOverlay=region(),region(),region(),region(),region(),region()
@@ -750,7 +891,7 @@ local function bagButtonsEnv()
     end
     t.loadModule("Integration/BagButtons.lua",n,env)
     assert(n.BagButtons.Prime(env.CreateFrame("Frame")))
-    return n.BagButtons
+    return n.BagButtons,env,n,function(v) combat=v end
 end
 
 test("bolsas: item novo pisca uma vez por abertura e nenhuma animação fica repetindo",function()
@@ -771,6 +912,55 @@ test("bolsas: item novo pisca uma vez por abertura e nenhuma animação fica rep
     -- Item que deixou de ser novo: nada toca.
     entry.isNew=false; B.Opened(); B.Paint(0,1,entry,{})
     equal(button.flashAnim.plays,2); equal(button.NewItemTexture.shown,false)
+end)
+
+test("bolsas: item novo deixa de ser novo ao passar o mouse e ao fechar, pela marca do jogo, também em combate",function()
+    local B,env,_,setCombat=bagButtonsEnv()
+    local api=env.C_NewItems
+    local one,two=B.Button(0,1),B.Button(0,2)
+    local entry={item={icon=1,quality=1},count=1,isNew=true}
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    equal(one.NewItemTexture.shown,true); equal(two.NewItemTexture.shown,true); equal(B.SeenCount(),2)
+    -- Passar o mouse (o gancho posterior do OnEnter, depois do script do template), em combate.
+    setCombat(true)
+    one.flashAnim.playing=true
+    one.hooks.OnEnter(one)
+    equal(api.marked["0:1"],nil,"a casa sob o mouse continua nova no jogo")
+    equal(one.NewItemTexture.shown,false); equal(one.flashAnim:IsPlaying(),false)
+    equal(api.removed,1)
+    -- Passar de novo: nada a tirar.
+    one.hooks.OnEnter(one); equal(api.removed,1)
+    -- Fechar: a casa vista e ainda nova deixa de ser nova.
+    equal(B.Closed(),1); equal(api.marked["0:2"],nil); equal(api.removed,2); equal(two.NewItemTexture.shown,false)
+    setCombat(false)
+    -- Reabrir com a foto antiga (isNew ainda true): o jogo diz que não é novo, nada pisca nem aparece.
+    local plays=two.flashAnim.plays
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    equal(one.NewItemTexture.shown,false); equal(two.NewItemTexture.shown,false)
+    equal(two.flashAnim.plays,plays); equal(B.SeenCount(),0)
+    equal(B.Closed(),0); equal(api.removed,2)
+end)
+
+test("bolsas: casa nova não vista, opção Itens novos desligada e bolsa padrão",function()
+    -- Casa nova que não foi pintada nesta abertura (outra seção, filtro) continua nova ao fechar.
+    local B,env,n=bagButtonsEnv()
+    local api=env.C_NewItems
+    B.Opened(); B.Paint(0,1,{item={icon=1},count=1,isNew=true},{})
+    equal(B.Closed(),1); equal(api.marked["0:2"],true)
+    -- Itens novos desligado nas opções: a marca não aparece, mas ver e fechar valem como na Blizzard.
+    B.Opened(); B.Paint(0,2,{item={icon=1},count=1,isNew=true},{newItems=false})
+    equal(B.Button(0,2).NewItemTexture.shown,false)
+    equal(B.Closed(),1); equal(api.marked["0:2"],nil)
+    -- Bolsa padrão da Blizzard (troca desligada): o NerdWow não mexe na marca do jogo.
+    local B2,env2,n2=bagButtonsEnv()
+    n2.BagWindow.enabled=false
+    B2.Opened(); B2.Paint(0,1,{item={icon=1},count=1,isNew=true},{})
+    B2.Button(0,1).hooks.OnEnter(B2.Button(0,1))
+    equal(B2.Closed(),0); equal(env2.C_NewItems.removed,0); equal(env2.C_NewItems.marked["0:1"],true)
+    -- Desenho prévio (entrada no mundo): pintar sem abertura não conta como visto.
+    local B3,env3=bagButtonsEnv()
+    B3.Paint(0,1,{item={icon=1},count=1,isNew=true},{})
+    equal(B3.SeenCount(),0); equal(B3.Closed(),0); equal(env3.C_NewItems.removed,0)
 end)
 
 test("bolsas: bolsas padrão escondidas não recebem eventos e voltam como estavam",function()

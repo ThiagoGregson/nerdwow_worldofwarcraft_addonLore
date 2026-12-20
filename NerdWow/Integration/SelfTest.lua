@@ -376,8 +376,10 @@ local function defaultPixelRect(id)
     return { left = math.max(0, math.floor(placed.left * kx + .5)), top = math.max(0, math.floor(placed.top * ky + .5)),
         width = math.floor(placed.width * kx + .5), height = math.floor(placed.height * ky + .5) }, placed, kx, ky
 end
--- Diferença máxima, em pixels, entre o retângulo do print e o padrão (arredondamento das duas medidas).
-local DEFAULT_RECT_TOLERANCE = 2
+-- Diferença máxima, em pixels físicos, entre o retângulo do print e o padrão: só o arredondamento (0.56.3). A diferença
+-- de 2 a 8 px da 0.56.2 vinha da área livre lida antes de o minimapa e o canto direito se reposicionarem com o novo
+-- Tamanho do texto (corrigida na origem: MinimapFrameUI.PlannedRect e CornersUI.PlannedRect).
+local DEFAULT_RECT_TOLERANCE = 1
 local function rectDistance(a, b)
     if not a or not b then return math.huge end
     return math.max(math.abs(a.left - b.left), math.abs(a.top - b.top), math.abs(a.width - b.width), math.abs(a.height - b.height))
@@ -913,6 +915,9 @@ local function cleanup()
     -- 0.56.2: a próxima abertura de cada janela relê o estado lembrado do jogador (winState devolvido acima), e não o
     -- que o autoteste deixou em memória.
     pcall(addon.Window.ForgetRecall)
+    -- 0.56.3: a área livre volta a seguir o chat de verdade; a bolsa volta à marca de item novo do jogo.
+    if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then pcall(addon.AccountItemsUI.UseReference, false) end
+    if addon.BagButtons and addon.BagButtons.UseNewItems then pcall(addon.BagButtons.UseNewItems, nil) end
     run.closing = false
 end
 
@@ -2147,6 +2152,43 @@ local BAG_MODES = { { id = "bolsas_por_bolsa", mode = "bag", sections = 4 }, { i
     { id = "bolsas_por_categoria", mode = "cat" }, { id = "bolsas_por_expansao", mode = "exp" } }
 local BAG_SECURE_FUNCTIONS = { "OpenAllBags", "CloseAllBags", "ToggleAllBags", "OpenBackpack", "CloseBackpack", "ToggleBackpack",
     "OpenBag", "CloseBag", "ToggleBag" }
+-- 0.56.3: item novo com a marca do jogo (BagButtons). Dados fictícios: duas casas seguras marcadas como novas numa fonte
+-- própria, sem tocar no C_NewItems do jogador. Passar o mouse (BagButtons.Seen, o que o gancho OnEnter chama) tira a
+-- marca daquela casa; fechar a bolsa tira a das casas vistas; reabrir com a foto antiga não traz a marca de volta.
+-- Com a janela fechada: o próximo Layout repinta as casas com os dados reais.
+local function newItemsCheck(record)
+    local BB = addon.BagButtons
+    local cells = {}
+    for _, bag in ipairs(addon.BagAPI and addon.BagAPI.BagIDs() or {}) do
+        for slot = 1, BB.CAPACITY[bag] or 0 do
+            if #cells < 2 and BB.Button(bag, slot) then cells[#cells + 1] = { bag = bag, slot = slot, button = BB.Button(bag, slot) } end
+        end
+    end
+    if #cells < 2 then record(nil, nil, "bag_new_items", false, "sem casas seguras para o teste"); return end
+    local marked, removed, previous = {}, 0, BB.NewItemsSource()
+    for _, c in ipairs(cells) do marked[c.bag .. ":" .. c.slot] = true end
+    BB.UseNewItems({ IsNew = function(bag, slot) return marked[bag .. ":" .. slot] == true end,
+        Remove = function(bag, slot) if marked[bag .. ":" .. slot] then removed = removed + 1 end; marked[bag .. ":" .. slot] = nil end })
+    local steps = {}
+    local ok, fault = pcall(function()
+        local entry = { item = { icon = "Interface\\Icons\\INV_Misc_Bag_08", quality = 1 }, count = 1, isNew = true }
+        local function paintAll() for _, c in ipairs(cells) do BB.Paint(c.bag, c.slot, entry, {}) end end
+        local function marks() local n = 0; for _, c in ipairs(cells) do if c.button.NewItemTexture and c.button.NewItemTexture:IsShown() then n = n + 1 end end; return n end
+        BB.Opened(); paintAll()
+        steps[#steps + 1] = marks() == 2 and BB.SeenCount() == 2 or "duas casas novas não apareceram marcadas"
+        local seen = BB.Seen(cells[1].bag, cells[1].slot)
+        steps[#steps + 1] = seen and not marked[cells[1].bag .. ":" .. cells[1].slot] and marks() == 1 or "passar o mouse não tirou a marca"
+        local closed = BB.Closed()
+        steps[#steps + 1] = closed == 1 and next(marked) == nil and removed == 2 or "fechar a bolsa não tirou a marca das casas vistas"
+        BB.Opened(); paintAll()
+        steps[#steps + 1] = marks() == 0 and BB.SeenCount() == 0 or "a marca voltou ao reabrir"
+        BB.Closed()
+    end)
+    BB.UseNewItems(previous)
+    local why
+    for _, step in ipairs(steps) do if step ~= true then why = step end end
+    record(nil, nil, "bag_new_items", ok and why == nil and #steps == 4, ok and (why or "") or tostring(fault))
+end
 local function bagsLive(record)
     local UI, Bag, BB, Sentinel = addon.BagsWindowUI, addon.BagWindow, addon.BagButtons, addon.SentinelAPI
     local function blocked() local s = Sentinel and Sentinel.State and Sentinel.State(); return s and s.blocked or 0 end
@@ -2173,6 +2215,7 @@ local function bagsLive(record)
         string.format("%d botões; sem botão: %s", BB.Count(), table.concat(missing, ", ", 1, math.min(#missing, 8))))
     record(nil, nil, "secure_cells_shown", UI.Surface().secure == true, "a aba Bolsas não usou as casas seguras")
     Bag.ClickBinding("OPENALLBAGS")
+    if waitFor(function() return not UI.IsShown() end, 3) then newItemsCheck(record) end
     record(nil, nil, "bag_key_closes", waitFor(function() return not UI.IsShown() end, 3), "B não fechou a janela")
     -- Aberturas do jogo: OpenAllBags (vendedor, banco, correio) abre a aba Bolsas; CloseAllBags fecha.
     if NerdWowSelfTestOpenNativeBags() then
@@ -2263,6 +2306,10 @@ local function bagsScene(scene)
                     resize.End(false); wait(API.SETTLE)
                     whole, why = UI.ScrollEndAudit()
                     record(m.id, size, "bags_scroll_end_min", whole, why)
+                    -- 0.56.3: no fim da rolagem da janela mínima, a seção no alto da grade mostra o título (no lugar
+                    -- ou no cabeçalho fixo, quando a bolsa é mais alta que a parte visível).
+                    local stuck, stuckWhy = UI.StickyAudit()
+                    record(m.id, size, "bags_sticky_header", stuck, stuckWhy)
                     deps.Profiles.SetPieces(defaults); wait(API.SETTLE)
                 else
                     record(m.id, size, "bags_scroll_end_min", false, "redimensionar indisponível")
@@ -2614,11 +2661,61 @@ end
 -- tamanho de texto: o mínimo e o máximo passam pelas mesmas verificações de corte e sobreposição (measure) e o texto fica do
 -- mesmo tamanho; reabrir (depois de esquecer o que estava em memória, como num /reload) volta à mesma posição, tamanho e
 -- aba; um estado gravado fora da tela volta para dentro. As alças são as mesmas do jogador (ResizeBegin/Move/End).
+-- 0.56.3: o tamanho padrão das janelas da conta no autoteste não depende do chat do jogador. Chat estreito e largo
+-- simulados (CornersUI.ChatRects trocado só aqui, devolvido em seguida): com o espaço de referência, o padrão é o mesmo;
+-- sem ele (uso normal), a janela Bolsas e profissões se adapta ao chat.
+local REFERENCE_IDS = { "accountItems", "mounts", "economy", "qlog" }
+local function referenceSpace(size)
+    local C, A = addon.CornersUI, addon.AccountItemsUI
+    if not C or not C.ChatRects or not A or not A.UseReference then
+        result({ scene = "janelas", textSize = size, check = "reference_space", passed = false, detail = "espaço de referência indisponível" }); return
+    end
+    local d = addon.DiagnosticAPI.Dimensions(UIParent)
+    local width, height = d.viewportWidth, d.viewportHeight
+    local settings = run.deps.Settings
+    local real, was = C.ChatRects, A.Reference()
+    local function chat(fraction)
+        return function() return { { name = "ChatFrame1", left = 0, top = height * .55, width = width * fraction, height = height * .3 } } end
+    end
+    local function place(id)
+        local p = addon.Pieces.Place(id, width, height, addon.FontAPI.Scale(settings.Read("textSize")), {},
+            { scale = settings.Read("interfaceScale"), alpha = settings.Read("pieceAlpha") })
+        return p and string.format("%.1f,%.1f %.1f×%.1f", p.left, p.top, p.width, p.height) or "sem lugar"
+    end
+    local got = {}
+    local ok, fault = pcall(function()
+        for _, reference in ipairs({ true, false }) do
+            A.UseReference(reference)
+            for _, fraction in ipairs({ .1, .5 }) do
+                C.ChatRects = chat(fraction)
+                for _, id in ipairs(REFERENCE_IDS) do got[tostring(reference) .. fraction .. id] = place(id) end
+            end
+        end
+    end)
+    C.ChatRects = real
+    A.UseReference(was)
+    if not ok then
+        result({ scene = "janelas", textSize = size, check = "reference_space", passed = false, detail = tostring(fault) }); return
+    end
+    local differs = {}
+    for _, id in ipairs(REFERENCE_IDS) do
+        if got["true0.1" .. id] ~= got["true0.5" .. id] then differs[#differs + 1] = id .. " " .. got["true0.1" .. id] .. " / " .. got["true0.5" .. id] end
+    end
+    result({ scene = "janelas", textSize = size, check = "reference_space", passed = #differs == 0,
+        detail = #differs > 0 and ("muda com o chat: " .. table.concat(differs, "; ")) or nil })
+    local adapts = got["false0.1accountItems"] ~= got["false0.5accountItems"]
+    result({ scene = "janelas", textSize = size, check = "chat_adapts", passed = adapts,
+        detail = not adapts and ("sem o espaço de referência, Bolsas e profissões não se adaptou ao chat largo: " .. got["false0.5accountItems"]) or nil })
+end
 local function windowsScene()
     local deps = run.deps
     local profiles = deps.Profiles
     if not profiles or not addon.Window.profiles then
         run.writer.Skip({ scene = "janelas", check = "resize", detail = "perfis indisponíveis" }); return
+    end
+    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        deps.Settings.Apply({ textSize = size })
+        referenceSpace(size)
     end
     local F = addon.SelfTestFixtures
     local list = {
@@ -2836,6 +2933,15 @@ local function body()
     if run.deps.Profiles then run.deps.Profiles.SetPieces(addon.Window.DefaultLayout(run.deps.Profiles.Pieces())) end
     run.deps.Settings.Set("winState", "")
     addon.Window.ForgetRecall()
+    -- 0.56.3: tamanho padrão pelo espaço de referência (a borda esquerda da área livre das referências aprovadas), e não
+    -- pela largura do chat do jogador. Desligado em cleanup.
+    if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then addon.AccountItemsUI.UseReference(true) end
+    -- 0.56.3: o autoteste abre e fecha a bolsa por código, e isso não é o jogador vendo os itens: a bolsa lê a marca de
+    -- item novo do jogo, mas não a tira. Devolvido em cleanup.
+    if addon.BagButtons and addon.BagButtons.UseNewItems then
+        local game = addon.BagButtons.NewItemsSource()
+        addon.BagButtons.UseNewItems({ IsNew = game.IsNew, Remove = function() end })
+    end
     local glass = addon.DialogueThemes.Resolve(nil, nil, addon.SelfTest.THEME_APPROVED)
     run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })
     for _, scene in ipairs(scenes) do

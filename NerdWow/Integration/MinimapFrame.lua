@@ -728,22 +728,26 @@ local function draw(L,t,alpha)
 end
 
 -- Aplicação -----------------------------------------------------------------------------------------------------------
+-- Lugar e desenho da peça com as preferências de agora; nil quando desligada ou escondida.
+local function plan(width,height)
+    local enabled=on("minimapEnabled") and G("Minimap")~=nil
+    local placed=enabled and addon.Pieces.Place("minimap",width,height,addon.FontAPI.Scale(read("textSize")),
+        st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
+    if not enabled or not placed or placed.shown==false then return nil end
+    return placed,MF.Layout(units(width,height),read("minimapSize"),shows(),textScale())
+end
 function UI.Apply()
     if not st.ready or not ui.root then return end
     if combat() then st.pending=true; return end
     st.pending=false
     local ok,fault=addon.DiagnosticAPI.Try(function()
         local width,height=viewport()
-        local enabled=on("minimapEnabled") and G("Minimap")~=nil
-        local placed=enabled and addon.Pieces.Place("minimap",width,height,addon.FontAPI.Scale(read("textSize")),
-            st.pieces and st.pieces() or {},{scale=read("interfaceScale"),alpha=read("pieceAlpha")})
-        if not enabled or not placed or placed.shown==false then
+        local placed,L=plan(width,height)
+        if not placed then
             release(); ui.root:Hide(); st.rect=nil; st.L=nil
             if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
             return
         end
-        local u=units(width,height)
-        local L=MF.Layout(u,read("minimapSize"),shows(),textScale())
         st.L,st.theme=L,theme()
         local k=placed.scale
         ui.root:SetScale(k)
@@ -763,6 +767,16 @@ function UI.Refresh() safe(refreshLive,"minimap_refresh")() end
 function UI.Rect()
     if not ui.root or not ui.root:IsShown() or not st.rect then return nil end
     return {left=st.rect.left,top=st.rect.top,width=st.rect.width,height=st.rect.height}
+end
+-- 0.56.3: retângulo que a peça ocupa com as preferências de agora (mesmo formato de Rect), sem esperar o UI.Apply do
+-- quadro seguinte. A área livre das janelas da conta usa este: trocar o Tamanho do texto redesenha a janela na mesma
+-- hora, e o minimapa só se reposicionava depois, deixando a janela com o topo da área antiga. false: peça desligada ou
+-- escondida; nil: o minimapa ainda não começou (vale o quadro medido).
+function UI.PlannedRect(width,height)
+    if not st.ready or not ui.root then return nil end
+    local placed,L=plan(width,height)
+    if not placed then return false end
+    return {left=placed.left,top=placed.top,width=L.width*placed.scale,height=L.height*placed.scale}
 end
 local function schedule()
     if st.queued then return end

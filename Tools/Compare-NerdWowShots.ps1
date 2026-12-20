@@ -192,7 +192,7 @@ function Get-RectArray($Rect) {
 }
 function Get-Scores($Entry, $Metrics) {
     $scores = [ordered]@{}
-    if ($Entry.scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_)') {
+    if ($Entry.scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_|profissoes_)') {
         $names = 'Cabeçalho','Abas','Busca','Chips','Linhas','Detalhes'
         foreach ($i in 0..5) { $scores[$names[$i]] = $Metrics[7+$i]*100 }
     } else { $scores['Janela inteira'] = $Metrics[0]*100 }

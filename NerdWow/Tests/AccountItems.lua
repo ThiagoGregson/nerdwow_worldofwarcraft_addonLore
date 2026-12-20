@@ -82,9 +82,12 @@ local function scene(width,height,options)
     t.loadModule("Integration/Economy.lua",s.n,env)
     t.loadModule("Integration/EconomyWindow.lua",s.n,env)
     t.loadModule("Integration/BagButtons.lua",s.n,env)
+    t.loadModule("Integration/Professions.lua",s.n,env)
+    t.loadModule("Integration/ProfessionsView.lua",s.n,env)
     t.loadModule("Integration/BagsWindow.lua",s.n,env)
     s.inv,s.items=s.n.AccountInventoryAPI,s.n.AccountItemsUI
     s.inv.Initialize({Store=s.store,Settings=s.settings})
+    s.n.ProfessionsAPI.Initialize(s.store)
     s.invFrames=#s.r.frames
     s.items.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
     -- O quadro de eventos do inventário da conta: o último com BAG_UPDATE_DELAYED antes da janela de bolsas (que também escuta).
@@ -207,7 +210,7 @@ test("bolsas e profissões: aba Itens pela fachada, busca composta, erro claro e
     for _,b in ipairs(W.Surface().controls or {}) do
         if b.accountDisabled and type(b.description)=="string" and b.description:find("Em breve",1,true) then soon=soon+1 end
     end
-    assert(soon>=3,soon.." filtros em breve")
+    assert(soon>=1,soon.." filtros em breve")
     -- Esc fecha; nenhuma falha registrada.
     local root=W.Surface().root
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(W.Surface().shown,false)
@@ -216,6 +219,83 @@ test("bolsas e profissões: aba Itens pela fachada, busca composta, erro claro e
     equal(data.me.name,"Lunaris")
 end)
 
+test("profissões: receitas virtuais, Arcanita, filtros e estado lembrado",function()
+    local s=scene(3440,1440)
+    local W=s.n.BagsWindowUI
+    local fixture=s.n.SelfTestFixtures.ProfessionBags()
+    W.UseFixture(fixture)
+    assert(W.Toggle(true,"professions"))
+    local surface=W.Surface()
+    equal(surface.tab,"professions"); equal(surface.professionModel.count,13)
+    equal(surface.professions.entry.id,17187)
+    equal(surface.professions.entry.craftable,4)
+    equal(surface.professions.entry.own,0)
+    assert(surface.professionModel.usage[12359])
+    W.Query("prof:alquimia criavel"); equal(W.Surface().professions.total,1)
+    W.Query(""); W.Scroll(1); local saved=W.SaveState()
+    equal(saved.tab,"professions"); equal(saved.profRecipe,fixture.profSelected)
+    W.SetTab("items")
+    local demand=0
+    for _,b in ipairs(W.Surface().controls) do if b.description and b.description:find("Em falta",1,true) and not b.accountDisabled then demand=demand+1 end end
+    assert(demand>0,"filtro Em falta desligado")
+    W.SetTab("professions"); equal(W.Surface().professions.selected,fixture.profSelected)
+    W.Toggle(false); W.UseFixture(nil)
+end)
+test("profissões: coleta própria em lote, rejeita livro de terceiros e rastreio por clique",function()
+    local s=scene(1920,1080)
+    local n,env=s.n,s.r.env
+    local linked=true
+    local scans,tracks=0,0
+    local tracked={}
+    env.GetProfessions=function() return 1,nil,nil,nil,nil end
+    env.GetProfessionInfo=function() return "Alquimia",132926,42,100,0,0,171 end
+    env.C_TradeSkillUI={
+        IsTradeSkillLinked=function() return linked end,IsTradeSkillGuild=function() return false end,
+        GetBaseProfessionInfo=function() return {professionID=171} end,
+        GetAllRecipeIDs=function() scans=scans+1; return {17187,17188} end,
+        GetRecipeInfo=function(id) return {learned=id==17187} end,
+        GetProfessionInfoByRecipeID=function() return {professionID=171,skillLevel=42,maxSkillLevel=100} end,
+        GetRecipeSchematic=function() return {outputItemID=12360,reagentSlotSchematics={{required=true,quantityRequired=1,reagents={{itemID=12359}}}}} end,
+        GetRecipesTracked=function() return tracked end,
+        SetRecipeTracked=function(id,on,recraft) equal(recraft,false); tracks=tracks+1; tracked=on and {id} or {} end,
+    }
+    n.ProfessionsAPI.Initialize(s.store)
+    local events
+    for _,f in ipairs(s.r.frames) do if f.events and f.events.TRADE_SKILL_SHOW then events=f end end
+    local function fire(name)
+        events.scripts.OnEvent(events,name)
+        if s.r.drain then s.r.drain() end
+    end
+    fire("PLAYER_ENTERING_WORLD"); fire("TRADE_SKILL_SHOW"); equal(scans,0)
+    linked=false; fire("TRADE_SKILL_LIST_UPDATE"); equal(scans,1)
+    fire("TRADE_SKILL_LIST_UPDATE"); equal(scans,1)
+    equal(n.ProfessionsAPI.Count(),2); equal(tracks,0)
+    assert(n.ProfessionsAPI.Track({guid="Player-1-AAA",id=17187,tracked=false})); equal(tracks,1)
+    assert(not n.ProfessionsAPI.Track({guid="Player-2-OTHER",id=17187,tracked=false})); equal(tracks,1)
+    local snapshot=s.store.ProfessionData()
+    equal(n.Professions.DecodeIDs(snapshot.characters[1].tracked)[17187],true)
+    fire("TRADE_SKILL_CLOSE")
+end)
+test("profissões: cache compacto, alternativas e demanda agregada sem contar duas vezes",function()
+    local n=t.core(); local P=n.Professions
+    local slots={{ids={1,2},need=2},{ids={2},need=2}}
+    local encoded=P.EncodeDescriptor({output=3,slots=slots})
+    local descriptor=P.DecodeDescriptor(encoded)
+    equal(P.Craftable(descriptor,{[1]=2,[2]=2}),1)
+    equal(P.Craftable(descriptor,{[2]=3}),0)
+    equal(P.Craftable(P.DecodeDescriptor(P.EncodeDescriptor({incomplete=true,slots=slots})),{[1]=100,[2]=100}),nil)
+    local store,root=n.AccountInventory.Open({})
+    store.SetCharacter("Player-1-AAA",{name="Exemplo"},1)
+    store.SetProfessionMetadata("Player-1-AAA",{[171]={base=171,rank=50,max=100,kind=1}})
+    assert(store.RecordProfession("Player-1-AAA",171,{[171]={base=171,rank=50,max=100,kind=1,recipes=P.EncodeIDs({[42]=true,[43]=false})}},{[42]=encoded}))
+    assert(store.SetProfessionTracked("Player-1-AAA",P.EncodeIDs({[42]=true})))
+    local snapshot=store.ProfessionData()
+    equal(P.DecodeIDs(snapshot.characters[1].groups[171].recipes)[43],false)
+    local model=P.Build(snapshot,{{owner="Player-1-AAA",kind="char",place="bags",item="2",count=3}},function(id) return {name=tostring(id)} end,
+        function(id) return {name=tostring(id)} end,function() return {name="Alquimia"} end)
+    equal(model.count,2); equal(model.tracked,1); equal(model.missing,1)
+    assert(#t.serialize(root)<2500)
+end)
 test("bolsas e profissões: quatro modos da aba Bolsas, lixo só com vendedor e combate sem reancorar",function()
     local s=fixtureScene()
     local W=s.n.BagsWindowUI
@@ -537,7 +617,7 @@ test("bolsas e profissões: reabrir lembra aba, filtros e busca; personagem, lug
     equal(v.tab,"items"); equal(v.query,"busca"); equal(v.itemWho,"Player-1-AAA")
     assert(v.owner~="Player-9-ZZZ","personagem que não existe foi aceito")
     assert(v.place~="guild","lugar que a aba Bolsas não tem foi aceito")
-    equal(v.itemState,"all")
+    equal(v.itemState,"rc")
     W.Toggle(false)
     -- A aba pedida pela tecla da bolsa vale mais que a lembrada.
     Win.ForgetRecall("accountItems")

@@ -1,16 +1,10 @@
 {
     "schemaVersion":  1,
-    "version":  "0.55.2",
-    "reason":  "Contraste do botão de fechar, textos secundários e contadores do kit; descrições das Configurações e Sobre opacas",
+    "version":  "0.56.0",
+    "reason":  "Aba Profissões, contagem real de receitas, filtros de demanda e estoque",
     "scenes":  [
-                   "missoes_*",
-                   "colecoes_*",
-                   "economia_*",
-                   "organizador_*",
                    "bolsas_*",
                    "itens_*",
-                   "janelas_*",
-                   "livro_*",
-                   "sobre"
+                   "janelas_bolsas_*"
                ]
 }

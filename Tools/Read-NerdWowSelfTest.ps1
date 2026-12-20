@@ -518,6 +518,8 @@ Write-Output ("Execução lida: NerdWow {0} · autoteste de {1}" -f (Get-Field $
 Write-Output ("Relatório: {0}" -f (Join-Path $CompareReportDir 'ultimo-relatorio.md'))
 Write-LatestComparison $run 2 '' $CompareReportDir @() 'Leitura em andamento: o relatório final é gravado no fim desta leitura. Se esta linha ficou, a leitura foi interrompida antes do fim.' -Quiet
 $reportReason = 'A execução gravada não tem prints para comparar.'
+$professionBytes=Get-Field $run 'professionBytes'
+if ($null -ne $professionBytes) { Write-Output ("Profissões reais: {0} receitas no cache; estimativa de {1} bytes nos SavedVariables." -f (Get-Field $run 'professionRecipes'), $professionBytes) }
 if ($LimparPrintsAntigos) {
     if ($unsaved) { Write-Output 'Limpeza de prints: 0 arquivos, 0 MB liberados. Há uma execução ainda não gravada.' }
     else {
@@ -667,7 +669,7 @@ if ($shots.Count -gt 0) {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")
             $scene = [string](Get-Field $shot 'scene')
-            $mandatory = $scene -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_)'
+            $mandatory = $scene -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_|profissoes_)'
             if ($mandatory) {
                 $problems.Add("print obrigatório ausente · $label")
             }

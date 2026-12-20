@@ -215,6 +215,9 @@ local function handle(root)
             run.journalLoot={bytes=status.bytes,done=status.done,failed=status.failed,
                 mounts=status.mounts,appearances=status.appearances}
         end
+        function writer.ProfessionEvidence(bytes,recipes)
+            if run.status=="running" then run.professionBytes=bytes; run.professionRecipes=recipes end
+        end
         function writer.BankEvidence(lines)
             if run.status~="running" then return end
             run.bankEvidence={}

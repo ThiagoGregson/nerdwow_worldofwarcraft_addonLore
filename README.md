@@ -24,13 +24,13 @@
 - Para vender, use o botão direito num item da bolsa. Com o vendedor aberto, **Vender lixo** aparece no resumo da aba Bolsas; o lixo só é vendido quando você clica. Cada venda vai para a aba Recompra e para o diário.
 
 **Bolsas e profissões**
-- Uma janela só, no kit das janelas da conta, com as abas **Bolsas** e **Itens** (a aba Itens substitui a antiga janela Itens da conta). A aba **Profissões** aparece como "Em breve".
+- Uma janela só, no kit das janelas da conta, com as abas **Bolsas**, **Itens** e **Profissões**. Profissões registra as receitas de cada personagem quando você abre seu livro no jogo, mostra os reagentes na conta, as quantidades criáveis e a lista de compras das receitas rastreadas.
 - **B**, os botões de bolsa da barra e as aberturas do jogo (vendedor, banco, correio e troca) abrem a aba Bolsas no lugar das bolsas da Blizzard, que ficam escondidas.
 - As casas das bolsas do personagem atual são botões seguros do jogo: botão direito usa, equipa ou vende; arrastar move; **Shift+clique** faz o link e **Ctrl+clique** abre o provador. Abrir, fechar, usar e equipar funcionam em combate.
 - Uma mudança de arrumação que chega em combate espera o fim dele, com um aviso discreto na janela.
 - Exibições: **Por bolsa**, **Bolsa única**, **Por categoria** e **Por expansão**. O resumo mostra a ocupação por tipo e por expansão, o lixo e quanto ele renderia.
 - Bolsas de outros personagens, do banco e do Bando de Guerra fora da visita vêm da última foto: só consulta, com aviso.
-- Na aba Itens, em **Reunir e guardar**, **Trazer do banco**, **Trazer do Bando** e **Guardar no Bando** movem uma pilha por clique, só com o banco aberto. O correio, o QR code e os filtros que dependem de partes ainda inexistentes (receitas, projetos, meta de estoque) aparecem desligados, com "Em breve".
+- Na aba Itens, em **Reunir e guardar**, **Trazer do banco**, **Trazer do Bando** e **Guardar no Bando** movem uma pilha por clique, só com o banco aberto. Os filtros Para receitas e Em falta usam os registros de profissões. O correio, o QR code, projetos e meta de estoque continuam "Em breve".
 - Para voltar à bolsa padrão da Blizzard: **Configurações → Bolsa → Substituir a bolsa do jogo**, desligada.
 
 **Coleções**

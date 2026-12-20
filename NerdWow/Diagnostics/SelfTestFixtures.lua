@@ -365,6 +365,162 @@ function Fixtures.Bags()
         tooltips = tooltips, merchant = false }
 end
 
+-- Profissões fictícias da Tela 1, isoladas das capturas já aprovadas das bolsas.
+function Fixtures.ProfessionBags()
+    local P=addon.Professions
+    local data=Fixtures.Bags()
+    data.chars={}; data.tabs={}; data.skillNames={}; data.recipeNames={}; data.professionDetails={}
+    data.professions={characters=data.chars,cache={}}
+    local byName={}
+    for i,c in ipairs({{"Lunaris","DRUID"},{"Thalyss","HUNTER"},{"Seraphine","PRIEST"},{"Kaelthar","DEATHKNIGHT"},{"Mirabel","MAGE"},{"Brontus","WARRIOR"}}) do
+        local char={guid="Player-0000-PROF"..i,name=c[1],class=c[2],realm="Exemplo",groups={}}
+        byName[c[1]]=char; data.chars[#data.chars+1]=char
+    end
+    data.me=data.chars[1]
+    local prof={alq={171,"Alquimia",1},fer={164,"Ferraria",1},cou={165,"Couraria",1},alf={197,"Alfaiataria",1},
+        enc={333,"Encantamento",1},eng={202,"Engenharia",1},her={182,"Herborismo",2},min={186,"Mineração",2},
+        esf={393,"Esfolamento",2},joa={755,"Joalheria",1},cul={185,"Culinária",3},pes={356,"Pesca",3}}
+    local art={alq="Trade_Alchemy",fer="Trade_Blacksmithing",cou="Trade_Leatherworking",alf="Trade_Tailoring",enc="Trade_Engraving",
+        eng="Trade_Engineering",her="Trade_Herbalism",min="Trade_Mining",esf="INV_Misc_Pelt_Wolf_01",joa="INV_Misc_Gem_01",cul="INV_Misc_Food_15",pes="Trade_Fishing"}
+    local function group(name,key,exp,rank,max)
+        local def=prof[key]
+        local id=def[1]+(exp=="Clássica" and 0 or exp=="Cataclysm" and 10000 or 20000)
+        local c=byName[name]
+        c.groups[id]={base=def[1],rank=rank,max=max,kind=def[3],icon=INV_ICON..art[key],recipes=""}
+        data.skillNames[id]={name=def[2],expansion=exp}
+        return c.groups[id]
+    end
+    for _,g in ipairs({{"Lunaris","alq","Clássica",300,300},{"Lunaris","alq","Cataclysm",75,75},{"Lunaris","alq","Khaz Algar",92,100},
+        {"Lunaris","her","Khaz Algar",100,100},{"Lunaris","cul","Khaz Algar",64,100},{"Thalyss","cou","Clássica",300,300},
+        {"Thalyss","cou","Khaz Algar",81,100},{"Thalyss","esf","Khaz Algar",100,100},{"Thalyss","pes","Khaz Algar",37,100},
+        {"Seraphine","alf","Clássica",300,300},{"Seraphine","enc","Clássica",300,300},{"Kaelthar","fer","Clássica",300,300},
+        {"Kaelthar","min","Clássica",300,300},{"Mirabel","eng","Clássica",300,300},{"Mirabel","alf","Clássica",300,300},
+        {"Brontus","min","Clássica",300,300},{"Brontus","joa","Clássica",165,300}}) do group(g[1],g[2],g[3],g[4],g[5]) end
+    local equipment={[12784]=true,[12796]=true,[12798]=true,[14152]=true,[14154]=true,[15062]=true,[15085]=true,[16007]=true}
+    for _,item in ipairs({
+        {2325,"Pigmento Preto",1,"inv_potion_63"},
+        {3300,"Pata de Coelho",0,"inv_gauntlets_02"},
+        {4865,"Pelagem Arruinada",0,"inv_misc_pelt_wolf_ruin_04"},
+        {5134,"Pequena Pata Peluda",0,"ability_hunter_mendpet"},
+        {6948,"Pedra de Regresso",1,"inv_misc_rune_01"},
+        {7076,"Essência da Terra",2,"spell_nature_strengthofearthtotem02"},
+        {7078,"Essência do Fogo",2,"spell_fire_volcano"},
+        {7080,"Essência da Água",2,"spell_nature_acid_01"},
+        {7082,"Essência do Ar",2,"spell_nature_earthbind"},
+        {8150,"Sal Rochafunda",1,"inv_misc_dust_02"},
+        {8170,"Couro Rústico",1,"inv_misc_leatherscrap_02"},
+        {8171,"Pelego Rústico",1,"inv_misc_pelt_bear_ruin_02"},
+        {9210,"Pigmento Fantasma",1,"inv_poison_mindnumbing"},
+        {12359,"Barra de Tório",1,"inv_ingot_07"},
+        {12360,"Barra de Arcanita",2,"inv_misc_stonetablet_05"},
+        {12363,"Cristal Arcano",2,"inv_misc_gem_topaz_01"},
+        {12364,"Esmeralda Enorme",2,"inv_misc_gem_emerald_01"},
+        {12644,"Pedra de Amolar Densa",1,"inv_stone_grindingstone_05"},
+        {12784,"Retalhador de Arcanita",3,"inv_axe_09"},
+        {12796,"Martelo dos Titãs",3,"inv_hammer_09"},
+        {12798,"Aniquilador",3,"inv_axe_12"},
+        {12800,"Diamante Azerotiano",2,"inv_misc_gem_diamond_01"},
+        {12808,"Essência de Morte-viva",2,"spell_shadow_shadetruesight"},
+        {12809,"Pedra Guardiã",2,"inv_stone_02"},
+        {12810,"Couro Encantado",1,"inv_misc_rune_05"},
+        {12811,"Orbe da Retidão",2,"inv_misc_gem_pearl_03"},
+        {13926,"Pérola Dourada",2,"inv_misc_gem_pearl_04"},
+        {14046,"Bolsa de Runatrama",1,"inv_misc_bag_19"},
+        {14047,"Runatrama",1,"inv_fabric_purplefire_01"},
+        {14048,"Peça de Runatrama",1,"inv_fabric_purplefire_02"},
+        {14152,"Veste do Arquimago",4,"inv_chest_cloth_38"},
+        {14154,"Vestimenta da Fé Verdadeira",4,"inv_chest_cloth_31"},
+        {14256,"Tecido Vil",1,"inv_fabric_felrag"},
+        {14341,"Fio Rúnico",1,"spell_shadow_antimagicshell"},
+        {14342,"Lunatrama",1,"inv_fabric_moonrag_01"},
+        {15062,"Perneiras de Demossauro",3,"inv_pants_wolf"},
+        {15085,"Armadura de Couro Maléfico",2,"inv_chest_plate06"},
+        {15407,"Pelego Rústico Curado",1,"inv_misc_pelt_bear_03"},
+        {15417,"Couro de Demossauro",1,"inv_misc_pelt_03"},
+        {16000,"Tubo de Tório",1,"inv_gizmo_pipe_04"},
+        {16007,"Rifle Impecável de Arcanita",3,"inv_weapon_rifle_03"},
+        {16203,"Essência Eterna Maior",2,"inv_enchant_essenceeternallarge"},
+        {21841,"Bolsa de Etertrama",2,"inv_misc_bag_23_netherweave"},
+        {33470,"Friotrama",1,"inv_fabric_soulcloth"},
+        {41599,"Bolsa de Friotrama",2,"inv_misc_bag_enchantedmageweave"},
+        {54443,"Bolsa de Seribrasa",2,"inv_misc_bag_32"}
+    }) do
+        local id=item[1]
+        data.info[tostring(id)]={itemID=id,name=item[2],quality=item[3],icon=INV_ICON..item[4],classID=equipment[id] and 4 or 7,
+            reagent=not equipment[id],appearance=equipment[id] and id~=15085 and "faltando" or nil,expansion=0}
+    end
+    for _,extra in ipairs({{65891,"Frasco das Areias",4,"inv_misc_orb_01"},{65892,"Frasco Cristalino",1,"inv_potion_19"},{58088,"Frasco dos Ventos",1,"inv_potion_51"},{56850,"Óleo de Pedra",1,"inv_potion_91"}}) do
+        data.info[tostring(extra[1])]={itemID=extra[1],name=extra[2],quality=extra[3],icon=INV_ICON..extra[4],classID=7}
+    end
+    for id,rows in pairs({
+        [2325]={{"warband","warband",8}},
+        [7076]={{"Seraphine","bank",6},{"warband","warband",4}},
+        [7078]={{"Mirabel","bags",3}},
+        [7080]={{"Mirabel","bank",7}},
+        [7082]={{"Mirabel","bags",10}},
+        [8150]={{"Thalyss","bank",2}},
+        [8170]={{"Thalyss","bank",14},{"warband","warband",6}},
+        [8171]={{"Thalyss","bags",3}},
+        [9210]={{"warband","warband",12}},
+        [12359]={{"Brontus","bags",40},{"Kaelthar","bank",20},{"warband","warband",30}},
+        [12360]={{"Kaelthar","bags",12},{"Lunaris","bank",3}},
+        [12363]={{"Lunaris","bags",4}},
+        [12364]={{"Brontus","bank",2}},
+        [12644]={{"Kaelthar","bags",2}},
+        [12800]={{"Brontus","bags",1}},
+        [12808]={{"Kaelthar","bank",4}},
+        [12809]={{"Kaelthar","bank",1}},
+        [12810]={{"Seraphine","bags",2},{"Kaelthar","bags",2}},
+        [12811]={{"Seraphine","bank",1}},
+        [13926]={{"Seraphine","bags",4}},
+        [14047]={{"Seraphine","bank",40}},
+        [14048]={{"Seraphine","bags",14},{"Mirabel","bags",6}},
+        [14256]={{"Seraphine","bank",3}},
+        [14341]={{"Seraphine","bags",5},{"Thalyss","bags",3}},
+        [14342]={{"Seraphine","bags",4}},
+        [15062]={{"Brontus","bank",1}},
+        [15407]={{"Thalyss","bags",1}},
+        [15417]={{"Thalyss","bags",14}},
+        [16000]={{"Mirabel","bags",1}},
+        [16203]={{"Seraphine","bags",9}},
+        [33470]={{"Mirabel","bank",20}}
+    }) do
+        for _,row in ipairs(rows) do
+            local char=byName[row[1]]
+            data.tabs[#data.tabs+1]={item=tostring(id),owner=char and char.guid or "warband",kind=char and "char" or "warband",
+                place=row[2],tab=1,count=row[3]}
+        end
+    end
+    for _,recipe in ipairs({
+        {16994,"Foice de Arcanita","fer","Kaelthar",12784,true,{{12360,20},{12810,6},{12644,2}},"Cai de Bannok Sinistracha · Pico da Rocha Negra","Martelo de Ferreiro"},
+        {16988,"Martelo dos Titãs","fer","Kaelthar",12796,true,{{12359,50},{12360,15},{12809,4},{12810,6},{7076,10}},"Cai de Malaki, o Pálido · Stratholme","Martelo de Ferreiro"},
+        {16991,"Aniquilador","fer","Kaelthar",12798,false,{{12359,40},{12360,12},{12808,10},{12364,8},{12644,2},{12810,4}},"Cai de Intendente Zigris · Pico da Rocha Negra","Martelo de Ferreiro"},
+        {17187,"Transmutar: Arcanita","alq","Lunaris",12360,true,{{12359,1},{12363,1}},"Vendedor Alquimista Almofarrista · Tanaris","Pedra Filosofal"},
+        {93328,"Frasco das Areias","alq","Lunaris",65891,false,{{65892,1},{65893,8},{58480,12},{58087,8},{58088,8},{56850,8}},"Arqueologia: Jarro Canópico (artefato tol'vir)",""},
+        {19097,"Perneiras de Demossauro","cou","Thalyss",15062,true,{{15417,12},{15407,1},{14341,1}},"Vendedor Nergal · Cratera Un'Goro",""},
+        {19098,"Armadura de Couro Maléfico","cou","Thalyss",15085,true,{{8170,20},{15407,2},{14256,2},{2325,4},{14341,2}},"Instrutor de Couraria (Clássica, 300)",""},
+        {19047,"Pelego Rústico Curado","cou","Thalyss",15407,true,{{8171,1},{8150,1}},"Instrutor de Couraria (Clássica, 250)",""},
+        {18456,"Vestimenta da Fé Verdadeira","alf","Seraphine",14154,true,{{14048,12},{14342,10},{12811,4},{13926,4},{9210,10},{14341,2}},"Cai de Balnazzar · Stratholme",""},
+        {18457,"Veste do Arquimago","alf","Mirabel",14152,true,{{14048,12},{7078,10},{7082,10},{7076,10},{7080,10},{14341,2}},"Cai de Piromante Temerário · Pico da Rocha Negra",""},
+        {17181,"Couro Encantado","enc","Seraphine",12810,true,{{8170,1},{16203,3}},"Instrutor de Encantamento (Clássico, 250)","Bastão Rúnico de Encantamento"},
+        {19833,"Rifle Impecável de Arcanita","eng","Mirabel",16007,true,{{12360,10},{16000,2},{7078,2},{7076,2},{12800,2},{12810,2}},"Cai de Caçador Furtivo Esfolamusgo · Terras Pestilentas Orientais","Martelo de Ferreiro, Chave de Arco Voltaico"},
+        {19795,"Tubo de Tório","eng","Mirabel",16000,true,{{12359,6}},"Instrutor de Engenharia (Clássica, 275)","Martelo de Ferreiro, Chave de Arco Voltaico"}
+    }) do
+        local id,name,key,who,output,learned,needs,source,tools=recipe[1],recipe[2],recipe[3],recipe[4],recipe[5],recipe[6],recipe[7],recipe[8],recipe[9]
+        local g=byName[who].groups[prof[key][1]+(id==93328 and 10000 or 0)]
+        local ids=P.DecodeIDs(g.recipes); ids[id]=learned; g.recipes=P.EncodeIDs(ids)
+        local slots={}
+        for _,need in ipairs(needs) do slots[#slots+1]={ids={need[1]},need=need[2]} end
+        data.professions.cache[id]=P.EncodeDescriptor({output=output,slots=slots})
+        data.recipeNames[id]={name=name}
+        data.professionDetails[id]={source=source,tools=tools}
+    end
+    byName.Kaelthar.tracked=P.EncodeIDs({[16994]=true})
+    byName.Mirabel.tracked=P.EncodeIDs({[19833]=true})
+    data.profSelected=data.me.guid..":17187"
+    return data
+end
+
 -- Dados exclusivamente da Identidade, usados nas capturas comparáveis. Nunca gravados no inventário.
 local missionAchievements={
     {36,"O Império de Zul'Drak","achievement_zone_zuldrak_07",{"Sseratus","Akali","Em busca de aliados","Traição","Quetz'lun","O Anfiteatro da Angústia","A cruzada do Rei da Tempestade","A Patrulha Argêntea"},{1,2,3,4,5,6}},

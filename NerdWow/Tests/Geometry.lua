@@ -342,7 +342,7 @@ local function bagsOpen(tab,mode)
         s.ui.Apply(); s.mm.Apply()
         for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
         local W=s.n.BagsWindowUI
-        local data=s.n.SelfTestFixtures.Bags()
+        local data=tab=="professions" and s.n.SelfTestFixtures.ProfessionBags() or s.n.SelfTestFixtures.Bags()
         W.UseFixture(data)
         if mode then assert(s.settings.Set("bagView",mode)) end
         assert(W.Toggle(true,tab))
@@ -375,7 +375,7 @@ local function itemsCheck(s,width,height,rect)
     return problems
 end
 for _,spec in ipairs({{"bolsas_por_bolsa","bags","bag"},{"bolsas_bolsa_unica","bags","one"},{"bolsas_por_categoria","bags","cat"},
-    {"bolsas_por_expansao","bags","exp"},{"itens_lista","items"}}) do
+    {"bolsas_por_expansao","bags","exp"},{"itens_lista","items"},{"profissoes_lista","professions"}}) do
     scenes[#scenes+1]={id=spec[1],open=bagsOpen(spec[2],spec[3]),check=itemsCheck,checkName="items_place",region="itens"}
 end
 for _,name in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
@@ -691,7 +691,7 @@ for _,scene in ipairs(scenes) do
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
                 local s,root,paper,applied,window=scene.open(screen[1],screen[2],percent,theme)
                 if scene.id:match("^missoes_") or scene.id:match("^colecoes_") or scene.id:match("^economia_")
-                    or scene.id:match("^bolsas_") or scene.id=="itens_lista" or scene.id:match("^organizador_") then
+                    or scene.id:match("^bolsas_") or scene.id=="itens_lista" or scene.id=="profissoes_lista" or scene.id:match("^organizador_") then
                     local W=s.n.Window
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))

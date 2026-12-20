@@ -15,9 +15,11 @@ local UI={ROOT="NerdWowAccountItems"}
 addon.BagsWindowUI=UI
 local Kit=addon.Window.Kit
 local S,M,BB=addon.ItemSearch,addon.BagsModel,addon.BagButtons
+local PV,PA=addon.ProfessionsView,addon.ProfessionsAPI
 local TITLE,PIECE="Bolsas e profissões","accountItems"
 local st={tab="bags",query="",owner=nil,place="bags",exp=nil,itemWho="all",itemState="all",offset=0,focus=1,keyboard=false,
     controls={},rows={},suggestions={},suggestion=1,scroll=0,generation=0,tooltipOpen=nil,waitingIDs={},refreshes=0,skipped=0}
+st.prof=PV.New()
 local ui={}
 local WARBAND_ICON="Interface\\Icons\\Achievement_GuildPerk_MobileBanking"
 local BAG_ICON="Interface\\Icons\\INV_Misc_Bag_08"
@@ -310,8 +312,8 @@ local function refreshBags()
 end
 
 -- Aba Itens: estado calculado -----------------------------------------------------------------------------------------
-local ITEM_STATES={{key="all",name="Todos"},{key="ap",name="Aparências novas",icon="icon_n_eye"},{key="rc",name="Para receitas",soon=true},
-    {key="pj",name="Para projetos",soon=true},{key="track",name="Rastreados",icon="icon_i_nd_star"},{key="miss",name="Em falta",soon=true},
+local ITEM_STATES={{key="all",name="Todos"},{key="ap",name="Aparências novas",icon="icon_n_eye"},{key="rc",name="Para receitas"},
+    {key="pj",name="Para projetos",soon=true},{key="track",name="Rastreados",icon="icon_i_nd_star"},{key="miss",name="Em falta"},
     {key="junk",name="Lixo"}}
 local ITEM_SORTS={{key="type",name="Por tipo"},{key="name",name="Nome"},{key="total",name="Quantidade na conta"},
     {key="q",name="Qualidade"},{key="exp",name="Expansão"}}
@@ -323,11 +325,15 @@ local function groups()
     end
     return api() and api().Groups() or {}
 end
+local function demandOf(id) return st.profModel and st.profModel.demand[id] end
 local function stateOf(row,key)
-    if key=="all" then return true end
-    if key=="ap" then return row.item.appearance=="faltando" end
-    if key=="track" then return isTracked(row.item.itemID) end
-    if key=="junk" then return row.item.quality==0 end
+    if key=="all" then return not row.missingOnly end
+    if key=="ap" then return not row.missingOnly and row.item.appearance=="faltando" end
+    if key=="track" then return not row.missingOnly and isTracked(row.item.itemID) end
+    if key=="junk" then return not row.missingOnly and row.item.quality==0 end
+    local demand=demandOf(row.item.itemID)
+    if key=="rc" then return st.profModel~=nil and st.profModel.usage[row.item.itemID]==true end
+    if key=="miss" then return demand~=nil and demand.missing>0 end
     return false
 end
 local function holds(row,who)
@@ -341,10 +347,19 @@ local function refreshItems()
     local tree,err=S.Parse(st.query or "",vocab())
     st.error=err and err.message or nil
     local rows=tree and S.Run(tree,groups()) or {}
+    if tree and st.profModel and st.itemWho=="all" then
+        local owned={}; for _,record in ipairs(groups()) do owned[record.item.itemID or record.key]=true end
+        for id in pairs(st.profModel.usage) do
+            if not owned[id] then
+                local item=info(tostring(id)); item.itemID=item.itemID or id
+                if S.Match(tree,item,{})==true then rows[#rows+1]={key=tostring(id),item=item,holders={},all={},total=0,missingOnly=true} end
+            end
+        end
+    end
     st.itemWhoCounts={all=0,warband=0}
     for _,c in ipairs(characters()) do st.itemWhoCounts[c.guid]=0 end
     for _,row in ipairs(rows) do
-        st.itemWhoCounts.all=st.itemWhoCounts.all+1
+        if not row.missingOnly then st.itemWhoCounts.all=st.itemWhoCounts.all+1 end
         local seen={}
         for _,h in ipairs(row.all or row.holders) do
             local key=h.kind=="warband" and "warband" or h.kind=="char" and h.owner or nil
@@ -971,11 +986,19 @@ local function summaryItems(x,y,w,bottom)
         end
         top=parts.flow(top,math.ceil(shown/2)*(personH+g.rowGap))+g.rowGap
     end
-    -- Demanda e estoque: dependem das Profissões e dos Projetos (Em breve).
+    -- Demanda das receitas rastreadas; projetos e metas ainda dependem de seus próprios módulos.
     if top+r*2.2<bottom then
         label("DEMANDA E ESTOQUE",inner,top,content,"winGroup",st.theme.inkSoft)
         top=parts.flow(top,r*.7)
-        local used=parts.quote("Em breve: receitas rastreadas, projetos e meta de estoque chegam com a aba Profissões.",inner,top,content,r*1.4,"winRowNote",st.theme.inkSoft)
+        local demand=demandOf(item.itemID)
+        local note
+        if not st.profModel then note="Calculando receitas…"
+        elseif not demand then note="Nenhuma receita rastreada pede este item."
+        else
+            local names={}; for _,name in pairs(demand.recipes) do names[#names+1]=name end; table.sort(names)
+            note=table.concat(names,", ").." · precisa "..demand.need.." · falta "..demand.missing..(demand.alternative and " · aceita alternativas" or "")
+        end
+        local used=parts.quote(note.." · Projetos e meta de estoque: Em breve.",inner,top,content,r*1.4,"winRowNote",st.theme.inkSoft)
         top=parts.flow(top,used)+g.rowGap
     end
     -- Reunir e guardar.
@@ -1015,7 +1038,8 @@ local function heading()
         for _,row in ipairs(groups()) do stacks=stacks+#(row.holders or {}) end
         st.stackTotal=stacks
     end
-    return stacks.." pilhas de itens em "..#chars.." personagens e no Bando de Guerra · profissões e receitas: em breve",trackedCount()
+    local recipes=st.fixture and (st.fixtureProfModel and st.fixtureProfModel.count or 0) or PA.Count()
+    return stacks.." pilhas de itens em "..#chars.." personagens e no Bando de Guerra · "..recipes.." receitas",trackedCount()
 end
 
 local function renderBags()
@@ -1204,6 +1228,34 @@ local function renderItems()
     summaryItems(p+left+p,top,w-left-p,bottom)
 end
 
+local function professionModel()
+    if not st.fixture then return PA.Model() end
+    if not st.fixtureProfModel then
+        local data=st.fixture.professions or {characters={},cache={}}
+        st.fixtureProfModel=addon.Professions.Build(data,holdings(),function(id) return info(tostring(id)) end,
+            function(id) return st.fixture.recipeNames and st.fixture.recipeNames[id] end,
+            function(id) return st.fixture.skillNames and st.fixture.skillNames[id] end)
+    end
+    return st.fixtureProfModel
+end
+local function openRecipeItem(id)
+    st.itemFocusID=id; st.itemWho="all"; st.itemState="rc"
+    if not (st.profModel and st.profModel.usage[id]) then st.itemState="all" end
+    st.normalQuery=""; UI.SetTab("items"); UI.Query("")
+end
+local function renderProfessions()
+    local theme=st.theme
+    local palette=st.prof.qualityColors
+    if not palette or palette.theme~=theme.key then palette={theme=theme.key}; st.prof.qualityColors=palette end
+    local function quality(q)
+        q=q or 1
+        if not palette[q] then palette[q]=addon.DialogueThemes.Readable(qualityColor(q),addon.DialogueThemes.Surface(theme)) end
+        return palette[q]
+    end
+    PV.Render({st=st,ui=ui,parts=parts,label=label,me=me,characters=characters,ownerName=ownerName,holderPlace=holderPlace,
+        quality=quality,combat=combat,itemInfo=function(id) return info(tostring(id)) or {} end,
+        openItem=openRecipeItem,render=UI.Render,refresh=UI.Refresh})
+end
 function UI.Render()
     if not ui.root or not st.geometry or not st.theme then return end
     if combat() then st.deferred=true; UI.Notice(); return end
@@ -1214,11 +1266,11 @@ function UI.Render()
     ui.win.accountFlowMargin=g.pad
     local summary,tracked=heading()
     ui.win.AccountHeading(summary,tracked)
-    local tab=st.tab=="items" and 2 or 1
+    local tab=st.tab=="professions" and 3 or st.tab=="items" and 2 or 1
     parts.tabs({{title="Bolsas",action=function() UI.SetTab("bags") end},
         {title="Itens",count=st.itemTotal or #groups(),action=function() UI.SetTab("items") end},
-        {title="Profissões"}},g.pad,0,g.w,g.tab,tab,read("reduceMotion")~=true)
-    if st.tab=="items" then renderItems() else renderBags() end
+        {title="Profissões",count=st.fixture and (st.fixtureProfModel and st.fixtureProfModel.count or 0) or PA.Count(),action=function() UI.SetTab("professions") end}},g.pad,0,g.w,g.tab,tab,read("reduceMotion")~=true)
+    if st.tab=="items" then renderItems() elseif st.tab=="professions" then renderProfessions() else renderBags() end
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
             if kind=="panel" or kind=="plainPanel" then list[i].SetShown(false) else list[i]:Hide() end
@@ -1272,8 +1324,13 @@ function UI.Refresh()
     st.liveSig=addon.BagAPI and addon.BagAPI.Signature and addon.BagAPI.Signature() or nil
     st.liveCache,st.holdCache,st.stackTotal,st.tipCache=nil,nil,nil,nil
     st.itemTotal=#groups()
-    if st.tab=="items" then
+    if st.tab=="items" or st.tab=="professions" then st.profModel=professionModel() end
+    if st.tab=="professions" then
+        st.suggestions={}; st.error=nil; st.prof.query=st.query
+        PV.Refresh(st.prof,st.profModel,st.query)
+    elseif st.tab=="items" then
         if st.itemFocusID then
+            st.itemKey=tostring(st.itemFocusID)
             for _,row in ipairs(groups()) do if row.item.itemID==st.itemFocusID then st.itemKey=row.key end end
             st.itemFocusID=nil
         end
@@ -1282,12 +1339,22 @@ function UI.Refresh()
     UI.Render()
 end
 
-function UI.SetTab(key)
-    if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa") end
-    if key~="bags" and key~="items" then return false end
-    if combat() then return false end
+local function changeTab(key)
+    if key==st.tab then return end
+    if st.tab=="professions" then
+        st.prof.query=st.query; st.query=st.normalQuery or ""
+    elseif key=="professions" then
+        st.normalQuery=st.query; st.query=st.prof.query or ""
+    end
     st.tab=key
     st.offset,st.help=0,false
+    if ui.search then ui.search:SetText(st.query) end
+end
+function UI.SetTab(key)
+    if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa") end
+    if key~="bags" and key~="items" and key~="professions" then return false end
+    if combat() then return false end
+    changeTab(key)
     if ui.search then ui.search:ClearFocus() end
     UI.Refresh()
     return true
@@ -1295,6 +1362,7 @@ end
 function UI.Tab() return st.tab end
 function UI.Query(value)
     st.query=value or ""
+    if st.tab=="professions" then st.prof.offset=0 end
     if ui.search then ui.search:SetText(st.query) end
     UI.Refresh()
 end
@@ -1305,6 +1373,12 @@ function UI.Scroll(delta)
         local step=(st.geometry and st.geometry.row or 20)*1.2
         st.scroll=math.max(0,math.min(st.scrollMax or 0,(st.scroll or 0)+delta/3*step))
         ui.gridScroll:SetVerticalScroll(st.scroll)
+        return
+    end
+    if st.tab=="professions" then
+        local v=st.prof
+        local offset=math.max(0,math.min(math.max(0,#v.rows-(v.visible or 1)),v.offset+delta))
+        if offset~=v.offset then v.offset=offset; UI.Render() end
         return
     end
     -- 0.54.0: a roda rola a lista (só a janela de linhas visíveis muda); a seleção fica onde o jogador a pôs.
@@ -1365,12 +1439,12 @@ function UI.Layout()
     local faction=addon.DialogueAPI.Reader().String(UnitFactionGroup("player"))
     st.theme=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),{faction=faction},addon.DialogueThemes.Fixed(st.settings.Get()))
     local layout=ui.win.Render({layout=L,theme=st.theme,sizes=sizes,accountTextSize=size,title=TITLE,minBody=UI.MIN_BODY,
-        subtitle="0000 pilhas de itens em 00 personagens e no Bando de Guerra · profissões e receitas: em breve"})
+        subtitle="0000 pilhas de itens em 00 personagens e no Bando de Guerra · 0000 receitas"})
     st.typeset=layout.typesetter
     ui.win.SetMotion(false,false)
     st.geometry=Kit.AccountGeometry(layout.innerWidth,layout.bodyHeight,layout.accountScale or sizes.winRow/12.6)
     ui.search:SetScript("OnTextChanged",function(self,user)
-        if user and not combat() then st.query=self:GetText(); st.offset=0; st.scroll=0; UI.Refresh() end
+        if user and not combat() then st.query=self:GetText(); st.offset=0; st.scroll=0; if st.tab=="professions" then st.prof.offset=0 end; UI.Refresh() end
     end)
     ui.search:SetScript("OnEditFocusGained",function() st.help=false; UI.Render(); speak("Buscar em "..TITLE) end)
     ui.search:SetScript("OnEditFocusLost",function() if ui.root:IsShown() then UI.Render() end end)
@@ -1423,8 +1497,8 @@ function UI.Toggle(force,tab)
     end
     -- 0.55.0: estado lembrado do perfil (primeira abertura e depois de trocar de perfil); a aba pedida vale mais.
     if not combat() and addon.Window.Recall(PIECE) and ui.search then ui.search:SetText(st.query or "") end
-    if tab and (tab=="bags" or tab=="items") and tab~=st.tab then
-        if combat() then st.pendingTab=tab else st.tab=tab; st.offset=0 end
+    if tab and (tab=="bags" or tab=="items" or tab=="professions") and tab~=st.tab then
+        if combat() then st.pendingTab=tab else changeTab(tab) end
     end
     local was=ui.root:IsShown()
     if not was then BB.Opened() end
@@ -1462,15 +1536,19 @@ end
 -- expansão, lugar ou estado desconhecido) é ignorado; deslocamento e rolagem passam pelo limite do Refresh; item que não
 -- está mais na lista cai no primeiro.
 function UI.SaveState()
+    local query=st.tab=="professions" and (st.normalQuery or "") or st.query
+    local profQuery=st.tab=="professions" and st.query or st.prof.query
     return {tab=st.tab,place=st.place,owner=st.owner,exp=st.exp,who=st.itemWho,state=st.itemState,
-        query=st.query~="" and st.query or nil,item=st.itemKey~=nil and tostring(st.itemKey) or nil,
-        offset=st.offset>0 and st.offset or nil,scroll=(st.scroll or 0)>0 and st.scroll or nil}
+        query=query~="" and query or nil,item=st.itemKey~=nil and tostring(st.itemKey) or nil,
+        offset=st.offset>0 and st.offset or nil,scroll=(st.scroll or 0)>0 and st.scroll or nil,
+        profQuery=profQuery~="" and profQuery or nil,profWho=st.prof.who~="all" and st.prof.who or nil,profState=st.prof.state~="all" and st.prof.state or nil,
+        profRecipe=st.prof.selected,profOffset=st.prof.offset>0 and st.prof.offset or nil}
 end
 function UI.LoadState(map)
     local function known(list,value) for _,v in ipairs(list) do if v.key==value and not v.soon then return true end end; return false end
     local guids={}
     for _,c in ipairs(characters()) do guids[c.guid]=true end
-    if map.tab=="bags" or map.tab=="items" then st.tab=map.tab end
+    if map.tab=="bags" or map.tab=="items" or map.tab=="professions" then st.tab=map.tab end
     if known(M.PLACES,map.place) then st.place=map.place end
     if map.owner=="all" or guids[map.owner] then st.owner=map.owner end
     if type(map.exp)=="number" and S.Expansion(map.exp) then st.exp=map.exp end
@@ -1480,6 +1558,13 @@ function UI.LoadState(map)
     if type(map.item)=="string" then st.itemKey=map.item end
     if type(map.offset)=="number" and map.offset>=0 then st.offset=math.floor(map.offset) end
     if type(map.scroll)=="number" and map.scroll>=0 then st.scroll=map.scroll end
+    st.prof=PV.New()
+    if map.profWho=="all" or guids[map.profWho] then st.prof.who=map.profWho end
+    for _,state in ipairs(PV.states) do if state[1]==map.profState then st.prof.state=map.profState end end
+    if type(map.profQuery)=="string" then st.prof.query=map.profQuery:sub(1,64) end
+    if type(map.profRecipe)=="string" then st.prof.selected=map.profRecipe end
+    if type(map.profOffset)=="number" and map.profOffset>=0 then st.prof.offset=math.floor(map.profOffset) end
+    if st.tab=="professions" then st.normalQuery=st.query; st.query=st.prof.query end
 end
 function UI.Initialize(settings,options)
     st.settings,st.pieces=settings,(options or {}).Pieces
@@ -1489,6 +1574,10 @@ function UI.Initialize(settings,options)
         st.fixtureGroups=nil
         if changed~=false and ui.root and ui.root:IsShown() then safe(UI.Refresh) end
     end) end
+    PA.Listen("bagsWindow",function()
+        if not st.fixture and UI.IsShown() and (st.tab=="professions" or st.tab=="items") then safe(UI.Refresh)
+        elseif not st.fixture and UI.IsShown() then safe(UI.Render) end
+    end)
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do
             if key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha" or key=="pieces"
@@ -1538,7 +1627,7 @@ function UI.Initialize(settings,options)
         end
         if name=="PLAYER_REGEN_DISABLED" then if ui.root then ui.root:EnableKeyboard(false) end; return end
         if name=="PLAYER_REGEN_ENABLED" then
-            if st.pendingTab then st.tab=st.pendingTab; st.pendingTab=nil end
+            if st.pendingTab then changeTab(st.pendingTab); st.pendingTab=nil end
             if ui.root and ui.root:IsShown() then
                 ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true)
                 if st.deferred or st.dirty then safe(UI.Refresh) end
@@ -1560,7 +1649,7 @@ function UI.Initialize(settings,options)
         end
         if ui.root and ui.root:IsShown() then
             -- Na aba Itens as casas não aparecem: só a foto da conta (aviso do inventário) muda a lista.
-            if CONTENT[name] and st.tab=="items" then return end
+            if CONTENT[name] and st.tab~="bags" then return end
             schedule(not CONTENT[name])
         else st.dirty=true end
     end)
@@ -1570,7 +1659,9 @@ end
 -- data = Diagnostics/SelfTestFixtures.lua Fixtures.Bags() (nil devolve os dados reais).
 function UI.UseFixture(data)
     st.fixture=data
-    st.fixtureGroups,st.fixtureTracked=nil,nil
+    st.fixtureGroups,st.fixtureTracked,st.fixtureProfModel,st.profModel=nil,nil,nil,nil
+    st.prof=PV.New(); st.normalQuery=""
+    if data then st.prof.selected=data.profSelected end
     st.owner=data and data.me and data.me.guid or nil
     st.place,st.exp,st.itemWho,st.itemState="bags",nil,"all","all"
     st.query,st.offset,st.scroll,st.help,st.selectedEntry,st.selectedKey,st.itemKey,st.tooltipOpen=
@@ -1591,7 +1682,8 @@ function UI.Surface()
         layouts=st.layouts,summary=st.summary,rows=st.rows,selected=st.selected,secure=st.secureShown==true,
         gridReused=st.gridReused or 0,offset=st.offset,refreshes=st.refreshes,skipped=st.skipped,
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
-        visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true}
+        visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true,
+        professions=st.prof,professionModel=st.profModel}
 end
 BINDING_NAME_NERDWOW_ACCOUNT_ITEMS="Abrir os itens da conta"
 -- Atalho "Abrir os itens da conta" (Bindings.xml): pela fachada (Integration/AccountItems.lua), na aba Itens.

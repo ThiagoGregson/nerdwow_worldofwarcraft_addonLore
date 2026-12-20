@@ -1012,11 +1012,15 @@ local function performanceScene()
     if Bags and Bags.Toggle then
         Bags.UseFixture(nil)
         Inv.UseStoreForTest(nil)
-        for _,tab in ipairs({"bags","items"}) do
+        for _,tab in ipairs({"bags","items","professions"}) do
             if Bags.Toggle(true,tab) then
-                local name=tab=="bags" and "bolsas" or "itens"
+                local name=tab=="bags" and "bolsas" or tab=="items" and "itens" or "profissoes"
                 -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): parada, a bolsa não se redesenha. Os pedidos
                 -- de dados da primeira abertura assentam antes (settle); depois, nenhum Refresh durante a medição.
+                if tab=="professions" then
+                    local ready=waitFor(function() return Bags.Surface().professionModel~=nil end,20)
+                    result({scene="desempenho",check="profissoes_ready",passed=ready==true})
+                end
                 wait(PERF.settle)
                 local before=Bags.Surface()
                 local refreshes,skipped=before.refreshes or 0,before.skipped or 0
@@ -1026,7 +1030,7 @@ local function performanceScene()
                 result({scene="desempenho",check=name.."_redesenhos",passed=redraws==0,
                     detail=string.format("%d redesenhos em %.1f s parada (%d eventos sem mudança ignorados)",redraws,
                         PERF.settle+PERF.seconds,(after.skipped or 0)-skipped)})
-            else run.writer.Skip({scene="desempenho",check=(tab=="bags" and "bolsas" or "itens").."_fps",detail="janela não abriu"}) end
+            else run.writer.Skip({scene="desempenho",check=(tab=="bags" and "bolsas" or tab=="items" and "itens" or "profissoes").."_fps",detail="janela não abriu"}) end
         end
         Bags.Toggle(false)
     end
@@ -1177,7 +1181,7 @@ local function measure(scene, size, root, paper, expect, window)
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
     if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
-        or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" then
+        or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" or scene=="profissoes_lista" then
         local active=0
         local function audit(frame)
             if call(frame,"IsVisible")==false then return end
@@ -2212,7 +2216,41 @@ local function bagsScene(scene)
     for _, b in ipairs(UI.Surface().controls or {}) do
         if b.accountDisabled and type(b.description) == "string" and b.description:find("Em breve", 1, true) then soon = soon + 1 end
     end
-    record("itens_lista", nil, "items_soon_disabled", soon >= 3, soon .. " filtros em breve desligados")
+    record("itens_lista", nil, "items_soon_disabled", soon >= 1, soon .. " filtros em breve desligados")
+    UI.Toggle(false)
+    run.writer.ProfessionEvidence(addon.ProfessionsAPI.Bytes())
+    local professions=addon.SelfTestFixtures.ProfessionBags()
+    fixtureIcons(professions.info,"profissoes_lista")
+    local professionsIcons=true
+    for _,char in ipairs(professions.chars) do
+        for _,group in pairs(char.groups) do
+            if not drawable(group.icon) then group.icon=ICON_RESERVES.any end
+            if not drawable(group.icon) then professionsIcons=false end
+        end
+    end
+    record("profissoes_lista",nil,"fixture_profession_icons",professionsIcons)
+    UI.UseFixture(professions)
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        local theme=useTheme()
+        deps.Settings.Set("textSize",size); deps.Settings.Set("themeAuto",false); deps.Settings.Set("theme",theme)
+        UI.Toggle(true,"professions"); wait(API.SETTLE)
+        local surface=UI.Surface()
+        local opened=surface.shown and surface.tab=="professions"
+        record("profissoes_lista",size,"opened",opened)
+        if opened then
+            checkTheme("profissoes_lista",size,surface.theme)
+            local model=surface.professionModel
+            local selected=surface.professions.entry
+            record("profissoes_lista",size,"recipe_count",model and model.count==13)
+            record("profissoes_lista",size,"craftable",selected and selected.id==17187 and selected.craftable==4 and selected.own==0)
+            record("profissoes_lista",size,"shopping",model and model.tracked==2 and model.missing>0)
+            measure("profissoes_lista",size,surface.root,nil,nil,surface.window)
+            shot("profissoes_lista",size,surface.frame)
+            local before=UI.Surface().refreshes
+            wait(API.SETTLE*2)
+            record("profissoes_lista",size,"idle_redraw",UI.Surface().refreshes==before)
+        end
+    end
     UI.Toggle(false)
     UI.UseFixture(nil)
     run.bagsOpened = nil

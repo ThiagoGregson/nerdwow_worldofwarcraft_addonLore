@@ -497,6 +497,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             if not inventory.ReadOnly() then addon.database.BindInventory(inventoryRoot) end
             if inventoryCode then addon.DiagnosticAPI.Record("interface","inventory_"..inventoryCode,{message=inventoryCode},{stage="inventory_open"}) end
             addon.AccountInventoryAPI.Initialize({Store=inventory,Settings=settings})
+            addon.ProfessionsAPI.Initialize(inventory)
             -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
             addon.BankOrganizerAPI.Initialize({Settings=settings,OrganizerSettings=organizerSettings})
             -- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua), que também é a bolsa do jogo.

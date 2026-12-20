@@ -562,6 +562,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local f=b.accountExtras[key]
         if not f then f=Kit.label(b,"OVERLAY"); b.accountExtras[key]=f end
         fit(f,value,role,w,color or st.theme.ink)
+        f.nerdContrastBg=nil
         f:SetJustifyH(align or "LEFT"); f:SetJustifyV("MIDDLE")
         Kit.anchor(f,b,x,y,math.max(1,w),h)
         f:Show()
@@ -656,12 +657,16 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     end
     function C.search(x,y,w,h,hint,order,change,help)
         st.typeset.font(ui.search,"winSearch",st.theme.ink)
-        Kit.search(ui.search,ui.win,x,y,w*.66,h,st.theme); ui.search:Show()
-        Kit.hint(ui.search,fit,st.query=="" and hint or nil,st.theme,0,w*.66-h*1.2)
-        local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
-        style(b,"action",w*.26,h); main(b,order.."  ›",h*.25,0,w*.26-h*.5,h,"winButton")
+        local searchWidth=w*(order and .66 or .935)
+        Kit.search(ui.search,ui.win,x,y,searchWidth,h,st.theme); ui.search:Show()
+        Kit.hint(ui.search,fit,st.query=="" and hint or nil,st.theme,0,searchWidth-h*1.2)
+        if order then
+            local b=button(order.."  ›",x+w*.675,y,w*.26,h,change)
+            style(b,"action",w*.26,h); main(b,order.."  ›",h*.25,0,w*.26-h*.5,h,"winButton")
+            mark("search",b)
+        end
         local helpButton=style(button("?",x+w*.945,y,w*.055,h,help,st.help,"Ajuda da busca"),"action",w*.055,h)
-        mark("search",ui.search); mark("search",b); mark("search",helpButton)
+        mark("search",ui.search); mark("search",helpButton)
     end
     function C.group(title,count,icon,x,y,w,h)
         local b=button(title.."  "..count,x,y,w,h,function() end,false,title.." · "..count,icon)
@@ -804,7 +809,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         if not action then disable(b) end
         return b
     end
-    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction)
+    function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction,statusIcon)
         local b=button(name,x,y,w,h,action,active,name.." · "..subtitle.." · "..status,icon or "icon_n_user")
         style(b,"person",w,h); Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
         local room=w-h*.78
@@ -812,7 +817,8 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         text(b,"sub",subtitle,h*.75,h*.50,room,h*.5,"winRowNote",st.theme.inkSoft)
         if status~="" then
             local ink=status=="Livre" and "9ff5b8" or st.theme.inkSoft
-            local badge=math.max(h*.45,measure(status,"winCount")+h*.22)
+            local statusIconWidth=statusIcon and h*.4 or 0
+            local badge=math.max(h*.45,measure(status,"winCount")+h*.22+statusIconWidth)
             local start=w-badge-h*.12
             main(b,name,h*.75,0,math.max(1,start-h*.88),h*.5,"winSegment",color)
             if fraction then
@@ -822,7 +828,14 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
                 Kit.meter(b,valueX,h*.77,valueWidth,math.max(1.5,h*.065),fraction,color or st.theme.glow)
             end
             pill(b,start,h*.06,badge,h*.38,status=="Livre" and "2bd94f" or st.theme.metal)
-            text(b,"state",status,start,0,badge,h*.5,"winCount",ink,"CENTER")
+            text(b,"state",status,start+statusIconWidth,0,badge-statusIconWidth,h*.5,"winCount",statusIcon and st.theme.inkBadge or ink,"CENTER")
+            if statusIcon then
+                b.accountPill.Color(st.theme.badgeBg,1)
+                b.accountExtras.state.nerdContrastBg=st.theme.badgeBg
+                local mark=b.accountExtras.stateIcon
+                if not mark then mark=Kit.texture(b,"OVERLAY",1,statusIcon); b.accountExtras.stateIcon=mark end
+                Kit.anchor(mark,b,start+h*.12,h*.10,h*.27,h*.27); Kit.tint(mark,st.theme.inkBadge,1); mark:Show()
+            else b.accountExtras.state.nerdContrastBg=nil end
         end
         if not action then disable(b) end
         return b

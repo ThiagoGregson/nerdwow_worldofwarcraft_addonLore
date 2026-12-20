@@ -158,7 +158,7 @@ function UI.Toggle(force) local w=window(); return w~=nil and w.Toggle(force,"it
 function UI.OpenTab(key,options)
     if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa",options) end
     local w=window()
-    return w~=nil and w.Toggle(true,key=="bags" and "bags" or "items")
+    return w~=nil and w.Toggle(true,(key=="bags" or key=="professions") and key or "items")
 end
 function UI.SetTab(key) local w=window(); return w~=nil and w.SetTab(key) end
 function UI.Tab() local w=window(); return w and w.Tab() end

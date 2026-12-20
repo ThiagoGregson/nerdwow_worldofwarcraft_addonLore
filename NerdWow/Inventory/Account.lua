@@ -285,6 +285,77 @@ function A.Open(saved)
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end
+    -- A profissão guarda só perícias e listas de IDs; o esquema de cada receita pertence à conta.
+    function h.ProfessionData()
+        local snapshot={characters={},cache=copy(root.professionRecipes or {})}
+        for _,c in ipairs(h.Characters()) do
+            local char=root.chars[c.guid]
+            c.groups=addon.Professions.CleanGroups(char.professions)
+            c.tracked=type(char.professionTracked)=="string" and char.professionTracked or nil
+            snapshot.characters[#snapshot.characters+1]=c
+        end
+        return snapshot
+    end
+    function h.SetProfessionMetadata(guid,metadata)
+        local char=writable() and root.chars[guid]
+        if not char then return false end
+        local P=addon.Professions
+        local groups=P.CleanGroups(char.professions)
+        local current=P.CleanGroups(metadata)
+        for id,g in pairs(groups) do
+            if current[g.base] then
+                if current[id] then current[id].recipes=g.recipes else current[id]=g end
+            end
+        end
+        local present,changed=false,false
+        for id,g in pairs(current) do
+            present=true
+            local old=groups[id]
+            if not old or old.rank~=g.rank or old.max~=g.max or old.kind~=g.kind or old.icon~=g.icon or old.recipes~=g.recipes then changed=true end
+        end
+        for id in pairs(groups) do if not current[id] then changed=true end end
+        char.professions=present and current or nil
+        return true,changed
+    end
+    function h.RecordProfession(guid,base,groups,cache)
+        local char=writable() and root.chars[guid]
+        if not char then return false end
+        local P=addon.Professions
+        local current=P.CleanGroups(char.professions)
+        if not current[base] then return false end
+        for id,g in pairs(P.CleanGroups(groups)) do
+            if g.base==base then current[id]=g end
+        end
+        local listBytes,referenced=0,{}
+        for otherGuid,other in pairs(root.chars) do
+            local list=otherGuid==guid and current or other.professions
+            for _,g in pairs(type(list)=="table" and list or {}) do
+                if type(g)=="table" and type(g.recipes)=="string" then
+                    listBytes=listBytes+#g.recipes
+                    for id in pairs(P.DecodeIDs(g.recipes)) do referenced[id]=true end
+                end
+            end
+        end
+        if listBytes>P.MAX_ACCOUNT_LIST_BYTES then return false,0,true end
+        local retained={}
+        for id,encoded in pairs(type(root.professionRecipes)=="table" and root.professionRecipes or {}) do
+            if referenced[id] then retained[id]=encoded end
+        end
+        local merged,bytes,capped=P.MergeCache(retained,cache)
+        char.professions=current
+        root.professionRecipes=merged
+        return true,bytes,capped
+    end
+    function h.SetProfessionTracked(guid,encoded)
+        local char=writable() and root.chars[guid]
+        if not char or type(encoded)~="string" then return false end
+        encoded=addon.Professions.EncodeIDs(addon.Professions.DecodeIDs(encoded))
+        if not encoded then return false end
+        local value=encoded~="" and encoded or nil
+        if char.professionTracked==value then return false end
+        char.professionTracked=value
+        return true
+    end
     function h.Mounts(guid)
         local char=writable() and root.chars[guid]
         if not char then return end

@@ -102,6 +102,13 @@ test("contraste: texto de exemplo e texto secundário com pelo menos 4,5:1 em to
         local t=T.Resolve(nil,nil,key)
         assert(T.Contrast(T.HintInk(t),T.FieldBackground(t))>=T.CONTRAST_MIN,key..": texto de exemplo")
         assert(T.Contrast(t.inkSoft,T.Surface(t))>=T.CONTRAST_MIN,key..": texto secundário")
+        for _,role in ipairs({"inkHeader","inkClose","inkCloseHover"}) do
+            assert(T.Contrast(t[role],T.HeaderBackground(t))>=T.CONTRAST_MIN,key..": "..role)
+        end
+        for _,role in ipairs({"inkGroup","inkNavGroup"}) do
+            assert(T.Contrast(t[role],T.Surface(t))>=T.CONTRAST_MIN,key..": "..role)
+        end
+        assert(T.Contrast(t.inkBadge,t.badgeBg)>=T.CONTRAST_MIN,key..": contador")
     end
     -- O texto de exemplo a 60% de opacidade, como na 0.55.0, fica abaixo do mínimo: a medida considera a opacidade.
     local t=T.Resolve(nil,nil,"nerdistorias"); local bg=T.FieldBackground(t)

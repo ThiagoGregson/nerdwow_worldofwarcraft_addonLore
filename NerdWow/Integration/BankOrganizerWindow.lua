@@ -212,7 +212,8 @@ local function paintPill(b,selected,primary)
     b.edge.Place(0,0,p.w,p.h,p.h*.25,p.px)
     if b.focused then b.edge.Color(t.ink,1) else b.edge.Color(selected and fx(t,"fx1") or t.metal,selected and .8 or (b.hover and .5 or .28)) end
     if b.disabled then b.bg.Color("ffffff",.03) end
-    b:SetAlpha(b.disabled and .5 or 1)
+    b:SetAlpha(1)
+    if b.disabled then b.edge.Color(t.metal,.14) end
 end
 local function pill(key,label,o)
     local parent=o.parent or ui.content
@@ -236,7 +237,7 @@ local function pill(key,label,o)
     local start=(w-lw-countSpace-iconSpace)/2
     Kit.anchor(b.label,b,start+iconSpace,(h-e*Kit.NORMAL)/2)
     if badge then
-        Kit.placeCounter(b,b.count,start+iconSpace+lw+gap,badge,h,st.theme.metal,.24)
+        Kit.placeCounter(b,b.count,start+iconSpace+lw+gap,badge,h,st.theme)
     elseif b.counterBadge then b.counterBadge.SetShown(false); b.counterLabel=nil end
     if o.icon then
         if not b.tabIcon then b.tabIcon=Kit.texture(b,"ARTWORK",1) end

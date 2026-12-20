@@ -106,7 +106,12 @@ function Themes.Contrast(a, b)
     if la < lb then la, lb = lb, la end
     return (la + .05) / (lb + .05)
 end
-function Themes.Surface(t) return Themes.Mix(t.cover1, "ffffff", Themes.SURFACE_LIGHT) end
+-- Couro claro com o brilho superior dos temas opacos. O vidro usa a superfície de referência do kit.
+local function lightCover(t)
+    return t.glass and t.cover1 or Themes.Mix(t.cover1, t.glow, .11)
+end
+function Themes.Surface(t) return Themes.Mix(lightCover(t), "ffffff", Themes.SURFACE_LIGHT) end
+function Themes.HeaderBackground(t) return Themes.Mix(lightCover(t), "ffffff", t.glass and .085 or .06) end
 function Themes.FieldBackground(t) return Themes.Mix(Themes.Surface(t), "000000", Themes.FIELD_DARK) end
 -- A cor clareada (em passos de 5% rumo ao branco) até o contraste mínimo sobre bg; a própria cor quando já basta.
 function Themes.Readable(fg, bg, minimum)
@@ -141,9 +146,17 @@ local function derive(result)
     result.metalLo = result.metalLo or cssMix(result.secondary, .42, "000000")
     result.seam = result.seam or cssMix(result.secondary, .3, "000000")
     result.seamAlpha = result.seamAlpha or 1
-    -- 0.55.1: texto secundário com contraste mínimo de 4,5:1 sobre a superfície da janela (Themes.Readable). O
-    -- Nerdistórias já passa (6,3:1) e não muda; Aliança, Druida e Caçador clareiam um pouco.
-    result.inkSoft = Themes.Readable(result.inkSoft or cssMix(result.ink, .7, result.cover1), Themes.Surface(result))
+    -- Tintas secundárias opacas, calculadas ao resolver o tema, para as superfícies do kit.
+    local surface, header = Themes.Surface(result), Themes.HeaderBackground(result)
+    result.inkSoft = Themes.Readable(result.inkSoft or cssMix(result.ink, .7, result.cover1), surface)
+    result.inkHeader = Themes.Readable(result.inkSoft, header)
+    result.inkClose = Themes.Readable(result.inkHeader, header)
+    result.inkCloseHover = Themes.Readable(result.ink, header)
+    result.inkGroup = Themes.Readable(cssMix(result.metal, .85, result.ink), surface)
+    result.inkNavGroup = Themes.Readable(cssMix(result.metal, .8, result.ink), surface)
+    -- Contadores têm superfície própria, opaca, independente da seleção ou do hover atrás deles.
+    result.badgeBg = Themes.Mix(surface, result.metal, .18)
+    result.inkBadge = Themes.Readable(result.inkSoft, result.badgeBg)
     result.tray = cssMix(result.cover2, .78, "000000")
     result.cover1Alpha = result.cover1Alpha or 1
     result.cover2Alpha = result.cover2Alpha or 1

@@ -1113,7 +1113,7 @@ function UI.LayoutAbout()
     local bodyHeight=bottom+.55*e
     -- Rodapé (.ab-foot): aviso de fã centrado, .72em.
     local foot=tx.foot
-    ts.font(foot,"winCardNote",t.inkSoft,.9)
+    ts.font(foot,"winCardNote",t.inkSoft)
     local hf=ts.text(foot,"Projeto de fã, sem vínculo com a Blizzard Entertainment. World of Warcraft é marca registrada da Blizzard Entertainment, Inc.",
         "winCardNote",inner-2*pad,1.3)
     foot:SetJustifyH("CENTER")

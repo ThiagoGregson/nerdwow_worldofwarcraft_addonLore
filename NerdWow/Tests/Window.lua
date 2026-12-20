@@ -76,7 +76,21 @@ test("moldura entrega cabeçalho corpo e rodapé encaixados e o × fecha",functi
             local mask=parts.sheenMask; equal(mask.texture,art.path)
             near(mask.height*art.v,parts.crest.height,1e-6); near(mask.width*art.u,parts.crest.width,1e-6)
         end
-        parts.close.scripts.OnClick(parts.close); equal(closed(),1)
+        local close=parts.close
+        local label=close.label
+        local T=s.n.DialogueThemes
+        local palette=T.Resolve(nil,nil,theme)
+        local function checkClose(expected)
+            local r,g,b,a=label:GetTextColor()
+            local color=string.format("%02x%02x%02x",math.floor(r*255+.5),math.floor(g*255+.5),math.floor(b*255+.5))
+            equal(color,expected)
+            equal(a,1); equal(label:GetAlpha(),1)
+            assert(T.Contrast(color,label.nerdContrastBg)>=T.CONTRAST_MIN,theme..": ×")
+        end
+        checkClose(palette.inkClose)
+        close.scripts.OnEnter(close); checkClose(palette.inkCloseHover)
+        close.scripts.OnLeave(close); checkClose(palette.inkClose)
+        close.scripts.OnClick(close); equal(closed(),1)
     end
 end)
 

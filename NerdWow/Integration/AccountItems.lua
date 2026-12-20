@@ -136,7 +136,7 @@ local function layoutPill(b,ts,t,text,count,role,e,max,counter)
     b:SetSize(w,h)
     Kit.anchor(b.label,b,padX,(h-e*Kit.NORMAL)/2)
     if count then
-        if counter then Kit.placeCounter(b,b.count,padX+lw+gap,cw,h,t.metal,.24)
+        if counter then Kit.placeCounter(b,b.count,padX+lw+gap,cw,h,t)
         else Kit.anchor(b.count,b,padX+lw+gap,(h-e*Kit.NORMAL)/2) end
     end
     b.box={w=w,h=h,px=st.L and st.L.px or 1}

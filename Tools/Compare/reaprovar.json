@@ -1,15 +1,16 @@
 {
     "schemaVersion":  1,
-    "version":  "0.55.1",
-    "reason":  "0.55.1: texto de exemplo dos campos de busca no papel do corpo e em tinta opaca com contraste mínimo de 4,5:1 (antes, cinza translúcido), dentro do próprio campo e com o fundo do kit no lugar da moldura do InputBoxTemplate",
+    "version":  "0.55.2",
+    "reason":  "Contraste do botão de fechar, textos secundários e contadores do kit; descrições das Configurações e Sobre opacas",
     "scenes":  [
                    "missoes_*",
                    "colecoes_*",
-                   "economia_conta",
-                   "economia_moedas",
-                   "economia_reputacao",
-                   "organizador_aba",
-                   "organizador_categorias",
-                   "organizador_desenho"
+                   "economia_*",
+                   "organizador_*",
+                   "bolsas_*",
+                   "itens_*",
+                   "janelas_*",
+                   "livro_*",
+                   "sobre"
                ]
 }

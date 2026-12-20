@@ -473,12 +473,13 @@ function Kit.counterWidth(textWidth,height)
     return textWidth+height*.34
 end
 
-function Kit.placeCounter(button,label,x,width,height,color,alpha)
+function Kit.placeCounter(button,label,x,width,height,theme)
     local badge=button.counterBadge
     if not badge then badge=Kit.roundRect(button,"ARTWORK",0,1); button.counterBadge=badge end
     local h=height*.64
     badge.Place(x,(height-h)/2,width,h,h/2)
-    badge.Color(color,alpha); badge.SetShown(true)
+    badge.Color(theme.badgeBg,1); badge.SetShown(true)
+    Kit.ink(label,theme.inkBadge); label.nerdContrastBg=theme.badgeBg
     label:SetJustifyH("CENTER"); label:SetJustifyV("MIDDLE")
     Kit.anchor(label,button,x,0,width,height)
     label:Show()
@@ -646,7 +647,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
             local start=(width-titleW-reserve)/2
             main(b,tab.title,start,0,titleW,h,"winNav",tab.action and st.theme.ink or st.theme.inkSoft)
             if counts[i] then
-                Kit.placeCounter(b,b.accountExtras.count,start+titleW+gap,counts[i],h,st.theme.fx2 or st.theme.glow,.12)
+                Kit.placeCounter(b,b.accountExtras.count,start+titleW+gap,counts[i],h,st.theme)
             end
             if not tab.action then b.action=function() end; b.description=tab.title.." · Em breve"; disable(b) end
             mark("tabs",b)
@@ -1410,8 +1411,13 @@ function Window.New(parent,options)
         end
     end
     close:SetScript("OnClick",safe(function() if options.Close then options.Close() end end,"window_close"))
-    close:SetScript("OnEnter",function(self) self.hovered=true; self.label:SetAlpha(1) end)
-    close:SetScript("OnLeave",function(self) self.hovered=false; self.label:SetAlpha(.75) end)
+    local function paintClose(self)
+        local theme=st.theme
+        if theme then Kit.ink(self.label,self.hovered and theme.inkCloseHover or theme.inkClose) end
+        self.label:SetAlpha(1)
+    end
+    close:SetScript("OnEnter",function(self) self.hovered=true; paintClose(self) end)
+    close:SetScript("OnLeave",function(self) self.hovered=false; paintClose(self) end)
     -- Segmentos da borda iridescente: retângulos (x, y, w, h, horizontal?) ao longo do aro, sem os cantos.
     local function bandColors()
         local L,theme=st.layout,st.theme
@@ -1737,7 +1743,9 @@ function Window.New(parent,options)
         local textLeft=leftPad+crestWidth+L.headGap+(theme.crestWide and -.3*L.uo or 0)
         if accountScale then textLeft=leftPad+crestWidth+10.5*accountScale end
         local closeRole=spec.closeRole or "winClose"
-        local closeWidth=ts.line(close.label,"×",closeRole,theme.inkSoft)
+        local closeWidth=ts.line(close.label,"×",closeRole,theme.inkClose)
+        close.label.nerdContrastBg=spec.headless and addon.DialogueThemes.Surface(theme) or addon.DialogueThemes.HeaderBackground(theme)
+        ui.subtitle.nerdContrastBg=addon.DialogueThemes.HeaderBackground(theme)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
         local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy" or w.id=="accountItems"
         local headingCaption=spec.accountCaption or "Rastreando"
@@ -1745,7 +1753,8 @@ function Window.New(parent,options)
         local headingScale=sizes.winStatNote/9.52
         if accountHeading and not spec.slotWidth then
             if not ui.totalCaption then ui.totalCaption=Kit.label(slot) end
-            local captionWidth=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkSoft)
+            ui.totalCaption.nerdContrastBg=ui.subtitle.nerdContrastBg
+            local captionWidth=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkHeader)
             slotWidth=math.min(iw*.22,math.max(captionWidth, spec.accountCaption and sizes.winStat*5.5 or 0)+21*headingScale)
         end
         if emblems[w.id] and not spec.slotWidth then
@@ -1755,7 +1764,7 @@ function Window.New(parent,options)
         local right=iw-L.headRight-closeBox-(slotWidth>0 and L.headGap or 0)-slotWidth
         local textRoom=math.max(1,right-L.headGap-textLeft)
         if spec.subtitle and spec.subtitle~="" then
-            subtitleHeight=ts.text(ui.subtitle,spec.subtitle,"winSubtitle",textRoom); Kit.ink(ui.subtitle,theme.inkSoft)
+            subtitleHeight=ts.text(ui.subtitle,spec.subtitle,"winSubtitle",textRoom); Kit.ink(ui.subtitle,theme.inkHeader)
         else ui.subtitle:Hide() end
         tw=math.min(tw,textRoom); ui.title:SetWidth(tw)
         -- Linha do título: a altura medida do texto (o line-height 1,15 do mockup encostaria a tinta do título no
@@ -1852,9 +1861,9 @@ function Window.New(parent,options)
                             ts.text(ui.subtitle,table.concat(words," ",1,low).."…","winSubtitle",textRoom)
                         end
                         w.headingSummary=summary
-                        Kit.ink(ui.subtitle,theme.inkSoft)
+                        Kit.ink(ui.subtitle,theme.inkHeader)
                         Kit.anchor(ui.subtitle,head,textLeft,centerY-block/2+titleLine)
-                        local captionWidth,captionHeight=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkSoft)
+                        local captionWidth,captionHeight=ts.line(ui.totalCaption,headingCaption,"winStatNote",theme.inkHeader)
                         local numberWidth,numberHeight=ts.line(ui.total,tostring(count),"winStat",spec.accountValueColor or theme.ink)
                         local gap=sizes.winStatNote*.3
                         local top=math.max(0,(h-captionHeight-numberHeight-gap)/2)
@@ -1872,7 +1881,7 @@ function Window.New(parent,options)
         if subtitleHeight>0 then Kit.anchor(ui.subtitle,head,textLeft,textTop+titleLine) end
         Kit.anchor(close,head,iw-L.headRight-closeBox,centerY-sizes[closeRole]*NORMAL/2-.1*L.u,closeBox,sizes[closeRole]*NORMAL+.2*L.u)
         Kit.anchor(close.label,close,(closeBox-closeWidth)/2,.1*L.u)
-        close.label:SetAlpha(close.hovered and 1 or .75)
+        paintClose(close)
         Kit.anchor(slot,head,right,centerY-(spec.slotHeight or 0)/2,slotWidth,spec.slotHeight or 0)
         slot:SetShown(slotWidth>0)
         if spec.headless then

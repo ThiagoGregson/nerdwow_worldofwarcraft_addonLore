@@ -386,7 +386,7 @@ function View.New(callbacks)
         f:SetSize(width,height)
         f.fill.Place(0,0,width,height,radius); f.fill.Color("000000",.42)
         f.edge.Place(0,0,width,height,radius,L.px); f.edge.Color(theme.metal,.26)
-        f:SetAlpha(spec.soon and .5 or 1); f.radius=radius
+        f:SetAlpha(1); f.radius=radius
         return width,height
     end
     local function sliderText(spec,value)
@@ -440,12 +440,12 @@ function View.New(callbacks)
             item:Show()
             local T=addon.DialogueThemes.Exists(choice.value) and addon.DialogueThemes.Resolve(nil,nil,choice.value) or theme
             local column=(i-1)%columns; local line=math.floor((i-1)/columns)
-            local nameHeight=ts.text(item.name,choice.text,"winCardTitle",cardWidth-2*pad); ink(item.name,T.ink)
+            local nameHeight=ts.text(item.name,choice.text,"winCardTitle",cardWidth-2*pad); ink(item.name,theme.ink)
             -- Frase do tema para o jogador; o tema padrão das configurações leva "· padrão", como na Tela 2.
             local noteText=addon.DialogueThemes.NOTES[choice.value] or ""
             local default=addon.Settings.Describe("theme")
             if default and choice.value==default.default then noteText=noteText.." · "..addon.Text.configThemeDefault end
-            local noteHeight=ts.text(item.note,noteText,"winCardNote",cardWidth-2*pad,1.3); ink(item.note,T.inkSoft)
+            local noteHeight=ts.text(item.note,noteText,"winCardNote",cardWidth-2*pad,1.3); ink(item.note,theme.inkSoft)
             local height=pad+swatch+.25*u+nameHeight+.12*u+noteHeight+pad
             rowsHeight[line]=math.max(rowsHeight[line] or 0,height)
             item.layout={column=column,line=line,T=T,nameHeight=nameHeight}
@@ -515,7 +515,7 @@ function View.New(callbacks)
         if spec.kind=="text" or spec.kind=="slider" then
             if enabled then b:Enable() else b:Disable() end
         else b:SetEnabled(enabled) end
-        b:SetAlpha(spec.soon and .5 or 1)
+        b:SetAlpha(1)
         if kind=="card" then
             local pad=.35*u
             anchor(b.heading,b,pad,pad); local hh=ts.text(b.heading,spec.title,"winCardTitle",width-2*pad); ink(b.heading,theme.ink)
@@ -629,11 +629,12 @@ function View.New(callbacks)
     -- Selo pequeno em caixa alta (.live), aqui para "em breve": contorno e texto apagados.
     local function badge(fs,fill,edge,parent,x,y)
         local theme,size=st.theme,st.t.winBadge
-        local bw,bh=ts.line(fs,upper(addon.Text.configSoon),"winBadge",theme.inkSoft)
+        local bw,bh=ts.line(fs,upper(addon.Text.configSoon),"winBadge",theme.inkBadge)
+        fs.nerdContrastBg=theme.badgeBg
         local padX=.26/.28*size
         local w,h=bw-1+2*padX,bh
         anchor(fs,parent,x+padX,y)
-        fill.Place(x,y,w,h,h/2,nil,parent); fill.Color(theme.metal,.1)
+        fill.Place(x,y,w,h,h/2,nil,parent); fill.Color(theme.badgeBg,1)
         edge.Place(x,y,w,h,h/2,st.layout.px,parent); edge.Color(theme.metal,.45)
         fill.SetShown(true); edge.SetShown(true)
         return w,h
@@ -671,7 +672,7 @@ function View.New(callbacks)
         local titleHeight,titleNatural=0,0
         if not swatch then
             titleHeight,titleNatural=ts.text(r.title,spec.title,"winRow",textWidth,1.3)
-            ink(r.title,theme.ink,spec.soon and .55 or 1)
+            ink(r.title,spec.soon and theme.inkSoft or theme.ink)
         else r.title:Hide() end
         local badgeHeight,badgeInline=0,false
         if spec.soon and not swatch then
@@ -682,7 +683,7 @@ function View.New(callbacks)
         local descriptionHeight=0
         if spec.description and spec.description~="" and not swatch then
             descriptionHeight=ts.text(r.description,spec.description,"winRowNote",textWidth,1.4)+.06*u
-            ink(r.description,theme.inkSoft,spec.soon and .55 or 1)
+            ink(r.description,theme.inkSoft)
         else r.description:Hide() end
         local textHeight=titleHeight+badgeHeight+descriptionHeight
         local height
@@ -753,9 +754,10 @@ function View.New(callbacks)
         if groupSpec.title then
             cursor=cursor+.5*u
             anchor(g.label,child,x+padX,cursor)
-            local lw,lh=ts.line(g.label,upper(groupSpec.title),"winGroup",mix(theme.metal,.85,theme.ink))
+            local lw,lh=ts.line(g.label,upper(groupSpec.title),"winGroup",theme.inkGroup)
+            g.label.nerdContrastBg=addon.DialogueThemes.Surface(theme)
             if lw>inner then
-                g.label:SetWordWrap(true); lh=ts.text(g.label,upper(groupSpec.title),"winGroup",inner); ink(g.label,mix(theme.metal,.85,theme.ink)); lw=inner
+                g.label:SetWordWrap(true); lh=ts.text(g.label,upper(groupSpec.title),"winGroup",inner); ink(g.label,theme.inkGroup); lw=inner
             end
             local lineX=x+padX+lw-1+.4*u
             g.line:Show(); anchor(g.line,child,lineX,cursor+lh/2,math.max(px,x+width-padX-lineX),px)
@@ -951,7 +953,8 @@ function View.New(callbacks)
                 if not part then part=label(indexChild); ui.parts[partIndex]=part end
                 y=y+(partIndex>1 and .55*u or 0)
                 anchor(part,indexChild,.5*u,y)
-                local _,height=ts.line(part,upper(spec.part),"winNavGroup",mix(theme.metal,.8,theme.ink))
+                local _,height=ts.line(part,upper(spec.part),"winNavGroup",theme.inkNavGroup)
+                part.nerdContrastBg=addon.DialogueThemes.Surface(theme)
                 y=y+height+.12*u
             end
             local b=ui.nav[index]
@@ -975,11 +978,12 @@ function View.New(callbacks)
             anchor(b.iconGlow,b,m.padX+m.icon/2-gi/2,height/2-gi/2,gi,gi)
             local pillX=listWidth-m.padX+m.gap
             if showCounts then
-                local cw,chh=ts.line(b.count,countText(spec),"winCount",theme.inkSoft)
+                local cw,chh=ts.line(b.count,countText(spec),"winCount",theme.inkBadge)
+                b.count.nerdContrastBg=theme.badgeBg
                 local pillWidth=cw-1+2*m.pill
                 pillX=listWidth-m.padX-pillWidth
                 anchor(b.count,b,pillX+m.pill,(height-chh)/2)
-                b.pill.Place(pillX,(height-chh)/2,pillWidth,chh,chh/2,px); b.pill.Color(theme.metal,.35)
+                b.pill.Place(pillX,(height-chh)/2,pillWidth,chh,chh/2,px); b.pill.Color(theme.badgeBg,1)
             end
             b.count:SetShown(showCounts); b.pill.SetShown(showCounts)
             local labelLeft=m.padX+m.icon+m.gap

@@ -413,9 +413,10 @@ local function readability(scene, size, frame)
         local color = hex(r, g, b)
         local bg
         if part.nerdHint then bg = part.nerdContrastBg or Th.FieldBackground(theme); hints = hints + 1
+        elseif part.nerdContrastBg then bg = part.nerdContrastBg; seconds = seconds + 1
         elseif near(color, theme.inkSoft) then bg = Th.Surface(theme); seconds = seconds + 1
         else return end
-        local ratio = Th.Contrast(Th.Effective(color, (a or 1) * (call(part, "GetAlpha") or 1), bg), bg)
+        local ratio = Th.Contrast(Th.Effective(color, (a or 1) * (call(part, "GetEffectiveAlpha") or call(part, "GetAlpha") or 1), bg), bg)
         if ratio < Th.CONTRAST_MIN - .005 then
             dim = dim + 1
             if ratio < dimmest then dimmest, dimName = ratio, value end

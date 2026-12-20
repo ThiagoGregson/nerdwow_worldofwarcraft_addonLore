@@ -848,6 +848,59 @@ local function hsl(h,s,l)
     return string.format("%02x%02x%02x",math.floor((r+m)*255+.5),math.floor((g+m)*255+.5),math.floor((b+m)*255+.5))
 end
 local function card(parent) return {fill=Kit.roundRect(parent,"BACKGROUND",1,1),edge=Kit.ringRect(parent,"BORDER",0,"ring9_1")} end
+-- 0.57.0 (Roadmap 3.3; Dev/Cantos.md, "Desempenho no Sobre"): latência do jogo e custo do NerdWow na parte de baixo do
+-- cartão do addon (coluna esquerda, junto de "NerdWow"). Lidos só com a janela aberta: uma leitura ao abrir e outra a
+-- cada interval segundos (C_Timer.NewTicker, cancelado no OnHide da janela). Nada roda com ela fechada; sem OnUpdate.
+-- Sem dado, o valor é "—" e a dica diz por quê. reserve = texto mais largo previsto, para o valor mudar sem mover nada.
+local ABOUT_STATS={interval=3,addon="NerdWow",
+    items={{key="latency",label="Latência",reserve="casa 9999 ms · mundo 9999 ms",title="Latência do jogo",
+            tip="Casa: conexão com o servidor do reino (chat, leilão, correio). Mundo: combate e movimento. Em milissegundos.",
+            none="O jogo ainda não informou a latência (GetNetStats)."},
+        {key="cpu",label="CPU do NerdWow",reserve="99,99 ms por quadro",title="CPU do NerdWow",
+            tip="Tempo médio recente do NerdWow em cada quadro, medido pelo próprio jogo (C_AddOnProfiler).",
+            none="O medidor de CPU dos addons do jogo está desligado ou indisponível neste cliente."},
+        {key="memory",label="Memória",reserve="9999,9 MB",title="Memória do NerdWow",
+            tip="Memória Lua usada pelo NerdWow (UpdateAddOnMemoryUsage), lida só com esta janela aberta.",
+            none="O jogo não informou a memória do addon."}}}
+UI.ABOUT_STATS=ABOUT_STATS
+local function measured(value)
+    local secret=rawget(_G,"issecretvalue")
+    if secret and secret(value) then return nil end
+    return type(value)=="number" and value==value and value>=0 and value<math.huge and value or nil
+end
+-- Leitura das APIs do jogo. Campos ausentes = dado indisponível. Erro da API sobe para quem chamou registrar.
+local function readAboutStats()
+    local out={}
+    local net=rawget(_G,"GetNetStats")
+    if type(net)=="function" then
+        local _,_,home,world=net()
+        out.home,out.world=measured(home),measured(world)
+    end
+    local profiler,enum=rawget(_G,"C_AddOnProfiler"),rawget(_G,"Enum")
+    local metric=type(enum)=="table" and type(enum.AddOnProfilerMetric)=="table" and enum.AddOnProfilerMetric.RecentAverageTime
+    if type(profiler)=="table" and type(profiler.GetAddOnMetric)=="function" and metric~=nil
+        and (type(profiler.IsEnabled)~="function" or profiler.IsEnabled()) then
+        out.cpu=measured(profiler.GetAddOnMetric(ABOUT_STATS.addon,metric))
+    end
+    local update,usage=rawget(_G,"UpdateAddOnMemoryUsage"),rawget(_G,"GetAddOnMemoryUsage")
+    if type(update)=="function" and type(usage)=="function" then update(); out.memory=measured(usage(ABOUT_STATS.addon)) end
+    return out
+end
+UI.ReadAboutStats=readAboutStats
+local function decimal(value,places) return (string.format("%."..places.."f",value):gsub("%.",",")) end
+-- Textos dos três valores (pt-BR, vírgula decimal); "—" sem dado.
+function UI.AboutStatsText(stats)
+    stats=stats or {}
+    local out={latency="—",cpu="—",memory="—"}
+    if stats.home and stats.world then
+        out.latency=string.format("casa %d ms · mundo %d ms",math.floor(stats.home+.5),math.floor(stats.world+.5))
+    end
+    if stats.cpu then out.cpu=decimal(stats.cpu,2).." ms por quadro" end
+    if stats.memory then
+        out.memory=stats.memory>=1024 and decimal(stats.memory/1024,1).." MB" or string.format("%d KB",math.floor(stats.memory+.5))
+    end
+    return out
+end
 local function selectUrl(a,value)
     a.url.value=value; a.url:SetText(value); a.url:SetFocus(); a.url:HighlightText()
 end
@@ -863,6 +916,21 @@ local function buildAbout()
     for _,key in ipairs({"kicker","brand","motto","addonName","addonNote","ver","addonText","m1k","m2k","m3k","m1v","m2v","m3v",
         "whoKicker","whoName","whoText","ctaTitle","ctaText"}) do text(key) end
     a.texts.foot=Kit.label(win.foot,"OVERLAY")
+    a.statsRule=Kit.texture(body,"BORDER",1)
+    a.statHits={}
+    for _,item in ipairs(ABOUT_STATS.items) do
+        text("stat_"..item.key.."_k"); text("stat_"..item.key.."_v")
+        local hit=CreateFrame("Frame",nil,body); hit:EnableMouse(true)
+        hit:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText(item.title,1,.82,0)
+            GameTooltip:AddLine(a.texts["stat_"..item.key.."_v"]:GetText()=="—" and item.none or item.tip,1,1,1,true)
+            GameTooltip:AddLine("Atualiza a cada "..ABOUT_STATS.interval.." s, só com esta janela aberta.",.7,.7,.7,true)
+            GameTooltip:Show()
+        end)
+        hit:SetScript("OnLeave",function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+        a.statHits[item.key]=hit
+    end
+    root:HookScript("OnHide",function() UI.StopAboutStats() end)
     a.crest=Kit.texture(body,"ARTWORK",0)
     a.avatar=Kit.texture(body,"ARTWORK",0,"avatarGregson")
     a.cards={addon=card(body),who=card(body),cta=card(body)}
@@ -1015,7 +1083,24 @@ function UI.LayoutAbout()
         at(tx[item[1]],mx,mTop); at(tx[item[2]],mx,mTop+kh+.1*e)
         mx=mx+w+1.1*e; mHeight=math.max(mHeight,kh+.1*e+dh)
     end
-    y=mTop+mHeight+.75*e
+    -- 0.57.0: desempenho, com o mesmo desenho da ficha (fio, rótulo pequeno e valor), com a largura do valor mais largo.
+    y=mTop+mHeight+.55*e
+    Kit.anchor(a.statsRule,B,ix,y,iw,px); Kit.tint(a.statsRule,t.metal,.18)
+    y=y+.55*e
+    local values=UI.AboutStatsText(a.stats)
+    local sx,sTop,sHeight=ix,y,0
+    for _,item in ipairs(ABOUT_STATS.items) do
+        local key,value=tx["stat_"..item.key.."_k"],tx["stat_"..item.key.."_v"]
+        local kw,kh=line(key,upper(item.label),"winBadge",t.inkSoft)
+        local rw,dh=line(value,item.reserve,"winGroup",t.ink)
+        value:SetText(values[item.key])
+        local w=math.max(kw,rw)
+        if sx>ix and sx+w>ix+iw+.5 then sx=ix; sTop=sTop+sHeight+.4*e; sHeight=0 end
+        at(key,sx,sTop); at(value,sx,sTop+kh+.1*e)
+        Kit.anchor(a.statHits[item.key],B,sx,sTop,w,kh+.1*e+dh)
+        sx=sx+w+1.1*e; sHeight=math.max(sHeight,kh+.1*e+dh)
+    end
+    y=sTop+sHeight+.75*e
     local col1=y
     -- Coluna 2: quem desenvolve (.ab-who): padding .75em .85em, 2,4em à direita (o "×"), logo de 4,1em. ---------------
     y=pad
@@ -1175,6 +1260,46 @@ function UI.Preload(extra)
     end)
     return f
 end
+-- Leitura do desempenho com a janela aberta: só troca o texto dos três valores (a largura já está reservada).
+local function refreshAboutStats()
+    local a=ui.about
+    if not a or not a.root:IsShown() then UI.StopAboutStats(); return end
+    local source=st.aboutStatsSource or readAboutStats
+    a.stats=source()
+    a.statReads=(a.statReads or 0)+1
+    local values=UI.AboutStatsText(a.stats)
+    for _,item in ipairs(ABOUT_STATS.items) do
+        local label=a.texts["stat_"..item.key.."_v"]
+        if label then label:SetText(values[item.key]) end
+    end
+end
+local function guardedStats()
+    local ok,fault=addon.DiagnosticAPI.Try(refreshAboutStats)
+    if not ok then UI.StopAboutStats(); addon.DiagnosticAPI.Record("interface","about_stats_failed",fault,{stage="about_stats"}) end
+    return ok
+end
+function UI.StartAboutStats()
+    local a=ui.about
+    if not a or not a.root:IsShown() then return false end
+    if not guardedStats() then return false end
+    if not a.ticker then a.ticker=C_Timer.NewTicker(ABOUT_STATS.interval,guardedStats) end
+    return true
+end
+function UI.StopAboutStats()
+    local a=ui.about
+    if a and a.ticker then a.ticker:Cancel(); a.ticker=nil end
+end
+-- Fonte trocável (autoteste: valores fixos para o print; nil volta às APIs do jogo).
+function UI.UseAboutStatsSource(source) st.aboutStatsSource=source end
+function UI.AboutStatsState()
+    local a=ui.about
+    local texts={}
+    for _,item in ipairs(ABOUT_STATS.items) do
+        local label=a and a.texts["stat_"..item.key.."_v"]
+        texts[item.key]=label and label:GetText() or nil
+    end
+    return {reads=a and a.statReads or 0,ticking=a~=nil and a.ticker~=nil,texts=texts}
+end
 function UI.ToggleAbout(force,returnFocus)
     if combat() and (force==true or not ui.about or not ui.about.root:IsShown()) then return false end
     local a=buildAbout()
@@ -1207,6 +1332,7 @@ function UI.ToggleAbout(force,returnFocus)
         end
         st.aboutRetry=0
         a.url.value=ABOUT.site; a.url:SetText(ABOUT.site); a.url:SetFocus(); a.url:HighlightText()
+        UI.StartAboutStats()
         if ui.buttons.about then ui.buttons.about.open=true; UI.Paint(ui.buttons.about) end
     else
         a.url:ClearFocus(); a.root:Hide()

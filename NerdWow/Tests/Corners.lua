@@ -198,6 +198,15 @@ local function scene(width,height,options)
     env.GetTime=function() return s.now or 100 end
     env.IsInInstance=function() return false,"none" end
     env.C_Timer=env.C_Timer or {After=function(_,callback) callback() end}
+    -- 0.57.0: repetidor do desempenho do Sobre; s.tick() dispara os ativos.
+    s.tickers={}
+    env.C_Timer.NewTicker=function(seconds,callback)
+        local ticker={seconds=seconds,callback=callback}
+        function ticker:Cancel() self.cancelled=true end
+        s.tickers[#s.tickers+1]=ticker
+        return ticker
+    end
+    function s.tick() for _,ticker in ipairs(s.tickers) do if not ticker.cancelled then ticker.callback(ticker) end end end
     env.C_AddOns.GetAddOnMetadata=function(name,key) equal(name,"NerdWow"); equal(key,"Version"); return "9.8.7" end
     local registered={}
     local events
@@ -484,6 +493,50 @@ test("janela Sobre lê a versão do TOC e deixa o endereço selecionado para Ctr
     equal(surface.url.text,"gregson.com.br"); equal(surface.url.highlighted,true)
     assert(s.region("Projeto de fã, sem vínculo com a Blizzard Entertainment. World of Warcraft é marca registrada da Blizzard Entertainment, Inc."))
     about.scripts.OnClick(about,"LeftButton"); equal(surface.about:IsShown(),false)
+end)
+
+-- 0.57.0 (Roadmap 3.3): latência do jogo, CPU e memória do NerdWow no cartão do addon, lidas só com a janela aberta.
+test("Sobre mostra latência e custo do NerdWow, atualiza só aberta e mostra travessão sem dado",function()
+    local s=scene()
+    local env=s.r.env
+    local calls={net=0,update=0,cpu=0}
+    env.GetNetStats=function() calls.net=calls.net+1; return 0,0,31.6,48.2 end
+    env.Enum=env.Enum or {}
+    env.Enum.AddOnProfilerMetric={RecentAverageTime=7}
+    env.C_AddOnProfiler={IsEnabled=function() return true end,GetAddOnMetric=function(name,metric)
+        equal(name,"NerdWow"); equal(metric,7); calls.cpu=calls.cpu+1; return .0834 end}
+    env.UpdateAddOnMemoryUsage=function() calls.update=calls.update+1 end
+    env.GetAddOnMemoryUsage=function(name) equal(name,"NerdWow"); return 3379.2 end
+    local ui=s.ui
+    -- Fechada: nenhuma leitura.
+    equal(calls.net+calls.update+calls.cpu,0)
+    local about=ui.Surface().buttons.about
+    about.scripts.OnClick(about,"LeftButton")
+    local state=ui.AboutStatsState()
+    equal(state.reads,1); equal(state.ticking,true)
+    equal(state.texts.latency,"casa 32 ms · mundo 48 ms"); equal(state.texts.cpu,"0,08 ms por quadro"); equal(state.texts.memory,"3,3 MB")
+    assert(s.region("LATÊNCIA") and s.region("CPU DO NERDWOW") and s.region("MEMÓRIA"),"rótulos do desempenho ausentes")
+    equal(#s.tickers,1); equal(s.tickers[1].seconds,ui.ABOUT_STATS.interval)
+    s.tick(); equal(ui.AboutStatsState().reads,2); equal(calls.update,2)
+    -- Fechar (o mesmo vale para Esc: OnHide) cancela o repetidor; nada é lido com a janela fechada.
+    about.scripts.OnClick(about,"LeftButton")
+    equal(ui.AboutStatsState().ticking,false)
+    s.tick(); equal(ui.AboutStatsState().reads,2); equal(calls.net,2)
+    -- Sem dado: travessão; a API que falha vai ao diagnóstico e o repetidor para.
+    env.GetNetStats=nil; env.C_AddOnProfiler={IsEnabled=function() return false end,GetAddOnMetric=function() error("não devia ler") end}
+    env.GetAddOnMemoryUsage=function() return nil end
+    about.scripts.OnClick(about,"LeftButton")
+    state=ui.AboutStatsState()
+    equal(state.texts.latency,"—"); equal(state.texts.cpu,"—"); equal(state.texts.memory,"—")
+    local records=#s.records
+    env.UpdateAddOnMemoryUsage=function() error("falha simulada") end
+    s.tick()
+    equal(#s.records,records+1); equal(s.records[#s.records].code,"about_stats_failed")
+    equal(ui.AboutStatsState().ticking,false)
+    about.scripts.OnClick(about,"LeftButton")
+    -- Formato: KB abaixo de 1 MB e fonte trocável.
+    equal(ui.AboutStatsText({memory=812.4}).memory,"812 KB")
+    equal(ui.AboutStatsText({home=1}).latency,"—")
 end)
 
 -- 0.26.2: a Sobre comparava o fault (uma tabela) como texto; a fonte pendente nunca era reconhecida e ia ao diagnóstico

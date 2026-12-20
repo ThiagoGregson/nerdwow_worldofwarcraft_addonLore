@@ -28,6 +28,10 @@ W.BANKS={{kind="bank",name="Banco do personagem",icon="INV_Misc_Bag_10",visit="b
 -- Cores de marcação (o mockup: sai, entra, muda de lugar, fica).
 local MARK={out="ff8a8a",["in"]="7be0a1",move="f2c94c",stay="9aa3b5"}
 local COLORS={"d9a35b","6fd08c","5aa2ff","b6a2ff","ff7a8f","f2c94c","56e0cf","ff9ad5"}
+-- 0.57.0 (Dev/Organização-dos-bancos.md, "Categoria sem aba"): categoria que nenhuma aba aceita mostra o aviso, o botão
+-- Editar a aba e a lista dos itens (no máximo LIST_MAX linhas; o desenho por aba mostra todos).
+W.NO_TAB="Esta categoria ainda não está em nenhuma aba do banco. Ligue uma aba para arrumar onde cada item fica."
+W.LIST_MAX=60
 
 local function G(name) return rawget(_G,name) end
 local function org() return addon.BankOrganizerAPI end
@@ -1273,6 +1277,87 @@ function W.CheckSamplePages()
     return checks
 end
 
+-- 0.57.0: categoria personalizada nova, sem aba ligada (Dev/Organização-dos-bancos.md, "Categoria sem aba"). Amostra
+-- fictícia (o perfil não muda): "+ Criar categoria" mostra o aviso, Editar a aba e a lista; a lista recebe itens pelo
+-- cursor, Shift+clique, link, ID e busca sem acento; incluir uma categoria, tirar e devolver aparecem com a origem.
+-- Devolve as conferências, link() (liga uma aba vazia à categoria e confere que os itens entram no desenho, na
+-- primeira casa livre) e restore() (volta à amostra anterior). Para o print, a janela fica na lista até link().
+function W.SampleNewCategory(wait)
+    local api=org()
+    local original,originalPlan=api.Sample(),api.Plan()
+    if not original then return nil end
+    local checks={}
+    local sample=addon.SelfTestFixtures.OrganizerNewCategory()
+    api.UseSampleForTest(sample)
+    W.Open("categorias"); W.Click("cat.new")
+    local id=st.cat
+    local created=catalog().byID[id]
+    checks.created=created~=nil and created.custom==true and st.gridInfo.pages==0
+    local button=ui.objs.pill["cat.linkTab"]
+    checks.notice=W.Text("cat.nopage")==W.NO_TAB and button~=nil and ui.used[button]==true and button.label:GetText()=="Editar a aba"
+    local function rowOf(itemID)
+        for key,b in pairs(ui.objs.pill) do
+            if ui.used[b] and b.listItem==itemID and key:find("^cat%.l[io]%d") then return key,b end
+        end
+    end
+    local function listed(itemID,needle)
+        local _,b=rowOf(itemID)
+        return b~=nil and table.concat(b.tip," "):find(needle,1,true)~=nil
+    end
+    local PUT="Origem: posto por você"
+    local held=true
+    checks.cursor=W.ReceiveSampleCategoryItem(function() if held then return "item",3575,"|Hitem:3575|h[Barra de ferro]|h" end end,
+        function() held=false end)==true and not held and listed(3575,PUT)
+    checks.shift=W.ReceiveSampleCategoryLink("|Hitem:3859|h[Barra de aço]|h",true)==true and listed(3859,PUT)
+    checks.link=W.ReceiveSampleCategoryLink("|Hitem:2771|h[Minério de Estanho]|h")==true and listed(2771,PUT)
+    checks.id=W.ReceiveSampleCategoryLink("2838")==true and listed(2838,PUT)
+    local searched
+    for _=1,12 do
+        searched=W.ReceiveSampleCategoryLink("pedra de afiacao grosseira")
+        if searched then break end
+        wait(0)
+    end
+    checks.search=searched==true and listed(2863,PUT)
+    local base=O.CategoryOf(catalog(),sample.info["2770"],{})
+    local baseName=base and catalog().byID[base] and catalog().byID[base].name
+    if base then W.Click("cat.inc."..base) end
+    checks.include=baseName~=nil and listed(2770,"Origem: incluído por "..baseName)
+    local key=rowOf(2770)
+    if key then W.Click(key) end
+    checks.select=st.selItem==2770 and ui.used[ui.objs.pill["cat.selout"]]==true
+    if checks.select then W.Click("cat.selout") end
+    checks.take=listed(2770,"Tirado por você")
+    key=rowOf(2770)
+    if checks.take and key then W.Click(key) end
+    checks.back=listed(2770,"Origem: incluído por")
+    W.Click("cat.linkTab")
+    checks.button=st.section=="aba"
+    W.Open("categorias")
+    checks.button=checks.button and st.cat==id and st.gridInfo.pages==0
+    local members={}
+    for _,entry in ipairs(accountItems(id)) do members[entry.item.itemID]=true end
+    local function link()
+        api.SetRule("warband:17",{accept={id}})
+        W.SetCategoryForTest(id)
+        local count,placed,contiguous=0,0,true
+        for _ in pairs(members) do count=count+1 end
+        for i=1,count do
+            local itemID=st.gridIDs[i]
+            if itemID and members[itemID] then placed=placed+1 else contiguous=false end
+        end
+        checks.linked=st.gridInfo.pages==1 and st.gridInfo.overflow==0 and W.Text("cat.nopage")==nil and count==6
+            and placed==count and contiguous
+        return checks.linked
+    end
+    local function restore()
+        api.UseSampleForTest(original)
+        if originalPlan then api.SetPlanForTest(originalPlan,originalPlan.scope) end
+        st.categoryMessage=nil; st.selItem=nil; st.cat="min"
+        relayout()
+    end
+    return checks,link,restore
+end
+
 local function categoryDropArea(key,x,y,w,h)
     local f=obj("categoryDrop",key,function()
         local frame=CreateFrame("Frame",nil,ui.content)
@@ -1343,6 +1428,7 @@ function W.StoreText()
 end
 function S.categorias(w)
     local e,t=st.e,st.theme
+    st.noTabY=nil
     local cat=catalog()
     local rules=org().Rules()
     local c=cat.byID[st.cat] or cat.list[1]
@@ -1461,7 +1547,6 @@ function S.categorias(w)
     local items=accountItems(c.id)
     local keep={}; for _,id in ipairs(m.keep) do keep[id]=true end
     local edits=custom or m.edits[c.id] or {plus={},minus={}}
-    local plusSet={}; for _,id in ipairs(edits.plus or {}) do plusSet[id]=true end
     local manual=org().HasManualOrder(c.id)
     local headH=text("cat.itemsh","ITENS ("..#items.."), NA ORDEM EM QUE VÃO PARA O BANCO","winNavGroup",t.inkSoft,dx,y,dw*.6)
     if manual then
@@ -1487,6 +1572,15 @@ function S.categorias(w)
     end
     local ids,layout=drawing.ids,drawing.layout
     local extent=#ids
+    local function originLabel(entry)
+        local code,from=O.ItemOrigin(cat,c.id,entry.item,entry.base)
+        if code=="put" then return "posto por você"
+        elseif code=="include" then return "incluído por "..tostring(cat.byID[from] and cat.byID[from].name or from)
+        elseif code=="search" then return "pela busca"
+        elseif c.gather then return "pela tabela de coleta"
+        elseif c.query then return "pela coleção de aparências" end
+        return "pela classe do item no jogo"
+    end
     if st.gridDrag and st.gridDrag.cat~=c.id then W.CancelGridDrag() end
     st.gridIDs,st.gridCat,st.gridPages,st.gridDrawing,st.gridTargets=ids,c.id,pageTabs,drawing,targets
     local SL,RW,CL=GRID.slots,GRID.rows,GRID.cols
@@ -1514,6 +1608,10 @@ function S.categorias(w)
     end
     if st.gridDrag and not heldVisible then W.CancelGridDrag() end
     st.selIndex=selIndex
+    -- Sem aba: o item escolhido vem da lista.
+    if pages==0 and st.selItem then
+        for _,entry in ipairs(items) do if entry.item.itemID==st.selItem then sel=entry end end
+    end
     -- Cabeçalhos clicáveis (também recebem o arraste de um item do desenho).
     if pages>0 then
         local specs={}
@@ -1528,11 +1626,56 @@ function S.categorias(w)
         y=y+pills(specs,dx,y,dw)+.25*e
         for pg=1,pages do ui.objs.pill["cat.gp"..pg].drawingPage=pg end
     else
-        y=y+text("cat.nopage","Nenhuma aba real aceita "..c.name..".","winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
+        -- 0.57.0: sem aba ligada não há página (regra de 18/12/2026): aviso, Editar a aba e a lista dos itens, que recebe
+        -- itens pelo cursor e mostra a origem de cada um. Os itens entram no desenho quando uma aba for ligada.
+        st.noTabY=y
+        y=y+text("cat.nopage",W.NO_TAB,"winRow",t.ink,dx,y,dw,true)+.3*e
+        local _,lh=pill("cat.linkTab","Editar a aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba do banco e acrescente "..c.name.." às categorias que ela aceita."},
+            onClick=function() W.SetSection("aba") end})
+        y=y+lh+.5*e
+        local listTop=y
+        y=y+text("cat.listh","ITENS DA CATEGORIA ("..n..")","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        local level=ui.content:GetFrameLevel()+2
+        local function row(key,label,o)
+            o.x,o.y,o.max,o.group=dx,y,dw,"cat.items"
+            local _,h=pill(key,label,o)
+            local b=ui.objs.pill[key]
+            b:SetFrameLevel(level)
+            b.listItem=o.itemID
+            if not b.receivesItems then
+                b.receivesItems=true
+                b:SetScript("OnReceiveDrag",function() safe(W.ReceiveCategoryItem,"category_item")() end)
+            end
+            y=y+h+.15*e
+        end
+        for i,entry in ipairs(items) do
+            if i>W.LIST_MAX then break end
+            local it=entry.item
+            local name=tostring(it.name or ("Item "..tostring(it.itemID)))
+            local origin=originLabel(entry)
+            row("cat.li"..i,name.." · "..origin,{itemID=it.itemID,icon=it.icon or "INV_Misc_Bag_10",selected=st.selItem==it.itemID,
+                tip={name,"Origem: "..origin..". Clique para ver os detalhes ou tirar da categoria."},
+                onClick=function() if not W.ReceiveCategoryItem() then st.selItem=it.itemID; relayout() end end})
+        end
+        for i,id in ipairs(edits.minus or {}) do
+            local it=itemInfoByID(id)
+            local name=tostring(it.name or ("Item "..tostring(id)))
+            row("cat.lo"..i,name.." · tirado por você",{itemID=id,icon=it.icon or "INV_Misc_Bag_10",speak="Devolver "..name,
+                tip={"Devolver "..name,"Tirado por você. Clique para devolver a "..c.name.."."},
+                onClick=function() if not W.ReceiveCategoryItem() then setModel(O.ModelBack(model(),c.id,id)) end end})
+        end
+        if n>W.LIST_MAX then
+            y=y+text("cat.listmore",string.format("Mostrando %d de %d itens. Ligue uma aba para ver todos no desenho.",W.LIST_MAX,n),"winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
+        end
+        if n==0 and #(edits.minus or {})==0 then
+            y=y+text("cat.noitems","Nenhum item ainda. Solte um item aqui, use Shift + clique ou digite o nome, o link ou o ID abaixo.","winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
+        end
+        categoryDropArea("cat.dropGrid",dx,listTop,dw,y-listTop)
+        y=y+.3*e
     end
     -- Espaços da aba mostrada (por colunas de 7, como a aba do banco).
     st.gridY=y
-    categoryDropArea("cat.dropGrid",dx,y,fitCols*cell,pages>0 and RW*cell or cell)
+    if pages>0 then categoryDropArea("cat.dropGrid",dx,y,fitCols*cell,RW*cell) end
     local empties=0
     for k=1,pages>0 and SL or 0 do
         local col=math.floor((k-1)/RW)
@@ -1633,7 +1776,7 @@ function S.categorias(w)
             end
         end
     end
-    y=y+(pages>0 and RW*cell or cell)+.3*e
+    if pages>0 then y=y+RW*cell+.3*e end
     -- Rolagem para os lados (só quando as 14 colunas não cabem).
     if pages>0 and fitCols<CL then
         local h=pills({{"cat.gleft","Colunas anteriores",{disabled=firstCol==0,group="cat.gscroll",tip={"Colunas anteriores","Também com Shift + roda do mouse sobre a janela."},onClick=function() W.GridScroll(-1) end}},
@@ -1641,14 +1784,14 @@ function S.categorias(w)
         y=y+h+.2*e
         y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
     end
-    y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela.",n-#drawing.overflow,pages*SL,pages>1 and (" ("..pages.." abas reais)") or ""),
-        "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    if pages==0 or #drawing.overflow>0 then
-        if #drawing.overflow>0 then
-            y=y+text("cat.overflow","Sem espaço: ligue outra aba a "..c.name.." ("..#drawing.overflow.." sem lugar).","winRow",MARK.out,dx,y,dw,true)+.25*e
-            local names={}; for _,entry in ipairs(drawing.overflow) do names[#names+1]=entry.item.name or tostring(entry.item.itemID) end
-            y=y+text("cat.overflowNames","Sem lugar: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
-        end
+    if pages>0 then
+        y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela.",n-#drawing.overflow,pages*SL,pages>1 and (" ("..pages.." abas reais)") or ""),
+            "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
+    end
+    if pages>0 and #drawing.overflow>0 then
+        y=y+text("cat.overflow","Sem espaço: ligue outra aba a "..c.name.." ("..#drawing.overflow.." sem lugar).","winRow",MARK.out,dx,y,dw,true)+.25*e
+        local names={}; for _,entry in ipairs(drawing.overflow) do names[#names+1]=entry.item.name or tostring(entry.item.itemID) end
+        y=y+text("cat.overflowNames","Sem lugar: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
         local _,h=pill("cat.linkTab","Ligar uma aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba existente e acrescente a categoria."},onClick=function() W.SetSection("aba") end})
         y=y+h+.3*e
     end
@@ -1657,7 +1800,7 @@ function S.categorias(w)
         y=y+text("cat.savedWithoutPlace","Desenho salvo, sem lugar atualmente: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
     end
     st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties,pageTabs=pageTabs,overflow=#drawing.overflow}
-    if n==0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
+    if n==0 and pages>0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
     -- Item escolhido: expansão, perícia, nível e posição; tirar da categoria e "fica comigo".
     if sel then
         local it=sel.item
@@ -1666,11 +1809,15 @@ function S.categorias(w)
         local skill=O.Skill(it)
         local exp=it.expansion and addon.ItemSearch.EXPANSIONS[it.expansion+1]
         text("cat.seln",tostring(it.name or it.itemID).."  ×"..sel.count,"winRow",Q.Color(it.quality or 1),dx+s_+.4*e,y,dw-s_-.4*e)
-        local localSlot=(selIndex-1)%SL
-        local where=string.format("coluna %d, linha %d",math.floor(localSlot/RW)+1,localSlot%RW+1)
-        if pages>1 then where=where..string.format(", página %d de %d",math.ceil(selIndex/SL),pages) end
+        local position=""
+        if selIndex then
+            local localSlot=(selIndex-1)%SL
+            local where=string.format("coluna %d, linha %d",math.floor(localSlot/RW)+1,localSlot%RW+1)
+            if pages>1 then where=where..string.format(", página %d de %d",math.ceil(selIndex/SL),pages) end
+            position=" · posição "..selIndex.." de "..extent.." · "..where
+        end
         local details=(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)
-            .." · posição "..selIndex.." de "..extent.." · "..where..(plusSet[it.itemID] and " · posto por você" or "")
+            ..position.." · "..originLabel(sel)
         local detailHeight=text("cat.seld",details,"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e,true)
         y=y+math.max(s_,st.sizes.winRow*LINE+detailHeight)+.3*e
         y=y+pills({{"cat.selout","Tirar de "..c.name,{tip={"Tirar de "..c.name,c.custom and ("Não entra mais em "..c.name..".") or "Fica sem categoria (vai para Diversos)."},
@@ -1706,7 +1853,7 @@ function S.categorias(w)
         end
     end
     -- Tirados por você.
-    if #(edits.minus or {})>0 then
+    if pages>0 and #(edits.minus or {})>0 then
         y=y+.2*e+text("cat.outh","TIRADOS POR VOCÊ","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
         local outs={}
         for i,id in ipairs(edits.minus) do
@@ -2795,7 +2942,7 @@ function W.Surface()
         focusables=st.focusables,focus=st.focus,objs=ui.objs,used=ui.used,pill=ui.objs.pill or {},fs=ui.objs.fs or {},edit=ui.objs.edit or {},
         scroll=st.scroll[st.section] or 0,maxScroll=st.maxScroll,contentH=st.contentH,viewH=st.viewH,view=ui.view,content=ui.content,
         message=st.message,spoken=st.spoken,lines=st.execLines,theme=st.theme and st.theme.key,progressAt=st.progressAt,
-        transportY=st.transportY,tasks=st.execTasks,tasksY=st.tasksY,gridY=st.gridY,grid=st.gridInfo}
+        transportY=st.transportY,tasks=st.execTasks,tasksY=st.tasksY,gridY=st.gridY,grid=st.gridInfo,noTabY=st.noTabY}
 end
 function W.IconAudit()
     local count=0

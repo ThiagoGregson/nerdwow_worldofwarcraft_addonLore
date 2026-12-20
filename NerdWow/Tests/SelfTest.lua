@@ -287,7 +287,25 @@ local function selfTestClient(options)
     local c=client(nil,{schemaVersion=1,minimapHidden=false,minimapAngle=225,dialogEnabled=true,textSize=100})
     -- Este double não renderiza. Guarda detalhes de todas as reprovações sintéticas.
     c.namespace.SelfTest.MAX_FAILURES=120
-    c.env.coroutine=coroutine
+    -- 0.57.0: o Lua 5.1 do cliente não cede através de pcall/xpcall ("attempt to yield across metamethod/C-call
+    -- boundary"); o LuaJIT dos testes cede. O dublê imita o jogo: wait() dentro de pcall reprova aqui como lá.
+    local depth,MAIN=setmetatable({},{__mode="k"}),{}
+    local function running() return coroutine.running() or MAIN end
+    local function pack(...) return {n=select("#",...),...} end
+    local function counted(call)
+        return function(...)
+            local co=running()
+            depth[co]=(depth[co] or 0)+1
+            local r=pack(call(...))
+            depth[co]=depth[co]-1
+            return unpack(r,1,r.n)
+        end
+    end
+    c.env.pcall,c.env.xpcall=counted(pcall),counted(xpcall)
+    c.env.coroutine=setmetatable({yield=function(...)
+        if (depth[running()] or 0)>0 then error("attempt to yield across metamethod/C-call boundary",2) end
+        return coroutine.yield(...)
+    end},{__index=coroutine})
     c.env.GetBuildInfo=function() return "12.1.7","99999","Dec 1 2026",options.clientInterface or 120107 end
     c.env.GetPhysicalScreenSize=function() return 1920,1080 end
     c.env.GetBindingKey=function(command)
@@ -371,10 +389,16 @@ local function selfTestClient(options)
         return frame
     end
     local pending={}
+    c.tickers={}
     c.env.C_Timer={After=function(delay,callback)
         if delay==2 then return end
         if delay==0 or delay==.1 or delay==1 then c.timers[#c.timers+1]=callback; return end
         pending[#pending+1]=callback
+    end,NewTicker=function(seconds,callback)
+        local ticker={seconds=seconds,callback=callback}
+        function ticker:Cancel() self.cancelled=true end
+        c.tickers[#c.tickers+1]=ticker
+        return ticker
     end}
     c.drainSelfTest=function(untilCondition)
         for _=1,5000 do
@@ -760,7 +784,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.56.4")
+    equal(run.version,"0.57.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

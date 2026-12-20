@@ -62,7 +62,8 @@
     "missao_conclusao": "O pergaminho de missão do mockup é a Tela 5 (Crônica), outro desenho ainda não implementado no addon.",
     "vendedor": "O comércio do mockup é outro desenho, ainda não implementado no addon.",
     "notificacoes_discreto": "No mockup, o modo discreto só aparece com uma janela larga aberta sobre a pilha; a geometria offline e o autoteste cobrem o do jogo.",
-    "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo."
+    "menu_contexto": "No mockup, o menu de contexto dos botões abre pelo clique direito, que a captura sem janela não reproduz; a geometria offline e o autoteste cobrem o do jogo.",
+    "organizador_categoria_nova": "O mockup da Tela 9 só mostra categorias já ligadas a abas; a categoria nova sem aba (aviso, Editar a aba e a lista de itens, 0.57.0) não tem cena correspondente na Identidade."
   },
   "notReproduced": "O controle Tamanho do texto da Tela 2 não tem efeito no mockup: o par compara o mesmo mockup com os três tamanhos do jogo."
 }

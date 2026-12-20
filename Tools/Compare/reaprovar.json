@@ -1,10 +1,14 @@
 {
     "schemaVersion": 1,
-    "version": "0.56.3",
-    "reason": "Bolsas, Itens e Profissões ainda com referências da 0.56.1, feitas no tamanho lembrado do jogador; na 0.56.3 o autoteste abre as janelas no tamanho padrão do espaço de referência (independente do chat), com ícones de Profissões no vão das linhas do kit",
+    "version": "0.57.0",
+    "reason": "Bolsas, Itens e Profissões ainda com referências da 0.56.1 (desde a 0.56.3 o autoteste abre as janelas no tamanho padrão do espaço de referência); na 0.57.0 o Sobre ganhou latência e custo do NerdWow no cartão do addon, e o detalhe do item escolhido nas Categorias do Organizador passou a mostrar a origem do item",
     "scenes": [
         "bolsas_*",
         "itens_*",
-        "profissoes_*"
+        "profissoes_*",
+        "sobre*",
+        "organizador_categorias",
+        "organizador_ordem",
+        "organizador_desenho"
     ]
 }

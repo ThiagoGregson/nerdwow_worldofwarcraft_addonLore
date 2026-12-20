@@ -338,6 +338,18 @@ local function waitFor(predicate, limit)
     end
     return predicate()
 end
+-- 0.57.0: como pcall, mas aceita wait() dentro. O Lua 5.1 do cliente não cede através de pcall ("attempt to yield across
+-- C-call boundary"; o LuaJIT dos testes offline cede): fn roda numa corrotina própria, cada pausa é repassada à de fora
+-- (como em runScene) e um erro volta como (false, erro) para quem chamou registrar.
+local function protect(fn, ...)
+    local co = coroutine.create(fn)
+    local ok, value = coroutine.resume(co, ...)
+    while ok and coroutine.status(co) ~= "dead" do
+        coroutine.yield()
+        ok, value = coroutine.resume(co)
+    end
+    return ok, value
+end
 
 -- Print da cena: Screenshot() do cliente, esperando SCREENSHOT_SUCCEEDED ou SCREENSHOT_FAILED (até 5 s).
 -- O arquivo fica em Screenshots com a hora local no nome; o relatório guarda essa hora (writer.Shot) e
@@ -919,6 +931,8 @@ local function cleanup()
     if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then pcall(addon.AccountItemsUI.UseReference, false) end
     if addon.BagButtons and addon.BagButtons.UseNewItems then pcall(addon.BagButtons.UseNewItems, nil) end
     if addon.BagButtons and addon.BagButtons.UseSeenMemory then pcall(addon.BagButtons.UseSeenMemory, nil) end
+    -- 0.57.0: o desempenho do Sobre volta às APIs do jogo.
+    if addon.CornersUI and addon.CornersUI.UseAboutStatsSource then addon.CornersUI.UseAboutStatsSource(nil) end
     run.closing = false
 end
 
@@ -1755,6 +1769,12 @@ local function cornersScene(scene)
             record("menu_contexto", size, "menu_focus_return", C.Surface().focus == "bags", "foco em " .. tostring(C.Surface().focus))
         end
         -- Sobre: versão do TOC, endereço selecionado para Ctrl+C e aviso de fã.
+        -- 0.57.0: o rodapé de desempenho usa valores fictícios fixos (o print não muda a cada execução); a leitura real
+        -- das APIs do jogo é conferida à parte, sem ir para a tela. Devolvido abaixo e em cleanup.
+        local statsOK, statsFault = true, nil
+        if C.ReadAboutStats then statsOK, statsFault = pcall(C.ReadAboutStats) end
+        record("sobre", size, "about_stats_api", statsOK, "leitura das APIs do jogo: " .. tostring(statsFault))
+        if C.UseAboutStatsSource then C.UseAboutStatsSource(function() return { home = 32, world = 45, cpu = .08, memory = 3276.8 } end) end
         C.ToggleAbout(true); waitFor(function() local a = C.Surface().about; return a and call(a, "IsVisible") == true end, 3)
         s = C.Surface()
         local about = s.about and call(s.about, "IsVisible") == true
@@ -1776,11 +1796,26 @@ local function cornersScene(scene)
             local cols = s.aboutColumns
             record("sobre", size, "columns_aligned", cols and math.abs(cols[1] - cols[2]) < 1 or false,
                 "colunas terminam em alturas diferentes")
+            local stats = C.AboutStatsState and C.AboutStatsState()
+            record("sobre", size, "about_stats", stats ~= nil and stats.ticking and stats.reads >= 1
+                and stats.texts.latency == "casa 32 ms · mundo 45 ms" and stats.texts.cpu == "0,08 ms por quadro"
+                and stats.texts.memory == "3,2 MB",
+                stats and string.format("%s | %s | %s (%d leituras)", tostring(stats.texts.latency), tostring(stats.texts.cpu),
+                    tostring(stats.texts.memory), stats.reads) or "rodapé de desempenho ausente")
             local window = s.aboutWindow.Parts()
             measure("sobre", size, frame, nil, nil, window); chatClear("sobre", size, frame); shot("sobre", size, frame)
             frostShots("sobre", size, frame, frame, window)
         end
         C.ToggleAbout(false); wait(API.SETTLE)
+        -- Fechada: nenhuma leitura nova depois de um intervalo inteiro.
+        if C.AboutStatsState then
+            local closed = C.AboutStatsState()
+            wait(C.ABOUT_STATS.interval + API.SETTLE)
+            local after = C.AboutStatsState()
+            record("sobre", size, "about_stats_closed", not after.ticking and after.reads == closed.reads,
+                string.format("%d leituras com a janela fechada", after.reads - closed.reads))
+        end
+        if C.UseAboutStatsSource then C.UseAboutStatsSource(nil) end
     end
     deps.Settings.Set("cornersEnabled", enabled ~= false)
 end
@@ -2248,7 +2283,7 @@ local function closingPathsCheck(record)
     for _, path in ipairs(paths) do
         local fake = fakeNewItems(BB)
         fake.MarkAll(cells)
-        local ok, fault = pcall(function()
+        local ok, fault = protect(function()
             UI.Toggle(true, "bags"); wait(API.SETTLE)
             if not (UI.IsShown() and UI.Tab() == "bags") then return "a aba Bolsas não abriu" end
             for index = 1, 2 do BB.Paint(cells[index].bag, cells[index].slot, entry, {}) end
@@ -2614,6 +2649,29 @@ local function organizeScene(scene)
                 "o item fictício não entrou na categoria ou ficou no cursor simulado")
             Org.SetModel(before)
             if beforePlan then Org.SetPlanForTest(beforePlan,beforePlan.scope) end
+        end
+        -- 0.57.0: categoria personalizada nova, sem aba ligada: aviso, Editar a aba e a lista que recebe itens pelos cinco
+        -- caminhos; ao ligar uma aba, os itens entram no desenho. Amostra fictícia, perfil intacto; print nos três tamanhos.
+        local newChecks, linkNew, restoreNew = Win.SampleNewCategory(wait)
+        if newChecks then
+            local ok, fault = protect(function()
+                for _, name in ipairs({ "created", "notice", "cursor", "shift", "link", "id", "search", "include", "select", "take", "back", "button" }) do
+                    record("organizador_categoria_nova", size, "organize_new_" .. name, newChecks[name] == true, "categoria nova sem aba: " .. name)
+                end
+                local wn = Win.Surface()
+                Win.Scroll((wn.noTabY or 0) - (wn.scroll or 0) - 8); wait(API.SETTLE)
+                wn = Win.Surface()
+                checkTheme("organizador_categoria_nova", size, wn.theme)
+                measure("organizador_categoria_nova", size, wn.root, nil, nil, wn.window)
+                shot("organizador_categoria_nova", size, wn.frame)
+                Win.Scroll(-1e6)
+                record("organizador_categoria_nova", size, "organize_new_linked", linkNew() == true, "os itens não entraram no desenho ao ligar a aba")
+            end)
+            restoreNew()
+            if not ok then record("organizador_categoria_nova", size, "organize_new_linked", false, tostring(fault)) end
+            Win.SetCategoryForTest("min"); wait(API.SETTLE)
+        else
+            record("organizador_categoria_nova", size, "organize_new_created", false, "sem amostra do organizador")
         end
         local ids = {}
         for _, b in pairs(Win.Surface().objs.gcell or {}) do if Win.Surface().used[b] then ids[b.index] = b.itemID end end

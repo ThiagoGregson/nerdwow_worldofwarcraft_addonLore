@@ -1634,6 +1634,50 @@ test("organizar páginas reais: Barra de ferro, migração, arraste, falta de es
     equal(#s.m.calls,0)
 end)
 
+-- 0.57.0: categoria personalizada nova, sem aba ligada: lista, aviso, Editar a aba e os cinco caminhos de pôr itens;
+-- ligar uma aba põe os itens no desenho, na primeira casa livre. Nada é gravado no perfil nem movido.
+test("categoria nova sem aba: lista com origem, aviso, cinco caminhos e itens no desenho ao ligar a aba",function()
+    local s=orgScene()
+    s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizerPages(false))
+    local before=s.org.Model()
+    local checks,link,restore=s.win.SampleNewCategory(function() s.r.advance(.1) end)
+    for _,name in ipairs({"created","notice","cursor","shift","link","id","search","include","select","take","back","button"}) do
+        assert(checks[name],name)
+    end
+    -- Sem página: nenhuma casa do desenho, nenhum "sem lugar" e o aviso no lugar da grade.
+    local surface=s.win.Surface()
+    for _,b in pairs(surface.objs.gcell or {}) do assert(not surface.used[b],"casa do desenho sem aba") end
+    equal(s.win.Text("cat.overflow"),nil); equal(s.win.Text("cat.gcount"),nil)
+    assert(surface.noTabY and surface.noTabY>0)
+    assert(link(),"itens fora do desenho ao ligar a aba")
+    equal(s.win.Text("cat.listh"),nil)
+    restore()
+    -- A amostra anterior volta; o perfil não ganhou categoria.
+    equal(s.org.Sample().containers[1].label,"Mineração antiga")
+    equal(#s.m.calls,0)
+    equal(#(before.custom or {}),#(s.org.Model().custom or {}))
+end)
+
+test("origem do item na categoria: posto, incluído, busca e regra do jogo",function()
+    local O=t.core().BankOrganizer
+    local model=O.ModelNew(O.EmptyModel())
+    local id=model.custom[1].id
+    model=O.ModelInclude(model,id,"min")
+    model=O.ModelPut(model,id,3575,"fer")
+    local cat=O.Catalog(model)
+    equal(O.ItemOrigin(cat,id,{itemID=3575},id),"put")
+    local code,from=O.ItemOrigin(cat,id,{itemID=2770},"min")
+    equal(code,"include"); equal(from,"min")
+    equal(O.ItemOrigin(cat,"min",{itemID=2770},"min"),"game")
+    equal(O.ItemOrigin(cat,"nada",{itemID=1},"min"),nil)
+    model=O.ModelSet(model,id,{query="minério"})
+    cat=O.Catalog(model)
+    equal(O.ItemOrigin(cat,id,{itemID=2771},"her"),"search")
+    model=O.ModelPut(model,"min",4306,"alf")
+    cat=O.Catalog(model)
+    equal(O.ItemOrigin(cat,"min",{itemID=4306},"min"),"put")
+end)
+
 test("organizar páginas reais: desenho legado migra uma vez e destino sobrevive ao recarregar",function()
     local s=orgScene()
     s.setBag(6,98,{[1]={100,1},[2]={102,1}}); s.setBag(7,98,{})

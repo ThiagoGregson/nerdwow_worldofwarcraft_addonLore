@@ -997,6 +997,25 @@ function O.Members(cat,base,item,holder)
     end
     return set
 end
+-- 0.57.0 (Dev/Organização-dos-bancos.md, "Categoria sem aba"): de onde vem um item que está na categoria catID, para a
+-- lista da categoria. base = categoria base do item (O.CategoryOf). Devolve o código e, para "include", a categoria
+-- incluída de onde ele veio:
+--   "put"     posto por você (edição da categoria pronta ou item da personalizada);
+--   "include" veio de uma categoria incluída na personalizada;
+--   "search"  a busca da personalizada o encontrou;
+--   "game"    a regra da categoria do jogo (classe e subclasse, coleta ou coleção).
+-- nil: categoria ou item desconhecidos.
+function O.ItemOrigin(cat,catID,item,base)
+    local c=type(cat)=="table" and cat.byID[catID]
+    local id=type(item)=="table" and item.itemID
+    if not c or not id then return nil end
+    local edits=not c.custom and cat.model and cat.model.edits[catID]
+    for _,x in ipairs(c.custom and c.plus or edits and edits.plus or {}) do if x==id then return "put" end end
+    if not c.custom then return "game" end
+    if base and base~=c.id and c.includeSet[base] then return "include",base end
+    if c.tree then return "search" end
+    return "put"
+end
 -- Posição da primeira categoria do item na lista de uma aba (nil = a aba não aceita).
 local function bestIndex(index,cats)
     if not index or not cats then return nil end

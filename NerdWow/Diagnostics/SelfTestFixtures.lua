@@ -248,6 +248,24 @@ function Fixtures.OrganizerPages(full)
     return sample
 end
 
+-- 0.57.0: categoria personalizada nova sem aba ligada (Integration/BankOrganizerWindow.lua, W.SampleNewCategory). A aba
+-- "Aba livre" não aceita nada até o teste ligá-la à categoria criada; Minério de Cobre e Barra de ferro estão no banco,
+-- os outros itens só existem no cache fictício (postos por ID, link, Shift+clique e busca sem acento).
+function Fixtures.OrganizerNewCategory()
+    local function item(id,name,icon) return {itemID=id,name=name,classID=7,subclassID=7,expansion=0,stack=20,quality=1,icon=icon} end
+    local sample={kind="warband",drawingItems=true,containers={
+        {key="warband:15",id=15,tab=1,label="Mineração",slots=98,items={[1]={item="2770",count=20}}},
+        {key="warband:16",id=16,tab=2,label="Ferraria",slots=98,items={[1]={item="3575",count=1}}},
+        {key="warband:17",id=17,tab=3,label="Aba livre",slots=98,items={}},
+        {key="warband:18",id=18,tab=4,label="Diversos",slots=98,items={}}
+    },rules={{key="warband:15",accept={"min"}},{key="warband:16",accept={"fer"}},{key="warband:17",accept={}},{key="warband:18",misc=true}},
+        info={["2770"]=item(2770,"Minério de Cobre","INV_Ore_Copper_01"),["2771"]=item(2771,"Minério de Estanho","INV_Ore_Tin_01"),
+            ["3575"]=item(3575,"Barra de ferro","INV_Ingot_Iron"),["3859"]=item(3859,"Barra de aço","INV_Ingot_Steel"),
+            ["2838"]=item(2838,"Pedra Pesada","INV_Stone_09"),["2863"]=item(2863,"Pedra de Afiação Grosseira","INV_Stone_SharpeningStone_02")}}
+    sample.model=addon.BankOrganizer.CleanModel({})
+    return sample
+end
+
 function Fixtures.OrganizeMapSample()
     local sample=Fixtures.OrganizeSample()
     local cat=addon.BankOrganizer

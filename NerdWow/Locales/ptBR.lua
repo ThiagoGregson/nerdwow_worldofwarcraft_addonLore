@@ -4,7 +4,7 @@ local _, addon = ...
 addon.Text = {
     prefix = "|cff70c0ffNerdWow:|r ",
     status = "v%s | esquema %d | %d eventos | último: %s, %s",
-    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir as Configurações, /nerdwow missoes para Missões, /nerdwow colecoes para Coleções, /nerdwow economia (ou /nerdwow eco) para Personagens e economia, /nerdwow editar para arrastar as peças da tela, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow diagnostico para consultar os últimos registros ou /nerdwow autoteste para medir as janelas (autoteste limpar apaga o relatório).",
+    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir as Configurações, /nerdwow missoes para Missões, /nerdwow colecoes para Coleções, /nerdwow economia (ou /nerdwow eco) para Personagens e economia, /nerdwow editar para arrastar as peças da tela, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow mouse para inspecionar os quadros sob o cursor, /nerdwow diagnostico para consultar os últimos registros ou /nerdwow autoteste para medir as janelas (autoteste limpar apaga o relatório).",
     cornerNewButton = "Novo botão disponível: %s (Configurações › Cantos)",
     configNotReady="Configurações ainda não inicializadas.",
     -- Configurações na janela da Identidade (Tela 2, tela-2-configuracoes.html).

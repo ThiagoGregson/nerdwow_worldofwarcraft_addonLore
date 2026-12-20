@@ -1,10 +1,11 @@
 {
     "schemaVersion":  1,
-    "version":  "0.56.0",
-    "reason":  "Aba Profissões, contagem real de receitas, filtros de demanda e estoque",
+    "version":  "0.56.1",
+    "reason":  "Pendências visuais de Profissões da 0.56.0 e ocultação efetiva do aro e controles nativos do minimapa",
     "scenes":  [
                    "bolsas_*",
                    "itens_*",
-                   "janelas_bolsas_*"
+                   "janelas_bolsas_*",
+                   "minimapa"
                ]
 }

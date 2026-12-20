@@ -110,9 +110,14 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
     function ui.objectAt(kind, index)
         local list = ui.objects[kind]
         if not list then list = {}; ui.objects[kind] = list end
-        local o = list[index]
-        if not o then o = create(kind); list[index] = o end
-        return o
+        -- O pool é percorrido por índice ao trocar de aba. Uma posição virtual
+        -- pode ser solicitada antes das anteriores (cabeçalhos entre receitas).
+        for i = #list + 1, index do
+            local o = create(kind)
+            o:Hide()
+            list[i] = o
+        end
+        return list[index]
     end
     create = function(kind)
         local o

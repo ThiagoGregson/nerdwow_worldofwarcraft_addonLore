@@ -479,6 +479,10 @@ local function shot(scene, size, frame)
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
+    if addon.ReplacedFrames then
+        local passed,detail=addon.ReplacedFrames.Audit()
+        result({scene=scene,textSize=size,check="replaced_off",passed=passed,detail=detail})
+    end
     local current
     if addon.Window and addon.Window.Isolate then current, run.isolation = addon.Window.Isolate(frame) end
     if current and current.id~="aboutWindow" and current.id~="bookWindow" then
@@ -1017,9 +1021,9 @@ local function performanceScene()
                 local name=tab=="bags" and "bolsas" or tab=="items" and "itens" or "profissoes"
                 -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): parada, a bolsa não se redesenha. Os pedidos
                 -- de dados da primeira abertura assentam antes (settle); depois, nenhum Refresh durante a medição.
-                if tab=="professions" then
+                if tab=="professions" or tab=="items" then
                     local ready=waitFor(function() return Bags.Surface().professionModel~=nil end,20)
-                    result({scene="desempenho",check="profissoes_ready",passed=ready==true})
+                    result({scene="desempenho",check=name.."_ready",passed=ready==true})
                 end
                 wait(PERF.settle)
                 local before=Bags.Surface()
@@ -1845,11 +1849,11 @@ local function minimapScene(scene)
             local text = Mm.CoordsText()
             record("minimapa", size, "minimap_coords", text ~= "" and text ~= "—", "coordenadas fora de instância: " .. tostring(text))
             record("minimapa", size, "minimap_clock", (call(s.clock.label, "GetText") or "") ~= "", "relógio vazio")
-            -- Nativos trocados: transparentes e sem clique, nunca escondidos nem movidos.
+            -- Nativos trocados: Hide e entrada desligada; o suporte do Modo de edição fica inerte.
             local native = true
             for frame, entry in pairs(s.hidden) do
-                if call(frame, "GetAlpha") ~= 0 then native = false end
-                if entry.mouse and call(frame, "IsMouseEnabled") ~= false then native = false end
+                if not entry.wrapper and call(frame, "IsVisible") == true then native = false end
+                if call(frame, "IsMouseEnabled") == true or call(frame, "IsMouseWheelEnabled") == true then native = false end
             end
             record("minimapa", size, "minimap_natives", native, "botão nativo trocado ainda visível ou clicável")
             -- Rastreador e faixa de bônus da Blizzard nunca cobertos.
@@ -2101,6 +2105,10 @@ local function bagsLive(record)
     local opened = waitFor(shownBags, 3)
     record(nil, nil, "bag_key_opens_bags", opened, "B não abriu a aba Bolsas (aba " .. tostring(UI.Tab()) .. ")")
     record(nil, nil, "native_bags_hidden", Bag.NativeHidden() and not blizzardBagVisible(), "bolsa padrão da Blizzard visível")
+    if addon.ReplacedFrames then
+        local passed,detail=addon.ReplacedFrames.Audit()
+        record(nil,nil,"replaced_off",passed,detail)
+    end
     -- Botões seguros: um para cada casa do personagem atual, criados fora de combate.
     local missing = addon.BagButtons.Missing()
     record(nil, nil, "secure_buttons", BB.Ready() and #missing == 0 and BB.Count() > 0,
@@ -2240,7 +2248,7 @@ local function bagsScene(scene)
         if opened then
             checkTheme("profissoes_lista",size,surface.theme)
             local model=surface.professionModel
-            local selected=surface.professions.entry
+            local selected=surface.professions and surface.professions.entry
             record("profissoes_lista",size,"recipe_count",model and model.count==13)
             record("profissoes_lista",size,"craftable",selected and selected.id==17187 and selected.craftable==4 and selected.own==0)
             record("profissoes_lista",size,"shopping",model and model.tracked==2 and model.missing>0)
@@ -2248,7 +2256,7 @@ local function bagsScene(scene)
             shot("profissoes_lista",size,surface.frame)
             local before=UI.Surface().refreshes
             wait(API.SETTLE*2)
-            record("profissoes_lista",size,"idle_redraw",UI.Surface().refreshes==before)
+            record("profissoes_lista",size,"idle_redraw",type(before)=="number" and UI.Surface().refreshes==before)
         end
     end
     UI.Toggle(false)

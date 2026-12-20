@@ -91,6 +91,21 @@ local function platform(n)
     return state
 end
 
+test("conversa devolve roda e OnUpdate nativos depois da apresentação",function()
+    local p=platform(core())
+    local root=p.root
+    local update=function() end
+    root.wheel=true; root.scripts.OnUpdate=update
+    function root:IsMouseWheelEnabled() return self.wheel end
+    function root:EnableMouseWheel(enabled) self.wheel=enabled end
+    function root:GetScript(key) return self.scripts[key] end
+    function root:SetScript(key,callback) self.scripts[key]=callback end
+    p.api.TakeNative("GOSSIP",function() end)
+    equal(root.wheel,false); equal(root.scripts.OnUpdate,nil)
+    p.api.RestoreNative()
+    equal(root.wheel,true); equal(root.scripts.OnUpdate,update)
+end)
+
 test("temas priorizam UiMapID depois facção do NPC e Neutro sem ler APIs",function()
     local themes=core().DialogueThemes
     for _, mapID in ipairs({94,95,110,122,2393,2395,2424,2432,2443,2537,2565,2566,2594,2605}) do

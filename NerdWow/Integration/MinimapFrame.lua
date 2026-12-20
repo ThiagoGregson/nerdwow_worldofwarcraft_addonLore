@@ -4,7 +4,8 @@ local _,addon=...
 -- Caminho escolhido (pesquisa em Dev/Minimapa.md, código da Blizzard 12.1.7.71423):
 --   * O mapa continua o próprio Minimap da Blizzard (blips, setas de missão na borda, sinal nativo, roda do mouse,
 --     HybridMinimap). Ele entra no disco do NerdWow por SetParent/SetPoint, só fora de combate; o Minimap não é
---     protegido. O MinimapCluster (sistema do Modo de edição da Blizzard) nunca é movido, escondido nem reparentado.
+--     protegido. O MinimapCluster conserva os encaixes do Modo de edição, mas perde toda a entrada de mouse.
+--     Hide do sistema pode quebrar encaixes (EditModeSystemMixin:HideOverride); os indicadores não trocados ficam nativos.
 --   * 0.26.1 (terreno preto na 0.26.0): como a Blizzard no Modo de edição (MinimapContainer:SetScale), a escala vai num
 --     quadro-suporte e o Minimap fica em escala 1; estrato e nível do Minimap são travados nos nativos antes do
 --     SetParent (o jogo não os refaz ao trocar de pai); e a cada escala nova o zoom dá uma volta a um nível vizinho, que
@@ -13,13 +14,14 @@ local _,addon=...
 --     na 12.1.7 (o RegisterEventCallback por addon é proibido, 0.26.1), e Minimap:GetPingPosition() é relativa ao jogador:
 --     muda a cada passo e não diz quando há sinal novo (as ondas da 0.26.1 piscavam com o personagem andando). Por isso
 --     as ondas do mockup não são reproduzidas (0.26.2, Dev/Minimapa.md).
---   * Os botões nativos que o NerdWow troca ficam transparentes (SetAlpha 0) e sem clique (EnableMouse false), nunca
---     Hide/SetParent/SetPoint, e só quando a peça equivalente do NerdWow está ligada; "Visíveis" devolve tudo.
+--   * Os elementos trocados ficam escondidos (Hide), sem mouse nem roda, enquanto a peça equivalente está ligada.
+--     "Visíveis" devolve os controles; desligar a peça devolve também a entrada do MinimapCluster.
 --   * Nome da zona, calendário e relógio abrem pelas próprias funções da Blizzard por botões seguros
 --     (SecureActionButtonTemplate, type1 "click" no botão nativo): ToggleWorldMap, o calendário e o TimeManager rodam
 --     sem contaminação. Rastreamento e compartimento de addons abrem o menu da Blizzard (o mesmo gerador) no cursor;
 --     zoom usa Minimap:SetZoom (não protegido).
---   * Nada é criado, mostrado, movido ou reconfigurado em combate: as mudanças ficam pendentes até sair dele.
+--   * Layout, adoção e devolução aguardam o fim do combate. Se o jogo mostrar um controle trocado durante o combate,
+--     só se volta a ocultá-lo quando a API confirma que o quadro pode mudar de estado e não é protegido.
 -- Privacidade: remetentes do correio aparecem só na dica; nada é gravado.
 local UI={}
 addon.MinimapFrameUI=UI
@@ -123,6 +125,8 @@ local function natives()
     local cluster,map=G("MinimapCluster"),G("Minimap")
     local function add(key,frame,mouse,option) if frame then list[#list+1]={key=key,frame=frame,mouse=mouse,option=option} end end
     if cluster then
+        add("cluster",cluster,true)
+        add("container",cluster.MinimapContainer,true)
         add("zone",cluster.ZoneTextButton,true,"minimapZone")
         add("tracking",cluster.Tracking,true,"minimapTracking")
         if cluster.Tracking then add("trackingButton",cluster.Tracking.Button,true,"minimapTracking") end
@@ -132,26 +136,99 @@ local function natives()
     add("calendar",G("GameTimeFrame"),true,"minimapCalendar")
     add("clock",G("TimeManagerClockButton"),true,"minimapClock")
     add("compartment",G("AddonCompartmentFrame"),true,"minimapCompartment")
-    if map then add("zoomIn",map.ZoomIn,true,"minimapZoomButtons"); add("zoomOut",map.ZoomOut,true,"minimapZoomButtons") end
+    if map then
+        add("zoomHitArea",map.ZoomHitArea,true,"minimapZoomButtons")
+        add("zoomIn",map.ZoomIn,true,"minimapZoomButtons"); add("zoomOut",map.ZoomOut,true,"minimapZoomButtons")
+    end
     add("border",G("MinimapCompassTexture"),false)
+    add("borderUnderlay",G("MinimapCompassTextureUnderlay"),false)
     return list
 end
 UI.Natives=natives
 -- Só fora de combate. hide: lista de chaves a esconder (as outras voltam ao original).
+local function input(frame,method)
+    if frame[method] then return plain(frame[method](frame)) end
+end
+local function setInput(frame,method,value)
+    if frame[method] and value~=nil then frame[method](frame,value) end
+end
+local watched={}
+local function conceal(frame,saved)
+    if combat() then
+        if saved.wrapper or not frame.IsProtected or plain(frame:IsProtected())~=false
+            or not frame.CanChangeProtectedState or plain(frame:CanChangeProtectedState())~=true then
+            st.pending=true; return
+        end
+    end
+    setInput(frame,"EnableMouse",false)
+    setInput(frame,"EnableMouseWheel",false)
+    if not saved.wrapper then
+        saved.suppressing=true
+        frame:Hide()
+        saved.suppressing=nil
+    end
+end
+local function wanted(entry,active)
+    local wrapper=entry.key=="cluster" or entry.key=="container"
+    return active and (wrapper or read("minimapNatives")~="show" and (entry.option==nil or on(entry.option))),wrapper
+end
+function UI.ReplacedTargets()
+    local targets={}
+    for _,entry in ipairs(natives()) do
+        local want,wrapper=wanted(entry,st.adopted)
+        if want then targets[entry.frame]={key=entry.key,wrapper=wrapper} end
+    end
+    return targets
+end
 local function applyNatives(active)
     for _,entry in ipairs(natives()) do
         local frame=entry.frame
-        local want=active and read("minimapNatives")~="show" and (entry.option==nil or on(entry.option))
+        local want,wrapper=wanted(entry,active)
         local saved=st.hidden[frame]
         if want and not saved then
-            local alpha=plain(frame:GetAlpha())
-            local mouse=entry.mouse and frame.IsMouseEnabled and plain(frame:IsMouseEnabled())
-            st.hidden[frame]={alpha=type(alpha)=="number" and alpha or 1,mouse=mouse==true,key=entry.key}
-            frame:SetAlpha(0)
-            if mouse==true and frame.EnableMouse then frame:EnableMouse(false) end
+            saved={key=entry.key,wrapper=wrapper,shown=input(frame,"IsShown"),
+                mouse=input(frame,"IsMouseEnabled"),motion=input(frame,"IsMouseMotionEnabled"),
+                click=input(frame,"IsMouseClickEnabled"),wheel=input(frame,"IsMouseWheelEnabled")}
+            st.hidden[frame]=saved
+            -- UPDATE_BINDINGS no botão da zona só recompõe o texto da dica.
+            -- O clique seguro não depende dele e a dica pode ser recomposta na volta.
+            if entry.key=="zone" and frame.IsEventRegistered and frame.OnEvent
+                and frame:IsEventRegistered("UPDATE_BINDINGS") then
+                frame:UnregisterEvent("UPDATE_BINDINGS")
+                saved.bindingsMuted=true
+            end
+            if not wrapper and not watched[frame] then
+                local function requested(shown)
+                    local state=st.hidden[frame]
+                    if state and not state.suppressing then
+                        state.shown=shown
+                        if shown then safe(function() conceal(frame,state) end,"minimap_native_show")() end
+                    end
+                end
+                -- Preserve também o estado pedido pela Blizzard enquanto o botão está oculto.
+                if G("hooksecurefunc") then
+                    hooksecurefunc(frame,"Show",function() requested(true) end)
+                    hooksecurefunc(frame,"Hide",function() requested(false) end)
+                    hooksecurefunc(frame,"SetShown",function(_,shown) requested(shown==true) end)
+                elseif frame.HookScript then
+                    frame:HookScript("OnShow",function() requested(true) end)
+                end
+                watched[frame]=true
+            end
+            conceal(frame,saved)
+        elseif want then
+            conceal(frame,saved)
         elseif not want and saved then
-            frame:SetAlpha(saved.alpha)
-            if saved.mouse and frame.EnableMouse then frame:EnableMouse(true) end
+            saved.suppressing=true
+            setInput(frame,"EnableMouse",saved.mouse)
+            setInput(frame,"SetMouseMotionEnabled",saved.motion)
+            setInput(frame,"SetMouseClickEnabled",saved.click)
+            setInput(frame,"EnableMouseWheel",saved.wheel)
+            if saved.bindingsMuted then
+                frame:RegisterEvent("UPDATE_BINDINGS")
+                frame:OnEvent("UPDATE_BINDINGS")
+            end
+            if not saved.wrapper then frame:SetShown(saved.shown==true) end
             st.hidden[frame]=nil
         end
     end
@@ -221,7 +298,7 @@ local function release()
         st.renderScale=nil
         refreshRender(map)
     end
-    st.adopted=false
+    st.adopted=false; st.native=nil
 end
 
 -- Dados do jogo -----------------------------------------------------------------------------------------------------

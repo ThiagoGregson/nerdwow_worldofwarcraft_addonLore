@@ -1112,9 +1112,15 @@ table.sort(UI.EVENTS)
 local function applyAlert()
     local frame=G("AlertFrame")
     if not frame or not frame.UnregisterEvent then return end
+    if combat() then return end
     local want=read("ntfHideAchievementAlert")==true
-    if want and not st.alertOff then frame:UnregisterEvent("ACHIEVEMENT_EARNED"); st.alertOff=true
-    elseif not want and st.alertOff then frame:RegisterEvent("ACHIEVEMENT_EARNED"); st.alertOff=false end
+    if want and not st.alertOff then
+        st.alertRegistered=not frame.IsEventRegistered or frame:IsEventRegistered("ACHIEVEMENT_EARNED")
+        frame:UnregisterEvent("ACHIEVEMENT_EARNED"); st.alertOff=true
+    elseif not want and st.alertOff then
+        if st.alertRegistered then frame:RegisterEvent("ACHIEVEMENT_EARNED") end
+        st.alertOff=false; st.alertRegistered=nil
+    end
 end
 UI.ApplyAlert=applyAlert
 
@@ -1206,6 +1212,7 @@ function UI.Initialize(settings,options)
             end
             if event=="PLAYER_REGEN_ENABLED" then
                 st.combat=false
+                applyAlert()
                 local summary=st.q.CombatEnded()
                 if summary then UI.Notify(summary) end
                 st.dirty=true; UI.Layout(); return

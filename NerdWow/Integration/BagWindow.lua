@@ -88,14 +88,14 @@ end
 
 -- Bolsas padrão escondidas ------------------------------------------------------------------------------------------
 local function hideNative()
-    if st.hidden or combat() then return st.hidden end
+    if combat() then return st.hidden end
     st.holder = st.holder or CreateFrame("Frame", nil, UIParent)
     st.holder:Hide()
     for _, name in ipairs(addon.NativeBags.NAMES) do
         local frame = G(name)
         if name ~= addon.NativeBags.REPLACEMENT and type(frame) == "table" and frame.GetParent and frame.SetParent then
             if st.parents[name] == nil then st.parents[name] = frame:GetParent() or false end
-            frame:SetParent(st.holder)
+            if frame:GetParent()~=st.holder then frame:SetParent(st.holder) end
             if type(frame.IsEventRegistered) == "function" and type(frame.UnregisterEvent) == "function" then
                 local muted = st.muted[name] or {}
                 for _, event in ipairs(Window.MUTED_EVENTS) do
@@ -179,6 +179,7 @@ Window.Apply = apply
 -- Ganchos posteriores: o jogo abriu ou fechou as bolsas dele (escondidas): a janela segue.
 local function opened(frame)
     if not Window.Enabled() then return end
+    if not combat() then hideNative() else st.dirty=true end
     Window.Open(frame)
 end
 local function closed(frame)

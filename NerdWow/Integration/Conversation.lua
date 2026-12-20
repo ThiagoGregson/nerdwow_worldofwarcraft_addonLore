@@ -49,10 +49,23 @@ function Platform.RestoreNative()
             if restored then state.mouseChanged=nil end
             ok=restored and ok
         end
+        for _,entry in ipairs({{"motion","SetMouseMotionEnabled"},{"click","SetMouseClickEnabled"},{"wheel","EnableMouseWheel"}}) do
+            local key,method=entry[1],entry[2]
+            if state[key.."Changed"] then
+                local restored=restore(state.frame[method],state.frame,state[key])
+                if restored then state[key.."Changed"]=nil end
+                ok=restored and ok
+            end
+        end
         if state.keyboardChanged and locked then ok=false
         elseif state.keyboardChanged then
             local restored=restore(state.frame.EnableKeyboard,state.frame,state.keyboard)
             if restored then state.keyboardChanged=nil end
+            ok=restored and ok
+        end
+        if state.updateChanged then
+            local restored=restore(function(frame,callback) frame:SetScript("OnUpdate",callback) end,state.frame,state.update)
+            if restored then state.updateChanged=nil end
             ok=restored and ok
         end
         if not ok then remaining[#remaining+1]=state end
@@ -84,6 +97,9 @@ function Platform.TakeNative(moment,onShow,retainedCombat)
         end
         if not owned[frame] then
             if frame.IsMouseEnabled then state.mouse=plain(frame:IsMouseEnabled()) end
+            if frame.IsMouseMotionEnabled then state.motion=plain(frame:IsMouseMotionEnabled()) end
+            if frame.IsMouseClickEnabled then state.click=plain(frame:IsMouseClickEnabled()) end
+            if frame.IsMouseWheelEnabled then state.wheel=plain(frame:IsMouseWheelEnabled()) end
             if frame.IsKeyboardEnabled then state.keyboard=plain(frame:IsKeyboardEnabled()) end
         end
         if (state.mouse~=nil and type(state.mouse)~="boolean")
@@ -106,11 +122,29 @@ function Platform.TakeNative(moment,onShow,retainedCombat)
         end
     end
     for _, state in ipairs(collected) do
+        -- EnableMouse altera os dois canais; guardar cada um permite restaurar estados assimétricos.
         if state.frame.IsMouseEnabled and plain(state.frame:IsMouseEnabled()) then
             mutable(state.frame); state.mouseChanged=true; state.frame:EnableMouse(false)
+            state.motionChanged=state.motion~=nil and state.frame.SetMouseMotionEnabled~=nil
+            state.clickChanged=state.click~=nil and state.frame.SetMouseClickEnabled~=nil
+        end
+        for _,entry in ipairs({{"motion","IsMouseMotionEnabled","SetMouseMotionEnabled"},{"click","IsMouseClickEnabled","SetMouseClickEnabled"},{"wheel","IsMouseWheelEnabled","EnableMouseWheel"}}) do
+            local key,getter,setter=entry[1],entry[2],entry[3]
+            if state.frame[getter] and state.frame[setter] and plain(state.frame[getter](state.frame)) then
+                mutable(state.frame); state[key.."Changed"]=true; state.frame[setter](state.frame,false)
+            end
         end
         if state.frame.IsKeyboardEnabled and plain(state.frame:IsKeyboardEnabled()) then
             mutable(state.frame); state.keyboardChanged=true; state.frame:EnableKeyboard(false)
+        end
+        -- O OnUpdate das apresentações nativas (por exemplo, cursor e repintura
+        -- do vendedor) é visual. Os eventos da interação permanecem inscritos.
+        if state.frame.GetScript and state.frame.SetScript then
+            local update=plain(state.frame:GetScript("OnUpdate"))
+            if update then
+                mutable(state.frame); state.update=update; state.updateChanged=true
+                state.frame:SetScript("OnUpdate",nil)
+            end
         end
     end
     mutable(root); owned[root].alphaChanged=true
@@ -129,6 +163,11 @@ function Platform.TakeNative(moment,onShow,retainedCombat)
     end
     for _,watch in pairs(notifications) do watch.callback=onShow end
     notifications[root]={callback=onShow,moment=moment}
+end
+function Platform.ReplacedRoots()
+    local roots={}
+    for frame,state in pairs(owned) do if state.alphaChanged then roots[#roots+1]=frame end end
+    return roots
 end
 local function invoke(fn,...)
     if type(fn)~="function" then error("interaction_unavailable") end

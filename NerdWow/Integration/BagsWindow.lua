@@ -326,6 +326,21 @@ local function groups()
     return api() and api().Groups() or {}
 end
 local function demandOf(id) return st.profModel and st.profModel.demand[id] end
+-- Itens usa somente contagem, uso dos materiais e demanda rastreada. A conclusão
+-- de outro cálculo com esses dados iguais não exige repintar a lista.
+local function sameItemDemand(a,b)
+    if not a or not b or a.count~=b.count then return false end
+    for id in pairs(a.usage) do if not b.usage[id] then return false end end
+    for id in pairs(b.usage) do if not a.usage[id] then return false end end
+    for id,demand in pairs(a.demand) do
+        local other=b.demand[id]
+        if not other or demand.need~=other.need or demand.missing~=other.missing or demand.alternative~=other.alternative then return false end
+        for key,title in pairs(demand.recipes) do if other.recipes[key]~=title then return false end end
+        for key in pairs(other.recipes) do if demand.recipes[key]==nil then return false end end
+    end
+    for id in pairs(b.demand) do if not a.demand[id] then return false end end
+    return true
+end
 local function stateOf(row,key)
     if key=="all" then return not row.missingOnly end
     if key=="ap" then return not row.missingOnly and row.item.appearance=="faltando" end
@@ -1324,7 +1339,10 @@ function UI.Refresh()
     st.liveSig=addon.BagAPI and addon.BagAPI.Signature and addon.BagAPI.Signature() or nil
     st.liveCache,st.holdCache,st.stackTotal,st.tipCache=nil,nil,nil,nil
     st.itemTotal=#groups()
-    if st.tab=="items" or st.tab=="professions" then st.profModel=professionModel() end
+    if st.tab=="items" or st.tab=="professions" then
+        local model=professionModel()
+        if model or st.fixture then st.profModel=model end
+    end
     if st.tab=="professions" then
         st.suggestions={}; st.error=nil; st.prof.query=st.query
         PV.Refresh(st.prof,st.profModel,st.query)
@@ -1574,9 +1592,18 @@ function UI.Initialize(settings,options)
         st.fixtureGroups=nil
         if changed~=false and ui.root and ui.root:IsShown() then safe(UI.Refresh) end
     end) end
-    PA.Listen("bagsWindow",function()
-        if not st.fixture and UI.IsShown() and (st.tab=="professions" or st.tab=="items") then safe(UI.Refresh)
-        elseif not st.fixture and UI.IsShown() then safe(UI.Render) end
+    PA.Listen("bagsWindow",function(reason)
+        if st.fixture or not UI.IsShown() then return end
+        if st.tab=="professions" or st.tab=="items" then
+            -- A invalidação pode cancelar um cálculo em lotes. Só redesenha quando
+            -- há um modelo publicado; o cálculo cancelado nunca altera a janela.
+            local model=PA.Model()
+            if model and model~=st.profModel then
+                if st.tab=="items" and sameItemDemand(st.profModel,model) then
+                    st.profModel=model
+                else safe(UI.Refresh) end
+            end
+        elseif reason~="model" then safe(UI.Render) end
     end)
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do

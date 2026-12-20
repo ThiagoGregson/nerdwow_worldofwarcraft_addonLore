@@ -260,6 +260,14 @@ Wow.RegisterCommand(function(message)
     if argument=="colecoes" then addon.CollectionsUI.Toggle(); return end
     if argument=="economia" or argument=="eco" then addon.EconomyUI.Toggle(); return end
     if argument=="editar" then addon.EditMode.Open(); return end
+    if argument=="mouse" then
+        local ok,fault=addon.DiagnosticAPI.Try(addon.ReplacedFrames.Print,Wow.Print)
+        if not ok then
+            addon.DiagnosticAPI.Record("interface","mouse_audit_failed",fault,{stage="mouse_command"})
+            Wow.Print("Falha na inspeção do mouse. Consulte /nerdwow diagnostico.")
+        end
+        return
+    end
     if argument == "fontes" then
         if not initialized then Wow.Print(Text.fontsNotReady); return end
         local ok,fault=addon.DiagnosticAPI.Try(addon.FontAPI.Test,Wow.Print)

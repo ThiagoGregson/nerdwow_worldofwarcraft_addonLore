@@ -81,7 +81,10 @@ local function scene(width,height,options)
         f.GetPoint=function(self,index) local p=(self.points or {})[index or 1]; if p then return unpack(p) end end
         f.GetScale=function(self) return self.scale or 1 end
         f.GetFrameStrata=function(self) return self.strata or "MEDIUM" end
+        f.GetName=function(self) return self.name end
         f.IsMouseEnabled=function(self) return self.mouse==true end
+        f.IsMouseWheelEnabled=function(self) return self.wheel==true end
+        f.EnableMouseWheel=function(self,enabled) self.wheel=enabled end
         -- 12.1.7: MINIMAP_PING é CallbackEvent (não entra por RegisterEvent) com HasRestrictions (o RegisterEventCallback
         -- dele por addon é ADDON_ACTION_FORBIDDEN).
         local register=f.RegisterEvent
@@ -94,6 +97,7 @@ local function scene(width,height,options)
     end
     env.CreateFrame=function(kind,name,owner,template) return frame(kind,name,owner,template) end
     local cluster=frame("Frame","MinimapCluster",parent); cluster:SetSize(256,256); cluster:SetPoint("TOPRIGHT",parent,"TOPRIGHT",0,0); cluster:Show()
+    cluster:EnableMouse(true); cluster:EnableMouseWheel(true)
     cluster.ZoneTextButton=frame("Button",nil,cluster); cluster.ZoneTextButton:EnableMouse(true); cluster.ZoneTextButton:Show()
     cluster.Tracking=frame("Frame",nil,cluster); cluster.Tracking:Show()
     cluster.Tracking.Button=frame("Button",nil,cluster.Tracking); cluster.Tracking.Button:EnableMouse(true)
@@ -119,6 +123,7 @@ local function scene(width,height,options)
     end
     env.C_Minimap={GetDrawGroundTextures=function() return true end}
     map.ZoomIn=frame("Button",nil,map); map.ZoomIn:EnableMouse(true); map.ZoomOut=frame("Button",nil,map); map.ZoomOut:EnableMouse(true)
+    map.ZoomHitArea=frame("Frame",nil,map); map.ZoomHitArea:EnableMouse(true); map.ZoomHitArea:EnableMouseWheel(true)
     cluster.MinimapContainer.Minimap=map
     env.MinimapCluster,env.Minimap=cluster,map
     env.MinimapCompassTexture=map:CreateTexture(nil,"OVERLAY")
@@ -194,13 +199,15 @@ test("minimapa adota o Minimap da Blizzard no disco e esconde só os nativos tro
     -- O MinimapCluster (Modo de edição da Blizzard) nunca muda: nem posição, nem alfa, nem pai.
     local cluster=s.r.env.MinimapCluster
     assert(cluster.alpha==nil or cluster.alpha==1); equal(#cluster.points,1); equal(cluster.parent,s.r.parent)
-    -- Nativos trocados: alfa 0 e sem clique; nada é escondido (Hide) nem movido.
+    -- O suporte conserva seus encaixes; os elementos trocados estão escondidos e inertes.
+    equal(cluster:IsMouseEnabled(),false); equal(cluster:IsMouseWheelEnabled(),false)
     for _,f in ipairs({cluster.ZoneTextButton,cluster.Tracking.Button,cluster.IndicatorFrame.MailFrame,s.r.env.GameTimeFrame,
         s.r.env.TimeManagerClockButton,s.r.env.AddonCompartmentFrame,map.ZoomIn,map.ZoomOut}) do
-        equal(f.alpha,0); equal(f.mouse,false)
+        equal(f:IsShown(),false); equal(f.mouse,false)
     end
-    equal(s.r.env.MinimapCompassTexture.alpha,0)
-    equal(cluster.ZoneTextButton.shown,true)
+    equal(s.r.env.MinimapCompassTexture:IsShown(),false)
+    equal(map.ZoomHitArea:IsShown(),false); equal(map.ZoomHitArea:IsMouseWheelEnabled(),false)
+    equal(cluster.ZoneTextButton.shown,false)
     -- Nome da zona na cor do santuário; botões seguros clicam nos nativos (ToggleWorldMap, calendário, TimeManager).
     equal(surface.zone.label.text,"Dornogal")
     local c=surface.zone.label.textColor; assert(near(c[1],.41,.01) and near(c[2],.8,.01) and near(c[3],.94,.01))
@@ -338,16 +345,33 @@ test("opções devolvem os nativos e o minimapa desligado volta exatamente ao da
     local cluster,map=env.MinimapCluster,env.Minimap
     -- Elemento do NerdWow desligado: o nativo equivalente volta (sem perder o acesso).
     assert(s.settings.Set("minimapZone",false))
-    equal(cluster.ZoneTextButton.alpha,1); equal(cluster.ZoneTextButton.mouse,true)
+    equal(cluster.ZoneTextButton:IsShown(),true); equal(cluster.ZoneTextButton.mouse,true)
     assert(s.settings.Set("minimapNatives","show"))
-    for _,f in ipairs({cluster.Tracking.Button,env.GameTimeFrame,map.ZoomIn,env.AddonCompartmentFrame}) do equal(f.alpha,1); equal(f.mouse,true) end
-    equal(env.MinimapCompassTexture.alpha,1)
-    assert(s.settings.Set("minimapNatives","hide")); equal(env.GameTimeFrame.alpha,0)
+    for _,f in ipairs({cluster.Tracking.Button,env.GameTimeFrame,map.ZoomIn,env.AddonCompartmentFrame}) do equal(f.mouse,true) end
+    assert(s.settings.Set("minimapNatives","hide")); equal(env.GameTimeFrame:IsShown(),false)
     -- Desligado: Minimap de volta ao MinimapContainer, no ponto, escala e nível originais; botão sem o desenho do aro.
     assert(s.settings.Set("minimapEnabled",false))
     equal(map.parent,cluster.MinimapContainer); equal(map.points[1][1],"CENTER"); equal(map.points[1][2],cluster.MinimapContainer)
     equal(map.scale,1); equal(s.mm.Surface().root:IsShown(),false); equal(s.mm.Rect(),nil)
-    equal(env.GameTimeFrame.alpha,1); equal(env.GameTimeFrame.mouse,true); equal(s.skins[#s.skins],false)
+    equal(env.GameTimeFrame.mouse,true); equal(s.skins[#s.skins],false)
+    equal(cluster:IsMouseEnabled(),true); equal(cluster:IsMouseWheelEnabled(),true)
+    equal(map.ZoomHitArea:IsMouseWheelEnabled(),true)
+end)
+
+test("replaced_off detecta a roda na área antiga e o OnUpdate de um nativo exposto",function()
+    local s=scene()
+    local env=s.r.env
+    t.loadModule("Integration/ReplacedFrames.lua",s.n,env)
+    local audit=s.n.ReplacedFrames.Audit
+    env.GetMouseFoci=function() return {env.MinimapCluster} end
+    local ok,detail=audit(); assert(ok,detail)
+    env.MinimapCluster:EnableMouseWheel(true)
+    ok,detail=audit(); equal(ok,false); assert(detail:find("MinimapCluster",1,true),detail)
+    env.MinimapCluster:EnableMouseWheel(false)
+    local coords=env.MinimapCluster.MinimapContainer.PlayerCoords
+    coords:SetScript("OnUpdate",function() end); coords.shown=true
+    ok,detail=audit(); equal(ok,false); assert(detail:find("OnUpdate",1,true),detail)
+    coords:Hide(); equal(audit(),true)
 end)
 
 test("notificações ficam abaixo do minimapa e o acompanham quando ele muda de lugar tamanho e escala",function()

@@ -239,16 +239,20 @@ test("profissões: receitas virtuais, Arcanita, filtros e estado lembrado",funct
     for _,b in ipairs(W.Surface().controls) do if b.description and b.description:find("Em falta",1,true) and not b.accountDisabled then demand=demand+1 end end
     assert(demand>0,"filtro Em falta desligado")
     W.SetTab("professions"); equal(W.Surface().professions.selected,fixture.profSelected)
+    W.SetTab("bags"); W.Render(); W.SetTab("professions")
+    for _,entry in ipairs(s.records or {}) do assert(entry.code~="bags_window_failed",entry.message) end
     W.Toggle(false); W.UseFixture(nil)
 end)
 test("profissões: coleta própria em lote, rejeita livro de terceiros e rastreio por clique",function()
     local s=scene(1920,1080)
     local n,env=s.n,s.r.env
+    env.coroutine=coroutine
     local linked=true
+    local rank=42
     local scans,tracks=0,0
     local tracked={}
     env.GetProfessions=function() return 1,nil,nil,nil,nil end
-    env.GetProfessionInfo=function() return "Alquimia",132926,42,100,0,0,171 end
+    env.GetProfessionInfo=function() return "Alquimia",132926,rank,100,0,0,171 end
     env.C_TradeSkillUI={
         IsTradeSkillLinked=function() return linked end,IsTradeSkillGuild=function() return false end,
         GetBaseProfessionInfo=function() return {professionID=171} end,
@@ -274,6 +278,17 @@ test("profissões: coleta própria em lote, rejeita livro de terceiros e rastrei
     assert(not n.ProfessionsAPI.Track({guid="Player-2-OTHER",id=17187,tracked=false})); equal(tracks,1)
     local snapshot=s.store.ProfessionData()
     equal(n.Professions.DecodeIDs(snapshot.characters[1].tracked)[17187],true)
+    local W=n.BagsWindowUI
+    assert(W.Toggle(true,"items"))
+    if s.r.drain then s.r.drain() end
+    assert(W.Surface().professionModel,t.serialize(s.records))
+    local refreshes=W.Surface().refreshes
+    rank=43; fire("SKILL_LINES_CHANGED")
+    equal(W.Surface().refreshes,refreshes)
+    assert(n.ProfessionsAPI.Track({guid="Player-1-AAA",id=17187,tracked=true}))
+    if s.r.drain then s.r.drain() end
+    assert(W.Surface().refreshes>refreshes,"a demanda alterada deve atualizar Itens")
+    W.Toggle(false)
     fire("TRADE_SKILL_CLOSE")
 end)
 test("profissões: cache compacto, alternativas e demanda agregada sem contar duas vezes",function()

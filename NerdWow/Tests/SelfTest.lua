@@ -709,7 +709,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.56.0")
+    equal(run.version,"0.56.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -917,6 +917,7 @@ test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bol
         for _,check in ipairs({"bag_key_opens_bags","bag_key_closes","combat_toggle","toggle_unblocked","native_bags_hidden"}) do
             assert(failure.check~=check,check..": "..tostring(failure.detail))
         end
+        assert(failure.scene~="bolsas" or failure.check~="internal_error",tostring(failure.detail))
     end
     assert(c.bagsState.clicks>=8,"cliques no atalho: "..tostring(c.bagsState.clicks))
     -- Um print por exibição e tamanho de texto, e a aba Itens nos três tamanhos, com a hora no nome do arquivo.

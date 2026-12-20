@@ -19,13 +19,14 @@ local function me()
     local c=a and a.Me()
     return c and c.guid
 end
-local function notify()
-    for _,fn in pairs(st.listeners) do safe(fn,"notify") end
+local function notify(reason)
+    for _,fn in pairs(st.listeners) do safe(fn,"notify",reason) end
 end
 local function invalidate(changed)
     st.revision=st.revision+1
     st.model=nil
-    if changed then st.snapshot=nil; st.count=nil; notify() end
+    if changed then st.snapshot=nil; st.count=nil end
+    notify("invalidated")
 end
 local function snapshot()
     if not st.snapshot then
@@ -61,15 +62,19 @@ local function skillInfo(id,base)
     return {name=info.parentProfessionName or info.professionName,expansion=info.expansionName}
 end
 local function finishBuild(thread,revision)
-    if revision~=st.revision then st.building=nil; notify(); return end
+    if revision~=st.revision then
+        st.building=nil
+        notify("invalidated")
+        return
+    end
     local ok,value=coroutine.resume(thread)
     if not ok then
         st.building=nil
         addon.DiagnosticAPI.Record("interface","professions_calculation_failed",{message=tostring(value)},{stage="model"})
-        st.failedRevision=revision; notify(); return
+        st.failedRevision=revision; notify("failed"); return
     end
     if coroutine.status(thread)=="dead" then
-        st.building=nil; st.model=value; notify()
+        st.building=nil; st.model=value; notify("model")
     else after(0,function() finishBuild(thread,revision) end) end
 end
 function API.Model()

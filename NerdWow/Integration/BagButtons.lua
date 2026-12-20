@@ -38,68 +38,110 @@ function B.Where(button) return st.where[button] end
 function B.Placed(button) return st.placed[button]==true end
 -- Quantas vezes uma casa foi ancorada (o autoteste confere que abrir e fechar em combate não reancora nada).
 function B.Placements() return st.placements end
--- Itens novos (0.56.3; Dev/Bolsa-e-Comércio.md, "Itens novos"). A marca de item novo é do jogo (C_NewItems) e vale
--- entre sessões; o NerdWow não guarda nada próprio. Como a bolsa da Blizzard: passar o mouse sobre um item novo o
--- marca como visto (RemoveNewItem daquela casa) e fechar a bolsa marca todos os itens novos vistos naquela abertura.
+-- Itens novos (0.56.3 e 0.56.4; Dev/Bolsa-e-Comércio.md, "Itens novos"). Duas fontes:
+--   * a marca do jogo (C_NewItems pela BagAPI): como a bolsa da Blizzard, ver o item chama RemoveNewItem;
+--   * os itens já vistos lembrados pelo NerdWow por personagem (NewItemsAPI, chave = GUID do item): o jogo pode marcar de
+--     novo como novo um item já visto ao entrar no personagem (0.56.3), e o brilho voltava.
+-- O brilho aparece só quando o jogo diz que o item é novo e a chave dele não está entre os vistos. Ver = passar o mouse
+-- ou fechar a bolsa (todos os caminhos: Esc, B, CloseAllBags, ×, troca de aba, saída do jogo com a bolsa aberta).
 -- Só com a bolsa do NerdWow ligada (BagWindow.Enabled): com a bolsa padrão, quem marca é a própria Blizzard.
--- C_NewItems não é protegida: funciona em combate, sem taint. A fonte pode ser trocada pelo autoteste (dados fictícios).
+-- Nada disso é protegido: funciona em combate, sem taint. O autoteste troca as duas fontes por dados fictícios.
 local GAME={
-    IsNew=function(bag,slot)
-        local api=G("C_NewItems")
-        return api~=nil and type(api.IsNewItem)=="function" and api.IsNewItem(bag,slot)==true
-    end,
-    Remove=function(bag,slot)
-        local api=G("C_NewItems")
-        if api and type(api.RemoveNewItem)=="function" then api.RemoveNewItem(bag,slot) end
-    end,
+    IsNew=function(bag,slot) local api=addon.BagAPI; return api~=nil and api.IsNewItem(bag,slot) end,
+    Remove=function(bag,slot) local api=addon.BagAPI; if api then api.RemoveNewItem(bag,slot) end end,
+    Key=function(bag,slot) local api=addon.BagAPI; return api and api.ItemKey(bag,slot) end,
 }
+-- Sem a memória (cliente sem inventário da conta): nada lembrado, nada gravado.
+local NONE={Has=function() return false end,Add=function() return false end}
 local function news() return st.news or GAME end
--- Troca a fonte dos itens novos ({IsNew(bag,slot), Remove(bag,slot)}); nil volta ao jogo.
+local function memory() return st.memory or addon.NewItemsAPI or NONE end
+-- Troca a fonte da marca do jogo ({IsNew(bag,slot), Remove(bag,slot), Key(bag,slot)}); nil volta ao jogo.
 function B.UseNewItems(source) st.news=source end
 function B.NewItemsSource() return news() end
-local function active()
+-- Troca a memória dos itens vistos ({Has(key), Add(key)}); nil volta à do personagem (NewItemsAPI).
+function B.UseSeenMemory(source) st.memory=source end
+function B.SeenMemory() return memory() end
+local function enabled()
     local window=addon.BagWindow
-    return st.open==true and window~=nil and window.Enabled~=nil and window.Enabled()
+    return window~=nil and window.Enabled~=nil and window.Enabled()==true
 end
+-- Passar o mouse vale com a abertura feita com a troca ligada e a troca ainda ligada.
+local function active() return st.open==true and enabled() end
 local function unmark(button)
     if not button then return end
     shown(button.NewItemTexture,false)
     stopAnimation(button.flashAnim)
 end
+-- Item visto: lembra a chave e tira a marca do jogo, se a casa ainda tem o mesmo item.
+local function see(bag,slot,key)
+    local source=news()
+    if key then memory().Add(key) end
+    if source.IsNew(bag,slot) and (key==nil or source.Key(bag,slot)==key) then source.Remove(bag,slot) end
+end
 -- Nova abertura da bolsa: cada item novo volta a piscar uma vez (B.Paint).
 function B.Opened()
     for button in pairs(st.flashed) do st.flashed[button]=nil end
     for button in pairs(st.seen) do st.seen[button]=nil end
-    st.open=true
+    st.open=enabled()
 end
 -- Passar o mouse sobre a casa (gancho OnEnter, também em combate): o item novo deixa de ser novo.
 function B.Seen(bag,slot)
     if not active() then return false end
     local button=B.Button(bag,slot)
+    local key=button and st.seen[button]
+    if key==true then key=nil end
     if button then st.seen[button]=nil end
     local source=news()
-    if not source.IsNew(bag,slot) then return false end
-    source.Remove(bag,slot)
+    if not key then
+        if not source.IsNew(bag,slot) then return false end
+        key=source.Key(bag,slot)
+    end
+    see(bag,slot,key)
     unmark(button)
     return true
 end
--- Fechar a bolsa: todos os itens novos vistos nesta abertura deixam de ser novos. Devolve quantos foram marcados.
-function B.Closed()
+-- Os itens novos mostrados nesta abertura passam a vistos; a bolsa continua aberta (troca de aba, saída do jogo).
+-- Vale para uma abertura feita com a troca ligada, mesmo que ela tenha sido desligada com a bolsa aberta (a janela
+-- fecha nessa hora). Devolve quantos foram marcados.
+function B.Commit()
     local marked=0
-    if active() then
-        local source=news()
-        for button in pairs(st.seen) do
+    if st.open then
+        for button,key in pairs(st.seen) do
             local w=st.where[button]
-            if w and source.IsNew(w.bag,w.slot) then source.Remove(w.bag,w.slot); marked=marked+1 end
+            if w then see(w.bag,w.slot,key~=true and key or nil); marked=marked+1 end
             unmark(button)
         end
     end
     for button in pairs(st.seen) do st.seen[button]=nil end
+    return marked
+end
+-- Fechar a bolsa (OnHide da janela: Esc, B, CloseAllBags, ×): Commit e fim da abertura.
+function B.Closed()
+    local marked=B.Commit()
     st.open=false
     return marked
 end
--- Casas com item novo vistas nesta abertura (autoteste).
+-- Casas com item novo mostradas nesta abertura (autoteste).
 function B.SeenCount() local n=0; for _ in pairs(st.seen) do n=n+1 end; return n end
+-- /nerdwow novos: por bolsa, casas que o jogo marca como novas, quantas delas o NerdWow já viu e quantas brilham agora.
+function B.NewItemsReport(bags)
+    local source,mem=news(),memory()
+    local list={}
+    for _,bag in ipairs(bags or {}) do
+        local row={bag=bag,game=0,seen=0,glow=0}
+        for slot=1,slots(bag) do
+            if source.IsNew(bag,slot) then
+                row.game=row.game+1
+                local key=source.Key(bag,slot)
+                if key and mem.Has(key) then row.seen=row.seen+1 end
+            end
+            local button=B.Button(bag,slot)
+            if button and button.NewItemTexture and button:IsVisible() and button.NewItemTexture:IsShown() then row.glow=row.glow+1 end
+        end
+        list[#list+1]=row
+    end
+    return list
+end
 -- Animações tocando agora entre as casas (o autoteste exige zero com a bolsa parada: nada repete sem pedido).
 function B.Animating()
     local n=0
@@ -231,9 +273,11 @@ function B.Paint(bag,slot,entry,options)
             shown(button.IconBorder,q>=2)
         end
         shown(button.JunkIcon,entry.junk==true and options.junkMark~=false)
-        -- A foto pode ser de antes do mouse passar: o jogo decide se o item ainda é novo.
-        local fresh=entry.isNew==true and news().IsNew(bag,slot)
-        if fresh and st.open then st.seen[button]=true end
+        -- A foto pode ser de antes do mouse passar: o jogo decide se o item é novo agora, e o NerdWow se já foi visto.
+        local source=news()
+        local key=source.IsNew(bag,slot) and (source.Key(bag,slot) or true)
+        local fresh=key~=false and key~=nil and not (key~=true and memory().Has(key))
+        if key and st.open then st.seen[button]=key end
         local isNew=fresh and options.newItems~=false
         shown(button.NewItemTexture,isNew)
         -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): o brilho do template (newitemglowAnim) repete sem fim e

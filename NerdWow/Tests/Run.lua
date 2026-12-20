@@ -57,6 +57,7 @@ local function core()
     loadModule("Commerce/MerchantSession.lua", namespace, environment)
     loadModule("Inventory/Bag.lua", namespace, environment)
     loadModule("Inventory/Account.lua", namespace, environment)
+    loadModule("Inventory/NewItemsSeen.lua", namespace, environment)
     loadModule("Inventory/Professions.lua", namespace, environment)
     loadModule("Inventory/Economy.lua", namespace, environment)
     loadModule("Inventory/ItemSearch.lua", namespace, environment)
@@ -716,9 +717,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.56.3")
+    equal(metadata.Version, "0.56.4")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 108)
+    equal(#order, 110)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -753,7 +754,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.56.3 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.56.4 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1356,6 +1357,30 @@ test("ausência de GetMinimapShape usa borda redonda", function()
     near(c.button.point[5], 107 / math.sqrt(2))
 end)
 
+-- 0.56.4: /nerdwow novos mostra, por bolsa, a marca do jogo, os já vistos e o brilho (roteiro manual dos itens novos).
+test("novos lista por bolsa as casas novas para o jogo, as já vistas e as com brilho", function()
+    local c = client()
+    c.start()
+    local T = c.namespace.Text
+    local count = #c.messages
+    c.command("novos")
+    equal(#c.messages, count + 1)
+    assert(c.messages[#c.messages]:find(T.newItemsUnavailable, 1, true), c.messages[#c.messages])
+    c.namespace.NewItemsAPI.Report = function()
+        return { enabled = true, open = false, remembered = 3, bytes = 48, stored = false, pruned = 0,
+            bags = { { name = "Mochila", game = 2, seen = 1, glow = 0 }, { name = "Bolsa de reagentes", game = 0, seen = 0, glow = 0 } } }
+    end
+    count = #c.messages
+    c.command(" NOVOS ")
+    equal(#c.messages, count + 4)
+    assert(c.messages[count + 1]:find(string.format(T.newItemsHeader, T.newItemsOn, T.newItemsClosed, 3, 48), 1, true))
+    assert(c.messages[count + 2]:find(T.newItemsNoStore, 1, true))
+    assert(c.messages[count + 3]:find("Mochila: 2 novos para o jogo, 1 já vistos pelo NerdWow, 0 com brilho.", 1, true), c.messages[count + 3])
+    assert(c.messages[count + 4]:find("Bolsa de reagentes: 0 novos", 1, true))
+    c.command("ajuda")
+    assert(c.messages[#c.messages]:find("novos", 1, true) or table.concat(c.messages, "\n"):find("/nerdwow novos", 1, true))
+end)
+
 test("botao alterna visibilidade salva e restaura posição no próximo carregamento", function()
     local c = client()
     c.command("botao")
@@ -1398,7 +1423,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.56.3", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.56.4", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

@@ -168,6 +168,8 @@ local function liveBlocks(fresh)
     local bag=addon.BagAPI
     if not bag or not bag.Available() then return nil end
     local raw=bag.Read()
+    -- 0.56.4: leitura completa das bolsas: os itens vistos que saíram delas são esquecidos (NewItemsAPI.Prune).
+    if raw and addon.NewItemsAPI then addon.NewItemsAPI.Prune() end
     local model=raw and addon.Bag.Snapshot(raw)
     if not model then return nil end
     local blocks,by={},{}
@@ -1430,6 +1432,8 @@ end
 
 local function changeTab(key)
     if key==st.tab then return end
+    -- 0.56.4: sair da aba Bolsas conta como fechar a bolsa para os itens novos mostrados (a janela segue aberta).
+    if st.tab=="bags" then BB.Commit() end
     if st.tab=="professions" then
         st.prof.query=st.query; st.query=st.normalQuery or ""
     elseif key=="professions" then
@@ -1625,6 +1629,12 @@ function UI.Toggle(force,tab)
     return true
 end
 function UI.IsShown() return ui.root~=nil and ui.root:IsShown() end
+-- 0.56.4: saída do jogo, troca de personagem ou /reload com a bolsa aberta (PLAYER_LOGOUT, antes de o jogo gravar os
+-- SavedVariables): a janela não recebe OnHide, então os itens novos mostrados passam a vistos aqui.
+function UI.LoggingOut()
+    if UI.IsShown() and st.tab=="bags" then return BB.Commit() end
+    return 0
+end
 
 -- Desenho prévio fora de combate (entrada no mundo): as casas seguras ficam ancoradas para abrir em combate.
 function UI.Prelayout()
@@ -1709,7 +1719,7 @@ function UI.Initialize(settings,options)
     local events=CreateFrame("Frame")
     for _,name in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
         "BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","BAG_NEW_ITEMS_UPDATED","BAG_CONTAINER_UPDATE","MERCHANT_SHOW","MERCHANT_CLOSED",
-        "BANKFRAME_OPENED","BANKFRAME_CLOSED","GET_ITEM_INFO_RECEIVED"}) do pcall(events.RegisterEvent,events,name) end
+        "BANKFRAME_OPENED","BANKFRAME_CLOSED","GET_ITEM_INFO_RECEIVED","PLAYER_LOGOUT"}) do pcall(events.RegisterEvent,events,name) end
     -- 0.54.0: rajadas viram um Refresh a cada UI.EVENT_GAP segundos no máximo; o primeiro evento de uma calmaria ainda
     -- redesenha no quadro seguinte. Esperando a fonte, nada é agendado (safe devolve na hora).
     -- 0.55.0 (Dev/Medição-de-desempenho.md, "Bolsa no autoteste"): evento sem mudança real não redesenha.
@@ -1735,6 +1745,7 @@ function UI.Initialize(settings,options)
     end
     local CONTENT={BAG_UPDATE_DELAYED=true,ITEM_LOCK_CHANGED=true,BAG_NEW_ITEMS_UPDATED=true,BAG_CONTAINER_UPDATE=true}
     events:SetScript("OnEvent",function(_,name,a,b)
+        if name=="PLAYER_LOGOUT" then UI.LoggingOut(); return end
         if name=="PLAYER_ENTERING_WORLD" then
             C_Timer.After(1,function() if not combat() then safe(UI.Prelayout) end end)
             return

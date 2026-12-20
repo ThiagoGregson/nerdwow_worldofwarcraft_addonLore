@@ -524,6 +524,8 @@ Write-LatestComparison $run 2 '' $CompareReportDir @() 'Leitura em andamento: o 
 $reportReason = 'A execução gravada não tem prints para comparar.'
 $professionBytes=Get-Field $run 'professionBytes'
 if ($null -ne $professionBytes) { Write-Output ("Profissões reais: {0} receitas no cache; estimativa de {1} bytes nos SavedVariables." -f (Get-Field $run 'professionRecipes'), $professionBytes) }
+$newItemsBytes=Get-Field $run 'newItemsBytes'
+if ($null -ne $newItemsBytes) { Write-Output ("Itens novos já vistos: {0} no personagem do teste; {1} bytes na conta nos SavedVariables." -f (Get-Field $run 'newItemsKeys'), $newItemsBytes) }
 if ($LimparPrintsAntigos) {
     if ($unsaved) { Write-Output 'Limpeza de prints: 0 arquivos, 0 MB liberados. Há uma execução ainda não gravada.' }
     else {

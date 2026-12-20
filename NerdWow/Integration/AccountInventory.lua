@@ -895,6 +895,8 @@ function API.ResumeVisibleGuildVisit()
 end
 function API.GuildKey() local me=API.Me(); return me and me.guild end
 function API.Store() return st.store end
+-- 0.56.4: a base real da conta, mesmo com a do teste em uso (UseStoreForTest). Itens novos já vistos (NewItemsAPI).
+function API.RealStore() return st.realStore end
 function API.Forget(guid)
     if not st.store or not st.store.Forget(guid) then return false end
     notify(); return true

@@ -814,6 +814,33 @@ test("bolsas e profissões parada: item sem aparência ou que nunca carrega não
     W.UseFixture(nil)
 end)
 
+-- 0.56.4: a janela real chama BagButtons nos caminhos de fechamento que não passam pelo OnHide: sair da aba Bolsas e
+-- PLAYER_LOGOUT (saída do jogo, troca de personagem, /reload) com a bolsa aberta; fechar chama Closed.
+test("bolsas: troca de aba e saída do jogo com a bolsa aberta marcam os itens novos como vistos",function()
+    local s=scene(1920,1080)
+    local W,BB=s.n.BagsWindowUI,s.n.BagButtons
+    W.UseFixture(nil)
+    local calls={commit=0,closed=0}
+    local commit,closed=BB.Commit,BB.Closed
+    BB.Commit=function() calls.commit=calls.commit+1; return commit() end
+    BB.Closed=function() calls.closed=calls.closed+1; return closed() end
+    local bagEvents
+    for _,f in ipairs(s.r.frames) do if f.scripts.OnEvent and f.events and f.events.PLAYER_LOGOUT then bagEvents=f end end
+    assert(bagEvents,"a janela não escuta PLAYER_LOGOUT")
+    assert(W.Toggle(true,"bags"))
+    assert(W.SetTab("items")); equal(calls.commit,1,"sair da aba Bolsas")
+    -- Saída do jogo na aba Itens: nada a marcar.
+    bagEvents.scripts.OnEvent(bagEvents,"PLAYER_LOGOUT"); equal(calls.commit,1)
+    assert(W.SetTab("bags")); equal(calls.commit,1)
+    bagEvents.scripts.OnEvent(bagEvents,"PLAYER_LOGOUT"); equal(calls.commit,2,"PLAYER_LOGOUT com a bolsa aberta")
+    local closedBefore=calls.closed
+    W.Toggle(false); equal(calls.closed,closedBefore+1,"fechar a janela")
+    -- Janela fechada: PLAYER_LOGOUT não marca nada.
+    local commits=calls.commit
+    bagEvents.scripts.OnEvent(bagEvents,"PLAYER_LOGOUT"); equal(calls.commit,commits)
+    BB.Commit,BB.Closed=commit,closed
+end)
+
 -- Botões seguros num ambiente mínimo com as animações do ContainerFrameItemButtonTemplate.
 -- 0.55.0 (Roadmap 3.12): a bolsa lembra aba, lugar, personagem, filtros e busca por perfil; o que não existe mais fica
 -- de fora (personagem que saiu, expansão, lugar e estado desconhecidos) e a aba pedida pelo jogo vale mais.
@@ -849,6 +876,8 @@ local function newItemsApi(...)
     function api.RemoveNewItem(bag,slot) api.removed=api.removed+1; api.marked[bag..":"..slot]=nil end
     return api
 end
+-- 0.56.4: a BagAPI simulada lê a marca do C_NewItems simulado e dá a cada casa o GUID de env.guids ("bolsa:casa" ->
+-- GUID sem "Item-"); trocar o GUID de uma casa simula outro item no lugar.
 local function bagButtonsEnv(news)
     local n={BagAPI={BagIDs=function() return {0} end},ItemQuality={Color=function() return "ffffff" end},
         BagWindow={enabled=true}}
@@ -856,8 +885,12 @@ local function bagButtonsEnv(news)
     local combat=false
     local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,tonumber=tonumber,
         rawget=rawget,unpack=unpack,next=next,InCombatLockdown=function() return combat end,
-        C_Container={GetContainerNumSlots=function() return 2 end},C_NewItems=news or newItemsApi("0:1","0:2")}
+        C_Container={GetContainerNumSlots=function() return 2 end},C_NewItems=news or newItemsApi("0:1","0:2"),
+        guids={["0:1"]="0-1-AAA",["0:2"]="0-1-BBB"}}
     env._G=env
+    function n.BagAPI.IsNewItem(bag,slot) return env.C_NewItems.IsNewItem(bag,slot) end
+    function n.BagAPI.RemoveNewItem(bag,slot) env.C_NewItems.RemoveNewItem(bag,slot) end
+    function n.BagAPI.ItemKey(bag,slot) local guid=env.guids[bag..":"..slot]; return guid,guid~=nil end
     local function region()
         local r={shown=true}
         for _,m in ipairs({"SetAllPoints","SetColorTexture","SetPoint","SetJustifyH","SetVertexColor","SetTexture","ClearAllPoints"}) do r[m]=function() end end
@@ -895,7 +928,7 @@ local function bagButtonsEnv(news)
 end
 
 test("bolsas: item novo pisca uma vez por abertura e nenhuma animação fica repetindo",function()
-    local B=bagButtonsEnv()
+    local B,env=bagButtonsEnv()
     local button=B.Button(0,1)
     -- O brilho repetido do template já tocando (UpdateNewItem de antes): a bolsa precisa pará-lo.
     button.newitemglowAnim.playing=true
@@ -909,8 +942,8 @@ test("bolsas: item novo pisca uma vez por abertura e nenhuma animação fica rep
     B.Opened(); B.Paint(0,1,entry,{})
     equal(button.flashAnim.plays,2,"não piscou na nova abertura")
     equal(B.Animating(),0)
-    -- Item que deixou de ser novo: nada toca.
-    entry.isNew=false; B.Opened(); B.Paint(0,1,entry,{})
+    -- Item que deixou de ser novo (o jogo não marca mais; a foto antiga não decide): nada toca.
+    env.C_NewItems.marked["0:1"]=nil; B.Opened(); B.Paint(0,1,entry,{})
     equal(button.flashAnim.plays,2); equal(button.NewItemTexture.shown,false)
 end)
 
@@ -961,6 +994,79 @@ test("bolsas: casa nova não vista, opção Itens novos desligada e bolsa padrã
     local B3,env3=bagButtonsEnv()
     B3.Paint(0,1,{item={icon=1},count=1,isNew=true},{})
     equal(B3.SeenCount(),0); equal(B3.Closed(),0); equal(env3.C_NewItems.removed,0)
+end)
+
+-- 0.56.4: memória dos itens vistos (o jogo marca de novo como novos, ao entrar no personagem, itens já vistos).
+local function seenMemory(initial)
+    local m={keys={},added=0}
+    for _,key in ipairs(initial or {}) do m.keys[key]=true end
+    function m.Has(key) return m.keys[key]==true end
+    function m.Add(key) if m.keys[key] then return false end; m.keys[key]=true; m.added=m.added+1; return true end
+    return m
+end
+test("bolsas: item visto não brilha depois do relog, e o mesmo lugar com GUID novo brilha",function()
+    local B,env=bagButtonsEnv()
+    local mem=seenMemory(); B.UseSeenMemory(mem)
+    local entry={item={icon=1,quality=1},count=1}
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    B.Button(0,1).hooks.OnEnter(B.Button(0,1))
+    equal(mem.keys["0-1-AAA"],true,"passar o mouse lembra o GUID")
+    equal(B.Closed(),1); equal(mem.keys["0-1-BBB"],true,"fechar lembra o GUID")
+    -- Relog: memória nova lida do SavedVariables (mesmas chaves) e o jogo marca de novo os dois como novos.
+    local B2,env2=bagButtonsEnv()
+    B2.UseSeenMemory(seenMemory({"0-1-AAA","0-1-BBB"}))
+    B2.Opened(); B2.Paint(0,1,entry,{}); B2.Paint(0,2,entry,{})
+    equal(B2.Button(0,1).NewItemTexture.shown,false); equal(B2.Button(0,2).NewItemTexture.shown,false)
+    equal(B2.Button(0,1).flashAnim.plays,0); equal(B2.SeenCount(),2)
+    -- Fechar tira a marca do jogo também dos já vistos, sem lembrar de novo.
+    equal(B2.Closed(),2); equal(env2.C_NewItems.removed,2)
+    -- O item da casa 1 saiu e outro entrou (GUID novo): brilha.
+    env2.C_NewItems.marked["0:1"]=true; env2.C_NewItems.marked["0:2"]=true; env2.guids["0:1"]="0-1-CCC"
+    B2.Opened(); B2.Paint(0,1,entry,{}); B2.Paint(0,2,entry,{})
+    equal(B2.Button(0,1).NewItemTexture.shown,true); equal(B2.Button(0,2).NewItemTexture.shown,false)
+    -- Casa sem chave nenhuma (BagAPI sem GUID nem link): decide só a marca do jogo, e brilha.
+    env2.guids["0:2"]=nil; B2.Paint(0,2,entry,{})
+    equal(B2.Button(0,2).NewItemTexture.shown,true)
+    equal(env.C_NewItems.removed,2)
+end)
+
+test("bolsas: troca de aba, saída do jogo e troca desligada com a bolsa aberta marcam como vistos",function()
+    local B,env,n=bagButtonsEnv()
+    local mem=seenMemory(); B.UseSeenMemory(mem)
+    local entry={item={icon=1,quality=1},count=1}
+    -- Troca de aba (Commit): a abertura continua, os mostrados passam a vistos.
+    B.Opened(); B.Paint(0,1,entry,{})
+    equal(B.Commit(),1); equal(mem.keys["0-1-AAA"],true); equal(env.C_NewItems.marked["0:1"],nil); equal(B.SeenCount(),0)
+    equal(B.Button(0,1).NewItemTexture.shown,false)
+    -- Voltar à aba repinta: a casa 2, ainda nova, aparece; Commit de novo (saída do jogo com a bolsa aberta).
+    B.Paint(0,2,entry,{})
+    equal(B.Commit(),1); equal(mem.keys["0-1-BBB"],true); equal(env.C_NewItems.removed,2)
+    B.Closed()
+    -- A troca foi desligada com a bolsa aberta: a janela fecha e o que foi mostrado vale como visto.
+    local B2,env2,n2=bagButtonsEnv()
+    local mem2=seenMemory(); B2.UseSeenMemory(mem2)
+    B2.Opened(); B2.Paint(0,1,entry,{}); B2.Paint(0,2,entry,{})
+    n2.BagWindow.enabled=false
+    equal(B2.Closed(),2); equal(mem2.added,2); equal(env2.C_NewItems.removed,2)
+    -- Abertura com a troca desligada: nada é lembrado.
+    local B3,env3,n3=bagButtonsEnv()
+    n3.BagWindow.enabled=false
+    local mem3=seenMemory(); B3.UseSeenMemory(mem3)
+    B3.Opened(); B3.Paint(0,1,entry,{})
+    equal(B3.Closed(),0); equal(mem3.added,0); equal(env3.C_NewItems.removed,0)
+    -- Sem memória nenhuma (NONE): a marca do jogo ainda sai ao fechar.
+    local B4,env4=bagButtonsEnv()
+    B4.Opened(); B4.Paint(0,1,entry,{})
+    equal(B4.SeenMemory().Has("0-1-AAA"),false)
+    equal(B4.Closed(),1); equal(env4.C_NewItems.removed,1)
+    -- Relatório do /nerdwow novos: por bolsa, marcados pelo jogo, já vistos e com brilho.
+    local B5,env5=bagButtonsEnv()
+    B5.UseSeenMemory(seenMemory({"0-1-AAA"}))
+    B5.Opened(); B5.Paint(0,1,entry,{}); B5.Paint(0,2,entry,{})
+    for slot=1,2 do local b=B5.Button(0,slot); b.IsVisible=function() return true end; b.NewItemTexture.IsShown=function(r) return r.shown end end
+    local row=B5.NewItemsReport({0})[1]
+    equal(row.bag,0); equal(row.game,2); equal(row.seen,1); equal(row.glow,1)
+    equal(env5.C_NewItems.removed,0)
 end)
 
 test("bolsas: bolsas padrão escondidas não recebem eventos e voltam como estavam",function()

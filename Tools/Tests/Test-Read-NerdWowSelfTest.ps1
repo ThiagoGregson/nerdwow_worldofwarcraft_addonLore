@@ -248,6 +248,9 @@ try {
     Remove-Item -LiteralPath $taint -Force
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: SEM EVIDÊNCIA .*taintLog 0', 'RESULTADO: APROVADO')
+    # 0.56.4: tamanho do conjunto de itens novos já vistos.
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0, ["newItemsBytes"] = 48, ["newItemsKeys"] = 3,')
+    Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Itens novos já vistos: 3 no personagem do teste; 48 bytes na conta', 'RESULTADO: APROVADO')
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log disponível')
     # 0.16.2: CVar ligada pelo autoteste, restauração após a recarga e recusa da API.

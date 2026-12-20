@@ -4,7 +4,7 @@ local _, addon = ...
 addon.Text = {
     prefix = "|cff70c0ffNerdWow:|r ",
     status = "v%s | esquema %d | %d eventos | último: %s, %s",
-    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir as Configurações, /nerdwow missoes para Missões, /nerdwow colecoes para Coleções, /nerdwow economia (ou /nerdwow eco) para Personagens e economia, /nerdwow editar para arrastar as peças da tela, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow mouse para inspecionar os quadros sob o cursor, /nerdwow diagnostico para consultar os últimos registros ou /nerdwow autoteste para medir as janelas (autoteste limpar apaga o relatório).",
+    help = "Use /nerdwow para status, /nerdwow ajuda para ajuda, /nerdwow config para abrir as Configurações, /nerdwow missoes para Missões, /nerdwow colecoes para Coleções, /nerdwow economia (ou /nerdwow eco) para Personagens e economia, /nerdwow editar para arrastar as peças da tela, /nerdwow sincronizar para gravar o diário com /reload e confirmação, /nerdwow botao para ocultar/reexibir o botão, /nerdwow dialogo para ligar/desligar a conversa em cinema, /nerdwow fontes para testar as fontes, /nerdwow mouse para inspecionar os quadros sob o cursor, /nerdwow diagnostico para consultar os últimos registros, /nerdwow novos para ver os itens novos das bolsas ou /nerdwow autoteste para medir as janelas (autoteste limpar apaga o relatório).",
     cornerNewButton = "Novo botão disponível: %s (Configurações › Cantos)",
     configNotReady="Configurações ainda não inicializadas.",
     -- Configurações na janela da Identidade (Tela 2, tela-2-configuracoes.html).
@@ -179,6 +179,13 @@ addon.Text = {
     cinemaFailure = "A interface de conversa encontrou uma falha (%s) e devolveu o controle à Blizzard. Consulte /nerdwow diagnostico. Use /nerdwow dialogo para desligar e religar após verificar o problema.",
     diagnosticsHeader = "Diagnóstico: %d grupos registrados; exibindo os cinco mais recentes. Pilhas disponíveis no SavedVariables após /reload ou logout.",
     diagnosticsEmpty = "Nenhuma falha registrada.",
+    -- /nerdwow novos (0.56.4): itens novos das bolsas do personagem atual.
+    newItemsUnavailable = "Itens novos: as bolsas ainda não estão disponíveis.",
+    newItemsHeader = "Itens novos — bolsa do NerdWow %s, aba Bolsas %s; %d itens vistos lembrados neste personagem (%d bytes na conta).",
+    newItemsOn = "ligada", newItemsOff = "desligada (a bolsa padrão marca os itens)",
+    newItemsOpen = "aberta", newItemsClosed = "fechada (brilho só conta com ela aberta)",
+    newItemsLine = "%s: %d novos para o jogo, %d já vistos pelo NerdWow, %d com brilho.",
+    newItemsNoStore = "Itens vistos indisponíveis: o inventário da conta não abriu (veja /nerdwow diagnostico).",
     diagnosticsBlocked = "Diagnóstico indisponível: %s. Os dados existentes foram preservados.",
     diagnosticsRedacted = "mensagem não textual ou restrita omitida",
     diagnosticsLine = "%s | %s (%.0fx) | evento %s | %s | %s | NPC %s | v%s | %s",

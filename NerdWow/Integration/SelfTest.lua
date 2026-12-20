@@ -918,6 +918,7 @@ local function cleanup()
     -- 0.56.3: a área livre volta a seguir o chat de verdade; a bolsa volta à marca de item novo do jogo.
     if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then pcall(addon.AccountItemsUI.UseReference, false) end
     if addon.BagButtons and addon.BagButtons.UseNewItems then pcall(addon.BagButtons.UseNewItems, nil) end
+    if addon.BagButtons and addon.BagButtons.UseSeenMemory then pcall(addon.BagButtons.UseSeenMemory, nil) end
     run.closing = false
 end
 
@@ -2152,10 +2153,32 @@ local BAG_MODES = { { id = "bolsas_por_bolsa", mode = "bag", sections = 4 }, { i
     { id = "bolsas_por_categoria", mode = "cat" }, { id = "bolsas_por_expansao", mode = "exp" } }
 local BAG_SECURE_FUNCTIONS = { "OpenAllBags", "CloseAllBags", "ToggleAllBags", "OpenBackpack", "CloseBackpack", "ToggleBackpack",
     "OpenBag", "CloseBag", "ToggleBag" }
--- 0.56.3: item novo com a marca do jogo (BagButtons). Dados fictícios: duas casas seguras marcadas como novas numa fonte
--- própria, sem tocar no C_NewItems do jogador. Passar o mouse (BagButtons.Seen, o que o gancho OnEnter chama) tira a
--- marca daquela casa; fechar a bolsa tira a das casas vistas; reabrir com a foto antiga não traz a marca de volta.
--- Com a janela fechada: o próximo Layout repinta as casas com os dados reais.
+-- Marca do jogo e memória de itens vistos fictícias (0.56.4): nada toca no C_NewItems nem no conjunto real do
+-- personagem. Toda casa com botão é "nova" para o jogo de mentira; a chave do item é a casa mais uma geração (generation
+-- muda = o item saiu e voltou, GUID novo). memory guarda as chaves vistas.
+local function fakeNewItems(BB)
+    local fake = { marked = {}, removed = 0, generation = {}, memory = {}, added = 0 }
+    local function at(bag, slot) return bag .. ":" .. slot end
+    function fake.MarkAll(cells) for _, c in ipairs(cells) do fake.marked[at(c.bag, c.slot)] = true end end
+    fake.source = {
+        IsNew = function(bag, slot) return fake.marked[at(bag, slot)] == true end,
+        Remove = function(bag, slot) if fake.marked[at(bag, slot)] then fake.removed = fake.removed + 1 end; fake.marked[at(bag, slot)] = nil end,
+        Key = function(bag, slot) return "fake" .. (fake.generation[at(bag, slot)] or 1) .. "@" .. at(bag, slot) end,
+    }
+    fake.mem = {
+        Has = function(key) return fake.memory[key] == true end,
+        Add = function(key) if fake.memory[key] then return false end; fake.memory[key] = true; fake.added = fake.added + 1; return true end,
+    }
+    fake.previous = { source = BB.NewItemsSource(), memory = BB.SeenMemory() }
+    BB.UseNewItems(fake.source); BB.UseSeenMemory(fake.mem)
+    function fake.Restore() BB.UseNewItems(fake.previous.source); BB.UseSeenMemory(fake.previous.memory) end
+    return fake
+end
+-- 0.56.3 e 0.56.4: item novo (BagButtons) com dados fictícios em duas casas seguras. Passar o mouse (BagButtons.Seen, o
+-- que o gancho OnEnter chama) e fechar a bolsa tiram a marca e lembram a chave; reabrir não traz o brilho; depois de um
+-- "relog" em que o jogo marca de novo os mesmos itens como novos, o brilho não volta; um item com GUID novo (saiu e
+-- voltou) brilha de novo; a poda deixa só as chaves dos itens presentes. Com a janela fechada: o próximo Layout repinta
+-- as casas com os dados reais.
 local function newItemsCheck(record)
     local BB = addon.BagButtons
     local cells = {}
@@ -2165,10 +2188,8 @@ local function newItemsCheck(record)
         end
     end
     if #cells < 2 then record(nil, nil, "bag_new_items", false, "sem casas seguras para o teste"); return end
-    local marked, removed, previous = {}, 0, BB.NewItemsSource()
-    for _, c in ipairs(cells) do marked[c.bag .. ":" .. c.slot] = true end
-    BB.UseNewItems({ IsNew = function(bag, slot) return marked[bag .. ":" .. slot] == true end,
-        Remove = function(bag, slot) if marked[bag .. ":" .. slot] then removed = removed + 1 end; marked[bag .. ":" .. slot] = nil end })
+    local fake = fakeNewItems(BB)
+    fake.MarkAll(cells)
     local steps = {}
     local ok, fault = pcall(function()
         local entry = { item = { icon = "Interface\\Icons\\INV_Misc_Bag_08", quality = 1 }, count = 1, isNew = true }
@@ -2177,17 +2198,72 @@ local function newItemsCheck(record)
         BB.Opened(); paintAll()
         steps[#steps + 1] = marks() == 2 and BB.SeenCount() == 2 or "duas casas novas não apareceram marcadas"
         local seen = BB.Seen(cells[1].bag, cells[1].slot)
-        steps[#steps + 1] = seen and not marked[cells[1].bag .. ":" .. cells[1].slot] and marks() == 1 or "passar o mouse não tirou a marca"
+        steps[#steps + 1] = seen and fake.added == 1 and not fake.source.IsNew(cells[1].bag, cells[1].slot) and marks() == 1 or "passar o mouse não tirou a marca"
         local closed = BB.Closed()
-        steps[#steps + 1] = closed == 1 and next(marked) == nil and removed == 2 or "fechar a bolsa não tirou a marca das casas vistas"
+        steps[#steps + 1] = closed == 1 and next(fake.marked) == nil and fake.removed == 2 and fake.added == 2 or "fechar a bolsa não tirou a marca das casas vistas"
         BB.Opened(); paintAll()
         steps[#steps + 1] = marks() == 0 and BB.SeenCount() == 0 or "a marca voltou ao reabrir"
         BB.Closed()
+        -- Relog: o jogo marca de novo os dois itens como novos; o NerdWow lembra que já foram vistos.
+        fake.MarkAll(cells)
+        BB.Opened(); paintAll()
+        steps[#steps + 1] = marks() == 0 or "o brilho voltou depois do relog com o jogo marcando de novo"
+        -- O primeiro item saiu e voltou (GUID novo): brilha de novo; o outro continua sem brilho.
+        fake.generation[cells[1].bag .. ":" .. cells[1].slot] = 2
+        paintAll()
+        steps[#steps + 1] = marks() == 1 and cells[1].button.NewItemTexture:IsShown() or "item com GUID novo não voltou a brilhar"
+        BB.Closed()
+        -- Poda: só ficam as chaves presentes nas bolsas.
+        local N = addon.NewItemsSeen
+        local set = N.Decode("a;b;c")
+        local removed = N.Prune(set, { a = true, d = true })
+        steps[#steps + 1] = removed == 2 and set.a == true and N.Count(set) == 1 and N.Encode(set) == "a" or "a poda não deixou só as chaves presentes"
     end)
-    BB.UseNewItems(previous)
+    fake.Restore()
     local why
     for _, step in ipairs(steps) do if step ~= true then why = step end end
-    record(nil, nil, "bag_new_items", ok and why == nil and #steps == 4, ok and (why or "") or tostring(fault))
+    record(nil, nil, "bag_new_items", ok and why == nil and #steps == 7, ok and (why or "") or tostring(fault))
+end
+-- 0.56.4: cada caminho de fechamento marca como vistos os itens novos mostrados naquela abertura: Esc, tecla B,
+-- CloseAllBags (vendedor, banco, correio, troca), o × da janela, a troca de aba e a saída do jogo com a bolsa aberta
+-- (PLAYER_LOGOUT). Janela real, marca e memória fictícias; duas casas recebem um item fictício novo depois de abrir, e
+-- toda casa que a janela pintar também conta como nova. CloseAllBags não é chamado: chamá-lo pelo addon contamina a
+-- sessão (pede /reload); o caminho testado é BagWindow.Close, o que o gancho posterior do CloseAllBags chama.
+local function closingPathsCheck(record)
+    local UI, Bag, BB = addon.BagsWindowUI, addon.BagWindow, addon.BagButtons
+    local cells = {}
+    for _, bag in ipairs(addon.BagAPI and addon.BagAPI.BagIDs() or {}) do
+        for slot = 1, BB.CAPACITY[bag] or 0 do if BB.Button(bag, slot) then cells[#cells + 1] = { bag = bag, slot = slot } end end
+    end
+    if #cells < 2 then record(nil, nil, "bag_new_items_close", false, "sem casas seguras para o teste"); return end
+    local entry = { item = { icon = "Interface\\Icons\\INV_Misc_Bag_08", quality = 1 }, count = 1, isNew = true }
+    local paths = {
+        { "esc", function() UI.Key(UI.Surface().root, "ESCAPE") end },
+        { "b", function() Bag.ClickBinding("OPENALLBAGS") end },
+        { "closeallbags", function() Bag.Close() end },
+        { "x", function() local close = UI.Surface().window.close; close:GetScript("OnClick")(close, "LeftButton") end },
+        { "aba", function() UI.SetTab("items") end },
+        { "logout", function() UI.LoggingOut() end },
+    }
+    for _, path in ipairs(paths) do
+        local fake = fakeNewItems(BB)
+        fake.MarkAll(cells)
+        local ok, fault = pcall(function()
+            UI.Toggle(true, "bags"); wait(API.SETTLE)
+            if not (UI.IsShown() and UI.Tab() == "bags") then return "a aba Bolsas não abriu" end
+            for index = 1, 2 do BB.Paint(cells[index].bag, cells[index].slot, entry, {}) end
+            local shownNew = BB.SeenCount()
+            if shownNew < 2 then return string.format("só %d casas novas mostradas", shownNew) end
+            path[2]()
+            wait(API.SETTLE)
+            local passed = fake.added == shownNew and fake.removed == shownNew and BB.SeenCount() == 0
+            return passed or string.format("%d mostrados; %d lembrados, %d marcas tiradas", shownNew, fake.added, fake.removed)
+        end)
+        fake.Restore()
+        if UI.IsShown() then UI.Toggle(false); wait(API.SETTLE) end
+        result({ scene = "bolsas", check = "bag_new_items_close", region = path[1], passed = ok and fault == true,
+            detail = (not ok or fault ~= true) and tostring(fault) or nil })
+    end
 end
 local function bagsLive(record)
     local UI, Bag, BB, Sentinel = addon.BagsWindowUI, addon.BagWindow, addon.BagButtons, addon.SentinelAPI
@@ -2215,7 +2291,7 @@ local function bagsLive(record)
         string.format("%d botões; sem botão: %s", BB.Count(), table.concat(missing, ", ", 1, math.min(#missing, 8))))
     record(nil, nil, "secure_cells_shown", UI.Surface().secure == true, "a aba Bolsas não usou as casas seguras")
     Bag.ClickBinding("OPENALLBAGS")
-    if waitFor(function() return not UI.IsShown() end, 3) then newItemsCheck(record) end
+    if waitFor(function() return not UI.IsShown() end, 3) then newItemsCheck(record); closingPathsCheck(record) end
     record(nil, nil, "bag_key_closes", waitFor(function() return not UI.IsShown() end, 3), "B não fechou a janela")
     -- Aberturas do jogo: OpenAllBags (vendedor, banco, correio) abre a aba Bolsas; CloseAllBags fecha.
     if NerdWowSelfTestOpenNativeBags() then
@@ -2348,6 +2424,7 @@ local function bagsScene(scene)
     record("itens_lista", nil, "items_soon_disabled", soon >= 1, soon .. " filtros em breve desligados")
     UI.Toggle(false)
     run.writer.ProfessionEvidence(addon.ProfessionsAPI.Bytes())
+    if run.writer.NewItemsEvidence and addon.NewItemsAPI then run.writer.NewItemsEvidence(addon.NewItemsAPI.Bytes(),addon.NewItemsAPI.Count()) end
     local professions=addon.SelfTestFixtures.ProfessionBags()
     fixtureIcons(professions.info,"profissoes_lista")
     local professionsIcons=true
@@ -2940,7 +3017,10 @@ local function body()
     -- item novo do jogo, mas não a tira. Devolvido em cleanup.
     if addon.BagButtons and addon.BagButtons.UseNewItems then
         local game = addon.BagButtons.NewItemsSource()
-        addon.BagButtons.UseNewItems({ IsNew = game.IsNew, Remove = function() end })
+        addon.BagButtons.UseNewItems({ IsNew = game.IsNew, Remove = function() end, Key = game.Key })
+        -- 0.56.4: nem a memória de itens vistos do personagem é gravada (lida, sim).
+        local memory = addon.BagButtons.SeenMemory()
+        addon.BagButtons.UseSeenMemory({ Has = memory.Has, Add = function() return false end })
     end
     local glass = addon.DialogueThemes.Resolve(nil, nil, addon.SelfTest.THEME_APPROVED)
     run.deps.Settings.Apply({ glassOpacity = glass.glassOpacity, glassFrost = glass.glassFrost })

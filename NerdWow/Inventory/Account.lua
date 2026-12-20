@@ -6,7 +6,8 @@ local _,addon=...
 --   NerdWow_Inventory = {
 --     schemaVersion = 1,
 --     chars = { [GUID] = { name, realm, class, level, faction, guild = chave da guilda ou nil, updated = hora,
---               places = { bags = lugar, bank = lugar, equip = lugar } } },
+--               places = { bags = lugar, bank = lugar, equip = lugar },
+--               newSeen = "chave;chave;..." } },             -- 0.56.4 (aditivo): itens novos já vistos (NewItemsSeen)
 --     warband = lugar,                                   -- banco do Bando de Guerra: um só para a conta
 --     guilds = { ["Guilda-Reino"] = { name, realm, place = lugar } },
 --   }
@@ -16,7 +17,7 @@ local _,addon=...
 --   no momento da foto, "u" ligado ao Bando de Guerra até equipar.
 -- Privacidade: só os personagens do próprio jogador (GUID, nome, reino) e o nome da guilda dele. Nunca nome de outro
 -- jogador (o registro de transações do banco da guilda não é lido nem gravado).
-local A={SCHEMA=1,MAX_CHARS=60,MAX_GUILDS=12,MAX_TABS=12,MAX_TEXT=48}
+local A={SCHEMA=1,MAX_CHARS=60,MAX_GUILDS=12,MAX_TABS=12,MAX_TEXT=48,MAX_NEW_SEEN=256*97}
 addon.AccountInventory=A
 -- Lugares e abas. bags: 1 = bolsas (0 a 4), 2 = bolsa de reagentes (5). bank: abas do banco do personagem (BagIndex 6 a
 -- 14). warband: abas do Bando de Guerra (15 a 23). guild: abas do banco da guilda (1 a 8). equip: 1 = equipado.
@@ -169,6 +170,8 @@ function A.Open(saved)
             if type(guid)~="string" or type(char)~="table" then root.chars[guid]=nil
             else
                 char.places=type(char.places)=="table" and char.places or {}
+                -- 0.56.4 (aditivo): itens novos já vistos; texto inválido ou grande demais sai.
+                if char.newSeen~=nil and (type(char.newSeen)~="string" or char.newSeen=="" or #char.newSeen>A.MAX_NEW_SEEN) then char.newSeen=nil end
                 for name,place in pairs(char.places) do
                     if A.CHAR_PLACES[name] then char.places[name]=validPlace(place) else char.places[name]=nil end
                 end
@@ -285,6 +288,24 @@ function A.Open(saved)
         return true
     end
     function h.Character(guid) return copy(root.chars[guid]) end
+    -- 0.56.4: itens novos já vistos do personagem (texto de NewItemsSeen.Encode). Ler devolve "" sem registro.
+    function h.NewSeen(guid)
+        local char=type(guid)=="string" and root.chars[guid]
+        return char and char.newSeen or ""
+    end
+    -- Grava o texto; "" apaga. false: só leitura, personagem sem registro ou texto inválido.
+    function h.SetNewSeen(guid,value)
+        local char=writable() and type(guid)=="string" and root.chars[guid]
+        if not char or type(value)~="string" or #value>A.MAX_NEW_SEEN then return false end
+        char.newSeen=value~="" and value or nil
+        return true
+    end
+    -- Tamanho de todos os conjuntos de vistos da conta (bytes do texto), para o leitor do autoteste.
+    function h.NewSeenBytes()
+        local bytes=0
+        for _,char in pairs(root.chars) do if type(char.newSeen)=="string" then bytes=bytes+#char.newSeen end end
+        return bytes
+    end
     -- A profissão guarda só perícias e listas de IDs; o esquema de cada receita pertence à conta.
     function h.ProfessionData()
         local snapshot={characters={},cache=copy(root.professionRecipes or {})}

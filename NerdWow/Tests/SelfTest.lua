@@ -409,15 +409,31 @@ fakeBags=function(c)
     local frame={IsVisible=function() return s.shown end,IsShown=function() return s.shown end,GetRect=function() return 1000,240,880,580 end,
         GetEffectiveScale=function() return 1 end,GetAlpha=function() return 1 end,GetObjectType=function() return "Frame" end}
     local UI={}
+    -- 0.56.4: como a janela real, abrir chama BagButtons.Opened, esconder (OnHide) chama Closed e sair da aba Bolsas
+    -- chama Commit: os caminhos de fechamento do autoteste passam pelas casas seguras de verdade.
     function UI.Toggle(force,tab)
         if force==nil then force=not s.shown end
+        local was=s.shown
         s.shown=force==true
-        if s.shown and tab and not s.combat then s.tab=tab end
+        if s.shown and tab and not s.combat then
+            if s.tab=="bags" and tab~="bags" then n.BagButtons.Commit() end
+            s.tab=tab
+        end
+        if s.shown and not was then n.BagButtons.Opened() end
+        if was and not s.shown then n.BagButtons.Closed() end
         return true
     end
     function UI.IsShown() return s.shown end
     function UI.Tab() return s.tab end
-    function UI.SetTab(key) if s.combat then return false end; s.tab=key; return true end
+    function UI.SetTab(key)
+        if s.combat then return false end
+        if s.tab=="bags" and key~="bags" then n.BagButtons.Commit() end
+        s.tab=key; return true
+    end
+    function UI.Key(_,key) if key=="ESCAPE" then UI.Toggle(false) end end
+    function UI.LoggingOut() if s.shown and s.tab=="bags" then return n.BagButtons.Commit() end end
+    local close={scripts={}}
+    function close:GetScript(name) return name=="OnClick" and function() UI.Toggle(false) end or nil end
     function UI.SetPlace() end
     function UI.Query(value) s.query=value end
     function UI.UseFixture(data) s.fixture=data end
@@ -433,14 +449,14 @@ fakeBags=function(c)
         for i=1,12 do rows[i]={item={name="Item "..i},total=i} end
         return {shown=s.shown,root=c.env.UIParent,frame=frame,tab=s.tab,theme=c.settings().theme,secure=s.fixture==nil,
             layouts={{sections=one and {1} or {1,2,3,4}}},summary={used=26,capacity=84,junk={stacks=2}},rows=rows,controls={},
-            window={resize=resize}}
+            window={resize=resize,close=close}}
     end
     n.BagsWindowUI=UI
     local window=n.BagWindow
     window.ClickBinding=function(command)
         equal(command,"OPENALLBAGS")
         s.clicks=(s.clicks or 0)+1
-        if s.shown and s.tab=="bags" then s.shown=false else UI.Toggle(true,"bags") end
+        if s.shown and s.tab=="bags" then UI.Toggle(false) else UI.Toggle(true,"bags") end
         return true
     end
     window.NativeHidden=function() return true end
@@ -744,7 +760,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.56.3")
+    equal(run.version,"0.56.4")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -939,9 +955,13 @@ test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bol
     local c=selfTestClient({brokenBagBindings=true,bags=true})
     c.start(); c.flush()
     local gameSource=c.namespace.BagButtons.NewItemsSource()
+    local realMemory=c.namespace.BagButtons.SeenMemory()
     c.command("autoteste"); c.drainSelfTest()
     -- 0.56.3: no fim, a bolsa volta à marca de item novo do jogo (durante o autoteste ela só lê, sem tirar).
     equal(c.namespace.BagButtons.NewItemsSource(),gameSource,"fonte de itens novos devolvida")
+    -- 0.56.4: e à memória real dos itens vistos, sem nada gravado nela.
+    equal(c.namespace.BagButtons.SeenMemory(),realMemory,"memória de itens vistos devolvida")
+    for _,char in pairs((c.env.NerdWow_Inventory or {}).chars or {}) do equal(char.newSeen,nil,"autoteste gravou itens vistos") end
     local run=c.root().runs[1]
     local failures={}
     for _,failure in ipairs(run.failures) do
@@ -975,6 +995,12 @@ test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bol
     for _,failure in ipairs(run.failures) do if failure.check=="bag_new_items" then newItems=failure.detail or "reprovada" end end
     equal(newItems,nil,"bag_new_items")
     assert((c.bagsState.newItemsSeen or 0)>0,"a conferência bag_new_items não rodou")
+    -- 0.56.4: cada caminho de fechamento lembra os itens vistos e tira a marca do jogo.
+    for _,list in ipairs({run.failures,run.notes}) do
+        for _,entry in ipairs(list) do
+            assert(entry.check~="bag_new_items_close",tostring(entry.region)..": "..tostring(entry.detail))
+        end
+    end
 end)
 
 -- 0.55.1: o cliente devolve 134400 (interrogação vermelha) para itemID inexistente; a 0.54.0 trocava por ela o ícone dos

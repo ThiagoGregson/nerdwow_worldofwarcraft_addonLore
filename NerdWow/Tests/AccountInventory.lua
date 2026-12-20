@@ -216,3 +216,40 @@ test("filtros: ordenação, sugestões ao digitar e o painel sincronizado com o 
     equal(S.Type({quality=0,classID=7}),"lixo"); equal(S.Type({quality=2,classID=15,subclassID=5}),"montaria")
     equal(S.Bind({bindType=8},{bound=true}),"bando"); equal(S.Bind({bindType=2},{}),"equipar"); equal(S.Bind({},{}),nil)
 end)
+
+-- 0.56.4: itens novos já vistos (Inventory/NewItemsSeen.lua): texto compacto em ordem, limites e poda.
+test("itens vistos: conjunto compacto, limites e poda",function()
+    local N=t.core().NewItemsSeen
+    local set,count=N.Decode("0-1-BBB;0-1-AAA;;0-1-AAA;com espaço;"..string.rep("x",N.MAX_KEY+1)..";Litem:2589@0:3")
+    equal(count,3); equal(set["0-1-AAA"],true); equal(set["com espaço"],nil)
+    local text,n=N.Encode(set)
+    equal(text,"0-1-AAA;0-1-BBB;Litem:2589@0:3"); equal(n,3)
+    -- A ordem não depende da ordem de inserção: a gravação só muda com mudança real.
+    equal(N.Encode(N.Decode("Litem:2589@0:3;0-1-BBB;0-1-AAA")),text)
+    equal(N.Prune(set,{["0-1-BBB"]=true,["0-1-ZZZ"]=true}),2)
+    equal(N.Encode(set),"0-1-BBB"); equal(N.Count(set),1)
+    -- Acima de MAX_KEYS, o resto sai na leitura.
+    local many={}
+    for i=1,N.MAX_KEYS+10 do many[#many+1]=string.format("k%04d",i) end
+    local _,limited=N.Decode(table.concat(many,";"))
+    equal(limited,N.MAX_KEYS)
+    equal(N.Valid("a;b"),false); equal(N.Valid(""),false); equal(N.Valid(12),false)
+    local _,none=N.Decode(nil); equal(none,0)
+end)
+
+test("itens vistos: campo newSeen do personagem, validado ao abrir e medido",function()
+    local h,root,A=store()
+    equal(h.NewSeen("G-1"),""); equal(h.NewSeenBytes(),0)
+    equal(h.SetNewSeen("G-1","0-1-AAA;0-1-BBB"),true)
+    equal(h.NewSeen("G-1"),"0-1-AAA;0-1-BBB"); equal(h.NewSeenBytes(),15)
+    -- Personagem sem registro, texto grande demais ou de outro tipo: nada é gravado.
+    equal(h.SetNewSeen("G-9","x"),false); equal(h.NewSeen("G-9"),"")
+    equal(h.SetNewSeen("G-1",string.rep("x",A.MAX_NEW_SEEN+1)),false); equal(h.SetNewSeen("G-1",5),false)
+    equal(h.NewSeen("G-1"),"0-1-AAA;0-1-BBB")
+    -- "" apaga o campo.
+    equal(h.SetNewSeen("G-1",""),true); equal(root.chars["G-1"].newSeen,nil)
+    -- Ao abrir: texto válido fica; valor de outro tipo ou grande demais sai.
+    root.chars["G-1"].newSeen="0-1-AAA"; root.chars["G-2"].newSeen={}; root.chars["G-3"].newSeen=string.rep("y",A.MAX_NEW_SEEN+1)
+    local h2=A.Open(root)
+    equal(h2.NewSeen("G-1"),"0-1-AAA"); equal(h2.NewSeen("G-2"),""); equal(h2.NewSeen("G-3"),"")
+end)

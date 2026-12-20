@@ -82,6 +82,60 @@ function API.ReadSlot(bag, slot, r)
     return entry
 end
 
+-- Itens novos (0.56.3 e 0.56.4; Dev/Bolsa-e-Comércio.md, "Itens novos"): a marca do jogo e a chave do item da casa.
+function API.IsNewItem(bag, slot)
+    local isNew = namespace("C_NewItems", "IsNewItem")
+    if type(isNew) ~= "function" then return false end
+    local r = reader()
+    return r.Boolean(r.Call(isNew, bag, slot)) == true
+end
+function API.RemoveNewItem(bag, slot)
+    local remove = namespace("C_NewItems", "RemoveNewItem")
+    if type(remove) == "function" then remove(bag, slot) end
+end
+-- Chave do item da casa, para lembrar os itens já vistos: o GUID (C_Item.GetItemGUID pelo ItemLocation da casa), sem
+-- o prefixo "Item-". Sem GUID, a reserva estável "L" .. itemString .. "@bolsa:casa": vale enquanto o item ficar na
+-- mesma casa (o item visto que muda de casa pode voltar a brilhar, se o jogo ainda o marcar). Devolve a chave e se ela é
+-- GUID. nil: casa vazia ou API ausente.
+local function locationOf(bag, slot)
+    local location = global("ItemLocation")
+    if type(location) ~= "table" or type(location.CreateFromBagAndSlot) ~= "function" then return nil end
+    return location:CreateFromBagAndSlot(bag, slot)
+end
+function API.ItemKey(bag, slot)
+    local r = reader()
+    local exists, guidOf = namespace("C_Item", "DoesItemExist"), namespace("C_Item", "GetItemGUID")
+    local location = locationOf(bag, slot)
+    if location and type(exists) == "function" and type(guidOf) == "function" and r.Boolean(r.Call(exists, location)) == true then
+        local guid = r.String(r.Call(guidOf, location))
+        if guid then return (guid:gsub("^Item%-", "")), true end
+    end
+    local info = r.Table(r.Call(namespace("C_Container", "GetContainerItemInfo"), bag, slot))
+    local itemString = info and addon.AccountInventory.ItemString(r.String(info.hyperlink))
+    if not itemString then return nil end
+    return "L" .. itemString .. "@" .. bag .. ":" .. slot, false
+end
+-- Chaves de todas as casas ocupadas das bolsas do personagem (poda dos itens vistos). complete = false quando alguma
+-- casa ocupada ficou sem GUID com a API de GUID presente (item ainda carregando): a poda espera a próxima leitura.
+function API.ItemKeys()
+    if not API.Available() then return nil, false end
+    local r = reader()
+    local numSlots, info = namespace("C_Container", "GetContainerNumSlots"), namespace("C_Container", "GetContainerItemInfo")
+    local guids = type(namespace("C_Item", "GetItemGUID")) == "function" and locationOf(0, 1) ~= nil
+    local keys, complete = {}, true
+    for _, id in ipairs(API.BagIDs()) do
+        local size = r.Number(r.Call(numSlots, id), 0) or 0
+        for slot = 1, math.min(size, addon.Bag.MAX_SLOTS) do
+            if r.Table(r.Call(info, id, slot)) then
+                local key, isGuid = API.ItemKey(id, slot)
+                if key then keys[key] = true end
+                if not key or (guids and not isGuid) then complete = false end
+            end
+        end
+    end
+    return keys, complete
+end
+
 -- 0.55.0: assinatura do conteúdo das casas (link, pilha, trava e item novo de cada casa), sem montar o modelo. A janela
 -- Bolsas e profissões compara com a anterior: evento sem mudança real não redesenha. nil quando a API falta.
 function API.Signature()

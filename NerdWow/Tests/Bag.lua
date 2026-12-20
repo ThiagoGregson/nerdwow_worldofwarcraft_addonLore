@@ -164,3 +164,99 @@ test("venda entra no esquema 1 com método fechado e campos validados",function(
     equal(text.Text.eventTypes.MERCHANT_SALE,"venda no vendedor")
     equal(text.MerchantPresentation.Recorded("MERCHANT_SALE",{item={name="Linho"},quantity=4}),"Venda registrada no diário: Linho ×4.")
 end)
+
+-- 0.56.4: chave dos itens vistos pela BagAPI: GUID sem "Item-" (C_Item.GetItemGUID pelo ItemLocation da casa) ou a
+-- reserva "L" .. itemString .. "@bolsa:casa"; a lista das bolsas só serve à poda quando completa.
+local function keysEnv(guids)
+    local n=core()
+    local slots={[0]={[1]="|cffffffff|Hitem:2589::::::::80|h[Linho]|h|r",[3]="|cffffffff|Hitem:6948|h[Pedra]|h|r"}}
+    local env={type=type,math=math,string=string,table=table,pairs=pairs,ipairs=ipairs,tostring=tostring,tonumber=tonumber,
+        select=select,pcall=pcall,rawget=rawget,unpack=unpack,next=next,
+        C_Container={GetContainerNumSlots=function(bag) return bag==0 and 4 or 0 end,
+            GetContainerItemInfo=function(bag,slot) local l=slots[bag] and slots[bag][slot]; return l and {hyperlink=l,stackCount=1} or nil end},
+        ItemLocation={CreateFromBagAndSlot=function(_,bag,slot) return {bag=bag,slot=slot} end},
+        C_Item={DoesItemExist=function(loc) return slots[loc.bag] and slots[loc.bag][loc.slot]~=nil end,
+            GetItemGUID=function(loc) return guids[loc.bag..":"..loc.slot] end},
+        C_NewItems={IsNewItem=function(bag,slot) return bag==0 and slot==1 end,RemoveNewItem=function() end}}
+    env._G=env
+    n.DiagnosticAPI={Try=pcall}
+    t.loadModule("Integration/Dialogue.lua",n,env)
+    t.loadModule("Integration/Bag.lua",n,env)
+    return n.BagAPI,env
+end
+test("itens vistos: chave pelo GUID, reserva sem GUID e leitura completa das bolsas",function()
+    local guids={["0:1"]="Item-0-3-2589AB",["0:3"]="Item-0-3-6948CD"}
+    local api=keysEnv(guids)
+    equal(api.IsNewItem(0,1),true); equal(api.IsNewItem(0,3),false)
+    local key,isGuid=api.ItemKey(0,1)
+    equal(key,"0-3-2589AB"); equal(isGuid,true)
+    equal(api.ItemKey(0,2),nil,"casa vazia")
+    local keys,complete=api.ItemKeys()
+    equal(complete,true); equal(keys["0-3-2589AB"],true); equal(keys["0-3-6948CD"],true)
+    -- Item ainda sem GUID (carregando): a reserva vale para o brilho, mas a leitura não serve à poda.
+    guids["0:3"]=nil
+    key,isGuid=api.ItemKey(0,3)
+    equal(key,"L6948@0:3"); equal(isGuid,false)
+    keys,complete=api.ItemKeys()
+    equal(complete,false); equal(keys["L6948@0:3"],true)
+    assert(core().NewItemsSeen.Valid(key))
+end)
+
+-- 0.56.4: memória do personagem (Integration/NewItems.lua) sobre a base real do inventário da conta.
+local function memoryEnv(options)
+    options=options or {}
+    local n=core()
+    local A=n.AccountInventory
+    local real=options.real or A.Open(nil)
+    real.SetCharacter("G-1",{name="Thalyss",realm="Azralon",class="PRIEST",level=80,faction="Alliance"},100)
+    local testStore=A.Open(nil)
+    n.DiagnosticAPI={Try=pcall,records={}}
+    function n.DiagnosticAPI.Record(category,code) n.DiagnosticAPI.records[#n.DiagnosticAPI.records+1]=category..":"..code end
+    n.AccountInventoryAPI={Store=function() return testStore end,RealStore=function() return options.store or real end,
+        Me=function() return {guid="G-1"} end}
+    n.BagAPI={keys={},complete=true}
+    function n.BagAPI.ItemKeys() return n.BagAPI.keys,n.BagAPI.complete end
+    local env={type=type,pairs=pairs,ipairs=ipairs,rawget=rawget,string=string,table=table,math=math}
+    env._G=env
+    t.loadModule("Integration/NewItems.lua",n,env)
+    return n.NewItemsAPI,n,real,testStore
+end
+test("itens vistos: lembrados por personagem na base real, poda só com leitura completa",function()
+    local M,n,real,testStore=memoryEnv()
+    equal(M.Has("0-1-AAA"),false)
+    equal(M.Add("0-1-AAA"),true); equal(M.Add("0-1-AAA"),false); equal(M.Add("com espaço"),false)
+    equal(M.Add("0-1-BBB"),true)
+    equal(real.NewSeen("G-1"),"0-1-AAA;0-1-BBB"); equal(testStore.NewSeen("G-1"),"")
+    equal(M.Count(),2); equal(M.Bytes(),15)
+    -- Relog: outra sessão lê o mesmo SavedVariables.
+    local M2=memoryEnv({real=real})
+    equal(M2.Has("0-1-AAA"),true); equal(M2.Count(),2)
+    -- Poda: leitura incompleta não mexe; completa deixa só o que está nas bolsas.
+    n.BagAPI.keys={["0-1-BBB"]=true}; n.BagAPI.complete=false
+    equal(M.Prune(),0); equal(M.Count(),2)
+    n.BagAPI.complete=true
+    equal(M.Prune(),1); equal(M.Has("0-1-AAA"),false); equal(M.Has("0-1-BBB"),true)
+    equal(real.NewSeen("G-1"),"0-1-BBB")
+    -- Item que saiu (podado) e voltou com GUID novo: não está lembrado, brilha de novo.
+    equal(M.Has("0-1-CCC"),false)
+    equal(#n.DiagnosticAPI.records,0)
+end)
+test("itens vistos: gravação recusada e conjunto cheio viram diagnóstico, uma vez",function()
+    local A=core().AccountInventory
+    local readOnly=A.Open({schemaVersion=999,chars={}})
+    local M,n=memoryEnv({store=readOnly})
+    equal(M.Add("0-1-AAA"),true,"vale na sessão")
+    equal(M.Add("0-1-BBB"),true)
+    equal(#n.DiagnosticAPI.records,1); equal(n.DiagnosticAPI.records[1],"interface:new_items_save_failed")
+    local M2,n2=memoryEnv()
+    local N=n2.NewItemsSeen
+    for i=1,N.MAX_KEYS do assert(M2.Add(string.format("k%04d",i))) end
+    -- Cheio: a poda roda primeiro (tudo ainda nas bolsas); continuando cheio, diagnóstico e nada gravado.
+    for i=1,N.MAX_KEYS do n2.BagAPI.keys[string.format("k%04d",i)]=true end
+    equal(M2.Add("extra"),false)
+    equal(n2.DiagnosticAPI.records[1],"interface:new_items_full")
+    equal(M2.Add("extra2"),false); equal(#n2.DiagnosticAPI.records,1)
+    -- Com itens fora das bolsas, a poda abre espaço.
+    n2.BagAPI.keys["k0001"]=nil
+    equal(M2.Add("extra"),true); equal(M2.Has("k0001"),false)
+end)

@@ -218,6 +218,10 @@ local function handle(root)
         function writer.ProfessionEvidence(bytes,recipes)
             if run.status=="running" then run.professionBytes=bytes; run.professionRecipes=recipes end
         end
+        -- 0.56.4: tamanho real do conjunto de itens novos já vistos (a execução nunca grava nele).
+        function writer.NewItemsEvidence(bytes,keys)
+            if run.status=="running" then run.newItemsBytes=bytes; run.newItemsKeys=keys end
+        end
         function writer.BankEvidence(lines)
             if run.status~="running" then return end
             run.bankEvidence={}

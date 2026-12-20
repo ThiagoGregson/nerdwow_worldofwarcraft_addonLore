@@ -345,6 +345,16 @@ Wow.RegisterCommand(function(message)
         end
         return
     end
+    -- 0.56.4: diagnóstico dos itens novos (Processos/Comandos ingame.md).
+    if argument == "novos" then
+        local report = addon.NewItemsAPI and addon.NewItemsAPI.Report()
+        if not report then Wow.Print(Text.newItemsUnavailable); return end
+        Wow.Print(string.format(Text.newItemsHeader, report.enabled and Text.newItemsOn or Text.newItemsOff,
+            report.open and Text.newItemsOpen or Text.newItemsClosed, report.remembered, report.bytes))
+        if not report.stored then Wow.Print(Text.newItemsNoStore) end
+        for _, row in ipairs(report.bags) do Wow.Print(string.format(Text.newItemsLine, row.name, row.game, row.seen, row.glow)) end
+        return
+    end
     if argument == "botao" then
         if not settings then
             Wow.Print(Text.buttonNotReady)

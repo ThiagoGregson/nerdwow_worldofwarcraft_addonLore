@@ -982,6 +982,8 @@ local function cleanup()
     -- Posições das peças do perfil em uso voltam como estavam (0.58.0: depois de desligar a camada do autoteste).
     pcall(addon.Window.UseTestLayer, nil)
     if run.pieces and run.deps.Profiles then pcall(run.deps.Profiles.SetPieces, run.pieces) end
+    -- 0.59.2: o canto direito volta a acompanhar a barra de micro menu e bolsas real.
+    if addon.CornersUI and addon.CornersUI.Schedule then pcall(addon.CornersUI.Schedule) end
     -- Configurações do usuário voltam ao valor salvo no início, chave por chave.
     local settings = run.deps.Settings
     for key, value in pairs(run.settings) do
@@ -1477,6 +1479,28 @@ local function merchantChecks(scene, size, before, surface, prepared)
     record("bags_shield", exact, missing or (not exact and "escudo difere da união dos retângulos esperados") or nil)
 end
 
+-- 0.59.2: a bolsa ao lado da loja na cena vendedor é a aba Bolsas do NerdWow com a composição fictícia do autoteste
+-- (SelfTestFixtures.Bags, com o comércio aberto), nunca as bolsas reais do personagem: o print não muda com o
+-- inventário. A aba conta como bolsa visível (NativeBags.REPLACEMENT): a loja abre ao lado dela e o escudo deixa o vão,
+-- como com as bolsas da Blizzard. Nada de OpenAllBags: a cena não marca mais a execução como contaminada.
+local fixtureIcons
+local function fixtureBagsBeside()
+    local UI = addon.BagsWindowUI
+    -- Mesma condição da cena bolsas: sem a aba Bolsas neste cliente, a cena registra a abertura sem bolsa mensurável.
+    if not UI or not UI.UseFixture or not addon.BagWindow or not global("C_Container") or type(global("CreateFrame")) ~= "function"
+        or addon.ConversationPlatform.InCombat() then return false end
+    if blizzardBagVisible() then NerdWowSelfTestCloseNativeBags(); wait(API.SETTLE) end
+    local fixture = addon.SelfTestFixtures.Bags()
+    fixture.merchant = true
+    fixtureIcons(fixture.info, "vendedor")
+    run.bagsOpened = UI
+    UI.UseFixture(fixture)
+    UI.Toggle(true, "bags"); UI.SetPlace("bags", fixture.me.guid)
+    return waitFor(function()
+        for _, rect in ipairs(addon.NativeBags.Rects()) do if rect.name == addon.NativeBags.REPLACEMENT then return true end end
+        return false
+    end, 3)
+end
 local function viewScene(scene)
     local deps, F = run.deps, addon.SelfTestFixtures
     useBag(scene)
@@ -1484,8 +1508,11 @@ local function viewScene(scene)
         local theme = useTheme()
         local prepared
         if scene.merchant then
-            if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
-            prepared = NerdWowSelfTestOpenNativeBags() and waitFor(function() return #addon.NativeBags.Rects() > 0 end, 3)
+            if scene.fixtureBags then prepared = fixtureBagsBeside()
+            else
+                if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
+                prepared = NerdWowSelfTestOpenNativeBags() and waitFor(function() return #addon.NativeBags.Rects() > 0 end, 3)
+            end
         end
         local before = { hud = snapshot(HUD), bags = snapshot(BAGS) }
         local model = scene.model()
@@ -1561,6 +1588,9 @@ local function viewScene(scene)
             if not clear then pcall(deps.Effects.Leave, true) end
         end
         run.controller = nil
+        if scene.merchant and scene.fixtureBags and run.bagsOpened then
+            run.bagsOpened.Toggle(false); run.bagsOpened.UseFixture(nil); run.bagsOpened = nil
+        end
         if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
     run.variant = nil; run.theme = nil
@@ -2094,7 +2124,7 @@ end
 -- Zul'Drak escolhida; Lunaris, Thalyss, Seraphine, Kaelthar, Mirabel e Brontus na tabela). Além do print e das
 -- verificações de toda cena (texto, clique, contraste, regiões), confere os ícones do exemplo, o redesenho parado,
 -- o cabeçalho fixo da tabela ao rolar e que "sem registro" e "não iniciada" são estados diferentes.
-local fixtureIcons
+-- (fixtureIcons: declarado antes de viewScene, que também o usa na cena vendedor.)
 local function storyScenes(UI,fixture,size,visible,accountRegions)
     local H=addon.QuestStories
     local icons={}
@@ -3382,8 +3412,9 @@ local function body()
         { id = "missao_oferta", hud = true, paper = true, model = function() return F.Quest("OFFER") end },
         { id = "missao_progresso", hud = true, paper = true, model = function() return F.Quest("PROGRESS") end },
         { id = "missao_conclusao", hud = true, paper = true, model = function() return F.Quest("COMPLETE") end },
-        -- Comércio com as bolsas da Blizzard (troca da bolsa desligada); com ela ligada, a aba Bolsas abre ao lado (cena bolsas).
-        { id = "vendedor", hud = true, paper = true, merchant = true, nativeBags = true, bagEnabled = false,
+        -- Comércio com a bolsa ao lado. 0.59.2: a aba Bolsas do NerdWow (troca da bolsa ligada) com a composição fictícia
+        -- do autoteste; até a 0.59.1 eram as bolsas da Blizzard com o inventário real, e o print mudava com ele.
+        { id = "vendedor", hud = true, paper = true, merchant = true, nativeBags = true, fixtureBags = true, bagEnabled = true,
             model = function() return addon.Merchant.Snapshot(F.Merchant()) end },
         { id = "livro", book = true },
         { id = "edicao", edit = true },
@@ -3409,6 +3440,9 @@ local function body()
         addon.Window.UseTestLayer(run.deps.Profiles.Pieces())
         run.deps.Profiles.SetPieces(addon.Window.DefaultLayout(run.deps.Profiles.Pieces()))
     end
+    -- 0.59.2: o canto direito passa à base fixa de referência (Corners.REFERENCE_RIGHT_BOTTOM) mesmo se a camada do
+    -- jogador já era a padrão (SetPieces sem mudança não refaz os cantos).
+    if addon.CornersUI and addon.CornersUI.Schedule then addon.CornersUI.Schedule() end
     run.deps.Settings.Set("winState", "")
     addon.Window.ForgetRecall()
     -- 0.56.3: tamanho padrão pelo espaço de referência (a borda esquerda da área livre das referências aprovadas), e não

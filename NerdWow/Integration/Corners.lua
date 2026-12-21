@@ -102,6 +102,12 @@ local function blizzardBottomRight(height)
     if type(top)~="number" or type(scale)~="number" or type(parent)~="number" or parent<=0 then return nil end
     return height-top*scale/parent
 end
+-- 0.59.2: espaço de referência do autoteste também embaixo. Nas referências aprovadas (uiScale 0,64, 3440×1440) a base do
+-- canto direito fica a 1322 px de 1440, ou seja, 3,43u acima da borda de baixo (a barra de micro menu e bolsas da
+-- Blizzard daquele Modo de Edição). Na 0.59.1 a barra do jogador estava 5 px mais baixa: o canto desceu e as janelas da
+-- conta, que vão até ele (AccountItems.Area), cresceram 4 px. Com a camada do autoteste ligada o canto usa esta base
+-- fixa; no uso normal continua acima da barra real. O topo real da barra fica registrado no relatório (run.hudBar).
+Corners.REFERENCE_RIGHT_BOTTOM=3.43
 local function bounds(side)
     return function(width,height)
         local u=units(width,height)
@@ -109,8 +115,12 @@ local function bounds(side)
         w,h=w*u,h*u
         local bottom=height-31/34.4*u
         if side=="right" then
-            local bar=blizzardBottomRight(height)
-            if bar and bar<bottom then bottom=bar-.3*u end
+            if addon.Window and addon.Window.TestLayerOn and addon.Window.TestLayerOn() then
+                bottom=height-Corners.REFERENCE_RIGHT_BOTTOM*u
+            else
+                local bar=blizzardBottomRight(height)
+                if bar and bar<bottom then bottom=bar-.3*u end
+            end
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
         local base={left=left,top=bottom-h,width=w,height=h}

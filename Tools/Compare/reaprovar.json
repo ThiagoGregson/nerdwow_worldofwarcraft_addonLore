@@ -1,9 +1,13 @@
 {
     "schemaVersion": 1,
-    "version": "0.59.1",
-    "reason": "a 0.59.0 trocou as casas vazias do rascunho de categoria pelos ícones reais, e a 0.59.1 empilha o cabeçalho dos personagens da aba Conta (ícone, nome inteiro e contagem), como no mockup",
+    "version": "0.59.2",
+    "reason": "a 0.59.0 trocou \"Em breve\" pelas contagens das abas Histórias e Conta em todas as janelas de Missões e as casas vazias do rascunho de categoria pelos ícones reais; a 0.59.1 empilha o cabeçalho dos personagens da aba Conta (ícone, nome inteiro e contagem); a 0.59.2 põe ao lado da loja a aba Bolsas com a composição fictícia do autoteste, no lugar das bolsas reais do personagem",
     "scenes": [
         "organizador_categoria_nova",
-        "missoes_conta"
+        "missoes_conta",
+        "missoes_registro",
+        "missoes_busca",
+        "janelas_missoes_*",
+        "vendedor"
     ]
 }

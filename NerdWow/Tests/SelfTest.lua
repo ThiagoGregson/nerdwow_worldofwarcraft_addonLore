@@ -832,8 +832,10 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     end
     equal(table.concat(run.themes,","),"nerdistorias")
     assert(c.find("Temas exercitados (1)"),"resumo dos temas no chat")
-    equal(run.sessionContaminated,true); assert(run.taintStartedAt)
-    equal(c.opened,3); equal(c.closed,3) -- só o vendedor abre as bolsas da Blizzard (0.53.0)
+    -- 0.59.2: o vendedor usa a aba Bolsas com a composição fictícia; nenhuma cena chama OpenAllBags, a sessão não fica
+    -- contaminada (sem marca de taint). A janela de recarga continua: este cliente não tem bancos, e o relatório é
+    -- gravado no próximo /reload.
+    equal(run.sessionContaminated,false); equal(run.taintStartedAt,nil); equal(c.opened,0); equal(c.closed,0)
     equal(c.reloadWindow.shown,true); equal(c.reloads,0)
     local checked={}
     for _,failure in ipairs(run.failures) do checked[failure.check]=true end
@@ -848,7 +850,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     c.reloadButton.scripts.OnClick()
     equal(c.reloads,1)
     c.fire("PLAYER_LOGOUT")
-    assert(run.taintEndedAt >= run.taintStartedAt)
+    equal(run.taintEndedAt,nil)
 end)
 
 -- 0.20.0: o relatório é gravado no próximo /reload ou logout; Recarregar é atalho e Fechar dispensa a janela.
@@ -1262,7 +1264,7 @@ test("erro interno numa cena é registrado e as cenas seguintes rodam; camada so
     equal(#c.root().runs,runs)
 end)
 
-test("autoteste roda o comércio com a bolsa padrão, informa a variante e devolve a preferência",function()
+test("autoteste roda o comércio com a aba Bolsas fictícia, informa a variante e devolve a preferência",function()
     local c=selfTestClient()
     c.start(); c.flush()
     local original=c.settings().bagEnabled
@@ -1277,8 +1279,8 @@ test("autoteste roda o comércio com a bolsa padrão, informa a variante e devol
         if entry.scene=="vendedor" then variants[entry.scene]=entry.variant
         else equal(entry.variant,nil,"variante só no vendedor: "..tostring(entry.scene)) end
     end
-    -- 0.53.0: a bolsa de pergaminho saiu; o vendedor roda com a bolsa padrão visível (variante desligada).
-    equal(variants.vendedor,"desligada")
+    -- 0.59.2: o vendedor roda com a troca da bolsa ligada (a aba Bolsas com a composição fictícia ao lado da loja).
+    equal(variants.vendedor,"ligada")
     -- A preferência do jogador volta ao valor original, chave por chave.
     equal(c.settings().bagEnabled,original); equal(serialize(c.settings()),settings)
     for _,entry in ipairs(run.failures) do assert(entry.check~="settings_restored","preferências restauradas") end
@@ -1289,16 +1291,15 @@ test("autoteste roda o comércio com a bolsa padrão, informa a variante e devol
     equal(c.root().runs[1].taintLog,nil)
 end)
 
-test("autoteste marca a sessão antes da abertura e pede recarga mesmo após combate, erro ou entrada",function()
-    for _, reason in ipairs({"combat","internal_error","player_input"}) do
+-- 0.59.2: nenhuma cena abre as bolsas da Blizzard (o vendedor usa a aba Bolsas fictícia): uma interrupção por combate
+-- ou entrada do jogador termina a execução sem marcar a sessão; o relatório continua esperando o /reload.
+test("autoteste interrompido por combate ou entrada não abre as bolsas da Blizzard nem marca a sessão",function()
+    for _, reason in ipairs({"combat","player_input"}) do
         local c=selfTestClient()
         c.start(); c.flush()
-        if reason=="internal_error" then
-            local open=c.env.OpenAllBags
-            c.env.OpenAllBags=function() open(); error("abertura nativa falhou") end
-        end
         c.command("autoteste")
-        c.drainSelfTest(function() return c.opened > 0 end)
+        -- Interrompe no meio: assim que a primeira cena registra algo.
+        c.drainSelfTest(function() local r=c.root().runs[1]; return r and r.counts and (r.counts.checks or 0) > 0 end)
         if reason=="combat" then c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED") end
         if reason=="player_input" then
             local guard=c.namespace.SelfTestAPI.Guard()
@@ -1306,27 +1307,15 @@ test("autoteste marca a sessão antes da abertura e pede recarga mesmo após com
         end
         c.drainSelfTest()
         local run=c.root().runs[1]
-        -- Erro interno numa cena não interrompe: a execução termina com o internal_error da cena.
-        if reason=="internal_error" then
-            equal(run.reason,nil)
-            local found=false
-            for _,failure in ipairs(run.failures) do if failure.check=="internal_error" and failure.scene=="vendedor" then found=true end end
-            assert(found,"internal_error da cena vendedor")
-        else equal(run.reason,reason) end
-        equal(run.sessionContaminated,true)
-        if reason=="internal_error" then assert(c.closed>=1); equal(c.env.IsAnyBagOpen(),false)
-        else equal(c.closed,reason=="combat" and 0 or 1) end
+        equal(run.reason,reason); equal(run.sessionContaminated,false); equal(c.opened,0); equal(c.closed,0)
         equal(c.reloadWindow.shown,true); equal(c.reloads,0)
-        c.reloadWindow:Hide()
-        c.namespace.SelfTestAPI.InterfaceClosed(); c.flush()
-        equal(c.reloadWindow.shown,true); assert(c.find(c.namespace.Text.selfTestDirty))
         c.command("autoteste")
         assert(c.last():find(c.namespace.Text.selfTestReasons.self_test_reload,1,true))
         equal(#c.root().runs,1)
     end
 end)
 
-test("autoteste registra nove verificações nativas quando a cena ou a abertura falha",function()
+test("autoteste registra as verificações da bolsa ao lado da loja quando ela não abre",function()
     local c=selfTestClient()
     c.start(); c.flush()
     c.env.OpenAllBags=nil
@@ -1335,7 +1324,8 @@ test("autoteste registra nove verificações nativas quando a cena ou a abertura
     equal(run.sessionContaminated,false); equal(run.counts.skipped,8)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
-    -- 0.53.0: só o vendedor (três tamanhos) abre as bolsas da Blizzard; bags_hidden era da bolsa de pergaminho, que saiu.
+    -- Só o vendedor (três tamanhos) põe uma bolsa ao lado da loja; sem a aba Bolsas neste cliente, as quatro
+    -- verificações reprovam com o motivo (bags_hidden era da bolsa de pergaminho, que saiu na 0.53.0).
     equal(checks.bags_visible,3); equal(checks.bags_clear,3); equal(checks.bags_hidden,nil)
     equal(checks.bags_clickable,3); equal(checks.bags_shield,3)
 end)

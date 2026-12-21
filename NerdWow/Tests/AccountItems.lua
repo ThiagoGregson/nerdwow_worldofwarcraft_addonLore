@@ -514,6 +514,40 @@ test("bolsas: cabeçalho fixo mostra a seção do alto da grade enquanto ela rol
     W.Toggle(false); W.UseFixture(nil)
 end)
 
+-- 0.59.2: espaço de referência embaixo. No uso normal o canto direito fica acima da barra de micro menu e bolsas da
+-- Blizzard (e a base das janelas da conta vai até ele); com a camada do autoteste, base fixa a 3,43u da borda de baixo,
+-- a das referências aprovadas, seja qual for a barra do jogador.
+test("canto direito e janelas da conta: barra da Blizzard no uso normal, base fixa de referência no autoteste",function()
+    local s=scene(3440,1440)
+    local env=s.r.env
+    local A,C,W=s.n.AccountItemsUI,s.n.CornersUI,s.n.Window
+    local d=s.n.DiagnosticAPI.Dimensions(env.UIParent)
+    local w,h=d.viewportWidth,d.viewportHeight
+    local u=math.min(w,h*3440/1440)/100
+    local scale=env.UIParent:GetEffectiveScale()
+    -- Barra com o topo a 6u da base (mais alta que a referência): o canto sobe acima dela.
+    local barTop=6*u
+    env.MicroButtonAndBagsBar={IsShown=function() return true end,GetTop=function() return barTop end,
+        GetEffectiveScale=function() return scale end}
+    local corner=assert(C.PlannedRect("right"),"canto direito sem lugar")
+    assert(math.abs(corner.top+corner.height-(h-barTop-.3*u))<1e-6,string.format("base do canto %.2f fora da barra",corner.top+corner.height))
+    assert(math.abs(A.Area(w,h).bottom-(corner.top-.4*u))<1e-6,"janelas da conta fora do canto")
+    -- Autoteste: a barra real não conta; base fixa de referência. Outra barra, mesmo lugar.
+    W.UseTestLayer({})
+    for _,top in ipairs({6*u,2.9*u}) do
+        barTop=top
+        corner=assert(C.PlannedRect("right"))
+        assert(math.abs(corner.top+corner.height-(h-s.n.Corners.REFERENCE_RIGHT_BOTTOM*u))<1e-6,
+            string.format("base de referência do canto %.2f (barra %.2f)",corner.top+corner.height,top))
+        assert(math.abs(A.Area(w,h).bottom-(corner.top-.4*u))<1e-6,"janelas da conta fora do canto de referência")
+    end
+    -- Fim do autoteste: volta a seguir a barra real.
+    W.UseTestLayer(nil); barTop=6*u
+    corner=assert(C.PlannedRect("right"))
+    assert(math.abs(corner.top+corner.height-(h-barTop-.3*u))<1e-6,"o canto não voltou à barra real")
+    env.MicroButtonAndBagsBar=nil
+end)
+
 -- 0.56.3: o Tamanho do texto muda o minimapa e o canto direito, que se reposicionam no quadro seguinte (C_Timer.After 0).
 -- A janela redesenha na mesma hora; a área livre dela já usa o lugar novo das duas peças (PlannedRect), e não o do último
 -- desenho delas. Antes, o print saía com o topo e a altura do tamanho anterior (default_size reprovado por 2 a 8 px).

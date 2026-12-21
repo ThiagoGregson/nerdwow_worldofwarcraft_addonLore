@@ -127,6 +127,27 @@ function SelfTest.Ratio(width, height)
     return string.format("%.2f:1", value)
 end
 
+-- 0.59.2: escala de referência do autoteste (Processos/Autoteste.md, "Escala de referência"). As referências aprovadas
+-- até a 0.59.1 foram feitas com useUiScale 1 e uiScale 0,64 em 3440×1440 (UIParent 5375×2250 unidades); a 0.59.0 rodou
+-- com 0,6667 e todas as janelas da conta saíram de 3 a 5 px mais altas. O autoteste aplica esta escala antes das cenas e
+-- devolve a do jogador no fim. 0,64 é também o mínimo que o jogo aceita em uiScale.
+SelfTest.REFERENCE_UI_SCALE = "0.64"
+SelfTest.REFERENCE_SCREEN = { width = 3440, height = 1440 }
+SelfTest.REFERENCE_INTERFACE_SCALE = 100
+-- Escala numérica com 4 casas (0 < escala ≤ 4); nil se inválida.
+function SelfTest.Scale(value)
+    if type(value) ~= "number" or value ~= value or value <= 0 or value > 4 then return nil end
+    return math.floor(value * 10000 + .5) / 10000
+end
+-- Guarda da escala do jogador: CVars em texto curto ("0"/"1" e número) e a Escala da interface do NerdWow (70–130).
+function SelfTest.CleanUiScale(value)
+    if type(value) ~= "table" then return nil end
+    local use, scale, nerd = value.useUiScale, value.uiScale, value.interfaceScale
+    if type(use) ~= "string" or not use:match("^[01]$") then return nil end
+    if type(scale) ~= "string" or #scale > 16 or not tonumber(scale) then return nil end
+    if nerd ~= nil and (type(nerd) ~= "number" or nerd < 70 or nerd > 130) then return nil end
+    return { useUiScale = use, uiScale = scale, interfaceScale = nerd }
+end
 -- Regra da Blizzard para o número de Interface: MAJOR, MINOR e PATCH com dois dígitos (12.1.7 → 120107).
 function SelfTest.InterfaceFor(version)
     if type(version) ~= "string" then return nil end
@@ -306,10 +327,24 @@ local function handle(root)
             if outcome ~= "ok" and outcome ~= "failed" and outcome ~= "timeout" then return false end
             -- Acima do limite o print existe no disco mas não no relatório: conta, e Finish reprova shots_recorded.
             if #run.shots >= SelfTest.MAX_SHOTS then run.shotsDropped = math.min(SAFE_INTEGER, run.shotsDropped + 1); return false end
+            -- 0.59.2: a escala do print só é gravada quando difere da escala de referência da execução (run.shotScale),
+            -- para o relatório continuar compacto.
+            local scale = SelfTest.Scale(input.uiScale)
+            if scale and run.shotScale and math.abs(scale - run.shotScale) < .0005 then scale = nil end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
-                at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect) }
+                at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect), uiScale = scale }
             return true
+        end
+        -- 0.59.2: escala da interface em vigor nos prints (UIParent:GetEffectiveScale, 4 casas) e o resultado da escala de
+        -- referência: applied (aplicada), same (o jogador já usava) ou refused:<motivo>.
+        -- hudBar: topo da barra de micro menu e bolsas da Blizzard (unidades do UIParent), que posiciona o canto direito
+        -- e, por ele, a altura padrão das janelas da conta; nil se escondida.
+        function writer.ShotScale(scale, outcome, hudBar)
+            run.shotScale = SelfTest.Scale(scale)
+            run.scaleControl = text(outcome, 32)
+            run.hudBar = type(hudBar) == "number" and hudBar == hudBar and math.abs(hudBar) < 100000
+                and math.floor(hudBar * 10 + .5) / 10 or nil
         end
         function writer.MarkContaminated(at)
             if run.sessionContaminated then return end
@@ -353,6 +388,22 @@ local function handle(root)
     function h.ReleaseTaintLog(outcome)
         root.taintLogRestore = nil
         if root.runs[1] then root.runs[1].taintLogRestored = text(outcome, 16) end
+    end
+    -- 0.59.2: escala da interface do jogador guardada enquanto o autoteste usa a escala de referência (campo aditivo
+    -- root.uiScaleRestore = { useUiScale, uiScale, interfaceScale }). Uma guarda já existente (queda anterior) mantém o
+    -- primeiro original: o valor atual seria o da referência.
+    function h.HoldUiScale(value)
+        -- Uma guarda ilegível (relatório editado à mão) não prende a escala: é substituída.
+        if type(value) ~= "table" or SelfTest.CleanUiScale(root.uiScaleRestore) then return false end
+        local clean = SelfTest.CleanUiScale(value)
+        if not clean then return false end
+        root.uiScaleRestore = clean
+        return true
+    end
+    function h.HeldUiScale() return SelfTest.CleanUiScale(root.uiScaleRestore) end
+    function h.ReleaseUiScale(outcome)
+        root.uiScaleRestore = nil
+        if root.runs[1] then root.runs[1].uiScaleRestored = text(outcome, 16) end
     end
     -- CVars desligadas no instante de um print (0.24.2, Integration/ShotPrivacy.lua): o valor original fica guardado
     -- até voltar (campo aditivo root.shotCVarsRestore = { nome = valor }). Uma CVar já guardada mantém o primeiro

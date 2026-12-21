@@ -69,7 +69,7 @@ try {
             rect=@{ left=100; top=50; width=520; height=340 } }
     )
     function Shot($Scene,$Game,$Mockup='diferente.png',$Theme='druid',$Size=100) {
-        return @{ scene=$Scene; theme=$Theme; textSize=$Size; file=(Join-Path $images $Game); mockupFile=(Join-Path $images $Mockup) }
+        return @{ scene=$Scene; theme=$Theme; textSize=$Size; file=(Join-Path $images $Game); mockupFile=(Join-Path $images $Mockup); uiScale=0.64 }
     }
     function Run-Case([object[]]$Shots,[string]$Name,[string]$PairsPath=$pairs) {
         $file=Join-Path $root "$Name.json"
@@ -113,6 +113,23 @@ try {
     $round=Shot 'teste_recorte' 'tela.png'
     $round.rect=@{left=300;top=200;width=521;height=338}
     Expect (Run-Case @($round) 'arredondamento') 0 @('aprovado')
+    # 0.59.2: print e referência de escalas diferentes não são comparados. Referência sem escala (até a 0.59.1) vale 0,64.
+    $scaled=Shot 'missoes_registro' 'jogo.png'
+    $scaled.uiScale=0.6667
+    Expect (Run-Case @($scaled) 'escala') 1 @('escala diferente','Escala diferente: print uiScale 0\.6667, referência uiScale 0\.64 \(referência sem escala registrada','Escala diferente: 1 par')
+    $note=@(Notes 'escala')[0]
+    Assert ($note.status -eq 'escala diferente' -and $null -eq $note.ssim -and $null -eq $note.prefix) 'Escala diferente foi medida'
+    $unknown=Shot 'missoes_registro' 'jogo.png'
+    $unknown.Remove('uiScale')
+    Expect (Run-Case @($unknown) 'sem-escala') 1 @('escala diferente','print sem escala registrada')
+    $other=Shot 'teste_escala' 'jogo.png'
+    $other.uiScale=0.75
+    $scaledManifest=Join-Path $root 'aprovados-escala.json'
+    [IO.File]::WriteAllText($scaledManifest, (@{schemaVersion=1; scenes=@(@{ scene='teste_escala'; theme='druid'; textSize=100; version='0.59.2'; file='igual.png'; uiScale=0.75 })} | ConvertTo-Json -Depth 6), $utf8)
+    $scaleInput=Join-Path $root 'escala-registrada.json'
+    [IO.File]::WriteAllText($scaleInput, (@{screenWidth=520; screenHeight=340; shots=@($other)} | ConvertTo-Json -Depth 6), $utf8)
+    Expect (Invoke-Tool @('-InputFile',$scaleInput,'-OutDir',(Join-Path $root 'saida-escala-registrada'),'-PairsFile',$pairs,
+        '-ApprovedFile',$scaledManifest,'-ReferenceDir',$images,'-NoCapture')) 0 @('aprovado')
     Expect (Run-Case @((Shot 'missoes_registro' 'jogo.png' 'inexistente.png')) 'sem-mockup') 0 @('aprovado','Imagem ausente')
     $withoutMockup = Shot 'missoes_registro' 'jogo.png'
     $withoutMockup.Remove('mockupFile')

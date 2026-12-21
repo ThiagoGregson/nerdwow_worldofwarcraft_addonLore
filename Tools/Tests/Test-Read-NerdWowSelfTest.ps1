@@ -330,7 +330,7 @@ try {
     $askedA = $shotTime.ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $askedB = $shotTime.AddSeconds(20).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
     $savedA = $shotTime.AddSeconds(1).ToString('MMddyy_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-    $shotsField = ('["taintLog"] = 1, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "nerdistorias", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok", ["rect"] = {{ ["left"] = 400, ["top"] = 160, ["width"] = 1140, ["height"] = 610 }} }},' +
+    $shotsField = ('["taintLog"] = 1, ["shotScale"] = 0.64, ["scaleControl"] = "applied", ["uiScaleRestored"] = "restored", ["hudBar"] = 61.5, ["shots"] = {{ {{ ["scene"] = "livro_general", ["theme"] = "nerdistorias", ["textSize"] = 85, ["stamp"] = "{0}", ["outcome"] = "ok", ["rect"] = {{ ["left"] = 400, ["top"] = 160, ["width"] = 1140, ["height"] = 610 }} }},' +
         ' {{ ["scene"] = "edicao", ["theme"] = "horde", ["textSize"] = 130, ["stamp"] = "{1}", ["outcome"] = "timeout" }}, }},') -f $askedA, $askedB
     Write-Fixture $account (Saved 'passed' '' $oldError $shotsField)
     $screens = Join-Path $retail 'Screenshots'
@@ -342,11 +342,14 @@ try {
     $registry = Join-Path $fixtureRoot 'aprovados.json'
     Write-Fixture $registry '{"schemaVersion":1,"scenes":[]}'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+        'Escala dos prints: uiScale 0\.64 · referência 0,64 · aplicada · escala do jogador devolvida \(restored\)',
+        'Barra de micro menu e bolsas da Blizzard: topo a 61\.5 unidades da base',
         "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
         'Prints × referência aprovada do jogo:', 'PAR 1 de 1: livro_general · tema nerdistorias · texto 85% → aguardando aprovação', 'AVISO: a comparação visual leva alguns minutos', 'Tempo da comparação: .* para 1 cenas', 'Relatório: .*relatorio\.html',
         'COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
-    Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
+    Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610 -and
+        $compareInput.shots[0].uiScale -eq 0.64) 'Retângulo ou escala da cena fora da entrada do comparador'
     $latest = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
     Assert ($latest.status -eq 'aguardando aprovação' -and $latest.pairs[0].status -eq 'aguardando aprovação' -and $latest.pairs[0].stamp -eq $savedA -and $latest.pairs[0].requestedStamp -eq $askedA) 'Relatório persistente perdeu veredito ou carimbos'
     $markdown = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)

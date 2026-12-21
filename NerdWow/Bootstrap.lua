@@ -430,6 +430,9 @@ local function taintLogSession()
     -- 0.24.2: CVars desligadas num print do autoteste que o jogo fechou antes de devolver.
     ok,fault=addon.DiagnosticAPI.Try(addon.SelfTestAPI.PrivacySession,selfTest)
     if not ok then addon.DiagnosticAPI.Record("interface","shot_privacy_failed",fault,{stage="shot_privacy"}) end
+    -- 0.59.2: escala da interface do jogador que o autoteste não conseguiu devolver (queda ou fim em combate).
+    ok,fault=addon.DiagnosticAPI.Try(addon.SelfTestAPI.ScaleSession,selfTest,settings)
+    if not ok then addon.DiagnosticAPI.Record("interface","self_test_scale_failed",fault,{stage="self_test_scale"}) end
 end
 
 Wow.Listen(function(event, loadedName, experience, money)

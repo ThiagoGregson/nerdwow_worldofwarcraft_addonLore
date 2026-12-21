@@ -324,7 +324,7 @@ local function keys()
         elseif key=="ENTER" then
             local b=list and list.rows[st.cursor]
             if b and b.secure and b.enabledClick then self:SetPropagateKeyboardInput(true)
-            elseif b and b.run and b.closeFirst then UI.CloseList(false); safe(b.run,"corners_row")()
+            elseif b and b.run and b.closeFirst then UI.HandOff(); safe(b.run,"corners_row")()
             elseif b and b.run then safe(b.run,"corners_row")(); UI.CloseList(true)
             elseif b then UI.CloseList(true) end
         elseif list and list.search and #key==1 then list.search:SetFocus(); list.search:Insert(key:lower())
@@ -418,7 +418,7 @@ local function buildMenu()
             b.closeFirst=true
             b.run=function() addon.ConfigurationUI.Toggle() end
             b:SetScript("OnClick",function(self)
-                if not combat() then UI.CloseList(false) end
+                if not combat() then UI.HandOff() end
                 safe(self.run,"corners_row")()
             end)
         elseif spec.action=="qlog" then
@@ -441,14 +441,14 @@ local function buildMenu()
             b.run=function() if not combat() then UI.ToggleAbout(true,false) end end
             b:SetScript("OnClick",function(self)
                 if combat() then return end
-                UI.CloseList(false)
+                UI.HandOff()
                 safe(self.run,"corners_row")()
             end)
         elseif spec.action=="economy" then
             b.run=function() if not combat() then addon.EconomyUI.Toggle() end end
             b:SetScript("OnClick",function(self)
                 if combat() then return end
-                UI.CloseList(false)
+                UI.HandOff()
                 safe(self.run,"corners_row")()
             end)
         end
@@ -1456,6 +1456,14 @@ local function paintEye(b,size)
     b.focusRing.SetShown(st.focus==b)
 end
 UI.PaintEye=paintEye
+-- 0.59.2: a entrada fecha o Menu e passa o foco à janela que abre (livro, Sobre, economia). O contorno de foco de um
+-- canto que sobrou de um Esc anterior (dura 3 s) sai junto: senão o Menu ainda parecia ter o foco com o livro aberto.
+function UI.HandOff()
+    UI.CloseList(false)
+    local f=st.focus
+    st.focus=nil; st.focusAt=nil
+    if f and f.size then if f.eye then paintEye(f,f.size) else UI.Paint(f) end end
+end
 
 -- Lugar de um canto com as preferências de agora (Pieces.Place); atualiza a contagem de botões que dá o tamanho dele.
 local function placeSide(side,lists,width,height)

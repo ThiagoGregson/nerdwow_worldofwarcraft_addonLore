@@ -372,6 +372,16 @@ test("menu do addon abre e fecha o livro pelo mouse e pelo teclado e mostra a te
     s.ui.Key("ENTER")
     equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,nil)
     config.Close()
+    -- 0.59.2 (falha menu_addon_open da 0.59.1): um Esc antes deixa o contorno no botão Menu por 3 s; a entrada do
+    -- addon, pelo Enter e pelo clique, apaga esse foco antigo e o livro fica com o teclado.
+    s.ui.OpenMenu(); s.ui.Key("ESCAPE"); equal(s.ui.Surface().focus,"menu")
+    s.ui.OpenMenu(); s.ui.Query("configuracoes"); s.ui.Key("ENTER")
+    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,nil)
+    config.Close()
+    s.ui.OpenMenu(); s.ui.Key("ESCAPE"); equal(s.ui.Surface().focus,"menu")
+    s.ui.OpenMenu(); s.ui.Query(""); row().scripts.OnClick(row(),"LeftButton")
+    equal(config.IsOpen(),true); equal(s.ui.Surface().focus,nil)
+    config.Close()
     -- Tecla real lida de GetBindingKey; sem tecla, nada.
     local before=s.r.env.GetBindingKey
     s.r.env.GetBindingKey=function(command) if command=="NERDWOW_ADDON_MENU" then return "CTRL-SHIFT-N" end return before(command) end

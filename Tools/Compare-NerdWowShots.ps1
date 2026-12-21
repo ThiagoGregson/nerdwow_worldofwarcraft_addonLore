@@ -203,6 +203,25 @@ function Get-SizeMismatch($ShotRect, $ReferenceRect) {
     if ([Math]::Abs($sw-$rw) -le $SizeTolerance -and [Math]::Abs($sh-$rh) -le $SizeTolerance) { return $null }
     return "Tamanho diferente: print ${sw}x$sh, referência ${rw}x$rh (tolerância $SizeTolerance px)."
 }
+# 0.59.2: escala de referência (Processos/Autoteste.md). O autoteste aplica uiScale 0,64 antes das cenas e grava a
+# escala em cada print; a referência aprovada grava a sua. Referências sem o campo (aprovadas até a 0.59.1) foram
+# feitas em 0,64. Print e referência de escalas diferentes não são comparados: o recorte muda de tamanho e de
+# desenho com a escala, e a nota não diria nada sobre a cena.
+$ReferenceUiScale = 0.64
+$ScaleTolerance = 0.0005
+function Get-ScaleMismatch($Shot, $Reference) {
+    $shotScale = Get-Prop $Shot 'uiScale'
+    $referenceScale = Get-Prop $Reference 'uiScale'
+    if ($null -eq $referenceScale) { $referenceScale = $ReferenceUiScale; $legacy = ' (referência sem escala registrada: aprovada em 0,64)' } else { $legacy = '' }
+    $ref = [double]$referenceScale
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    if ($null -eq $shotScale) {
+        return "Escala diferente: print sem escala registrada, referência uiScale $($ref.ToString('0.####',$culture))$legacy. Rode o autoteste da 0.59.2 ou mais nova (aplica a escala de referência)."
+    }
+    $value = [double]$shotScale
+    if ([Math]::Abs($value - $ref) -lt $ScaleTolerance) { return $null }
+    return "Escala diferente: print uiScale $($value.ToString('0.####',$culture)), referência uiScale $($ref.ToString('0.####',$culture))$legacy. Não comparado: rode o autoteste fora de combate para ele aplicar a escala de referência."
+}
 function Get-Scores($Entry, $Metrics) {
     $scores = [ordered]@{}
     if ($Entry.scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_|profissoes_)') {
@@ -291,8 +310,12 @@ try {
         } elseif ($reference) {
             try {
                 $entry.referenceVersion=$reference.version
-                $sizeWhy=Get-SizeMismatch (Get-Prop $shot 'rect') (Get-Prop $reference 'rect')
-                if ($sizeWhy) {
+                $scaleWhy=Get-ScaleMismatch $shot $reference
+                $sizeWhy=if ($scaleWhy) { $null } else { Get-SizeMismatch (Get-Prop $shot 'rect') (Get-Prop $reference 'rect') }
+                if ($scaleWhy) {
+                    # 0.59.2: escalas diferentes não são comparadas nem levadas a reaprovação.
+                    $entry.status='escala diferente'; $entry.reason=$scaleWhy
+                } elseif ($sizeWhy) {
                     # 0.58.0: janela de outro tamanho não é comparada; redimensionar mascarava a diferença.
                     $entry.status='reprovado'; $entry.reason=$sizeWhy
                 } else {
@@ -305,7 +328,7 @@ try {
                     $entry.status=if ($failed.Count) { 'reprovado' } else { 'aprovado' }
                     if ($failed.Count) { $entry.reason='Abaixo de 85: ' + ($failed -join ', ') }
                 }
-                $again=Get-Reapproval $reference
+                $again=if ($scaleWhy) { $null } else { Get-Reapproval $reference }
                 if ($again) {
                     # A nota contra a referência antiga é informativa: a cena mudou de propósito e espera nova aprovação.
                     $entry.status='reaprovar'; $entry.reason=(@($entry.reason,$again) | Where-Object { $_ }) -join ' '
@@ -390,7 +413,9 @@ try {
     $again=@($results | Where-Object status -eq 'reaprovar')
     if ($again.Count) { Write-Output "  Reaprovar: $($again.Count) par(es) com referência anterior à $($reapproval.version) (veja REAPROVAR acima)." }
     if (@($results | Where-Object status -eq 'erro').Count) { exit 2 }
-    if (@($results | Where-Object status -eq 'reprovado').Count) { exit 1 }
+    $scaled=@($results | Where-Object status -eq 'escala diferente')
+    if ($scaled.Count) { Write-Output "  Escala diferente: $($scaled.Count) par(es) não comparados (print e referência em escalas diferentes)." }
+    if (@($results | Where-Object { $_.status -eq 'reprovado' -or $_.status -eq 'escala diferente' }).Count) { exit 1 }
     exit 0
 } catch {
     Write-Checkpoint $stage $scene $i $_.Exception.Message

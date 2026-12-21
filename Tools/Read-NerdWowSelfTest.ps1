@@ -609,6 +609,20 @@ Write-Output ("  NerdWow {0}; cliente {1} build {2}, Interface do cliente {3}, I
     (Get-Field $run 'clientVersion'), (Get-Field $run 'clientBuild'), (Format-Number (Get-Field $run 'clientInterface')), (Format-Number (Get-Field $run 'tocInterface')))
 Write-Output ("  Tela {0}x{1} ({2}); UIParent {3}x{4}, escala {5}" -f (Format-Number (Get-Field $run 'screenWidth')), (Format-Number (Get-Field $run 'screenHeight')),
     (Get-Field $run 'ratio'), (Format-Number (Get-Field $run 'uiWidth')), (Format-Number (Get-Field $run 'uiHeight')), (Format-Number (Get-Field $run 'uiScale')))
+# 0.59.2: escala de referência dos prints (uiScale 0,64, Processos/Autoteste.md) e o que o autoteste conseguiu.
+$scaleControl = [string](Get-Field $run 'scaleControl')
+if ($scaleControl) {
+    $scaleText = @{ applied = 'aplicada'; same = 'já era a do jogador' }[$scaleControl]
+    if (-not $scaleText) { $scaleText = "NÃO aplicada ($scaleControl): prints marcados 'escala diferente'" }
+    Write-Output ("  Escala dos prints: uiScale {0} · referência 0,64 · {1}{2}" -f $(if ($null -ne ((Get-Field $run 'shotScale') -as [double])) { ([double](Get-Field $run 'shotScale')).ToString('0.####', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }), $scaleText,
+        $(if (Get-Field $run 'uiScaleRestored') { " · escala do jogador devolvida ($(Get-Field $run 'uiScaleRestored'))" } else { '' }))
+    # O canto direito sobe acima da barra de micro menu e bolsas da Blizzard; a altura padrão das janelas da conta vai
+    # até ele. Um topo diferente entre execuções muda o canto e as janelas sem mudança no NerdWow.
+    $hudBar = Get-Field $run 'hudBar'
+    Write-Output ("  Barra de micro menu e bolsas da Blizzard: {0}" -f $(if ($null -ne ($hudBar -as [double])) { "topo a {0} unidades da base (posiciona o canto direito e a altura das janelas da conta)" -f ([double]$hudBar).ToString('0.#', [Globalization.CultureInfo]::InvariantCulture) } else { 'escondida ou não registrada' }))
+} else {
+    Write-Output '  Escala dos prints: não registrada (autoteste anterior à 0.59.2); o comparador marca os pares "escala diferente".'
+}
 Write-Output ("  Verificações: {0}; aprovadas {1}; reprovadas {2}; ignoradas {3}" -f (Format-Number (Get-Field $counts 'checks')),
     (Format-Number (Get-Field $counts 'passed')), (Format-Number (Get-Field $counts 'failed')), (Format-Number (Get-Field $counts 'skipped')))
 $themes = @(Get-List (Get-Field $run 'themes'))
@@ -723,6 +737,11 @@ if ($shots.Count -gt 0) {
                 $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
                     width = [int64](Get-Field $rect 'width'); height = [int64](Get-Field $rect 'height') }
             }
+            # 0.59.2: escala do print (a da execução, ou a do próprio print quando diferiu); o comparador recusa
+            # comparar com uma referência de outra escala.
+            $shotScale = Get-Field $shot 'uiScale'
+            if ($null -eq $shotScale) { $shotScale = Get-Field $run 'shotScale' }
+            if ($null -ne ($shotScale -as [double])) { $entry.uiScale = [double]$shotScale }
             if ($entry.scene -ne 'autoteste_bancos') { $pairsInput.Add($entry) }
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }

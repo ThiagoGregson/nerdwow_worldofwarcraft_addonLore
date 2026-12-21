@@ -58,6 +58,13 @@ function Approve-Shot($Run, [string]$Scene, [string]$Theme, [int]$Size) {
     $extension = [IO.Path]::GetExtension($shot.file)
     if ($extension -notmatch '^\.(jpe?g|png)$') { throw 'Use um print em JPG ou PNG.' }
     if ($Run.version -notmatch '^\d+\.\d+\.\d+$') { throw 'A execução tem uma versão inválida.' }
+    # 0.59.2: só um print na escala de referência (uiScale 0,64, Processos/Autoteste.md) vira referência; a escala
+    # fica registrada com ela e o comparador recusa comparar escalas diferentes.
+    $scale = if ($shot.PSObject.Properties['uiScale']) { $shot.uiScale -as [double] }
+    if ($null -eq $scale) { throw "Escala diferente: o print de $Scene/$Theme/$Size% não tem escala registrada (autoteste anterior à 0.59.2). Rode o autoteste de novo." }
+    if ([Math]::Abs($scale - 0.64) -ge 0.0005) {
+        throw ("Escala diferente: o print de $Scene/$Theme/$Size% saiu em uiScale {0} e a referência é feita em 0.64. Rode o autoteste fora de combate." -f $scale.ToString('0.####', [Globalization.CultureInfo]::InvariantCulture))
+    }
     $name = "$Scene-$Theme-$Size-$($Run.version)-$([guid]::NewGuid().ToString('N'))$extension"
     $target = Get-VisualReferencePath $ReferenceDir $name
     Write-Output "Print selecionado: $($shot.file) · NerdWow $($Run.version) · $Scene/$Theme/$Size%"
@@ -71,7 +78,7 @@ function Approve-Shot($Run, [string]$Scene, [string]$Theme, [int]$Size) {
         $registry = [IO.File]::ReadAllText($ApprovedFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($registry.schemaVersion -ne 1) { throw 'Versão do registro de referências inválida.' }
         $rect = if ($shot.PSObject.Properties['rect']) { $shot.rect }
-        $entry = [ordered]@{ scene=$Scene; theme=$Theme; textSize=$Size; version=$Run.version; file=$name; rect=$rect }
+        $entry = [ordered]@{ scene=$Scene; theme=$Theme; textSize=$Size; version=$Run.version; file=$name; rect=$rect; uiScale=$scale }
         $registry.scenes = @($registry.scenes | Where-Object {
             $_ -and -not ($_.scene -eq $Scene -and $_.theme -eq $Theme -and $_.textSize -eq $Size)
         }) + @($entry)

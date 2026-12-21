@@ -631,7 +631,7 @@ capture = function(scene, size, frame)
     run.shotPending = nil
     if not dated then stamp = nil end
     run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
-        rect = pixelRect(frame) })
+        rect = pixelRect(frame), uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")) })
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
     wait(.85)
 end
@@ -827,6 +827,46 @@ local function writeTaintLog(value)
     if readTaintLog() ~= value then return false, plain(accepted) == true and "unchanged" or "rejected" end
     return true
 end
+-- 0.59.2: escala de referência (Diagnostics/SelfTest.lua, REFERENCE_UI_SCALE). As CVars useUiScale e uiScale são as
+-- do jogo (a "Escala da interface" das Opções); a escrita usa só C_CVar.SetCVar, fora de combate, e vale pela
+-- releitura. O original vai antes para NerdWow_SelfTest (HoldUiScale) e volta no fim, ou na sessão seguinte se o jogo
+-- fechar no meio ou o fim cair em combate (API.ScaleSession).
+local function readCVar(name)
+    local cvars = global("C_CVar")
+    if type(cvars) ~= "table" or type(cvars.GetCVar) ~= "function" then return nil end
+    local ok, value = pcall(cvars.GetCVar, name)
+    value = ok and plain(value) or nil
+    return type(value) == "string" and value or nil
+end
+local function writeCVar(name, value)
+    local cvars = global("C_CVar")
+    if type(cvars) ~= "table" or type(cvars.SetCVar) ~= "function" then return false end
+    if not pcall(cvars.SetCVar, name, value) then return false end
+    local now = tonumber(readCVar(name) or "")
+    return now ~= nil and math.abs(now - tonumber(value)) < .0005
+end
+local function effectiveScale() return addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")) end
+-- Devolve a escala guardada; true se voltou (ou não havia nada), false e o motivo se não deu.
+local function restoreUiScale(store, settings)
+    local held = store and store.HeldUiScale and store.HeldUiScale()
+    if not held then return true end
+    if addon.ConversationPlatform.InCombat() then return false, "combat" end
+    local ok = writeCVar("useUiScale", held.useUiScale)
+    ok = writeCVar("uiScale", held.uiScale) and ok
+    if settings and held.interfaceScale and settings.Read("interfaceScale") ~= held.interfaceScale then
+        ok = pcall(settings.Set, "interfaceScale", held.interfaceScale) and ok
+    end
+    if ok then store.ReleaseUiScale("restored"); return true end
+    return false, "refused"
+end
+-- Sessão seguinte a uma queda ou a um fim em combate: devolve a escala do jogador. Fora de combate e do autoteste.
+function API.ScaleSession(store, settings)
+    if not store or run or addon.ConversationPlatform.InCombat() then return end
+    local ok, why = restoreUiScale(store, settings)
+    if not ok and why ~= "combat" then
+        addon.DiagnosticAPI.Record("interface", "self_test_scale_restore", "refused", { stage = "self_test" })
+    end
+end
 -- 0.24.2: CVars do print guardadas por uma queda no meio do autoteste voltam ao valor original. Chamado com o
 -- taintLog: na entrada no mundo, no fim do combate e no logout. Fora de combate e fora do autoteste.
 function API.PrivacySession(store)
@@ -956,6 +996,8 @@ local function cleanup()
     if addon.BagButtons and addon.BagButtons.UseSeenMemory then pcall(addon.BagButtons.UseSeenMemory, nil) end
     -- 0.57.0: o desempenho do Sobre volta às APIs do jogo.
     if addon.CornersUI and addon.CornersUI.UseAboutStatsSource then addon.CornersUI.UseAboutStatsSource(nil) end
+    -- 0.59.2: a escala da interface do jogador volta (em combate fica guardada para API.ScaleSession).
+    if run.scaleHeld then run.scaleBack, run.scaleWhy = restoreUiScale(run.deps.Store, run.deps.Settings) end
     run.closing = false
 end
 
@@ -1207,6 +1249,16 @@ local function finish(reason)
         current.writer.Result({ scene = "geral", check = "windows_restored", passed = cleaned and piecesBack and stateBack,
             detail = not (piecesBack and stateBack) and ((piecesBack and "" or "posição ou tamanho divergente; ")
                 .. (stateBack and "" or "winState divergente")) or nil })
+    end
+    -- 0.59.2: useUiScale, uiScale e a Escala da interface do NerdWow exatamente como o jogador tinha. Em combate a
+    -- devolução espera o fim do combate (API.ScaleSession) e a verificação diz isso.
+    if current.scaleHeld then
+        local o = current.scaleOriginal
+        local use, scale = readCVar("useUiScale"), tonumber(readCVar("uiScale") or "")
+        local back = use == o.useUiScale and scale ~= nil and math.abs(scale - tonumber(o.uiScale)) < .0005
+        current.writer.Result({ scene = "geral", check = "ui_scale_restored", passed = back and current.scaleBack == true,
+            detail = string.format("jogador useUiScale %s, uiScale %s; agora %s, %s%s", o.useUiScale, o.uiScale, tostring(use),
+                tostring(scale), current.scaleWhy == "combat" and " (em combate: volta no fim do combate)" or "") })
     end
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
@@ -1805,8 +1857,9 @@ local function cornersScene(scene)
                 "busca devolveu " .. found .. " (esperado: about e addon)")
             local marked = pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
             -- 0.59.1: o livro fica com o foco (o contorno não volta ao botão Menu), como Sobre e as outras janelas.
+            -- 0.59.2: nenhum canto com foco, nem o que sobrou do Esc da cena anterior (UI.HandOff).
             record("menu_jogo", size, "menu_addon_open", marked and config.IsOpen() == true and call(s.menu, "IsVisible") ~= true
-                and C.Surface().focus ~= "menu", "linha marcada " .. tostring(marked) .. ", livro " .. tostring(config.IsOpen())
+                and C.Surface().focus == nil, "linha marcada " .. tostring(marked) .. ", livro " .. tostring(config.IsOpen())
                 .. ", foco em " .. tostring(C.Surface().focus))
             C.OpenMenu(); wait(API.SETTLE); C.Query("addon"); pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
             record("menu_jogo", size, "menu_addon_close", config.IsOpen() ~= true, "o livro continuou aberto")
@@ -3268,6 +3321,60 @@ local function runScene(id, kind, fn, ...)
     resetScene(baseline, not ok and undo[kind] or nil)
 end
 
+-- 0.59.2: escala de referência antes das cenas. Guarda a do jogador (CVars useUiScale e uiScale e a Escala da
+-- interface do NerdWow), aplica useUiScale 1, uiScale 0,64 e Escala 100% e espera o UIParent chegar à escala. Sem
+-- conseguir, avisa, segue e grava a escala real: o comparador marca esses prints "escala diferente" em vez de comparar.
+local function referenceScale()
+    local S = addon.SelfTest
+    local store, settings = run.deps.Store, run.deps.Settings
+    local target = tonumber(S.REFERENCE_UI_SCALE)
+    local original = { useUiScale = readCVar("useUiScale"), uiScale = readCVar("uiScale"), interfaceScale = settings.Read("interfaceScale") }
+    local held = store.HeldUiScale and store.HeldUiScale()
+    local outcome
+    if held then
+        -- Guarda de uma queda anterior: o original verdadeiro é o guardado.
+        original = held
+    elseif not (store.HoldUiScale and store.HoldUiScale(original)) then
+        outcome = "refused:hold"
+    end
+    if not outcome then
+        run.scaleHeld, run.scaleOriginal = true, store.HeldUiScale()
+        if addon.ConversationPlatform.InCombat() then outcome = "refused:combat"
+        else
+            local ok = writeCVar("useUiScale", "1")
+            ok = writeCVar("uiScale", S.REFERENCE_UI_SCALE) and ok
+            if settings.Read("interfaceScale") ~= S.REFERENCE_INTERFACE_SCALE then settings.Set("interfaceScale", S.REFERENCE_INTERFACE_SCALE) end
+            if not ok then outcome = "refused:cvar" end
+        end
+    end
+    -- O jogo aplica a escala no UIParent e avisa as janelas (UI_SCALE_CHANGED); até 3 s.
+    local waited = 0
+    while not outcome and math.abs((effectiveScale() or 0) - target) >= .0005 and waited < 3 do wait(.1); waited = waited + .1 end
+    local scale = effectiveScale()
+    if not outcome then
+        outcome = math.abs((scale or 0) - target) < .0005 and ((original.useUiScale == "1" and math.abs(tonumber(original.uiScale) - target) < .0005) and "same" or "applied")
+            or "refused:scale"
+    end
+    if not outcome:find("^refused") then wait(API.SETTLE) end
+    -- O canto direito sobe acima da barra de micro menu e bolsas da Blizzard, e a altura padrão das janelas da conta vai
+    -- até o canto direito: o topo dessa barra (Modo de Edição do jogador) fica registrado para explicar uma diferença.
+    local bar, barTop = global("MicroButtonAndBagsBar"), nil
+    if call(bar, "IsShown") == true then
+        local top, k, parentK = call(bar, "GetTop"), call(bar, "GetEffectiveScale"), call(UIParent, "GetEffectiveScale")
+        if type(top) == "number" and type(k) == "number" and type(parentK) == "number" and parentK > 0 then
+            barTop = top * k / parentK
+        end
+    end
+    run.writer.ShotScale(scale, outcome, barTop)
+    result({ scene = "geral", check = "ui_scale_reference", passed = not outcome:find("^refused"),
+        detail = string.format("referência uiScale %s; em vigor %s (%s); jogador useUiScale %s, uiScale %s, Escala da interface %s%%; barra de micro menu e bolsas: topo %s",
+            S.REFERENCE_UI_SCALE, tostring(scale), outcome, tostring(original.useUiScale), tostring(original.uiScale), tostring(original.interfaceScale),
+            barTop and string.format("%.1f", barTop) or "escondida") })
+    if outcome:find("^refused") then
+        addon.Wow.Print(string.format("NerdWow autoteste: a escala de referência (uiScale %s) não pôde ser aplicada (%s). Os prints saem com a escala %s e o comparador os marca \"escala diferente\".",
+            S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
+    end
+end
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -3293,6 +3400,7 @@ local function body()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
+    referenceScale()
     -- 0.56.2: as cenas medem as janelas no tamanho e na posição padrão e sem o estado lembrado. A camada e o winState do
     -- jogador já estão em run.pieces e run.settings e voltam no fim (cleanup), inclusive numa interrupção.
     -- 0.58.0: e a camada do autoteste (Window.UseTestLayer) mantém todas as janelas, o minimapa, os cantos e as

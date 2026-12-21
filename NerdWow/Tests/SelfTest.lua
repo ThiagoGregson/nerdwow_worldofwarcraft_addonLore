@@ -96,6 +96,27 @@ test("LayoutCheck: rótulo legível e limitado em UTF-8",function()
     assert(#inner-3<=L.MAX_LABEL); equal((inner:sub(1,-4):gsub("á","")),"")
 end)
 
+test("relatório do autoteste: escala de referência, escala dos prints e guarda da escala do jogador",function()
+    local S=core().SelfTest
+    equal(S.REFERENCE_UI_SCALE,"0.64"); equal(S.REFERENCE_SCREEN.width,3440); equal(S.REFERENCE_INTERFACE_SCALE,100)
+    equal(S.Scale(.639999),.64); equal(S.Scale(0),nil); equal(S.Scale(5),nil); equal(S.Scale("x"),nil)
+    equal(S.CleanUiScale({useUiScale="2",uiScale="0.7"}),nil); equal(S.CleanUiScale({useUiScale="1",uiScale="abc"}),nil)
+    equal(S.CleanUiScale({useUiScale="0",uiScale="0.8",interfaceScale=200}),nil)
+    equal(S.CleanUiScale({useUiScale="0",uiScale="0.8"}).interfaceScale,nil)
+    local store,root=S.Open(nil)
+    local w=store.Begin({}); w.ShotScale(.64,"applied")
+    w.Shot({scene="a",outcome="ok",uiScale=.64}); w.Shot({scene="b",outcome="ok",uiScale=.7111})
+    local run=root.runs[1]
+    equal(run.shotScale,.64); equal(run.scaleControl,"applied"); equal(run.shots[1].uiScale,nil); equal(run.shots[2].uiScale,.7111)
+    w.ShotScale(.64,"applied",61.54); equal(run.hudBar,61.5); w.ShotScale(.64,"applied",0/0); equal(run.hudBar,nil)
+    -- Guarda: o primeiro original fica; uma guarda ilegível é substituída; a devolução anota a execução.
+    equal(store.HoldUiScale({useUiScale="0",uiScale="0.8",interfaceScale=115}),true)
+    equal(store.HoldUiScale({useUiScale="1",uiScale="0.64",interfaceScale=100}),false)
+    equal(store.HeldUiScale().uiScale,"0.8")
+    store.ReleaseUiScale("restored"); equal(root.uiScaleRestore,nil); equal(run.uiScaleRestored,"restored")
+    root.uiScaleRestore={useUiScale="x"}; equal(store.HeldUiScale(),nil)
+    equal(store.HoldUiScale({useUiScale="1",uiScale="0.9"}),true); equal(store.HeldUiScale().uiScale,"0.9")
+end)
 test("relatório do autoteste: raiz própria, limites e estados",function()
     local S=core().SelfTest
     local store,root=S.Open(nil)
@@ -797,7 +818,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.59.1")
+    equal(run.version,"0.59.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1376,6 +1397,69 @@ test("recusa da API ao taintLog fica registrada e nada é guardado para restaura
         equal(c.root().taintLogRestore,nil); equal(c.cvar.taintLog,"0")
         assert(run.reason~="internal_error",tostring(run.reason))
     end
+end)
+
+-- 0.59.2: escala de referência. O autoteste guarda useUiScale, uiScale e a Escala da interface do jogador, aplica
+-- uiScale 0,64 (com a Escala da interface em 100), grava a escala em cada print e devolve tudo no fim; numa queda ou
+-- num fim em combate, a sessão seguinte (ou o fim do combate) devolve.
+local function scaleClient(use,scale,options)
+    options=options or {}
+    local c=selfTestClient({bags=true})
+    c.cvar={useUiScale=use,uiScale=scale}; c.sets={}
+    c.env.C_CVar={GetCVar=function(name) return c.cvar[name] end,
+        SetCVar=function(name,value)
+            assert(not c.inCombat,"SetCVar em combate: "..name)
+            c.sets[#c.sets+1]=name.."="..value
+            if options.refuse==name then return false end
+            c.cvar[name]=value; return true
+        end}
+    -- O UIParent segue as CVars como o cliente (sem useUiScale, a escala do monitor: 768/1440).
+    -- O dublê do UIParent é um valor simples: este lê a escala. (Escala da interface: c.settings().interfaceScale.)
+    local parent=c.env.UIParent
+    if type(parent)~="table" then parent={}; c.env.UIParent=parent end
+    parent.GetEffectiveScale=function()
+        if c.cvar.useUiScale=="1" then return tonumber(c.cvar.uiScale) end
+        return 768/1440
+    end
+    return c
+end
+local function checked(run,check)
+    for _,failure in ipairs(run.failures) do if failure.check==check then return failure end end
+end
+test("autoteste aplica a escala de referência 0,64, grava em cada print e devolve a do jogador",function()
+    local c=scaleClient("0","0.8")
+    c.start(); c.flush(); c.settings().interfaceScale=115
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(run.shotScale,.64); equal(run.scaleControl,"applied")
+    assert(#run.shots>0,"nenhum print")
+    -- Com a escala igual à da execução, o print não repete o campo (relatório compacto).
+    for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene) end
+    equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)
+    equal(c.cvar.useUiScale,"0"); equal(c.cvar.uiScale,"0.8"); equal(c.settings().interfaceScale,115)
+    equal(c.root().uiScaleRestore,nil); equal(run.uiScaleRestored,"restored")
+    -- Jogador já em 0,64: nada a aplicar além do que já está.
+    local same=scaleClient("1","0.64"); same.start(); same.flush()
+    same.command("autoteste"); same.drainSelfTest()
+    equal(same.root().runs[1].scaleControl,"same"); equal(same.cvar.uiScale,"0.64"); equal(same.cvar.useUiScale,"1")
+end)
+test("escala de referência recusada avisa e marca a execução; queda e combate devolvem a do jogador depois",function()
+    local c=scaleClient("0","0.8",{refuse="uiScale"})
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    local run=c.root().runs[1]
+    equal(run.scaleControl,"refused:cvar"); assert(checked(run,"ui_scale_reference"),"recusa sem reprovação")
+    assert(table.concat(c.messages,"\n"):find("escala diferente",1,true),"sem aviso no chat")
+    equal(c.cvar.useUiScale,"0"); equal(c.root().uiScaleRestore,nil)
+    -- Queda: a guarda ficou no relatório com a escala de referência em vigor; a sessão seguinte devolve.
+    local saved=roundtrip(c.root())
+    saved.uiScaleRestore={useUiScale="0",uiScale="0.8",interfaceScale=115}
+    local after=scaleClient("1","0.64"); after.env.NerdWow_SelfTest=saved
+    after.inCombat=true; after.start(); after.flush()
+    equal(after.cvar.uiScale,"0.64"); assert(after.root().uiScaleRestore,"guarda perdida em combate")
+    after.inCombat=false; after.fire("PLAYER_REGEN_ENABLED")
+    equal(after.cvar.useUiScale,"0"); equal(after.cvar.uiScale,"0.8"); equal(after.settings().interfaceScale,115)
+    equal(after.root().uiScaleRestore,nil); equal(after.root().runs[1].uiScaleRestored,"restored")
 end)
 
 -- 0.24.2: privacidade dos prints (Integration/ShotPrivacy.lua). Em todo print o chat, os nomes e placas de outros

@@ -354,13 +354,24 @@ test("menu do addon abre e fecha o livro pelo mouse e pelo teclado e mostra a te
     local b=assert(row(),"linha do addon ausente")
     equal(b.secure,false); equal(b.template,nil); equal(b.label.text,"Menu do Addon Nerdistórias")
     equal(b.key.text,""); equal(b.keyPlate.shown or false,false)
-    -- Mouse: abre o livro, fecha o menu e devolve o foco ao botão Menu.
+    -- Mouse: abre o livro e fecha o menu; o foco fica no livro (0.59.1: o contorno não volta ao botão Menu).
     b.scripts.OnClick(b,"LeftButton")
-    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
-    -- Teclado: a busca "nerd" deixa só o item, Enter alterna o livro (fecha, já que está aberto).
+    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,nil)
+    -- Teclado: a busca "configuracoes" deixa só o item, Enter alterna o livro (fecha, já que está aberto).
     s.ui.OpenMenu(); s.ui.Query("configuracoes"); equal(table.concat(s.ui.Surface().menu.order,","),"addon")
     s.ui.Key("DOWN"); s.ui.Key("ENTER")
-    equal(config.IsOpen(),false); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
+    equal(config.IsOpen(),false); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,nil)
+    -- 0.59.1 (falha menu_addon_open da 0.59.0): com dois resultados, a busca já marca o primeiro; o Enter na linha do
+    -- addon (marcada pela posição a partir do cursor atual) abre o livro, e o Menu fecha.
+    s.ui.OpenMenu(); s.ui.Query("nerdistorias")
+    local order=s.ui.Surface().menu.order
+    local at; for i,id in ipairs(order) do if id=="addon" then at=i end end
+    assert(at and #order>=2,"busca sem a linha do addon: "..table.concat(order,","))
+    equal(s.ui.Surface().cursor,1)
+    for _=1,(at-s.ui.Surface().cursor)%#order do s.ui.Key("DOWN") end
+    s.ui.Key("ENTER")
+    equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,nil)
+    config.Close()
     -- Tecla real lida de GetBindingKey; sem tecla, nada.
     local before=s.r.env.GetBindingKey
     s.r.env.GetBindingKey=function(command) if command=="NERDWOW_ADDON_MENU" then return "CTRL-SHIFT-N" end return before(command) end

@@ -245,6 +245,29 @@ test("profissões: receitas virtuais, Arcanita, filtros e estado lembrado",funct
     W.Toggle(false); W.UseFixture(nil)
 end)
 
+-- 0.59.1 (idle_budget em profissoes_lista, 85%, na 0.59.0): reabrir a janela já em outra aba posiciona a pílula da aba
+-- direto, sem OnUpdate; só a troca de aba com a janela visível anima, e a animação termina sozinha.
+test("profissões: reabrir em outra aba não anima a pílula; trocar de aba anima e termina",function()
+    local s=scene(3440,1440)
+    local W=s.n.BagsWindowUI
+    W.UseFixture(s.n.SelfTestFixtures.ProfessionBags())
+    assert(s.settings.Set("reduceMotion",false))
+    assert(W.Toggle(true,"items"))
+    local ink
+    for _,f in ipairs(s.r.frames) do if f.paint and f.target and f.scripts and f.scripts.OnHide then ink=f end end
+    assert(ink,"pílula da aba ausente")
+    W.Toggle(false)
+    -- O jogo chama o OnHide dos filhos quando a janela some; o simulador não propaga.
+    if ink.scripts.OnHide then ink.scripts.OnHide(ink) end
+    assert(W.Toggle(true,"professions"))
+    equal(ink.scripts.OnUpdate,nil)
+    W.SetTab("items")
+    local step=assert(ink.scripts.OnUpdate,"a troca de aba visível deveria animar")
+    for _=1,20 do if ink.scripts.OnUpdate then step(ink,.016) end end
+    equal(ink.scripts.OnUpdate,nil)
+    W.Toggle(false); W.UseFixture(nil)
+end)
+
 -- 0.56.2: ícones de item em Profissões (reagentes, cabeçalho de profissão na lista e perícias) seguem a regra das linhas
 -- do kit: moldura a h*.12 da borda e o texto pelo menos Kit.ROW_ICON_GAP × h depois do ícone, nos três tamanhos.
 test("profissões: ícones de reagente e de profissão com o vão das linhas do kit até o texto",function()

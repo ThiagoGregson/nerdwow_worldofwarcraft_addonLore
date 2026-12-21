@@ -10,7 +10,10 @@ param(
     # 0.54.0: lista de cenas aprovadas que uma versão mudou de propósito (Compare\reaprovar.json, ao lado do registro).
     [string]$ReapprovalFile,
     # Só lista as cenas aprovadas que precisam ser reaprovadas, sem comparar nada nem apagar referência.
-    [switch]$ListReapproval
+    [switch]$ListReapproval,
+    # 0.59.1: retoma uma comparação interrompida na mesma pasta (progresso.json), se as entradas forem as mesmas
+    # (impressão digital dos prints, das referências aprovadas e da reaprovação); senão recomeça do zero, com aviso.
+    [switch]$Resume
 )
 
 # A referência do jogo decide por SSIM regional. A comparação com o mockup é informativa.
@@ -211,8 +214,29 @@ function Get-Scores($Entry, $Metrics) {
 function Write-Checkpoint([string]$Stage, [string]$Scene, [int]$Index, [string]$Reason) {
     Write-VisualJson (Join-Path $OutDir 'progresso.json') ([ordered]@{
         stage=$Stage; scene=$Scene; index=$Index; total=$shots.Count; updatedAt=(Get-Date).ToString('o')
-        reason=$Reason; pairs=$results.ToArray()
+        reason=$Reason; fingerprint=$fingerprint; pairs=$results.ToArray()
     })
+}
+# 0.59.1: progresso no console (cena N de M) e na barra do PowerShell.
+function Show-Progress([string]$Stage, [int]$Index, [int]$Total) {
+    $percent = if ($Total -gt 0) { [int]([Math]::Min(100, 100 * $Index / $Total)) } else { 100 }
+    Write-Progress -Activity 'Comparação visual do NerdWow' -Status "$Stage · cena $Index de $Total" -PercentComplete $percent
+}
+# Impressão digital das entradas: cada print (cena, tema, texto, arquivo, tamanho e data), as referências aprovadas e
+# a lista de reaprovação. Igual à da leitura interrompida → as notas já calculadas valem e a comparação continua.
+function Get-InputFingerprint($Shots) {
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($shot in $Shots) {
+        $info = if (Test-Path -LiteralPath $shot.file -PathType Leaf) { Get-Item -LiteralPath $shot.file } else { $null }
+        $parts.Add(('{0}|{1}|{2}|{3}|{4}|{5}' -f $shot.scene, $shot.theme, (Get-Prop $shot 'textSize'), $shot.file,
+            $(if ($info) { $info.Length } else { -1 }), $(if ($info) { $info.LastWriteTimeUtc.Ticks } else { 0 })))
+    }
+    foreach ($file in @($ApprovedFile, $ReapprovalFile)) {
+        $parts.Add($(if ($file -and [IO.File]::Exists($file)) { [IO.File]::ReadAllText($file, $utf8) } else { '' }))
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($parts -join "`n"))).Replace('-', '') }
+    finally { $sha.Dispose() }
 }
 function Measure-Shot($Shot, [string]$Reference, $Rect, [string]$Prefix) {
     if (-not (Test-Path -LiteralPath $Reference -PathType Leaf)) { throw "Imagem ausente: '$Reference'." }
@@ -221,6 +245,19 @@ function Measure-Shot($Shot, [string]$Reference, $Rect, [string]$Prefix) {
 
 $shots = @($data.shots | Where-Object { $_ })
 $results = New-Object System.Collections.Generic.List[object]
+$fingerprint = Get-InputFingerprint $shots
+$previous = @()
+$checkpointFile = Join-Path $OutDir 'progresso.json'
+if ($Resume -and [IO.File]::Exists($checkpointFile)) {
+    $old = [IO.File]::ReadAllText($checkpointFile, $utf8) | ConvertFrom-Json
+    $oldPairs = @(Get-Prop $old 'pairs' | Where-Object { $_ })
+    if ((Get-Prop $old 'fingerprint') -eq $fingerprint -and $oldPairs.Count -gt 0) {
+        $previous = $oldPairs
+        Write-Output "  RETOMADA: $($previous.Count) de $($shots.Count) cenas já comparadas na leitura interrompida; continua de onde parou."
+    } elseif ($oldPairs.Count -gt 0) {
+        Write-Output '  RECOMEÇO: os prints, as referências aprovadas ou a reaprovação mudaram desde a leitura interrompida; a comparação recomeça do zero.'
+    }
+}
 $byKey = @{}
 foreach ($reference in @($registry.scenes | Where-Object { $_ })) {
     $key = "$($reference.scene)/$($reference.theme)/$($reference.textSize)"
@@ -234,6 +271,12 @@ $stage = 'referência do jogo'; $scene = ''; $i = 0
 try {
     foreach ($shot in $shots) {
         $i++; $scene=$shot.scene; $theme=$shot.theme; $size=Get-Prop $shot 'textSize'
+        Show-Progress $stage $i $shots.Count
+        if ($i -le $previous.Count -and $previous[$i-1].scene -eq $scene -and $previous[$i-1].theme -eq $theme) {
+            # Nota já calculada na leitura interrompida (mesma impressão digital): vale como está.
+            $results.Add($previous[$i-1])
+            continue
+        }
         Write-Checkpoint $stage $scene $i ''
         $printName = Split-Path -Leaf $shot.file
         $entry = [pscustomobject][ordered]@{
@@ -270,7 +313,14 @@ try {
             } catch { $entry.status='erro'; $entry.reason=$_.Exception.Message }
         }
         $results.Add($entry)
-        Write-Output "  PAR: $($entry.label) → $($entry.status) · $($entry.regions) $($entry.reason)"
+        Write-Output "  PAR $i de $($shots.Count): $($entry.label) → $($entry.status) · $($entry.regions) $($entry.reason)"
+    }
+    if ($previous.Count -gt 0) {
+        $reused = [Math]::Min($previous.Count, $shots.Count)
+        Write-Output "  Notas retomadas: $reused; calculadas agora: $($shots.Count - $reused)."
+        foreach ($entry in ($results | Select-Object -First $reused)) {
+            Write-Output "  PAR (retomado): $($entry.label) → $($entry.status) · $($entry.regions) $($entry.reason)"
+        }
     }
     Write-VisualJson (Join-Path $OutDir 'notas.json') $results.ToArray()
     $stage='distância do mockup'; $i=0
@@ -280,6 +330,9 @@ try {
     catch { $pairError="Configuração do mockup: $($_.Exception.Message)" }
     foreach ($shot in $shots) {
         $entry=$results[$i]; $i++; $scene=$shot.scene; $theme=$shot.theme
+        Show-Progress $stage $i $shots.Count
+        if ($i % 10 -eq 0 -or $i -eq $shots.Count) { Write-Output "  Distância do mockup: cena $i de $($shots.Count)" }
+        if ($null -ne (Get-Prop $entry 'mockup')) { continue }
         Write-Checkpoint $stage $scene $i ''
         try {
             $file=[string](Get-Prop $shot 'mockupFile'); $rect=Get-Prop $shot 'mockupRect'
@@ -332,6 +385,7 @@ try {
     [IO.File]::WriteAllText($report, ('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>NerdWow · comparação visual</title><style>img{width:31%;max-width:600px}</style><h1>Referências do jogo · SSIM ≥ 85 por região</h1>' + ($htmlRows -join "`n") + '</html>'), $utf8)
     Write-VisualJson (Join-Path $OutDir 'notas.json') $results.ToArray()
     Write-Checkpoint 'concluída' '' $i ''
+    Write-Progress -Activity 'Comparação visual do NerdWow' -Completed
     Write-Output "  Relatório: $report"
     $again=@($results | Where-Object status -eq 'reaprovar')
     if ($again.Count) { Write-Output "  Reaprovar: $($again.Count) par(es) com referência anterior à $($reapproval.version) (veja REAPROVAR acima)." }

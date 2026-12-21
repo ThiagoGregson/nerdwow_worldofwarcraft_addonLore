@@ -64,6 +64,8 @@ $RECYCLE.BIN/
 TestResults/
 /Tools/Compare/ultimo-relatorio.md
 /Tools/Compare/ultimo-relatorio.json
+# Tempos das comparações desta máquina (Read-NerdWowSelfTest.ps1, 0.59.1).
+/Tools/Compare/tempos-comparacao.json
 /Tools/Compare/Referencias/
 dist/
 build/

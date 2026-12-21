@@ -343,7 +343,7 @@ try {
     Write-Fixture $registry '{"schemaVersion":1,"scenes":[]}'
     Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
         "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
-        'Prints × referência aprovada do jogo:', 'PAR: livro_general · tema nerdistorias · texto 85% → aguardando aprovação', 'Relatório: .*relatorio\.html',
+        'Prints × referência aprovada do jogo:', 'PAR 1 de 1: livro_general · tema nerdistorias · texto 85% → aguardando aprovação', 'AVISO: a comparação visual leva alguns minutos', 'Tempo da comparação: .* para 1 cenas', 'Relatório: .*relatorio\.html',
         'COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
     Assert ($compareInput.screenWidth -eq 3440 -and $compareInput.shots[0].rect.left -eq 400 -and $compareInput.shots[0].rect.height -eq 610) 'Retângulo da cena fora da entrada do comparador'
@@ -352,6 +352,22 @@ try {
     $markdown = [IO.File]::ReadAllText((Join-Path $fixtureRoot 'relatorios\ultimo-relatorio.md'), [Text.Encoding]::UTF8)
     Assert ($markdown.Contains("WoWScrnShot_$savedA.jpg") -and $markdown.Contains('Condição: aguardando aprovação') -and $markdown.Contains('Distância do mockup')) 'Resumo Markdown incompleto'
     Assert ((Snapshot $screens) -eq $before) 'O leitor alterou a pasta de prints'
+    # 0.59.1: leitura interrompida. A próxima, na mesma pasta, retoma (notas já feitas valem) e avisa; interrompida antes
+    # da primeira cena, recomeça com aviso. Só a comparação inteira entra na média de tempo desta máquina.
+    $timings = Join-Path $fixtureRoot 'relatorios\tempos-comparacao.json'
+    Assert (@([IO.File]::ReadAllText($timings, [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_ }).Count -eq 1) 'Tempo da comparação não registrado'
+    $progressFile = Join-Path $compareDir 'progresso.json'
+    $progress = [IO.File]::ReadAllText($progressFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $progress.stage = 'distância do mockup'; $progress.index = 1; $progress.pairs[0].mockup = $null
+    [IO.File]::WriteAllText($progressFile, ($progress | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @(
+        "parou em 'distância do mockup' \(cena 1 de 1", 'Retomando de onde parou', 'RETOMADA: 1 de 1 cenas', 'retomada: só a parte que faltava')
+    Assert (@([IO.File]::ReadAllText($timings, [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_ }).Count -eq 1) 'A retomada entrou na média de tempo'
+    $progress = [IO.File]::ReadAllText($progressFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $progress.stage = 'inicialização'; $progress.index = 0; $progress.pairs = @()
+    [IO.File]::WriteAllText($progressFile, ($progress | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @(
+        "parou em 'inicialização' antes da primeira cena", 'A comparação recomeça', 'PAR 1 de 1: ', 'média nesta máquina .* em 2 leitura')
     $candidateDir = Join-Path $fixtureRoot 'candidatos'
     Expect (Invoke-Reader @('-RetailPath',$retail,'-SomenteCapturas','-CompareOutDir',$candidateDir)) 0 @('Último relatório:')
     $candidate = Get-Content -LiteralPath (Join-Path $candidateDir 'entrada.json') -Raw -Encoding UTF8 | ConvertFrom-Json

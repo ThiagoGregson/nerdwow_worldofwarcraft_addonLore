@@ -797,7 +797,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.59.0")
+    equal(run.version,"0.59.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1519,8 +1519,12 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
                 return {frame=frame,root=frame,theme="nerdistorias",tab=2,rows=rows,selected=1,storyKey="a36",regions=regions,renders=4,controls={}}
             elseif questTab==3 then
                 rows={{kind="section"},{kind="quest"}}
+                -- 0.59.1: cabeçalho de coluna com o nome inteiro (rótulo largo o bastante) e a dica com reino e classe.
+                local head=control("Lunaris · Exemplo\nDruida · 5 de 35 missões no registro")
+                head.personHeader,head.fullName=true,"Lunaris"
+                head.label={GetText=function() return "Lunaris" end,GetUnboundedStringWidth=function() return 80 end,GetWidth=function() return 120 end}
                 return {frame=frame,root=frame,theme="nerdistorias",tab=3,rows=rows,selected=1,offset=offset,regions=regions,renders=4,
-                    controls={control("Lunaris: 5 de 35 missões no registro"),control("Brontus: não iniciada")}}
+                    colPages=1,controls={head,control("Brontus: não iniciada")}}
             end
             if query~="prontas" then
                 rows={{title="Reivindicação"},{},{},{},{}}

@@ -260,10 +260,21 @@ function H.FromAccount(stories,characters,logs,progress,title)
     end
     for _,c in ipairs(characters or {}) do
         local entry=logs[c.guid] or {}
-        out.chars[#out.chars+1]={name=c.name,guid=c.guid,class=c.class,registered=c.done~=nil,done=c.done or {},
+        out.chars[#out.chars+1]={name=c.name,guid=c.guid,realm=c.realm,class=c.class,registered=c.done~=nil,done=c.done or {},
             log=entry.log or {},logCount=entry.count or 0}
     end
     return out
+end
+
+-- Nome da classe para a dica da coluna (0.59.1): o do jogo (LOCALIZED_CLASS_NAMES_MALE, no idioma do cliente) e, sem
+-- ele, o nome em português; classe desconhecida aparece como "Classe desconhecida", nunca o código cru.
+local CLASS_PT={WARRIOR="Guerreiro",PALADIN="Paladino",HUNTER="Caçador",ROGUE="Ladino",PRIEST="Sacerdote",
+    DEATHKNIGHT="Cavaleiro da Morte",SHAMAN="Xamã",MAGE="Mago",WARLOCK="Bruxo",MONK="Monge",DRUID="Druida",
+    DEMONHUNTER="Caçador de Demônios",EVOKER="Conjurante"}
+function H.ClassName(class)
+    local names=rawget(_G,"LOCALIZED_CLASS_NAMES_MALE")
+    local name=type(names)=="table" and class and names[class] or class and CLASS_PT[class]
+    return type(name)=="string" and name~="" and name or "Classe desconhecida"
 end
 
 -- Fração de uma missão do Registro (a mesma da lista do Registro).
@@ -317,7 +328,7 @@ function H.Input()
         local log,count={},0
         for _,v in ipairs(Q.Decode(char and char.questLog)) do log[v.id]=H.LogFraction(v); count=count+1 end
         logs[c.guid]={log=log,count=count}
-        chars[#chars+1]={guid=c.guid,name=c.name,class=c.class,done=H.Done(c.guid,char and char.storyDone)}
+        chars[#chars+1]={guid=c.guid,name=c.name,realm=c.realm,class=c.class,done=H.Done(c.guid,char and char.storyDone)}
     end
     return H.FromAccount(A.stories,chars,logs,A.StoryProgress,title)
 end

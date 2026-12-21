@@ -130,6 +130,31 @@ try {
     [IO.File]::WriteAllText($again, '{"schemaVersion":1,"version":"x"}', $utf8)
     Expect (Invoke-Tool @('-ListReapproval','-ApprovedFile',$manifest,'-ReferenceDir',$images)) 2 @('Lista de reaprovação inválida')
     [IO.File]::Delete($again)
+    # 0.59.1: retomada. Uma comparação interrompida (progresso.json sem "concluída") com as mesmas entradas reaproveita
+    # as notas já calculadas e calcula só o resto; com entradas diferentes, recomeça do zero com aviso.
+    $twoShots=@((Shot 'missoes_registro' 'jogo.png'),(Shot 'teste_recorte' 'tela.png'))
+    $twoShots[1].rect=@{left=300;top=200;width=520;height=340}
+    Expect (Run-Case $twoShots 'retomar') 0 @('PAR 1 de 2: ','PAR 2 de 2: ','Distância do mockup: cena 2 de 2')
+    $outResume=Join-Path $root 'saida-retomar'
+    $progress=[IO.File]::ReadAllText((Join-Path $outResume 'progresso.json'),$utf8) | ConvertFrom-Json
+    Assert ($progress.stage -eq 'concluída' -and $progress.fingerprint -match '^[0-9A-F]{64}$') 'Progresso sem conclusão ou sem impressão digital'
+    $first=$progress.pairs[0]; $first.reason='MARCA-RETOMADA'; $first.mockup=$null
+    $progress.pairs=@($first); $progress.stage='referência do jogo'; $progress.index=2
+    [IO.File]::WriteAllText((Join-Path $outResume 'progresso.json'), ($progress | ConvertTo-Json -Depth 8), $utf8)
+    $inputResume=Join-Path $root 'retomar.json'
+    $resumeArgs=@('-InputFile',$inputResume,'-OutDir',$outResume,'-PairsFile',$pairs,'-ApprovedFile',$manifest,'-ReferenceDir',$images,'-NoCapture','-Resume')
+    Expect (Invoke-Tool $resumeArgs) 0 @('RETOMADA: 1 de 2 cenas','Notas retomadas: 1; calculadas agora: 1','PAR 2 de 2: ')
+    # ConvertFrom-Json do Windows PowerShell 5.1 entrega a lista como um objeto só: o pipeline a desenrola.
+    $notes=@(Notes 'retomar' | ForEach-Object { $_ })
+    Assert ($notes.Count -eq 2 -and $notes[0].reason -eq 'MARCA-RETOMADA' -and $notes[1].status -eq 'aprovado' -and
+        $null -ne $notes[0].mockup) 'A retomada recalculou a nota já feita ou não completou o resto'
+    # Entradas diferentes (outra lista de prints): recomeça, sem a nota marcada.
+    $progress=[IO.File]::ReadAllText((Join-Path $outResume 'progresso.json'),$utf8) | ConvertFrom-Json
+    $progress.stage='distância do mockup'
+    [IO.File]::WriteAllText((Join-Path $outResume 'progresso.json'), ($progress | ConvertTo-Json -Depth 8), $utf8)
+    [IO.File]::WriteAllText($inputResume, (@{screenWidth=520; screenHeight=340; shots=@($twoShots[1])} | ConvertTo-Json -Depth 6), $utf8)
+    Expect (Invoke-Tool $resumeArgs) 0 @('RECOMEÇO: ','PAR 1 de 1: teste_recorte')
+    Assert (-not ((@(Notes 'retomar' | ForEach-Object { $_ }) | ForEach-Object { $_.reason }) -contains 'MARCA-RETOMADA')) 'Recomeço aproveitou nota de outras entradas'
     $baseline[0].file='..\fora.png'
     [IO.File]::WriteAllText($manifest, (@{schemaVersion=1; scenes=$baseline} | ConvertTo-Json -Depth 6), $utf8)
     Expect (Run-Case @((Shot 'missoes_registro' 'jogo.png')) 'fora') 2 @('Referência fora da pasta')

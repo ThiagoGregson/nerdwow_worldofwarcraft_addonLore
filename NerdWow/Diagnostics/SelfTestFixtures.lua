@@ -597,7 +597,7 @@ function Fixtures.AccountStories(rows,unregistered)
             end
         end
         local missing=unregistered and unregistered[person.name]
-        chars[#chars+1]={name=person.name,class=person.class,color=person.classColor,icon=person.icon,
+        chars[#chars+1]={name=person.name,realm=person.realm,class=person.class,color=person.classColor,icon=person.icon,
             registered=not missing,done=missing and {} or done,log=log,logCount=count}
     end
     return {stories=stories,chars=chars,title=function(id) return storyQuests[id] end}
@@ -846,13 +846,14 @@ function Fixtures.AccountQuests()
         }
     }
     rows.defaultWho="Lunaris"
+    -- 0.59.1: reino fictício, para a dica das colunas da aba Conta (nome, reino e classe).
     rows.people={
-        {name="Lunaris",class="DRUID",classColor="ff7c0a",icon="Interface\\Icons\\classicon_druid"},
-        {name="Thalyss",class="HUNTER",classColor="aad372",icon="Interface\\Icons\\classicon_hunter"},
-        {name="Seraphine",class="PRIEST",classColor="ffffff",icon="Interface\\Icons\\classicon_priest"},
-        {name="Kaelthar",class="DEATHKNIGHT",classColor="c41e3a",icon="Interface\\Icons\\classicon_deathknight"},
-        {name="Mirabel",class="MAGE",classColor="3fc7eb",icon="Interface\\Icons\\classicon_mage"},
-        {name="Brontus",class="WARRIOR",classColor="c69b6d",icon="Interface\\Icons\\classicon_warrior"}
+        {name="Lunaris",realm="Exemplo",class="DRUID",classColor="ff7c0a",icon="Interface\\Icons\\classicon_druid"},
+        {name="Thalyss",realm="Exemplo",class="HUNTER",classColor="aad372",icon="Interface\\Icons\\classicon_hunter"},
+        {name="Seraphine",realm="Exemplo",class="PRIEST",classColor="ffffff",icon="Interface\\Icons\\classicon_priest"},
+        {name="Kaelthar",realm="Exemplo",class="DEATHKNIGHT",classColor="c41e3a",icon="Interface\\Icons\\classicon_deathknight"},
+        {name="Mirabel",realm="Exemplo",class="MAGE",classColor="3fc7eb",icon="Interface\\Icons\\classicon_mage"},
+        {name="Brontus",realm="Exemplo",class="WARRIOR",classColor="c69b6d",icon="Interface\\Icons\\classicon_warrior"}
     }
     rows.achievementCount=#missionAchievements
     local achievements={}

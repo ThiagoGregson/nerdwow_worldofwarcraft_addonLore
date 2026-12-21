@@ -475,20 +475,38 @@ local function renderAccount()
             "tipo:historia · pelo tipo","-palavra · exclui o que tiver a palavra","Porcentagem · abre a missão no Registro"})
         return
     end
-    -- Colunas: a primeira com a missão; uma por personagem, com mínimo confortável; personagens demais viram páginas.
+    -- Colunas: a primeira com a missão; uma por personagem. 0.59.1 (regra de legibilidade): cada coluna mede o nome
+    -- inteiro no papel winSegment da escala (e o "N/35" em winRowNote) e só encolhe até esse mínimo, nunca abaixo do
+    -- mínimo confortável r*2.5; os personagens que não cabem vão para a página seguinte ("Personagens x/y ›"), em
+    -- vez de cortar nomes. A sobra da página se divide igualmente entre as colunas dela.
     local chars=model.chars
     local firstW=content*.34
     local avail=content-firstW
     local least=r*2.5
-    local per=math.max(1,math.min(#chars,math.floor(avail/least)))
-    local pages=math.max(1,math.ceil(#chars/per))
-    st.colPage=(st.colPage or 0)%pages
-    local shown={}
-    for i=st.colPage*per+1,math.min(#chars,(st.colPage+1)*per) do shown[#shown+1]=chars[i] end
-    local colW=#shown>0 and avail/#shown or avail
-    -- Cabeçalho fixo dos personagens: fica no alto da tabela enquanto as linhas rolam por baixo.
-    local headH=r*1.45
+    -- Cabeçalho fixo dos personagens: fica no alto da tabela enquanto as linhas rolam por baixo. Ícone, nome e contagem
+    -- empilhados, como no mockup; a altura vem da escala (nunca menor que a da 0.59.0).
+    local personH=math.max(r*1.45*.82,parts.columnHeight())
+    local headH=personH/.82
     local headY=y+p*.4
+    local pageList,current,used={}, {},0
+    for _,c in ipairs(chars) do
+        local need=math.max(least,parts.columnWidth(c.name,(c.logCount or 0).."/"..H.MAX_LOG)+4)
+        if #current>0 and used+need>avail then pageList[#pageList+1]=current; current,used={},0 end
+        current[#current+1]={char=c,need=math.min(need,avail)}; used=used+math.min(need,avail)
+    end
+    if #current>0 then pageList[#pageList+1]=current end
+    local pages=math.max(1,#pageList)
+    st.colPage=(st.colPage or 0)%pages
+    local shown,colX,colW={},{},{}
+    local page=pageList[st.colPage+1] or {}
+    local spare=0
+    for _,entry in ipairs(page) do spare=spare+entry.need end
+    spare=#page>0 and (avail-spare)/#page or 0
+    local cx=inner+firstW
+    for i,entry in ipairs(page) do
+        shown[i]=entry.char; colX[i]=cx; colW[i]=entry.need+spare; cx=cx+colW[i]
+    end
+    st.colPages,st.colShown=pages,#shown
     label("MISSÃO",inner,headY+headH*.30,firstW*.6,"winGroup",st.theme.inkSoft)
     if pages>1 then
         parts.action("Personagens "..(st.colPage+1).."/"..pages.." ›",inner,headY+headH*.62,firstW-r*.4,r*.50,
@@ -496,9 +514,12 @@ local function renderAccount()
     end
     for i,c in ipairs(shown) do
         local color=Kit.classColor(c.class) or c.color
-        local b=parts.person(c.name,(c.logCount or 0).."/"..H.MAX_LOG,"",color and Kit.readableClass(color),
-            inner+firstW+(i-1)*colW+2,headY,colW-4,headH*.82,nil,false,c.icon or Kit.classIcon(c.class))
-        b.description=c.name..": "..(c.logCount or 0).." de "..H.MAX_LOG.." missões no registro"..(c.registered and "" or " · "..H.UNREGISTERED)
+        -- Dica: nome, reino e classe, depois o registro (0.59.1).
+        local who=c.name..(c.realm and c.realm~="" and (" · "..c.realm) or "")
+        local b=parts.columnHead(c.name,(c.logCount or 0).."/"..H.MAX_LOG,color and Kit.readableClass(color),
+            c.icon or Kit.classIcon(c.class),colX[i]+2,headY,colW[i]-4,personH,
+            who.."\n"..H.ClassName(c.class).." · "..(c.logCount or 0).." de "..H.MAX_LOG.." missões no registro"
+            ..(c.registered and "" or " · "..H.UNREGISTERED))
         mark("details",b)
     end
     local bodyTop=headY+headH
@@ -522,7 +543,8 @@ local function renderAccount()
             mark("rows",fs)
             for i,c in ipairs(shown) do
                 local kind,f=H.Cell(c,line.quest)
-                cell(kind,c,line.quest,f,inner+firstW+(i-1)*colW+colW*.18,top+rowH*.08,colW*.64,rowH*.84)
+                local cw=colW[i]*.64
+                cell(kind,c,line.quest,f,colX[i]+(colW[i]-cw)/2,top+rowH*.08,cw,rowH*.84)
             end
         end
         top=top+rowH
@@ -544,6 +566,7 @@ local function renderAccount()
         end
         local fs=label(entry[3],lx,ly,w*.22,"winRowNote",st.theme.inkSoft)
         mark("details",fs)
+        ui.win.accountLegend=ui.win.accountLegend+1
         lx=lx+math.min(w*.22,fs:GetUnboundedStringWidth()+r*.2)+r*.5
     end
     label(st.error or (total.." missões · Roda rola · / buscar"),p,bottom+r*.05,w,"winStatNote")
@@ -562,6 +585,9 @@ render=function()
     parts.tabs({{title="Registro",count=stats.all,action=function() UI.SetTab(1) end},
         {title="Histórias",count=stories,action=function() UI.SetTab(2) end},
         {title="Conta",action=function() UI.SetTab(3) end}},g.pad,0,g.w,g.tab,st.tab,read("reduceMotion")~=true)
+    -- 0.59.1: a auditoria de estrutura (Window.Audit) exige as peças da aba à vista.
+    ui.win.qlogPanel=st.tab==2 and "stories" or st.tab==3 and "account" or "log"
+    ui.win.accountLegend=0
     if st.tab==2 then renderStories() elseif st.tab==3 then renderAccount() else renderLog() end
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
@@ -754,7 +780,8 @@ function UI.Surface()
         tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls,regions=addon.Window.AccountRegions(ui.win),
         renders=st.renders or 0,storyKey=st.storyKey,storyCounts=st.storyCounts,accountCounts=st.accountCounts,
         offset=st.offset,visible=st.visible,model=st.storyModel,pinned=UI.Pinned(),query=st.query,
-        storyStatus=st.storyStatus,accountStatus=st.accountStatus,chapterSlots=st.chapterSlots,chapterPages=st.chapterPages}
+        storyStatus=st.storyStatus,accountStatus=st.accountStatus,chapterSlots=st.chapterSlots,chapterPages=st.chapterPages,
+        colPages=st.colPages,colShown=st.colShown}
 end
 BINDING_NAME_NERDWOW_QUESTS=TITLE
 function NerdWow_ToggleQuests() return UI.Toggle() end

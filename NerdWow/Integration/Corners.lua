@@ -324,6 +324,7 @@ local function keys()
         elseif key=="ENTER" then
             local b=list and list.rows[st.cursor]
             if b and b.secure and b.enabledClick then self:SetPropagateKeyboardInput(true)
+            elseif b and b.run and b.closeFirst then UI.CloseList(false); safe(b.run,"corners_row")()
             elseif b and b.run then safe(b.run,"corners_row")(); UI.CloseList(true)
             elseif b then UI.CloseList(true) end
         elseif list and list.search and #key==1 then list.search:SetFocus(); list.search:Insert(key:lower())
@@ -411,10 +412,15 @@ local function buildMenu()
         b.spec=spec
         if spec.action=="book" then
             -- 0.25.0: abre ou fecha o livro de Configurações (frame comum, a mesma regra de /nerdwow config, também em
-            -- combate). Fora de combate o menu fecha e o foco volta ao botão Menu; em combate o menu (protegido) não
-            -- pode ser escondido pelo addon e continua aberto.
+            -- combate). Em combate o menu (protegido) não pode ser escondido pelo addon e continua aberto.
+            -- 0.59.1: como Sobre e as outras janelas, fora de combate o menu fecha antes e o livro fica com o foco (o
+            -- teclado dele); o contorno não volta ao botão Menu. Vale para o clique e para o Enter (closeFirst).
+            b.closeFirst=true
             b.run=function() addon.ConfigurationUI.Toggle() end
-            b:SetScript("OnClick",function(self) safe(self.run,"corners_row")(); if not combat() then UI.CloseList(true) end end)
+            b:SetScript("OnClick",function(self)
+                if not combat() then UI.CloseList(false) end
+                safe(self.run,"corners_row")()
+            end)
         elseif spec.action=="qlog" then
             b.run=function() if not combat() then addon.QuestWindow.Toggle() end end
         elseif spec.action=="mounts" then
@@ -431,6 +437,7 @@ local function buildMenu()
             b.run=function() addon.NotificationsUI.ToggleHistory(true) end
         elseif spec.action=="about" then
             -- Como Personagens e economia: o menu fecha antes, e o Sobre fica com o foco.
+            b.closeFirst=true
             b.run=function() if not combat() then UI.ToggleAbout(true,false) end end
             b:SetScript("OnClick",function(self)
                 if combat() then return end

@@ -322,6 +322,35 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
 }
 
 if ([string]::IsNullOrWhiteSpace($CompareReportDir)) { $CompareReportDir = Join-Path $PSScriptRoot 'Compare' }
+# 0.59.1: tempos das comparações concluídas nesta máquina (fora do repositório, .gitignore), para o aviso do início e a
+# média informada no fim. Guarda as 20 últimas: data, cenas e segundos.
+$timingFile = Join-Path $CompareReportDir 'tempos-comparacao.json'
+function Read-CompareTimings {
+    if (-not [IO.File]::Exists($timingFile)) { return @() }
+    try { return @(([IO.File]::ReadAllText($timingFile, [Text.Encoding]::UTF8) | ConvertFrom-Json) | Where-Object { $_ -and $_.scenes -gt 0 }) }
+    catch { Write-Output "Aviso: '$timingFile' ilegível ($($_.Exception.Message)); a média recomeça."; return @() }
+}
+function Format-Duration([double]$Seconds) {
+    $span = [TimeSpan]::FromSeconds([Math]::Round($Seconds))
+    if ($span.TotalMinutes -ge 1) { return ('{0} min {1:D2} s' -f [int][Math]::Floor($span.TotalMinutes), $span.Seconds) }
+    return ('{0:N1} s' -f $Seconds)
+}
+function Get-CompareAverage {
+    $list = @(Read-CompareTimings)
+    if ($list.Count -eq 0) { return $null }
+    $seconds = ($list | Measure-Object -Property seconds -Sum).Sum
+    $scenes = ($list | Measure-Object -Property scenes -Sum).Sum
+    return [pscustomobject]@{ perScene = $seconds / $scenes; runs = $list.Count; last = $list[-1] }
+}
+if (-not $NoCompare -and -not $SomenteCapturas) {
+    # 0.59.1: a 0.59.0 ficou em "comparação não concluída · inicialização (0/182)": a janela do leitor foi fechada antes
+    # do fim. O aviso vem antes de qualquer leitura.
+    $average = Get-CompareAverage
+    $estimate = if ($average) { "nesta máquina, em média {0} por cena ({1} leitura(s) medida(s)); a última, {2} para {3} cenas" -f
+        (Format-Duration $average.perScene), $average.runs, (Format-Duration $average.last.seconds), $average.last.scenes } else { 'ainda sem medida nesta máquina' }
+    Write-Output "AVISO: a comparação visual leva alguns minutos ($estimate)."
+    Write-Output '       Não feche esta janela até a linha RESULTADO. Se ela for fechada, a próxima leitura retoma de onde parou.'
+}
 $run = $null
 $compareCode = 2
 $comparisonDirUsed = ''
@@ -742,14 +771,34 @@ if ($shots.Count -gt 0) {
     } elseif ($pairsInput.Count -gt 0) {
         $reportReason = 'Comparação em andamento. Em caso de interrupção externa, consulte a última etapa no arquivo de progresso.'
         $compare = Join-Path $PSScriptRoot 'Compare-NerdWowShots.ps1'
+        # 0.59.1: pasta estável por execução do autoteste (versão e início), para uma leitura interrompida ser retomada
+        # pela seguinte. Antes, cada leitura usava uma pasta nova com a hora.
         if ([string]::IsNullOrWhiteSpace($CompareOutDir)) {
-            $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff'))
+            $runKey = ('{0}-{1}' -f (Get-Field $run 'version'), (Get-Field $run 'startedAt')) -replace '[^0-9A-Za-z.\-]', '_'
+            $CompareOutDir = Join-Path ([IO.Path]::GetTempPath()) ('NerdWow-compare\' + $runKey)
         }
         New-Item -ItemType Directory -Path $CompareOutDir -Force | Out-Null
         $compareInput = Join-Path $CompareOutDir 'entrada.json'
         $checkpointPath = Join-Path $CompareOutDir 'progresso.json'
-        Write-VisualJson $checkpointPath ([ordered]@{stage='inicialização'; scene=''; index=0; total=$pairsInput.Count
-            updatedAt=(Get-Date).ToString('o'); reason=''; pairs=@() })
+        $resume = $false
+        if ([IO.File]::Exists($checkpointPath)) {
+            $before = [IO.File]::ReadAllText($checkpointPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+            if ($before.stage -ne 'concluída') {
+                $done = @($before.pairs | Where-Object { $_ }).Count
+                if ($done -gt 0) {
+                    $resume = $true
+                    Write-Output ("AVISO: a leitura anterior desta execução parou em '{0}' (cena {1} de {2}, {3}). Retomando de onde parou." -f
+                        $before.stage, $before.index, $before.total, $before.updatedAt)
+                } else {
+                    Write-Output ("AVISO: a leitura anterior desta execução parou em '{0}' antes da primeira cena ({1}). A comparação recomeça." -f
+                        $before.stage, $before.updatedAt)
+                }
+            }
+        }
+        if (-not $resume) {
+            Write-VisualJson $checkpointPath ([ordered]@{stage='inicialização'; scene=''; index=0; total=$pairsInput.Count
+                updatedAt=(Get-Date).ToString('o'); reason=''; pairs=@() })
+        }
         $comparisonDirUsed = $CompareOutDir
         Write-LatestComparison $run 2 $CompareOutDir $CompareReportDir ($missingPairs.ToArray()) $reportReason
         $payload = [ordered]@{ screenWidth = [int64](Get-Field $run 'screenWidth'); screenHeight = [int64](Get-Field $run 'screenHeight'); shots = $pairsInput.ToArray() }
@@ -757,13 +806,28 @@ if ($shots.Count -gt 0) {
         Write-Output 'Prints × referência aprovada do jogo:'
         $compareArgs = @('-InputFile', $compareInput, '-OutDir', $CompareOutDir, '-ApprovedFile', $ApprovedFile, '-ReferenceDir', $ReferenceDir)
         if ($NoMockupCapture) { $compareArgs += '-NoCapture' }
+        if ($resume) { $compareArgs += '-Resume' }
         $lastMessage = ''
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compare @compareArgs 2>&1 | ForEach-Object {
             $lastMessage = [string]$_
             Write-Output $lastMessage
         }
         $compareCode = $LASTEXITCODE
+        $clock.Stop()
         $checkpoint = [IO.File]::ReadAllText($checkpointPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ($compareCode -in 0,1 -and $checkpoint.stage -eq 'concluída') {
+            $seconds = $clock.Elapsed.TotalSeconds
+            if (-not $resume) {
+                # Só comparação inteira entra na média (a retomada mede só uma parte).
+                $list = @(Read-CompareTimings) + @([ordered]@{ at = (Get-Date).ToString('o'); scenes = $pairsInput.Count; seconds = [Math]::Round($seconds, 1) })
+                Write-VisualJson $timingFile @($list | Select-Object -Last 20)
+            }
+            $average = Get-CompareAverage
+            Write-Output ("Tempo da comparação: {0} para {1} cenas{2}{3}." -f (Format-Duration $seconds), $pairsInput.Count,
+                $(if ($resume) { ' (retomada: só a parte que faltava)' } else { '' }),
+                $(if ($average) { "; média nesta máquina {0} por cena em {1} leitura(s)" -f (Format-Duration $average.perScene), $average.runs } else { '' }))
+        }
         if ($compareCode -in 0,1 -and $checkpoint.stage -ne 'concluída') {
             $compareCode = 2
             $lastMessage = 'O comparador encerrou sem concluir as notas desta execução.'

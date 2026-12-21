@@ -1,8 +1,9 @@
 {
     "schemaVersion": 1,
-    "version": "0.59.0",
-    "reason": "a 0.59.0 troca as casas vazias do rascunho de categoria pelos ícones reais dos itens na composição de teste",
+    "version": "0.59.1",
+    "reason": "a 0.59.0 trocou as casas vazias do rascunho de categoria pelos ícones reais, e a 0.59.1 empilha o cabeçalho dos personagens da aba Conta (ícone, nome inteiro e contagem), como no mockup",
     "scenes": [
-        "organizador_categoria_nova"
+        "organizador_categoria_nova",
+        "missoes_conta"
     ]
 }

@@ -1291,10 +1291,14 @@ local function measure(scene, size, root, paper, expect, window)
     if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
         or scene=="missoes_historias" or scene=="missoes_conta"
         or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" or scene=="profissoes_lista" then
-        local active=0
+        local active,owners=0,{}
+        -- 0.59.1: o detalhe nomeia os quadros com OnUpdate (GetDebugName), para a falha apontar a origem.
         local function audit(frame)
             if call(frame,"IsVisible")==false then return end
-            if call(frame,"GetScript","OnUpdate") then active=active+1 end
+            if call(frame,"GetScript","OnUpdate") then
+                active=active+1
+                if #owners<3 then owners[#owners+1]=tostring(call(frame,"GetDebugName") or call(frame,"GetName") or "sem nome") end
+            end
             for _,child in ipairs(list(frame,"GetChildren")) do audit(child) end
         end
         local clock=rawget(_G,"debugprofilestop")
@@ -1308,10 +1312,11 @@ local function measure(scene, size, root, paper, expect, window)
             for _=1,10 do wait(0) end
             local measured=organizer.EndIdleAudit()
             cost,layouts,budget=measured.totalMs/10,measured.layouts,organizer.IDLE_BUDGET_MS
-            active=0; audit(root)
+            active,owners=0,{}; audit(root)
         end
         result({scene=scene,textSize=size,check="idle_budget",passed=active==0 and layouts==0 and cost<budget,
-            detail=string.format("%d OnUpdate visíveis; %d redesenhos; %.3f ms/quadro (orçamento %.1f); inspeção %.3f ms",active,layouts,cost,budget,elapsed)})
+            detail=string.format("%d OnUpdate visíveis%s; %d redesenhos; %.3f ms/quadro (orçamento %.1f); inspeção %.3f ms",active,
+                #owners>0 and " ("..table.concat(owners,", ")..")" or "",layouts,cost,budget,elapsed)})
     end
 end
 
@@ -1778,10 +1783,15 @@ local function cornersScene(scene)
                 "ordem " .. table.concat(full, ",") .. "; base do Menu do Jogo " .. tostring(gameBottom) .. ", topo do item " .. tostring(bookTop))
             -- 0.59.0: "nerdistorias" acha o Menu do Addon e também Sobre (a descrição cita a marca); os dois são
             -- resultados certos, em qualquer ordem, e nenhum outro. O teclado desce até a linha do Menu do Addon
-            -- pela posição dela (antes supunha a primeira).
+            -- pela posição dela. 0.59.1: a contagem parte do cursor atual (a busca já marca o primeiro resultado);
+            -- na 0.59.0 descia "posição" vezes, dava a volta na lista e o Enter abria o Sobre.
             local function pick(id)
-                for index, value in ipairs(C.Surface().menu.order or {}) do
-                    if value == id then for _ = 1, index do C.Key("DOWN") end; return true end
+                local order = C.Surface().menu.order or {}
+                for index, value in ipairs(order) do
+                    if value == id then
+                        for _ = 1, (index - (C.Surface().cursor or 0)) % #order do C.Key("DOWN") end
+                        return C.Surface().cursor == index
+                    end
                 end
                 return false
             end
@@ -1793,9 +1803,11 @@ local function cornersScene(scene)
             for _, id in ipairs(order) do if valid[id] then hits[id] = true else extra = extra + 1 end end
             record("menu_jogo", size, "menu_addon_search", hits.addon == true and hits.about == true and extra == 0,
                 "busca devolveu " .. found .. " (esperado: about e addon)")
-            pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
-            record("menu_jogo", size, "menu_addon_open", config.IsOpen() == true and call(s.menu, "IsVisible") ~= true
-                and C.Surface().focus == "menu", "livro " .. tostring(config.IsOpen()) .. ", foco em " .. tostring(C.Surface().focus))
+            local marked = pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
+            -- 0.59.1: o livro fica com o foco (o contorno não volta ao botão Menu), como Sobre e as outras janelas.
+            record("menu_jogo", size, "menu_addon_open", marked and config.IsOpen() == true and call(s.menu, "IsVisible") ~= true
+                and C.Surface().focus ~= "menu", "linha marcada " .. tostring(marked) .. ", livro " .. tostring(config.IsOpen())
+                .. ", foco em " .. tostring(C.Surface().focus))
             C.OpenMenu(); wait(API.SETTLE); C.Query("addon"); pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
             record("menu_jogo", size, "menu_addon_close", config.IsOpen() ~= true, "o livro continuou aberto")
             if wasOpen and not config.IsOpen() then config.Open() end
@@ -2048,13 +2060,34 @@ local function storyScenes(UI,fixture,size,visible,accountRegions)
         else
             local before
             for _,b in ipairs(s.controls or {}) do
-                if b:IsShown() and b.description and b.description:find("^Lunaris: %d+ de") then before=b:GetTop() end
+                if b:IsShown() and b.personHeader and b.fullName=="Lunaris" then before=b:GetTop() end
             end
+            -- 0.59.1 (regra de legibilidade): nenhum nome de coluna cortado. O texto do rótulo é o nome inteiro e a
+            -- largura natural dele cabe na largura do rótulo; a dica tem nome, reino e classe.
+            local heads,cut,tipOk,worst=0,0,true,nil
+            for _,b in ipairs(s.controls or {}) do
+                if b:IsShown() and b.personHeader then
+                    heads=heads+1
+                    local label=b.label
+                    local natural=call(label,"GetUnboundedStringWidth") or 0
+                    local room=call(label,"GetWidth") or 0
+                    if call(label,"GetText")~=b.fullName or natural>room+.5 then
+                        cut=cut+1; worst=worst or string.format("%s (%.1f de %.1f)",tostring(b.fullName),natural,room)
+                    end
+                    local tip=b.description or ""
+                    if tip:sub(1,#b.fullName+4)~=b.fullName.." · " or not tip:find("\n.+ · %d+ de") then tipOk=false end
+                end
+            end
+            result({scene=scene,textSize=size,check="account_names_whole",passed=heads>0 and cut==0,
+                detail=string.format("%d colunas; %d nomes cortados%s; páginas de personagens %s",heads,cut,
+                    worst and " (primeiro: "..worst..")" or "",tostring(s.colPages))})
+            result({scene=scene,textSize=size,check="account_name_tooltip",passed=heads>0 and tipOk,
+                detail="dica com nome, reino e classe"})
             UI.Scroll(3); wait(API.SETTLE)
             local after
             local moved=UI.Surface().offset
             for _,b in ipairs(UI.Surface().controls or {}) do
-                if b:IsShown() and b.description and b.description:find("^Lunaris: %d+ de") then after=b:GetTop() end
+                if b:IsShown() and b.personHeader and b.fullName=="Lunaris" then after=b:GetTop() end
             end
             UI.Scroll(-1000); wait(API.SETTLE)
             result({scene=scene,textSize=size,check="account_header_fixed",

@@ -257,6 +257,10 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         if b.SetEnabled then b:SetEnabled(true) end
         b.objective=nil
         b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail,b.onHover=nil,nil,nil,nil,nil,nil,nil
+        -- 0.59.1: marcas de Histórias e Conta (nó de capítulo, casa da tabela, cabeçalho de personagem) não passam
+        -- para o botão reaproveitado; a auditoria de estrutura (Window.Audit) conta por elas.
+        b.chapterState,b.cellState,b.personHeader,b.fullName,b.personTextLeft=nil,nil,nil,nil,nil
+        if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(false) end
         if b.track then b.track:Hide(); b.fill:Hide() end
         if b.star then b.star:Hide() end
         b.action, b.description = action, description or value

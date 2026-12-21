@@ -274,13 +274,13 @@ t.test("missões: abas Histórias e Conta com o mockup, permanência, Alt+clique
     U.SetTab(3)
     v=U.Surface()
     equal(v.tab,3); assert(#v.rows>v.visible,"a tabela coube inteira; a rolagem não é exercida")
-    local header=find(v.controls,"Lunaris: 5 de 35 missões no registro")
+    local header=find(v.controls,"Lunaris · Exemplo\nDruida · 5 de 35 missões no registro")
     assert(header,"cabeçalho do personagem ausente")
     local top=header.GetTop and header:GetTop() or nil
     U.Scroll(6)
     v=U.Surface()
     equal(v.offset,6)
-    local again=find(v.controls,"Lunaris: 5 de 35 missões no registro")
+    local again=find(v.controls,"Lunaris · Exemplo\nDruida · 5 de 35 missões no registro")
     assert(again,"cabeçalho sumiu ao rolar")
     if top then equal(again:GetTop(),top,"cabeçalho não ficou fixo") end
     U.Scroll(-100); equal(U.Surface().offset,0)
@@ -333,4 +333,60 @@ t.test("missões: Histórias e Conta na escala única, sem redesenho parado e se
         end
         U.Toggle(false)
     end
+end)
+
+-- 0.59.1 (regra de legibilidade; a 0.59.0 cortava "Lun…", "Thal…" na aba Conta): cada coluna mostra o nome inteiro nos
+-- três tamanhos; quando não cabem todos, a paginação de colunas leva os outros para a próxima página; a dica tem nome,
+-- reino e classe. A auditoria de estrutura exige as peças de cada aba (sem estrela e rastreio em Histórias e Conta).
+t.test("missões: nomes inteiros nas colunas da Conta, páginas de personagens, dica e estrutura por aba",function()
+    local paged,mockupOne=false,false
+    for _,case in ipairs({{3440,1440,85},{3440,1440,100},{3440,1440,130},{1280,720,130}}) do
+        local s,U=storyScene(case[1],case[2])
+        assert(s.settings.Set("textSize",case[3]))
+        assert(U.Toggle(true))
+        U.SetTab(3)
+        local v=U.Surface()
+        local seen,pages={},v.colPages
+        assert(pages and pages>=1,"páginas de personagens ausentes")
+        if pages>1 then paged=true end
+        -- Composição do mockup (3440×1440, texto 100%): os seis personagens numa página só.
+        if case[1]==3440 and case[3]==100 then mockupOne=pages==1 end
+        for page=1,pages do
+            local heads=0
+            for _,b in ipairs(U.Surface().controls) do
+                if b:IsShown() and b.personHeader then
+                    heads=heads+1
+                    equal(b.label:GetText(),b.fullName,"nome cortado ("..case[1].."×"..case[2]..", "..case[3].."%)")
+                    assert(b.label:GetUnboundedStringWidth()<=b.label:GetWidth()+.5,
+                        string.format("%s não cabe: %.1f de %.1f (%d%%)",b.fullName,b.label:GetUnboundedStringWidth(),b.label:GetWidth(),case[3]))
+                    assert(b.description:find("^"..b.fullName.." · Exemplo\n%S+.- · %d+ de 35 missões no registro"),"dica: "..b.description)
+                    seen[b.fullName]=(seen[b.fullName] or 0)+1
+                end
+            end
+            assert(heads>0,"página sem personagens")
+            if page<pages then
+                local more
+                for _,b in ipairs(U.Surface().controls) do
+                    if b:IsShown() and b.description and b.description:find("^Personagens %d+/%d+") then more=b end
+                end
+                assert(more,"botão Personagens › ausente com "..pages.." páginas"); more.scripts.OnClick(more)
+            end
+        end
+        -- Todos os seis aparecem exatamente uma vez entre as páginas.
+        local count=0
+        for _,name in ipairs({"Lunaris","Thalyss","Seraphine","Kaelthar","Mirabel","Brontus"}) do
+            equal(seen[name],1,"personagem "..name.." em "..tostring(seen[name]).." páginas"); count=count+1
+        end
+        equal(count,6)
+        -- Estrutura por aba: Conta e Histórias passam sem estrela nem rastreio; o Registro continua exigindo.
+        for _,tab in ipairs({3,2,1}) do
+            U.SetTab(tab)
+            local win=s.n.Window.Isolate(U.Surface().frame)
+            local ok,why=s.n.Window.Audit(win)
+            assert(ok,"estrutura da aba "..tab..": "..tostring(why))
+        end
+        U.Toggle(false)
+    end
+    assert(paged,"nenhum caso exerceu a paginação de personagens")
+    assert(mockupOne,"na composição do mockup os seis personagens deveriam caber numa página")
 end)

@@ -329,11 +329,14 @@ function Kit.search(edit,g,x,y,w,h,t)
 end
 -- Pílula da aba ativa. Só anima numa troca real de aba com a janela visível; redesenho (tamanho do texto, reabertura,
 -- dados novos) posiciona direto. Esconder termina a animação no alvo: nenhum OnUpdate fica ligado em repouso.
+-- 0.59.1: esconder também esquece a aba anterior. Na 0.59.0, reabrir a janela já em outra aba (Itens → fechar → abrir
+-- em Profissões) animava a pílula como troca de aba, e o OnUpdate ainda estava ligado na medição de repouso
+-- (idle_budget em profissoes_lista, 85%, o primeiro tamanho, o único que reabre trocando de aba).
 function Kit.tab(win,x,y,w,h,t,motion,index)
     if not win.ink then win.ink=CreateFrame("Frame",nil,win.body)
         win.ink.paint=Kit.roundRect(win.ink,"BACKGROUND",0,1)
         win.ink:SetScript("OnHide",function(self)
-            self:SetScript("OnUpdate",nil)
+            self:SetScript("OnUpdate",nil); self.index=nil
             if self.target then self.pos=self.target[1]; Kit.anchor(self,win.body,self.target[1],self.target[2],self.target[3],self.target[4]) end
         end)
     end
@@ -819,6 +822,33 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
     -- itemIcon (0.56.2, Profissões): o ícone de item é um quadrado cheio e, no lugar padrão (pad*.25, .66h), encostava no
     -- texto. Com itemIcon, o ícone segue a regra das linhas do kit (C.row): moldura a h*.12 da borda, no máximo
     -- 28,7 × k, e o texto começa Kit.ROW_ICON_GAP × h depois dele. Sem itemIcon, nada muda.
+    -- 0.59.1: cabeçalho de coluna de personagem da aba Conta, na composição do mockup (.cq-mx thead th): ícone redondo
+    -- no alto, nome e "N/35" centrados embaixo. Regra de legibilidade: a coluna nunca é mais estreita que o nome inteiro
+    -- no papel winSegment (C.columnWidth); a 0.59.0 usava C.person, com o ícone ao lado e o nome limitado a 61% da
+    -- coluna, e cortava "Lunaris" em "Lun…".
+    function C.columnHeight()
+        local h1,h2=lineHeight("winSegment"),lineHeight("winRowNote")
+        local icon=math.min(28.7*st.geometry.scale,h1*1.5)
+        return icon+h1+h2+h1*(1.4/NORMAL-1)+h1*.45,icon
+    end
+    function C.columnWidth(name,subtitle)
+        return math.max(measure(name,"winSegment"),measure(subtitle or "","winRowNote"))+lineHeight("winSegment")*.6+2
+    end
+    function C.columnHead(name,subtitle,color,icon,x,y,w,h,description)
+        local b=button(name,x,y,w,h,nil,false,description or name,icon or "icon_n_user")
+        style(b,"person",w,h); disable(b)
+        local _,size=C.columnHeight()
+        local h1,h2=lineHeight("winSegment"),lineHeight("winRowNote")
+        local top=math.max(h*.03,(h-size-h1-h2-h1*(1.4/NORMAL-1))/2)
+        iconFrame(b,(w-size)/2,top,size,color)
+        Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
+        local room=math.max(1,w-lineHeight("winSegment")*.3)
+        main(b,name,(w-room)/2,top+size+h1*.15,room,h1,"winSegment",color)
+        b.label:SetJustifyH("CENTER")
+        text(b,"sub",subtitle or "",(w-room)/2,top+size+h1*.15+h1*(1.4/NORMAL),room,h2,"winRowNote",st.theme.inkSoft,"CENTER")
+        b.personHeader,b.fullName=true,name
+        return b
+    end
     function C.person(name,subtitle,status,color,x,y,w,h,action,active,icon,fraction,statusIcon,itemIcon)
         local b=button(name,x,y,w,h,action,active,name.." · "..subtitle.." · "..status,icon or "icon_n_user")
         style(b,"person",w,h); Kit.tint(b.icon,icon and "ffffff" or color or st.theme.inkSoft,1)
@@ -981,11 +1011,16 @@ function Window.Audit(w)
             end
         end
     end
-    local rows,details,chips,bars,objectives=0,0,0,0,0
+    -- 0.59.1: peças exigidas por cena, como no mockup. Estrela e rastreio só existem no Registro de Missões e em
+    -- Coleções; Histórias exige nós de capítulo e selo de pontos; Conta exige cabeçalho de personagens, casas da tabela
+    -- e legenda. Na 0.59.0 a regra do Registro valia para as três abas de Missões e reprovava Histórias e Conta.
+    local panel=w.id=="qlog" and (w.qlogPanel or "log") or nil
+    local tracked=w.id=="mounts" or panel=="log"
+    local rows,details,chips,bars,objectives,chapters,seals,heads,cells=0,0,0,0,0,0,0,0,0
     for _,b in ipairs(w.controls or {}) do
         local text=b.label:GetText() or ""
         if text:find("%[[xX ]%]") then return false,"Marca de texto no lugar do ícone" end
-        if b.row and (w.id=="mounts" or w.id=="qlog") and not painted(b.accountStar or b.star) then return false,"Estrela ausente" end
+        if b.row and tracked and not painted(b.accountStar or b.star) then return false,"Estrela ausente" end
         if b.row or b.detail or b.objective then
             if not painted(b.icon) then return false,"Ícone ausente" end
             if b.row then rows=rows+1 end
@@ -996,15 +1031,32 @@ function Window.Audit(w)
                 if painted(b.fill) then bars=bars+1 end
             end
         end
+        if b.chapterState then chapters=chapters+1 end
+        local value=b.row and b.accountExtras and b.accountExtras.value
+        -- O selo é o rótulo do valor sobre a pílula (roundRect, sem textura própria para painted).
+        if value and shown(value) and (value:GetText() or ""):find("%d") and b.accountPill then seals=seals+1 end
+        if b.personHeader then heads=heads+1 end
+        if b.cellState then
+            if b.cellState~="log" and b.cellState~="unknown" and not painted(b.icon) then return false,"Casa da tabela sem ícone" end
+            cells=cells+1
+        end
         if b.chip then
             if not b.description:find("%d") then return false,"Filtro sem contagem" end
             chips=chips+1
         end
     end
-    if w.id=="qlog" and not w.accountEmpty and not painted(w.questStar) then return false,"Rastreio ausente" end
-    if w.id=="qlog" or w.id=="mounts" then
+    if tracked and w.id=="qlog" and not w.accountEmpty and not painted(w.questStar) then return false,"Rastreio ausente" end
+    if tracked then
         if chips<3 or not w.accountEmpty and (rows<1 or details<1) then return false,"Linhas, detalhes ou filtros incompletos" end
         if w.id=="qlog" and not w.accountEmpty and (bars==0 or objectives==0) then return false,"Objetivos ou barras ausentes" end
+    elseif panel=="stories" then
+        if chips<3 or not w.accountEmpty and (rows<1 or details<1) then return false,"Linhas, detalhes ou filtros incompletos" end
+        if not w.accountEmpty and chapters<1 then return false,"Nó de capítulo ausente" end
+        if not w.accountEmpty and seals<1 then return false,"Selo de pontos ausente" end
+    elseif panel=="account" then
+        if chips<3 then return false,"Filtros incompletos" end
+        if not w.accountEmpty and (heads<1 or cells<1) then return false,"Cabeçalho de personagens ou casas da tabela ausentes" end
+        if (w.accountLegend or 0)<4 then return false,"Legenda incompleta" end
     end
     return true
 end

@@ -65,6 +65,10 @@ function Approve-Shot($Run, [string]$Scene, [string]$Theme, [int]$Size) {
     if ([Math]::Abs($scale - 0.64) -ge 0.0005) {
         throw ("Escala diferente: o print de $Scene/$Theme/$Size% saiu em uiScale {0} e a referência é feita em 0.64. Rode o autoteste fora de combate." -f $scale.ToString('0.####', [Globalization.CultureInfo]::InvariantCulture))
     }
+    # 0.59.3: e só com a Escala da interface do NerdWow em 80%, a das referências.
+    $nerd = if ($shot.PSObject.Properties['interfaceScale']) { $shot.interfaceScale -as [int] }
+    if ($null -eq $nerd) { throw "Escala diferente: o print de $Scene/$Theme/$Size% não tem a Escala da interface registrada (autoteste anterior à 0.59.3). Rode o autoteste de novo." }
+    if ($nerd -ne 80) { throw "Escala diferente: o print de $Scene/$Theme/$Size% saiu com a Escala da interface em $nerd% e a referência é feita em 80%." }
     $name = "$Scene-$Theme-$Size-$($Run.version)-$([guid]::NewGuid().ToString('N'))$extension"
     $target = Get-VisualReferencePath $ReferenceDir $name
     Write-Output "Print selecionado: $($shot.file) · NerdWow $($Run.version) · $Scene/$Theme/$Size%"
@@ -78,7 +82,7 @@ function Approve-Shot($Run, [string]$Scene, [string]$Theme, [int]$Size) {
         $registry = [IO.File]::ReadAllText($ApprovedFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($registry.schemaVersion -ne 1) { throw 'Versão do registro de referências inválida.' }
         $rect = if ($shot.PSObject.Properties['rect']) { $shot.rect }
-        $entry = [ordered]@{ scene=$Scene; theme=$Theme; textSize=$Size; version=$Run.version; file=$name; rect=$rect; uiScale=$scale }
+        $entry = [ordered]@{ scene=$Scene; theme=$Theme; textSize=$Size; version=$Run.version; file=$name; rect=$rect; uiScale=$scale; interfaceScale=$nerd }
         $registry.scenes = @($registry.scenes | Where-Object {
             $_ -and -not ($_.scene -eq $Scene -and $_.theme -eq $Theme -and $_.textSize -eq $Size)
         }) + @($entry)

@@ -69,7 +69,7 @@ try {
             rect=@{ left=100; top=50; width=520; height=340 } }
     )
     function Shot($Scene,$Game,$Mockup='diferente.png',$Theme='druid',$Size=100) {
-        return @{ scene=$Scene; theme=$Theme; textSize=$Size; file=(Join-Path $images $Game); mockupFile=(Join-Path $images $Mockup); uiScale=0.64 }
+        return @{ scene=$Scene; theme=$Theme; textSize=$Size; file=(Join-Path $images $Game); mockupFile=(Join-Path $images $Mockup); uiScale=0.64; interfaceScale=80 }
     }
     function Run-Case([object[]]$Shots,[string]$Name,[string]$PairsPath=$pairs) {
         $file=Join-Path $root "$Name.json"
@@ -119,13 +119,21 @@ try {
     Expect (Run-Case @($scaled) 'escala') 1 @('escala diferente','Escala diferente: print uiScale 0\.6667, referência uiScale 0\.64 \(referência sem escala registrada','Escala diferente: 1 par')
     $note=@(Notes 'escala')[0]
     Assert ($note.status -eq 'escala diferente' -and $null -eq $note.ssim -and $null -eq $note.prefix) 'Escala diferente foi medida'
+    # 0.59.3: Escala da interface 100% contra referência sem campo (80%): escala diferente, sem medir.
+    $nerd=Shot 'missoes_registro' 'jogo.png'
+    $nerd.interfaceScale=100
+    Expect (Run-Case @($nerd) 'escala-interface') 1 @('escala diferente','Escala da interface 100%, referência 80% \(referência sem escala registrada')
+    Assert ($null -eq @(Notes 'escala-interface')[0].ssim) 'Escala da interface diferente foi medida'
+    $noNerd=Shot 'missoes_registro' 'jogo.png'
+    $noNerd.Remove('interfaceScale')
+    Expect (Run-Case @($noNerd) 'sem-escala-interface') 1 @('escala diferente','sem Escala da interface registrada')
     $unknown=Shot 'missoes_registro' 'jogo.png'
     $unknown.Remove('uiScale')
     Expect (Run-Case @($unknown) 'sem-escala') 1 @('escala diferente','print sem escala registrada')
     $other=Shot 'teste_escala' 'jogo.png'
     $other.uiScale=0.75
     $scaledManifest=Join-Path $root 'aprovados-escala.json'
-    [IO.File]::WriteAllText($scaledManifest, (@{schemaVersion=1; scenes=@(@{ scene='teste_escala'; theme='druid'; textSize=100; version='0.59.2'; file='igual.png'; uiScale=0.75 })} | ConvertTo-Json -Depth 6), $utf8)
+    [IO.File]::WriteAllText($scaledManifest, (@{schemaVersion=1; scenes=@(@{ scene='teste_escala'; theme='druid'; textSize=100; version='0.59.2'; file='igual.png'; uiScale=0.75; interfaceScale=80 })} | ConvertTo-Json -Depth 6), $utf8)
     $scaleInput=Join-Path $root 'escala-registrada.json'
     [IO.File]::WriteAllText($scaleInput, (@{screenWidth=520; screenHeight=340; shots=@($other)} | ConvertTo-Json -Depth 6), $utf8)
     Expect (Invoke-Tool @('-InputFile',$scaleInput,'-OutDir',(Join-Path $root 'saida-escala-registrada'),'-PairsFile',$pairs,

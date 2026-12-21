@@ -614,6 +614,8 @@ $scaleControl = [string](Get-Field $run 'scaleControl')
 if ($scaleControl) {
     $scaleText = @{ applied = 'aplicada'; same = 'já era a do jogador' }[$scaleControl]
     if (-not $scaleText) { $scaleText = "NÃO aplicada ($scaleControl): prints marcados 'escala diferente'" }
+    $nerdRun = Get-Field $run 'shotInterfaceScale'
+    Write-Output ("  Escala da interface do NerdWow nos prints: {0} · referência 80%" -f $(if ($null -ne ($nerdRun -as [double])) { "$([int64][double]$nerdRun)%" } else { 'não registrada (autoteste anterior à 0.59.3)' }))
     Write-Output ("  Escala dos prints: uiScale {0} · referência 0,64 · {1}{2}" -f $(if ($null -ne ((Get-Field $run 'shotScale') -as [double])) { ([double](Get-Field $run 'shotScale')).ToString('0.####', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }), $scaleText,
         $(if (Get-Field $run 'uiScaleRestored') { " · escala do jogador devolvida ($(Get-Field $run 'uiScaleRestored'))" } else { '' }))
     # O canto direito sobe acima da barra de micro menu e bolsas da Blizzard; a altura padrão das janelas da conta vai
@@ -742,6 +744,10 @@ if ($shots.Count -gt 0) {
             $shotScale = Get-Field $shot 'uiScale'
             if ($null -eq $shotScale) { $shotScale = Get-Field $run 'shotScale' }
             if ($null -ne ($shotScale -as [double])) { $entry.uiScale = [double]$shotScale }
+            # 0.59.3: Escala da interface do NerdWow do print (a da execução, ou a do print quando diferiu).
+            $nerdScale = Get-Field $shot 'interfaceScale'
+            if ($null -eq $nerdScale) { $nerdScale = Get-Field $run 'shotInterfaceScale' }
+            if ($null -ne ($nerdScale -as [double])) { $entry.interfaceScale = [int64][double]$nerdScale }
             if ($entry.scene -ne 'autoteste_bancos') { $pairsInput.Add($entry) }
         } else {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }

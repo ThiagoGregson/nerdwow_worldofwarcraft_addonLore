@@ -696,6 +696,8 @@ for _,scene in ipairs(scenes) do
                     local W=s.n.Window
                     local target=W.Isolate(window.frame)
                     assert(W.Alone(window.frame))
+                    -- 0.59.3: uma janela que faz parte da cena (vendedor e a aba Bolsas) não quebra o isolamento.
+                    assert(W.Alone(window.frame,{window.frame}))
                     assert(W.Audit(target))
                     local pills,count=W.CounterAudit(target)
                     assert(pills,"pílula fora dos limites do botão")

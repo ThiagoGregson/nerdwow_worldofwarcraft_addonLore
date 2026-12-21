@@ -1964,7 +1964,10 @@ function UI.Surface()
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true,
         professions=st.prof,professionModel=st.profModel,scroll=st.scroll,scrollMax=st.scrollMax,contentHeight=st.contentHeight,
         gridTallest=st.gridTallest,stick=ui.stick,stickIndex=st.stickIndex,sections=st.gridSections,
-        selectedEntry=st.selectedEntry,pinned=UI.Pinned()}
+        selectedEntry=st.selectedEntry,pinned=UI.Pinned(),
+        -- 0.59.3: casas desenhadas da grade (consulta e composição fictícia do autoteste): os botões de item da janela
+        -- quando as casas não são os ItemButton seguros do jogo.
+        cellButtons=ui.cells or {}}
 end
 BINDING_NAME_NERDWOW_ACCOUNT_ITEMS="Abrir os itens da conta"
 -- Atalho "Abrir os itens da conta" (Bindings.xml): pela fachada (Integration/AccountItems.lua), na aba Itens.

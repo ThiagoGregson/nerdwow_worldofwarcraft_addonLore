@@ -209,7 +209,21 @@ function Get-SizeMismatch($ShotRect, $ReferenceRect) {
 # desenho com a escala, e a nota não diria nada sobre a cena.
 $ReferenceUiScale = 0.64
 $ScaleTolerance = 0.0005
+# 0.59.3: e a Escala da interface do NerdWow (80% nas referências aprovadas até a 0.59.2, que não a gravavam). A 0.59.2
+# rodou em 100% e as janelas saíram 1,25× maiores: escala diferente também aqui, sem medir.
+$ReferenceInterfaceScale = 80
+function Get-InterfaceMismatch($Shot, $Reference) {
+    $shotScale = Get-Prop $Shot 'interfaceScale'
+    $referenceScale = Get-Prop $Reference 'interfaceScale'
+    if ($null -eq $referenceScale) { $referenceScale = $ReferenceInterfaceScale; $legacy = ' (referência sem escala registrada: aprovada em 80%)' } else { $legacy = '' }
+    if ($null -eq $shotScale) {
+        return "Escala diferente: print sem Escala da interface registrada, referência $([int]$referenceScale)%$legacy. Rode o autoteste da 0.59.3 ou mais nova."
+    }
+    if ([int]$shotScale -eq [int]$referenceScale) { return $null }
+    return "Escala diferente: print com Escala da interface $([int]$shotScale)%, referência $([int]$referenceScale)%$legacy. Não comparado."
+}
 function Get-ScaleMismatch($Shot, $Reference) {
+    $interface = Get-InterfaceMismatch $Shot $Reference
     $shotScale = Get-Prop $Shot 'uiScale'
     $referenceScale = Get-Prop $Reference 'uiScale'
     if ($null -eq $referenceScale) { $referenceScale = $ReferenceUiScale; $legacy = ' (referência sem escala registrada: aprovada em 0,64)' } else { $legacy = '' }
@@ -219,7 +233,7 @@ function Get-ScaleMismatch($Shot, $Reference) {
         return "Escala diferente: print sem escala registrada, referência uiScale $($ref.ToString('0.####',$culture))$legacy. Rode o autoteste da 0.59.2 ou mais nova (aplica a escala de referência)."
     }
     $value = [double]$shotScale
-    if ([Math]::Abs($value - $ref) -lt $ScaleTolerance) { return $null }
+    if ([Math]::Abs($value - $ref) -lt $ScaleTolerance) { return $interface }
     return "Escala diferente: print uiScale $($value.ToString('0.####',$culture)), referência uiScale $($ref.ToString('0.####',$culture))$legacy. Não comparado: rode o autoteste fora de combate para ele aplicar a escala de referência."
 }
 function Get-Scores($Entry, $Metrics) {

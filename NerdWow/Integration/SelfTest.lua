@@ -167,7 +167,8 @@ local function isItemButton(frame)
 end
 -- Percorre os frames visíveis a partir das raízes. Recorte vem só de ScrollFrame ou DoesClipChildren:
 -- o retângulo medido é a parte que fica dentro da área visível.
-local function mouseFrames(roots, itemsOnly)
+-- itemSet (0.59.3): frames que contam como botão de item além dos do jogo (casas desenhadas da aba Bolsas fictícia).
+local function mouseFrames(roots, itemsOnly, itemSet)
     local result, seen = {}, {}
     local function visit(frame, clip)
         if type(frame) ~= "table" or seen[frame] or call(frame, "IsVisible") ~= true then return end
@@ -175,7 +176,7 @@ local function mouseFrames(roots, itemsOnly)
         local own = rectOf(frame)
         local rect = own
         if clip and rect then rect = addon.LayoutCheck.Intersect(rect, clip) end
-        if itemsOnly and isItemButton(frame) or not itemsOnly and reactsToClick(frame) then
+        if itemsOnly and (isItemButton(frame) or itemSet and itemSet[frame]) or not itemsOnly and reactsToClick(frame) then
             result[#result + 1] = { frame = frame, rect = rect, own = own, clickable = reactsToClick(frame),
                 alpha = call(frame, "GetEffectiveAlpha") or 1,
                 strata = STRATA[call(frame, "GetFrameStrata")], level = call(frame, "GetFrameLevel"),
@@ -203,7 +204,7 @@ local function overlaps(a, b)
 end
 -- Sem botão medível, o detalhe diz o que foi visto e por que cada candidato saiu da conta.
 -- `wider` (opcional) é varrido só nesse caso, para contar botões de item fora das raízes informadas.
-local function discarded(items, roots, wider)
+local function discarded(items, roots, wider, itemSet)
     local counts = { clipped = 0, mouse = 0, area = 0, alpha = 0, outside = 0 }
     for _, item in ipairs(items) do
         if item.clipped then counts.clipped = counts.clipped + 1
@@ -211,7 +212,7 @@ local function discarded(items, roots, wider)
         elseif item.alpha <= .01 then counts.alpha = counts.alpha + 1
         elseif not item.clickable then counts.mouse = counts.mouse + 1 end
     end
-    for _, item in ipairs(wider and mouseFrames(wider, true) or {}) do
+    for _, item in ipairs(wider and mouseFrames(wider, true, itemSet) or {}) do
         local inside = false
         for _, root in ipairs(roots) do if ancestorOf(root, item.frame) then inside = true end end
         if not inside then counts.outside = counts.outside + 1 end
@@ -240,8 +241,8 @@ local function describe(entry, names, fallback)
 end
 -- `names` (opcional): rótulos das raízes bloqueadoras, para o detalhe dizer qual peça cobre o botão.
 -- controls: frames da bolsa que não são item (PortraitButton), conferidos do mesmo jeito.
-function API.CheckClicks(roots, blockers, wider, names, controls)
-    local items, mouse = mouseFrames(roots, true), mouseFrames(blockers, false)
+function API.CheckClicks(roots, blockers, wider, names, controls, itemSet)
+    local items, mouse = mouseFrames(roots, true, itemSet), mouseFrames(blockers, false)
     local extra = mouseFrames(controls or {}, false)
     for _, control in ipairs(extra) do
         local own = false
@@ -267,7 +268,7 @@ function API.CheckClicks(roots, blockers, wider, names, controls)
             end
         end
     end
-    if visible == 0 then return false, discarded(items, roots, wider) end
+    if visible == 0 then return false, discarded(items, roots, wider, itemSet) end
     return true
 end
 
@@ -590,6 +591,25 @@ local function shot(scene, size, frame)
                 detail = "print " .. rectText(actual) .. ", padrão " .. rectText(expected) })
         end
     end
+    -- 0.59.3: tamanho padrão das janelas da conta igual ao das referências aprovadas (só na tela e na escala delas).
+    local reference = addon.SelfTest.REFERENCE_SIZES[scene .. "/" .. tostring(size)]
+    if reference then
+        local S = addon.SelfTest
+        local width, height = GetPhysicalScreenSize()
+        local actual = pixelRect(frame)
+        if plain(width) ~= S.REFERENCE_SCREEN.width or plain(height) ~= S.REFERENCE_SCREEN.height then
+            run.writer.Skip({ scene = scene, textSize = size, check = "reference_size",
+                detail = "tela " .. tostring(plain(width)) .. "x" .. tostring(plain(height)) .. " diferente da referência 3440x1440" })
+        elseif not run.scaleOutcome or run.scaleOutcome:find("^refused") then
+            run.writer.Skip({ scene = scene, textSize = size, check = "reference_size",
+                detail = "escala de referência não aplicada (" .. tostring(run.scaleOutcome) .. ")" })
+        else
+            local fits = actual ~= nil and math.abs(actual.width - reference[1]) <= 2 and math.abs(actual.height - reference[2]) <= 2
+            result({ scene = scene, textSize = size, check = "reference_size", passed = fits,
+                detail = "print " .. (actual and (actual.width .. "x" .. actual.height) or "sem medida") .. ", referência "
+                    .. reference[1] .. "x" .. reference[2] .. " (tolerância 2 px)" })
+        end
+    end
     readability(scene, size, frame)
     capture(scene, size, frame)
     releaseIsolation(run)
@@ -616,7 +636,7 @@ capture = function(scene, size, frame)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
     if not private then restorePrivacy(run, scene, size); return end
-    if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame) then
+    if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame, run.shotPart) then
         result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
         restorePrivacy(run,scene,size)
         return
@@ -631,7 +651,8 @@ capture = function(scene, size, frame)
     run.shotPending = nil
     if not dated then stamp = nil end
     run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
-        rect = pixelRect(frame), uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")) })
+        rect = pixelRect(frame), uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")),
+        interfaceScale = run.deps.Settings.Read("interfaceScale") })
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
     wait(.85)
 end
@@ -1469,8 +1490,15 @@ local function merchantChecks(scene, size, before, surface, prepared)
     if solo then block(solo.root, "Bolsas e profissões") end
     local clickable, detail
     if measured then
+        -- 0.59.3: com a aba Bolsas fictícia, as casas desenhadas dela são os botões de item da verificação.
+        local itemSet
+        if scene.fixtureBags then
+            local bags = addon.BagsWindowUI and addon.BagsWindowUI.Surface() or {}
+            itemSet = {}
+            for _, cell in ipairs(bags.cellButtons or {}) do itemSet[cell] = true end
+        end
         clickable, detail = API.CheckClicks(scene.nativeBags and nativeRoots or { surface.paper }, blockers,
-            { global("UIParent") }, names, scene.nativeBags and controlFrames or nil)
+            { global("UIParent") }, names, scene.nativeBags and controlFrames or nil, itemSet)
     end
     record("bags_clickable", clickable, missing or detail)
     -- Vão esperado: bolsas e controles que saem da borda (NativeBags.ClickRects, o mesmo do Cinematic).
@@ -1496,6 +1524,9 @@ local function fixtureBagsBeside()
     run.bagsOpened = UI
     UI.UseFixture(fixture)
     UI.Toggle(true, "bags"); UI.SetPlace("bags", fixture.me.guid)
+    -- 0.59.3: a aba faz parte da cena: o isolamento do print (window_isolation) não a conta como outra janela.
+    local surface = UI.Surface()
+    run.shotPart = surface and surface.root and { surface.root } or nil
     return waitFor(function()
         for _, rect in ipairs(addon.NativeBags.Rects()) do if rect.name == addon.NativeBags.REPLACEMENT then return true end end
         return false
@@ -1591,6 +1622,7 @@ local function viewScene(scene)
         if scene.merchant and scene.fixtureBags and run.bagsOpened then
             run.bagsOpened.Toggle(false); run.bagsOpened.UseFixture(nil); run.bagsOpened = nil
         end
+        if scene.fixtureBags then run.shotPart = nil end
         if scene.merchant and run.ownsNativeBags then NerdWowSelfTestCloseNativeBags() end
     end
     run.variant = nil; run.theme = nil
@@ -3374,7 +3406,8 @@ local function referenceScale()
             local ok = writeCVar("useUiScale", "1")
             ok = writeCVar("uiScale", S.REFERENCE_UI_SCALE) and ok
             if settings.Read("interfaceScale") ~= S.REFERENCE_INTERFACE_SCALE then settings.Set("interfaceScale", S.REFERENCE_INTERFACE_SCALE) end
-            if not ok then outcome = "refused:cvar" end
+            if not ok then outcome = "refused:cvar"
+            elseif settings.Read("interfaceScale") ~= S.REFERENCE_INTERFACE_SCALE then outcome = "refused:interface" end
         end
     end
     -- O jogo aplica a escala no UIParent e avisa as janelas (UI_SCALE_CHANGED); até 3 s.
@@ -3382,7 +3415,8 @@ local function referenceScale()
     while not outcome and math.abs((effectiveScale() or 0) - target) >= .0005 and waited < 3 do wait(.1); waited = waited + .1 end
     local scale = effectiveScale()
     if not outcome then
-        outcome = math.abs((scale or 0) - target) < .0005 and ((original.useUiScale == "1" and math.abs(tonumber(original.uiScale) - target) < .0005) and "same" or "applied")
+        outcome = math.abs((scale or 0) - target) < .0005 and ((original.useUiScale == "1" and math.abs(tonumber(original.uiScale) - target) < .0005
+            and original.interfaceScale == S.REFERENCE_INTERFACE_SCALE) and "same" or "applied")
             or "refused:scale"
     end
     if not outcome:find("^refused") then wait(API.SETTLE) end
@@ -3395,9 +3429,10 @@ local function referenceScale()
             barTop = top * k / parentK
         end
     end
-    run.writer.ShotScale(scale, outcome, barTop)
+    run.scaleOutcome = outcome
+    run.writer.ShotScale(scale, outcome, barTop, settings.Read("interfaceScale"))
     result({ scene = "geral", check = "ui_scale_reference", passed = not outcome:find("^refused"),
-        detail = string.format("referência uiScale %s; em vigor %s (%s); jogador useUiScale %s, uiScale %s, Escala da interface %s%%; barra de micro menu e bolsas: topo %s",
+        detail = string.format("referência uiScale %s e Escala da interface " .. S.REFERENCE_INTERFACE_SCALE .. "%%; em vigor %s e " .. tostring(settings.Read("interfaceScale")) .. "%% (%s); jogador useUiScale %s, uiScale %s, Escala da interface %s%%; barra de micro menu e bolsas: topo %s",
             S.REFERENCE_UI_SCALE, tostring(scale), outcome, tostring(original.useUiScale), tostring(original.uiScale), tostring(original.interfaceScale),
             barTop and string.format("%.1f", barTop) or "escondida") })
     if outcome:find("^refused") then

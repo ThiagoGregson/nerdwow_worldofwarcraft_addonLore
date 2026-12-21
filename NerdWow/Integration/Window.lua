@@ -1112,18 +1112,20 @@ local function opaque(frame)
     end
     return alpha>0
 end
-local function others(target)
+-- part: janelas que fazem parte da cena (0.59.3: a aba Bolsas fictícia ao lado da loja na cena vendedor).
+local function others(target,part)
     local roots,seen={},{}
     local function add(root)
         if not root or seen[root] or root==UIParent or contains(root,target) then return end
+        for _,companion in ipairs(part or {}) do if companion==root or contains(root,companion) then return end end
         seen[root]=true
         if shown(root) and opaque(root) then roots[#roots+1]=root end
     end
     for _,w in ipairs(windows) do if shown(w.frame) then add(w.parent) end end
     return roots
 end
-function Window.Alone(target)
-    return #others(target)==0
+function Window.Alone(target,part)
+    return #others(target,part)==0
 end
 -- Devolve a janela testada (ou nil) e a sessão do isolamento, para Window.Release.
 function Window.Isolate(target)

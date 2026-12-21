@@ -98,16 +98,19 @@ end)
 
 test("relatório do autoteste: escala de referência, escala dos prints e guarda da escala do jogador",function()
     local S=core().SelfTest
-    equal(S.REFERENCE_UI_SCALE,"0.64"); equal(S.REFERENCE_SCREEN.width,3440); equal(S.REFERENCE_INTERFACE_SCALE,100)
+    equal(S.REFERENCE_UI_SCALE,"0.64"); equal(S.REFERENCE_SCREEN.width,3440); equal(S.REFERENCE_INTERFACE_SCALE,80)
+    equal(S.REFERENCE_SIZES["bolsas_por_bolsa/100"][1],1990); equal(S.REFERENCE_SIZES["organizador_aba/100"][2],853)
+    equal(S.InterfaceScale(80.2),80); equal(S.InterfaceScale(200),nil)
     equal(S.Scale(.639999),.64); equal(S.Scale(0),nil); equal(S.Scale(5),nil); equal(S.Scale("x"),nil)
     equal(S.CleanUiScale({useUiScale="2",uiScale="0.7"}),nil); equal(S.CleanUiScale({useUiScale="1",uiScale="abc"}),nil)
     equal(S.CleanUiScale({useUiScale="0",uiScale="0.8",interfaceScale=200}),nil)
     equal(S.CleanUiScale({useUiScale="0",uiScale="0.8"}).interfaceScale,nil)
     local store,root=S.Open(nil)
-    local w=store.Begin({}); w.ShotScale(.64,"applied")
-    w.Shot({scene="a",outcome="ok",uiScale=.64}); w.Shot({scene="b",outcome="ok",uiScale=.7111})
+    local w=store.Begin({}); w.ShotScale(.64,"applied",nil,80)
+    w.Shot({scene="a",outcome="ok",uiScale=.64,interfaceScale=80}); w.Shot({scene="b",outcome="ok",uiScale=.7111,interfaceScale=100})
     local run=root.runs[1]
     equal(run.shotScale,.64); equal(run.scaleControl,"applied"); equal(run.shots[1].uiScale,nil); equal(run.shots[2].uiScale,.7111)
+    equal(run.shotInterfaceScale,80); equal(run.shots[1].interfaceScale,nil); equal(run.shots[2].interfaceScale,100)
     w.ShotScale(.64,"applied",61.54); equal(run.hudBar,61.5); w.ShotScale(.64,"applied",0/0); equal(run.hudBar,nil)
     -- Guarda: o primeiro original fica; uma guarda ilegível é substituída; a devolução anota a execução.
     equal(store.HoldUiScale({useUiScale="0",uiScale="0.8",interfaceScale=115}),true)
@@ -721,6 +724,16 @@ test("geometria do comércio detecta bloqueadores e vãos maiores que a união d
     assert(api.CheckShield(screen,{rect(80,10,20,20)},{part,top,bottom}))
     equal(api.CheckShield(screen,{rect(80,10,20,5),rect(80,20,20,10)},{part,top,bottom}),false)
     assert(api.CheckShield(screen,{}, {node("Frame",ui,{l=0,b=0,w=100,h=100,click=true})}))
+    -- 0.59.3: na aba Bolsas fictícia as casas são Buttons desenhados (sem o mixin do jogo): só contam como botões de
+    -- item quando a cena os entrega (itemSet); fora disso, "vistos 0".
+    local window=node("Frame",ui,{l=200,b=10,w=60,h=60})
+    local cell=node("Button",window,{l=210,b=20,w=10,h=10,click=true,level=3})
+    local ok,detail=api.CheckClicks({window},{},{ui})
+    equal(ok,false); assert(detail:find("vistos 0",1,true),detail)
+    assert(api.CheckClicks({window},{},{ui},nil,nil,{[cell]=true}))
+    local cover=node("Frame",ui,{l=200,b=10,w=30,h=30,click=true,strata="HIGH"})
+    ok,detail=api.CheckClicks({window},{cover},nil,{[cover]="escudo 1"},nil,{[cell]=true})
+    equal(ok,false); assert(detail:find("escudo 1",1,true),detail)
 end)
 
 -- 0.16.2: estrutura real das bolsas 12.1.5 (ContainerFrame.lua): o pool "ItemButton" do
@@ -818,7 +831,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.59.2")
+    equal(run.version,"0.59.3")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1416,22 +1429,25 @@ end
 local function checked(run,check)
     for _,failure in ipairs(run.failures) do if failure.check==check then return failure end end
 end
-test("autoteste aplica a escala de referência 0,64, grava em cada print e devolve a do jogador",function()
+test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, grava em cada print e devolve a do jogador",function()
     local c=scaleClient("0","0.8")
     c.start(); c.flush(); c.settings().interfaceScale=115
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.shotScale,.64); equal(run.scaleControl,"applied")
+    equal(run.shotScale,.64); equal(run.scaleControl,"applied"); equal(run.shotInterfaceScale,80)
     assert(#run.shots>0,"nenhum print")
-    -- Com a escala igual à da execução, o print não repete o campo (relatório compacto).
-    for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene) end
+    -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
+    for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)
     equal(c.cvar.useUiScale,"0"); equal(c.cvar.uiScale,"0.8"); equal(c.settings().interfaceScale,115)
     equal(c.root().uiScaleRestore,nil); equal(run.uiScaleRestored,"restored")
-    -- Jogador já em 0,64: nada a aplicar além do que já está.
-    local same=scaleClient("1","0.64"); same.start(); same.flush()
+    -- Jogador já em 0,64 e 80%: nada a aplicar. Em 0,64 com 100%, a Escala da interface é aplicada e devolvida.
+    local same=scaleClient("1","0.64"); same.start(); same.flush(); same.settings().interfaceScale=80
     same.command("autoteste"); same.drainSelfTest()
     equal(same.root().runs[1].scaleControl,"same"); equal(same.cvar.uiScale,"0.64"); equal(same.cvar.useUiScale,"1")
+    local nerd=scaleClient("1","0.64"); nerd.start(); nerd.flush(); nerd.settings().interfaceScale=100
+    nerd.command("autoteste"); nerd.drainSelfTest()
+    equal(nerd.root().runs[1].scaleControl,"applied"); equal(nerd.root().runs[1].shotInterfaceScale,80); equal(nerd.settings().interfaceScale,100)
 end)
 test("escala de referência recusada avisa e marca a execução; queda e combate devolvem a do jogador depois",function()
     local c=scaleClient("0","0.8",{refuse="uiScale"})

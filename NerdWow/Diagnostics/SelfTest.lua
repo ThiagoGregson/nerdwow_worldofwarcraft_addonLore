@@ -133,7 +133,23 @@ end
 -- devolve a do jogador no fim. 0,64 é também o mínimo que o jogo aceita em uiScale.
 SelfTest.REFERENCE_UI_SCALE = "0.64"
 SelfTest.REFERENCE_SCREEN = { width = 3440, height = 1440 }
-SelfTest.REFERENCE_INTERFACE_SCALE = 100
+-- 0.59.3: e a "Escala da interface" do NerdWow em 80%, o valor do jogador quando as referências foram aprovadas. A 0.59.2
+-- aplicava 100% e todas as janelas, cantos, minimapa e notificações saíram 1,25× maiores (132 pares reprovados).
+SelfTest.REFERENCE_INTERFACE_SCALE = 80
+-- 0.59.3: tamanho padrão (pixels físicos, 3440×1440, uiScale 0,64 e Escala da interface 80%) das janelas da conta nas
+-- referências aprovadas; a verificação reference_size confere cada print destas cenas, com 2 px de tolerância.
+SelfTest.REFERENCE_SIZES = {
+    ["bolsas_por_bolsa/85"] = { 1692, 715 }, ["bolsas_por_bolsa/100"] = { 1990, 713 }, ["bolsas_por_bolsa/130"] = { 2029, 710 },
+    ["economia_personagem/85"] = { 1718, 715 }, ["economia_personagem/100"] = { 2021, 713 }, ["economia_personagem/130"] = { 2029, 710 },
+    ["colecoes_montarias/85"] = { 1740, 715 }, ["colecoes_montarias/100"] = { 1911, 713 }, ["colecoes_montarias/130"] = { 1911, 710 },
+    ["missoes_registro/85"] = { 1740, 715 }, ["missoes_registro/100"] = { 1911, 713 }, ["missoes_registro/130"] = { 1911, 710 },
+    ["organizador_aba/85"] = { 1871, 853 }, ["organizador_aba/100"] = { 1871, 853 }, ["organizador_aba/130"] = { 1871, 853 },
+}
+-- Escala da interface do NerdWow (70–130, inteiro); nil se inválida.
+function SelfTest.InterfaceScale(value)
+    if type(value) ~= "number" or value ~= value or value < 70 or value > 130 then return nil end
+    return math.floor(value + .5)
+end
 -- Escala numérica com 4 casas (0 < escala ≤ 4); nil se inválida.
 function SelfTest.Scale(value)
     if type(value) ~= "number" or value ~= value or value <= 0 or value > 4 then return nil end
@@ -331,17 +347,23 @@ local function handle(root)
             -- para o relatório continuar compacto.
             local scale = SelfTest.Scale(input.uiScale)
             if scale and run.shotScale and math.abs(scale - run.shotScale) < .0005 then scale = nil end
+            -- 0.59.3: Escala da interface do NerdWow do print, também só quando difere da execução.
+            local nerd = SelfTest.InterfaceScale(input.interfaceScale)
+            if nerd and nerd == run.shotInterfaceScale then nerd = nil end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
-                at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect), uiScale = scale }
+                at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect), uiScale = scale,
+                interfaceScale = nerd }
             return true
         end
         -- 0.59.2: escala da interface em vigor nos prints (UIParent:GetEffectiveScale, 4 casas) e o resultado da escala de
         -- referência: applied (aplicada), same (o jogador já usava) ou refused:<motivo>.
         -- hudBar: topo da barra de micro menu e bolsas da Blizzard (unidades do UIParent), que posiciona o canto direito
         -- e, por ele, a altura padrão das janelas da conta; nil se escondida.
-        function writer.ShotScale(scale, outcome, hudBar)
+        -- interfaceScale (0.59.3): Escala da interface do NerdWow em vigor nos prints.
+        function writer.ShotScale(scale, outcome, hudBar, interfaceScale)
             run.shotScale = SelfTest.Scale(scale)
+            run.shotInterfaceScale = SelfTest.InterfaceScale(interfaceScale)
             run.scaleControl = text(outcome, 32)
             run.hudBar = type(hudBar) == "number" and hudBar == hudBar and math.abs(hudBar) < 100000
                 and math.floor(hudBar * 10 + .5) / 10 or nil

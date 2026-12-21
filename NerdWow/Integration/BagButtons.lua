@@ -350,6 +350,12 @@ function B.Prime(parent,hooks)
                 local w=st.where[self]
                 if st.hooks and st.hooks.leave and w then st.hooks.leave(w.bag,w.slot,self) end
             end)
+            -- 0.58.0: depois do clique do template (usar, equipar, vender, arrastar), o gancho da janela vê o botão do mouse
+            -- (Alt+clique fixa o item no painel de detalhe). Pós-gancho: nada do template muda, sem taint.
+            button:HookScript("OnClick",function(self,mouse)
+                local w=st.where[self]
+                if st.hooks and st.hooks.click and w then st.hooks.click(w.bag,w.slot,mouse,self) end
+            end)
             pool[slot]=button
             st.count=st.count+1
         end

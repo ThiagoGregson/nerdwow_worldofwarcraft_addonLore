@@ -797,7 +797,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.57.1")
+    equal(run.version,"0.58.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1574,6 +1574,49 @@ test("autoteste: aba do chat acesa por mensagem no meio do print continua escond
     equal(c.frames.ChatFrame1Tab.alpha,1); equal(c.frames.ChatFrame2Tab.alpha,.7); equal(c.frames.ChatFrame1.alpha,1)
     -- Fora do print o gancho não faz nada.
     c.frames.ChatFrame1Tab:SetAlpha(.3); equal(c.frames.ChatFrame1Tab.alpha,.3)
+end)
+
+-- 0.58.0: o comparador reprovava 61 cenas porque o mundo do jogo aparecia atrás das janelas translúcidas e mudava
+-- com o lugar do personagem. Em cada print um fundo fixo e opaco cobre o mundo; fora do print ele não aparece.
+test("autoteste: fundo fixo e opaco atrás das janelas em todo print, escondido fora dele",function()
+    local c=privacyClient()
+    local created={}
+    local create=c.env.CreateFrame
+    c.env.CreateFrame=function(kind,name,parent,...)
+        local f=create(kind,name,parent,...)
+        if parent==c.env.UIParent then
+            local strata=f.SetFrameStrata
+            f.SetFrameStrata=function(self,value) self.testStrata=value; if strata then return strata(self,value) end end
+            local texture=f.CreateTexture
+            f.CreateTexture=function(self,...)
+                local t=texture(self,...)
+                local color=t.SetColorTexture
+                t.SetColorTexture=function(tex,...) self.testColor={...}; if color then return color(tex,...) end end
+                return t
+            end
+            created[#created+1]=f
+        end
+        return f
+    end
+    local function backdrop()
+        for _,f in ipairs(created) do if f.testStrata=="BACKGROUND" and f.testColor then return f end end
+    end
+    local covered,shots=0,0
+    local shot=c.env.Screenshot
+    c.env.Screenshot=function(...)
+        shots=shots+1
+        local b=backdrop()
+        if b and b:IsShown() and b.testColor[4]==1 then covered=covered+1 end
+        return shot(...)
+    end
+    c.start(); c.flush()
+    c.command("autoteste"); c.drainSelfTest()
+    assert(shots>0,"nenhum print")
+    equal(covered,shots,"prints sem fundo opaco")
+    local b=backdrop()
+    assert(b,"fundo não criado")
+    equal(b:IsShown(),false,"fundo ficou visível depois do autoteste")
+    c.assertRestored()
 end)
 
 -- 0.55.1: o print conversa 85 da 0.55.0 reprovou shot_private com "visível: GameTooltip": a dica abriu depois de esconder

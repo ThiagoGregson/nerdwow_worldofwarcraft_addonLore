@@ -66,6 +66,35 @@ local function scene(asynchronous)
     return s
 end
 
+-- 0.58.0: o print organizador_aba da 0.57.1 pegou o Organizador no lugar arrastado pelo jogador. Enquanto o autoteste
+-- roda, a camada efetiva ignora o lugar e o tamanho das janelas que ainda são os do jogador, e o lugar do minimapa, dos
+-- cantos e das notificações (o espaço de referência); o que o autoteste grava vale; desligada, tudo volta como estava.
+test("autoteste: camada de teste põe as janelas no padrão, mantém o que o teste grava e devolve o jogador no fim",function()
+    local s=scene()
+    local W=s.n.Window
+    local player={bankOrganizer={x=-24.43,y=-23.37,w=900,h=600,alpha=80},aboutWindow={x=10,y=20},accountItems={w=1,h=1},
+        minimap={x=-5,y=-6,w=220,h=220},notifications={x=-40,y=200,w=360,h=500},cornerLeft={x=3,y=4}}
+    equal(W.TestLayerOn(),false)
+    equal(W.Effective(player),player,"camada mudou sem o autoteste")
+    W.UseTestLayer(player)
+    equal(W.TestLayerOn(),true)
+    local view=W.Effective(player)
+    equal(view.bankOrganizer.x,nil); equal(view.bankOrganizer.y,nil); equal(view.bankOrganizer.w,nil); equal(view.bankOrganizer.h,nil)
+    equal(view.bankOrganizer.alpha,80,"outras preferências da peça")
+    equal(view.aboutWindow.x,nil); equal(view.accountItems.w,nil)
+    equal(view.minimap.x,nil); equal(view.minimap.w,220,"tamanho do minimapa é preferência, não lugar")
+    equal(view.notifications.x,nil); equal(view.notifications.w,nil,"tamanho do histórico do jogador")
+    equal(view.cornerLeft.x,nil)
+    equal(player.bankOrganizer.x,-24.43,"a camada do jogador foi alterada")
+    -- O autoteste grava a janela reduzida: o valor novo, diferente do jogador, vale.
+    local saved={bankOrganizer={w=1,h=1},aboutWindow={x=10,y=20}}
+    view=W.Effective(saved)
+    equal(view.bankOrganizer.w,1); equal(view.aboutWindow.x,nil)
+    W.UseTestLayer(nil)
+    equal(W.TestLayerOn(),false)
+    equal(W.Effective(player).bankOrganizer.x,-24.43)
+end)
+
 test("vidro valida limites e enumeração, guarda por perfil e restaura só suas duas opções",function()
     local s=scene()
     local h=s.settings
@@ -187,7 +216,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,79) -- 0.35.0: glassOpacity e glassFrost; 0.33.0: orgSpeak; 0.30.0: orgPace e orgPaceGuild; 0.29.0: orgTabLook; 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
+    local fields=r.Fields(); equal(#fields,80) -- 0.58.0: detailDwell; 0.35.0: glassOpacity e glassFrost; 0.33.0: orgSpeak; 0.30.0: orgPace e orgPaceGuild; 0.29.0: orgTabLook; 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

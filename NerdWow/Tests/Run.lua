@@ -45,6 +45,7 @@ local function core()
         __index = function(_, key) error("Global proibida no núcleo: " .. key) end,
     })
     loadModule("Interface/ItemQuality.lua", namespace, environment)
+    loadModule("Interface/Dwell.lua", namespace, environment)
     loadModule("Interface/Pieces.lua", namespace, environment)
     loadModule("Interface/Corners.lua", namespace, environment)
     loadModule("Interface/Notifications.lua", namespace, environment)
@@ -592,6 +593,13 @@ local function client(saved, settings, absentSettings)
         if frameType=="Frame" and parent==env.UIParent then
             local frame={shown=true}
             function frame:Hide() self.shown=false end
+            -- 0.58.0: fundo opaco do print do autoteste (SelfTest.lua).
+            function frame:Show() self.shown=true end
+            function frame:IsShown() return self.shown end
+            function frame:SetFrameStrata(value) self.strata=value end
+            function frame:SetFrameLevel(value) self.level=value end
+            function frame:SetAllPoints(target) self.allPoints=target end
+            function frame:CreateTexture(_,layer) local t=texture(); t.layer=layer; self.textures=self.textures or {}; self.textures[#self.textures+1]=t; return t end
             function frame:SetSize() end
             function frame:SetPoint() end
             function frame:SetAlpha(value) self.alpha=value end
@@ -727,9 +735,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.57.1")
+    equal(metadata.Version, "0.58.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 110)
+    equal(#order, 111) -- 0.58.0: Interface/Dwell.lua
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -764,7 +772,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.57.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.58.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1135,7 +1143,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         bagEnabled=true,bagGrid="single",bagMode="grouped",bagColumns=10,bagSlotSize=100,bagItemLevel=true,bagNewItems=true,bagJunkMark=true,
         -- 0.53.0: aba Bolsas da janela Bolsas e profissões (Configuration/BagOptions.lua).
         bagView="bag",bagSort="pos",bagEmpty=true,
-        interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
+        interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,detailDwell=.6,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
         cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",cornerRight4="achievements",cornerRight5="none",
         taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, glassOpacity=88, glassFrost="medium",
         -- 0.24.0: capítulo Notificações.
@@ -1444,7 +1452,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.57.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.58.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1596,8 +1604,8 @@ local report=string.format("%d cenários aprovados; runtime: %s / %s. Integraç�
     passed, _VERSION, jit and jit.version or "sem JIT", estimate.."\n"..geometry.."\n"..sentinelCost)
 if accountFixtures.accountPerf then
     local p=accountFixtures.accountPerf
-    report=report..string.format("\nAba Itens (Bolsas e profissões): %d itens abertos em %.1f ms; rolagem %.2f ms por passo da roda (mediana de 7 rodadas, JIT e coletor parados como no critério de Medição-de-desempenho.md) e %.1f KiB alocados por passo no simulador (inclui as tabelas que o cliente simulado cria a cada SetPoint), com %d linhas no pool da lista virtual; busca composta %.1f ms (cliente simulado).",
-        p.items,p.openMs,p.scrollMs,accountFixtures.accountAllocKB or 0,p.frames,p.queryMs)
+    report=report..string.format("\nAba Itens (Bolsas e profissões): %d itens abertos em %.1f ms; rolagem %.2f ms por passo da roda (menor mediana de 7 rodadas em %d de até 3 lotes, JIT e coletor parados como no critério de Medição-de-desempenho.md) e %.1f KiB alocados por passo no simulador (inclui as tabelas que o cliente simulado cria a cada SetPoint), com %d linhas no pool da lista virtual; busca composta %.1f ms (cliente simulado).",
+        p.items,p.openMs,p.scrollMs,accountFixtures.accountScrollBatches or 1,accountFixtures.accountAllocKB or 0,p.frames,p.queryMs)
 end
 if organizerFixtures.orgBench then report=report.."\n"..organizerFixtures.orgBench end
 if organizerFixtures.orgGuildBench then report=report.."\n"..organizerFixtures.orgGuildBench end

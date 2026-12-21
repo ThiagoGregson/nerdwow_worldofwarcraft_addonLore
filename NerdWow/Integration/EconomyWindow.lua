@@ -145,7 +145,10 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
                     safe(self.action)
                 end
             end)
+            -- 0.58.0: onHover (linhas com painel de detalhe, Interface/Dwell.lua) recebe a entrada e a saída do mouse; a
+            -- dica continua imediata.
             o:SetScript("OnEnter", function(self)
+                if self.onHover then safe(self.onHover, true) end
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 if self.itemLink and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(self.itemLink) end
@@ -153,6 +156,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
                 GameTooltip:Show()
             end)
             o:SetScript("OnLeave", function(self)
+                if self.onHover then safe(self.onHover, false) end
                 if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
             end)
         end
@@ -252,7 +256,7 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         b.accountDisabled=nil
         if b.SetEnabled then b:SetEnabled(true) end
         b.objective=nil
-        b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail=nil,nil,nil,nil,nil,nil
+        b.itemLink,b.primary,b.flat,b.chip,b.row,b.detail,b.onHover=nil,nil,nil,nil,nil,nil,nil
         if b.track then b.track:Hide(); b.fill:Hide() end
         if b.star then b.star:Hide() end
         b.action, b.description = action, description or value

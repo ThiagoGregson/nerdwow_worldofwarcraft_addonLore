@@ -30,7 +30,7 @@ local MARK={out="ff8a8a",["in"]="7be0a1",move="f2c94c",stay="9aa3b5"}
 local COLORS={"d9a35b","6fd08c","5aa2ff","b6a2ff","ff7a8f","f2c94c","56e0cf","ff9ad5"}
 -- 0.57.0 (Dev/Organização-dos-bancos.md, "Categoria sem aba"): categoria que nenhuma aba aceita mostra o aviso, o botão
 -- Editar a aba e a lista dos itens (no máximo LIST_MAX linhas; o desenho por aba mostra todos).
-W.NO_TAB="Esta categoria ainda não está em nenhuma aba do banco. Ligue uma aba para arrumar onde cada item fica."
+W.NO_TAB="Esta categoria ainda não está em nenhuma aba do banco. Arrume os itens neste rascunho: ao ligar uma aba, ele vira a página dela, com os itens nas mesmas casas."
 W.LIST_MAX=60
 
 local function G(name) return rawget(_G,name) end
@@ -63,6 +63,20 @@ local function relayout(progress)
     st.soon=nil
     if ui.root and ui.root:IsShown() then safe(W.Layout,"organizer_layout")(progress) end
 end
+-- 0.58.0: detalhe por permanência na grade da categoria (Interface/Dwell.lua): parar o mouse sobre o item pelo tempo de
+-- detailDwell o escolhe; Alt+clique fixa (o detalhe mantém o fixado). Temporizador só com o mouse sobre a casa.
+local function dwellTimer(seconds,callback)
+    local timer=G("C_Timer")
+    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
+    if timer and timer.After then timer.After(seconds,callback) end
+    return {}
+end
+st.dwell=addon.Dwell.New({timer=dwellTimer,delay=function() return read("detailDwell") end,
+    select=function(itemID,_,reason)
+        if reason~="unpin" then st.selItem=itemID end
+        relayout()
+    end})
+local function altDown() local f=G("IsAltKeyDown"); return f~=nil and f()==true end
 -- Redesenho no quadro seguinte (um só, por mais avisos que cheguem antes).
 function W.RelayoutSoon(dataOnly)
     if st.soon then if not dataOnly then st.soonData=false end; return end
@@ -361,6 +375,8 @@ end
 -- grade anda para os lados).
 local GRID={cols=14,rows=7,slots=98,minCell=1.5}
 W.GRID=GRID
+-- Itens da conta numa categoria (definida mais abaixo; usada também ao ligar a aba, keepDraft).
+local accountItems
 
 -- Dados ---------------------------------------------------------------------------------------------------------------
 local function catalog() return org().Catalog() end
@@ -620,10 +636,30 @@ function S.mapa(w)
 end
 
 -- Editar a aba: lista ordenada, Diversos, direção, regras, nome e ícone e a prévia da grade com legenda.
+-- 0.58.0: ligar a primeira aba a uma categoria grava antes o rascunho dela (as casas que o jogador vê), para o rascunho
+-- virar a página da aba com os itens nas mesmas casas. O rascunho sem arrumação manual não era gravado (ordem automática,
+-- sem custo nos SavedVariables); a gravação acontece só nesta passagem.
+local function keepDraft(catID)
+    if #org().DrawingPages(catID)>0 then return true end
+    local old=org().Order()[catID]
+    local items=accountItems(catID)
+    if not old and #items==0 then return true end
+    local targets=org().PageTargets()[catID] or {}
+    local drawing=O.DrawPages({O.DraftPage()},old,items,targets)
+    if org().SaveDrawing(catID,drawing.saved,targets,true) then return true end
+    addon.DiagnosticAPI.Record("interface","organizer_draft_keep",{message="Não foi possível guardar o rascunho de "..tostring(catID)},{stage="category_drawing"})
+    return false
+end
 local function setRule(key,rule)
+    if rule.accept then
+        local current=O.TabRule(org().Rules(),key).accept
+        local had={}; for _,id in ipairs(current or {}) do had[id]=true end
+        for _,id in ipairs(rule.accept) do if not had[id] then keepDraft(id) end end
+    end
     if not org().SetRule(key,rule) then st.message="Não foi possível alterar a regra da aba." end
     relayout()
 end
+W.SetTabRule=setRule
 local function copy(list) local out={}; for i,v in ipairs(list or {}) do out[i]=v end; return out end
 local ICONS={{"INV_Hammer_09","martelo forja"},{"INV_Pick_02","picareta mineração"},{"INV_Ore_Copper_01","minério cobre"},{"INV_Ingot_Thorium","barra lingote"},
     {"Trade_Mining","mineração"},{"Trade_BlackSmithing","ferraria bigorna"},{"INV_Misc_Herb_01","erva planta"},{"INV_Misc_Flower_02","flor planta"},
@@ -850,7 +886,7 @@ end
 -- 0.34.0: na ordem em que vão para o banco (ordem manual da categoria, depois a automática: expansão, perícia, nível,
 -- qualidade e nome), guardada por catálogo (o catálogo muda quando o modelo ou a ordem mudam).
 local itemInfoByID
-local function accountItems(catID)
+function accountItems(catID)
     local a=inv()
     local cat=catalog()
     if st.itemsFor==cat and st.itemsCache[catID] then return st.itemsCache[catID] end
@@ -1270,7 +1306,7 @@ function W.CheckSamplePages()
     checks.full=added==true and st.gridInfo.pages==1 and st.gridInfo.overflow==1 and W.Text("cat.overflow")~=nil and dest==4
         and entry and table.concat(entry.reasons or {}," "):find("Mineração",1,true)~=nil and ui.used[ui.objs.pill["cat.linkTab"]]==true
     sample.rules[1].accept={"her"}; W.SetCategoryForTest("min")
-    checks.empty=st.gridInfo.pages==0 and W.Text("cat.nopage")~=nil and ui.used[ui.objs.pill["cat.linkTab"]]==true
+    checks.empty=st.gridInfo.draft==true and st.gridInfo.pages==1 and W.Text("cat.nopage")~=nil and ui.used[ui.objs.pill["cat.linkTab"]]==true
     api.UseSampleForTest(original)
     if originalPlan then api.SetPlanForTest(originalPlan,originalPlan.scope) end
     st.categoryMessage=nil
@@ -1292,7 +1328,11 @@ function W.SampleNewCategory(wait)
     W.Open("categorias"); W.Click("cat.new")
     local id=st.cat
     local created=catalog().byID[id]
-    checks.created=created~=nil and created.custom==true and st.gridInfo.pages==0
+    -- 0.58.0: a categoria nova mostra a grade, com a página única de rascunho.
+    local draftPill=ui.objs.pill["cat.draft"]
+    local draftTitle=draftPill and ui.used[draftPill] and draftPill.label:GetText() or ""
+    checks.created=created~=nil and created.custom==true and st.gridInfo.draft==true and st.gridInfo.pages==1
+        and draftTitle:find(O.DRAFT_TITLE,1,true)==1
     local button=ui.objs.pill["cat.linkTab"]
     checks.notice=W.Text("cat.nopage")==W.NO_TAB and button~=nil and ui.used[button]==true and button.label:GetText()=="Editar a aba"
     local function rowOf(itemID)
@@ -1333,20 +1373,27 @@ function W.SampleNewCategory(wait)
     W.Click("cat.linkTab")
     checks.button=st.section=="aba"
     W.Open("categorias")
-    checks.button=checks.button and st.cat==id and st.gridInfo.pages==0
+    checks.button=checks.button and st.cat==id and st.gridInfo.draft==true
     local members={}
     for _,entry in ipairs(accountItems(id)) do members[entry.item.itemID]=true end
+    -- 0.58.0: os itens já estão nas casas do rascunho; arrumar no rascunho (o último vai para a casa 20) e ligar a aba pelo
+    -- caminho da janela (Editar a aba) deixa cada item na mesma casa, agora na página da aba.
+    local count=0
+    for _ in pairs(members) do count=count+1 end
+    local inDraft=0
+    for i=1,count do if members[st.gridIDs[i] or 0] then inDraft=inDraft+1 end end
+    checks.draft=inDraft==count and count==6
+    local last=st.gridIDs[count]
+    checks.arrange=last~=nil and W.MoveGridItem(last,20)==true and st.gridIDs[20]==last
+    local before={}
+    for i=1,GRID.slots do before[i]=st.gridIDs[i] or 0 end
     local function link()
-        api.SetRule("warband:17",{accept={id}})
+        W.SetTabRule("warband:17",{accept={id}})
         W.SetCategoryForTest(id)
-        local count,placed,contiguous=0,0,true
-        for _ in pairs(members) do count=count+1 end
-        for i=1,count do
-            local itemID=st.gridIDs[i]
-            if itemID and members[itemID] then placed=placed+1 else contiguous=false end
-        end
-        checks.linked=st.gridInfo.pages==1 and st.gridInfo.overflow==0 and W.Text("cat.nopage")==nil and count==6
-            and placed==count and contiguous
+        local same=true
+        for i=1,GRID.slots do if (st.gridIDs[i] or 0)~=before[i] then same=false end end
+        checks.linked=st.gridInfo.pages==1 and not st.gridInfo.draft and st.gridInfo.overflow==0 and W.Text("cat.nopage")==nil
+            and not ui.used[ui.objs.pill["cat.draft"]] and count==6 and same and st.gridIDs[20]==last
         return checks.linked
     end
     local function restore()
@@ -1454,7 +1501,7 @@ function S.categorias(w)
         ly=ly+text(prefix..".h",head,"winNavGroup",t.inkSoft,0,ly,lw)+.25*e
         for _,x in ipairs(items) do
             local _,h=pill(prefix..x.id,x.name,{x=0,y=ly,max=lw,selected=x.id==c.id,count=counts[x.id] or 0,group="cat.list",
-                tip={x.name,(x.desc or (x.custom and "Sua categoria" or ""))..". "..(counts[x.id] or 0).." itens na conta."},onClick=function() st.cat=x.id; st.confirm=nil; st.itq=""; st.categoryMessage=nil; relayout() end})
+                tip={x.name,(x.desc or (x.custom and "Sua categoria" or ""))..". "..(counts[x.id] or 0).." itens na conta."},onClick=function() st.cat=x.id; st.confirm=nil; st.itq=""; st.categoryMessage=nil; st.dwell.Clear(); relayout() end})
             ly=ly+h+.2*e
         end
     end
@@ -1559,13 +1606,15 @@ function S.categorias(w)
     y=y+headH+.2*e
     y=y+text("cat.ordnote","Ordem automática: expansão, perícia (materiais), nível, qualidade e nome. Arraste um item ou use Alt + setas. Alt + Shift + esquerda/direita muda de aba real.",
         "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
-    -- Cada página de 98 casas corresponde a uma aba existente que aceita a categoria.
+    -- Cada página de 98 casas corresponde a uma aba existente que aceita a categoria. 0.58.0: sem nenhuma, a página única
+    -- de rascunho (O.PagesOrDraft); a grade é a visualização padrão com ou sem aba ligada.
+    -- A migração vale também para o rascunho: a ordem antiga de uma categoria hoje sem aba vira as casas do rascunho.
     local n=#items
-    local pageTabs=org().DrawingPages(c.id)
+    local pageTabs,draft=O.PagesOrDraft(org().DrawingPages(c.id))
     local old=org().Order()[c.id]
     local targets=org().PageTargets()[c.id] or {}
     local drawing=O.DrawPages(pageTabs,old,items,targets)
-    if old and not org().DrawingMigrated(c.id) and #pageTabs>0 then
+    if old and not org().DrawingMigrated(c.id) then
         if not org().SaveDrawing(c.id,drawing.saved,targets,true) then
             addon.DiagnosticAPI.Record("interface","organizer_drawing_migration",{message="Não foi possível migrar o desenho de "..c.id},{stage="category_drawing"})
         end
@@ -1582,7 +1631,7 @@ function S.categorias(w)
         return "pela classe do item no jogo"
     end
     if st.gridDrag and st.gridDrag.cat~=c.id then W.CancelGridDrag() end
-    st.gridIDs,st.gridCat,st.gridPages,st.gridDrawing,st.gridTargets=ids,c.id,pageTabs,drawing,targets
+    st.gridIDs,st.gridCat,st.gridPages,st.gridDrawing,st.gridTargets,st.gridDraft=ids,c.id,pageTabs,drawing,targets,draft
     local SL,RW,CL=GRID.slots,GRID.rows,GRID.cols
     local pages=#pageTabs
     st.gridPage=st.gridPage or {}; st.gridColOf=st.gridColOf or {}
@@ -1602,18 +1651,20 @@ function S.categorias(w)
     end
     st.gridPage[c.id],st.gridColOf[c.id]=page,firstCol
     local sel,selIndex,heldVisible
+    -- 0.58.0: o item fixado (Alt+clique) fica no detalhe até outro ser fixado ou a fixação ser desfeita.
+    local shownID=st.dwell.Pinned() or st.selItem
     for i,entry in pairs(layout) do
-        if entry.item.itemID==st.selItem then sel,selIndex=entry,i end
+        if entry.item.itemID==shownID then sel,selIndex=entry,i end
         if st.gridDrag and entry.item.itemID==st.gridDrag.id then heldVisible=true end
     end
     if st.gridDrag and not heldVisible then W.CancelGridDrag() end
     st.selIndex=selIndex
-    -- Sem aba: o item escolhido vem da lista.
-    if pages==0 and st.selItem then
-        for _,entry in ipairs(items) do if entry.item.itemID==st.selItem then sel=entry end end
+    -- Rascunho: o item escolhido pode vir da lista de apoio (inclusive os que não couberam nas 98 casas).
+    if draft and shownID and not sel then
+        for _,entry in ipairs(items) do if entry.item.itemID==shownID then sel=entry end end
     end
     -- Cabeçalhos clicáveis (também recebem o arraste de um item do desenho).
-    if pages>0 then
+    if not draft then
         local specs={}
         for pg=1,pages do
             local tb=pageTabs[pg]
@@ -1626,52 +1677,18 @@ function S.categorias(w)
         y=y+pills(specs,dx,y,dw)+.25*e
         for pg=1,pages do ui.objs.pill["cat.gp"..pg].drawingPage=pg end
     else
-        -- 0.57.0: sem aba ligada não há página (regra de 18/12/2026): aviso, Editar a aba e a lista dos itens, que recebe
-        -- itens pelo cursor e mostra a origem de cada um. Os itens entram no desenho quando uma aba for ligada.
+        -- 0.58.0: sem aba ligada, a grade mostra a página única de rascunho (O.DraftPage): cabeçalho "Ainda sem aba no
+        -- banco", o aviso e Editar a aba. Os itens se põem e arrumam pelos mesmos caminhos da grade (arraste, Shift+clique,
+        -- link, ID e busca). A lista com a origem de cada item (0.57.0) fica como apoio, abaixo da grade.
         st.noTabY=y
+        local title=O.DRAFT_TITLE.." · "..drawing.counts[1].."/98"
+        y=y+pills({{"cat.draft",title,{selected=true,group="cat.gpage",max=dw,icon=c.icon,tip={O.DRAFT_TITLE,
+            "Rascunho de "..c.name..". Ao ligar a primeira aba, ele vira a página dela, com os itens nas mesmas casas."},
+            onClick=function() end}}},dx,y,dw)+.25*e
         y=y+text("cat.nopage",W.NO_TAB,"winRow",t.ink,dx,y,dw,true)+.3*e
         local _,lh=pill("cat.linkTab","Editar a aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba do banco e acrescente "..c.name.." às categorias que ela aceita."},
             onClick=function() W.SetSection("aba") end})
         y=y+lh+.5*e
-        local listTop=y
-        y=y+text("cat.listh","ITENS DA CATEGORIA ("..n..")","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
-        local level=ui.content:GetFrameLevel()+2
-        local function row(key,label,o)
-            o.x,o.y,o.max,o.group=dx,y,dw,"cat.items"
-            local _,h=pill(key,label,o)
-            local b=ui.objs.pill[key]
-            b:SetFrameLevel(level)
-            b.listItem=o.itemID
-            if not b.receivesItems then
-                b.receivesItems=true
-                b:SetScript("OnReceiveDrag",function() safe(W.ReceiveCategoryItem,"category_item")() end)
-            end
-            y=y+h+.15*e
-        end
-        for i,entry in ipairs(items) do
-            if i>W.LIST_MAX then break end
-            local it=entry.item
-            local name=tostring(it.name or ("Item "..tostring(it.itemID)))
-            local origin=originLabel(entry)
-            row("cat.li"..i,name.." · "..origin,{itemID=it.itemID,icon=it.icon or "INV_Misc_Bag_10",selected=st.selItem==it.itemID,
-                tip={name,"Origem: "..origin..". Clique para ver os detalhes ou tirar da categoria."},
-                onClick=function() if not W.ReceiveCategoryItem() then st.selItem=it.itemID; relayout() end end})
-        end
-        for i,id in ipairs(edits.minus or {}) do
-            local it=itemInfoByID(id)
-            local name=tostring(it.name or ("Item "..tostring(id)))
-            row("cat.lo"..i,name.." · tirado por você",{itemID=id,icon=it.icon or "INV_Misc_Bag_10",speak="Devolver "..name,
-                tip={"Devolver "..name,"Tirado por você. Clique para devolver a "..c.name.."."},
-                onClick=function() if not W.ReceiveCategoryItem() then setModel(O.ModelBack(model(),c.id,id)) end end})
-        end
-        if n>W.LIST_MAX then
-            y=y+text("cat.listmore",string.format("Mostrando %d de %d itens. Ligue uma aba para ver todos no desenho.",W.LIST_MAX,n),"winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
-        end
-        if n==0 and #(edits.minus or {})==0 then
-            y=y+text("cat.noitems","Nenhum item ainda. Solte um item aqui, use Shift + clique ou digite o nome, o link ou o ID abaixo.","winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
-        end
-        categoryDropArea("cat.dropGrid",dx,listTop,dw,y-listTop)
-        y=y+.3*e
     end
     -- Espaços da aba mostrada (por colunas de 7, como a aba do banco).
     st.gridY=y
@@ -1696,8 +1713,14 @@ function S.categorias(w)
                 f:SetScript("OnClick",function(self,button) safe(function()
                     if not W.ReceiveCategoryItem() then W.GridClick(self,button) end
                 end,"organizer_grid")() end)
-                f:SetScript("OnEnter",function(self) self.hover=true; if self.paint then self.paint() end; if not st.gridDrag then showTip(self,self.tip) end end)
-                f:SetScript("OnLeave",function(self) self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
+                f:SetScript("OnEnter",function(self)
+                    self.hover=true; if self.paint then self.paint() end
+                    if not st.gridDrag then
+                        showTip(self,self.tip)
+                        if self.itemID and self.itemID~=st.selItem then st.dwell.Enter(self.itemID) end
+                    end
+                end)
+                f:SetScript("OnLeave",function(self) st.dwell.Leave(self.itemID); self.hover=false; if self.paint then self.paint() end; hideTip(self) end)
                 f:SetScript("OnDragStart",function(self) safe(function()
                     self.dragged=true
                     W.PickGridItem(self)
@@ -1785,22 +1808,68 @@ function S.categorias(w)
         y=y+text("cat.gcols",string.format("Colunas %d a %d de %d.",firstCol+1,firstCol+fitCols,CL),"winRowNote",t.inkSoft,dx,y,dw)+.2*e
     end
     if pages>0 then
-        y=y+text("cat.gcount",string.format("%d de %d espaços do desenho%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela.",n-#drawing.overflow,pages*SL,pages>1 and (" ("..pages.." abas reais)") or ""),
+        y=y+text("cat.gcount",string.format("%d de %d espaços do %s%s. Arraste ou clique no item e depois no destino. Esc ou botão direito cancela.",n-#drawing.overflow,pages*SL,draft and "rascunho" or "desenho",pages>1 and (" ("..pages.." abas reais)") or ""),
             "winRowNote",t.inkSoft,dx,y,dw,true)+.3*e
     end
     if pages>0 and #drawing.overflow>0 then
-        y=y+text("cat.overflow","Sem espaço: ligue outra aba a "..c.name.." ("..#drawing.overflow.." sem lugar).","winRow",MARK.out,dx,y,dw,true)+.25*e
+        y=y+text("cat.overflow",(draft and "Sem espaço no rascunho: ligue uma aba a " or "Sem espaço: ligue outra aba a ")..c.name.." ("..#drawing.overflow.." sem lugar).","winRow",MARK.out,dx,y,dw,true)+.25*e
         local names={}; for _,entry in ipairs(drawing.overflow) do names[#names+1]=entry.item.name or tostring(entry.item.itemID) end
         y=y+text("cat.overflowNames","Sem lugar: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
-        local _,h=pill("cat.linkTab","Ligar uma aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba existente e acrescente a categoria."},onClick=function() W.SetSection("aba") end})
-        y=y+h+.3*e
+        -- No rascunho, Editar a aba já está no cabeçalho.
+        if not draft then
+            local _,h=pill("cat.linkTab","Ligar uma aba",{x=dx,y=y,primary=true,tip={"Editar a aba","Escolha uma aba existente e acrescente a categoria."},onClick=function() W.SetSection("aba") end})
+            y=y+h+.3*e
+        end
     end
     if #drawing.missing>0 then
         local names={}; for _,id in ipairs(drawing.missing) do names[#names+1]=itemInfoByID(id).name or tostring(id) end
         y=y+text("cat.savedWithoutPlace","Desenho salvo, sem lugar atualmente: "..table.concat(names,", "),"winRowNote",t.inkSoft,dx,y,dw,true)+.25*e
     end
-    st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties,pageTabs=pageTabs,overflow=#drawing.overflow}
-    if n==0 and pages>0 then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
+    -- Rascunho: a lista com a origem de cada item (0.57.0) como apoio, abaixo da grade; também recebe itens pelo cursor.
+    if draft then
+        y=y+.2*e
+        local listTop=y
+        y=y+text("cat.listh","ITENS DA CATEGORIA ("..n..")","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
+        local level=ui.content:GetFrameLevel()+2
+        local function row(key,label,o)
+            o.x,o.y,o.max,o.group=dx,y,dw,"cat.items"
+            local _,h=pill(key,label,o)
+            local b=ui.objs.pill[key]
+            b:SetFrameLevel(level)
+            b.listItem=o.itemID
+            if not b.receivesItems then
+                b.receivesItems=true
+                b:SetScript("OnReceiveDrag",function() safe(W.ReceiveCategoryItem,"category_item")() end)
+            end
+            y=y+h+.15*e
+        end
+        for i,entry in ipairs(items) do
+            if i>W.LIST_MAX then break end
+            local it=entry.item
+            local name=tostring(it.name or ("Item "..tostring(it.itemID)))
+            local origin=originLabel(entry)
+            row("cat.li"..i,name.." · "..origin,{itemID=it.itemID,icon=it.icon or "INV_Misc_Bag_10",selected=st.selItem==it.itemID,
+                tip={name,"Origem: "..origin..". Clique para ver os detalhes ou tirar da categoria."},
+                onClick=function() if not W.ReceiveCategoryItem() then st.selItem=it.itemID; relayout() end end})
+        end
+        for i,id in ipairs(edits.minus or {}) do
+            local it=itemInfoByID(id)
+            local name=tostring(it.name or ("Item "..tostring(id)))
+            row("cat.lo"..i,name.." · tirado por você",{itemID=id,icon=it.icon or "INV_Misc_Bag_10",speak="Devolver "..name,
+                tip={"Devolver "..name,"Tirado por você. Clique para devolver a "..c.name.."."},
+                onClick=function() if not W.ReceiveCategoryItem() then setModel(O.ModelBack(model(),c.id,id)) end end})
+        end
+        if n>W.LIST_MAX then
+            y=y+text("cat.listmore",string.format("Mostrando %d de %d itens. O rascunho mostra até 98; ligue uma aba para ver todos no desenho.",W.LIST_MAX,n),"winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
+        end
+        if n==0 and #(edits.minus or {})==0 then
+            y=y+text("cat.noitems","Nenhum item ainda. Solte um item aqui, use Shift + clique ou digite o nome, o link ou o ID abaixo.","winRowNote",t.inkSoft,dx,y,dw,true)+.2*e
+        end
+        categoryDropArea("cat.dropList",dx,listTop,dw,y-listTop)
+        y=y+.3*e
+    end
+    st.gridInfo={items=n,page=page,pages=pages,total=pages*SL,slots=SL,cols=CL,rows=RW,fitCols=fitCols,firstCol=firstCol,cell=cell,empty=empties,pageTabs=pageTabs,overflow=#drawing.overflow,draft=draft}
+    if n==0 and not draft then y=y+text("cat.noitems","Nenhum item da conta nesta categoria ainda.","winRowNote",t.inkSoft,dx,y,dw)+.3*e end
     -- Item escolhido: expansão, perícia, nível e posição; tirar da categoria e "fica comigo".
     if sel then
         local it=sel.item
@@ -1817,7 +1886,7 @@ function S.categorias(w)
             position=" · posição "..selIndex.." de "..extent.." · "..where
         end
         local details=(exp and exp.name or addon.ItemSearch.NO_EXPANSION)..(skill and (" · perícia "..skill) or "").." · nível "..O.Level(it)
-            ..position.." · "..originLabel(sel)
+            ..position.." · "..originLabel(sel)..(st.dwell.Pinned()==it.itemID and " · fixado · Alt+clique solta" or "")
         local detailHeight=text("cat.seld",details,"winRowNote",t.inkSoft,dx+s_+.4*e,y+st.sizes.winRow*LINE,dw-s_-.4*e,true)
         y=y+math.max(s_,st.sizes.winRow*LINE+detailHeight)+.3*e
         y=y+pills({{"cat.selout","Tirar de "..c.name,{tip={"Tirar de "..c.name,c.custom and ("Não entra mais em "..c.name..".") or "Fica sem categoria (vai para Diversos)."},
@@ -1853,7 +1922,7 @@ function S.categorias(w)
         end
     end
     -- Tirados por você.
-    if pages>0 and #(edits.minus or {})>0 then
+    if not draft and #(edits.minus or {})>0 then
         y=y+.2*e+text("cat.outh","TIRADOS POR VOCÊ","winNavGroup",t.inkSoft,dx,y,dw)+.2*e
         local outs={}
         for i,id in ipairs(edits.minus) do
@@ -1966,6 +2035,8 @@ end
 function W.GridClick(cell,button)
     if button=="RightButton" then return W.CancelGridDrag() end
     if cell.dragged then cell.dragged=nil; return end
+    -- Alt+clique fixa o item no detalhe (de novo no mesmo, desfaz); não pega o item para mover.
+    if button=="LeftButton" and altDown() and cell.itemID and not st.gridDrag then st.dwell.Pin(cell.itemID); return true end
     if st.gridDrag then return W.DropOn(cell) end
     if W.PickGridItem(cell) then relayout() end
 end
@@ -2826,7 +2897,7 @@ function W.Toggle(force)
     if open then
         W.Listen(); W.Events()
         -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
-        if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",function() addon.Window.Save("bankOrganizer") end) end
+        if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",function() st.dwell.Clear(); addon.Window.Save("bankOrganizer") end) end
         if not combat() then addon.Window.Recall("bankOrganizer") end
         ui.root:Show(); ui.win.Show()
         if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
@@ -2969,7 +3040,7 @@ function W.Click(key,button)
     if not b or not ui.used[b] then error("pílula ausente: "..tostring(key)) end
     b:GetScript("OnClick")(b,button or "LeftButton")
 end
-function W.SetCategoryForTest(id) st.cat=id; relayout() end
+function W.SetCategoryForTest(id) st.cat=id; st.dwell.Clear(); relayout() end
 function W.SetTabForTest(key) st.tab=key; relayout() end
 -- Foco do teclado numa célula da grade de itens da categoria (posição index).
 function W.FocusGridForTest(index)

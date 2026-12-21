@@ -104,6 +104,15 @@ try {
     $crop=Shot 'teste_recorte' 'tela.png'
     $crop.rect=@{left=300;top=200;width=520;height=340}
     Expect (Run-Case @($crop) 'recorte') 0 @('aprovado')
+    # 0.58.0: recorte de outro tamanho reprova por tamanho, sem medir; até 2 px de diferença é arredondamento.
+    $bigger=Shot 'teste_recorte' 'tela.png'
+    $bigger.rect=@{left=300;top=200;width=560;height=340}
+    Expect (Run-Case @($bigger) 'tamanho') 1 @('reprovado','Tamanho diferente: print 560x340, referência 520x340')
+    $note=@(Notes 'tamanho')[0]
+    Assert ($note.status -eq 'reprovado' -and $null -eq $note.ssim -and $null -eq $note.prefix) 'Recorte de outro tamanho foi medido'
+    $round=Shot 'teste_recorte' 'tela.png'
+    $round.rect=@{left=300;top=200;width=521;height=338}
+    Expect (Run-Case @($round) 'arredondamento') 0 @('aprovado')
     Expect (Run-Case @((Shot 'missoes_registro' 'jogo.png' 'inexistente.png')) 'sem-mockup') 0 @('aprovado','Imagem ausente')
     $withoutMockup = Shot 'missoes_registro' 'jogo.png'
     $withoutMockup.Remove('mockupFile')

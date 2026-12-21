@@ -370,6 +370,12 @@ local function available(spec)
     if spec.action=="qlog" then return not combat() and addon.QuestWindow~=nil end
     if spec.action=="mounts" then return not combat() and addon.CollectionsUI~=nil end
     if spec.action=="economy" then return not combat() and addon.EconomyUI~=nil end
+    -- 0.58.0: janelas do NerdWow. A aba Bolsas abre também em combate (casas seguras feitas antes); as outras, fora dele.
+    if spec.action=="bags" then return addon.BagsWindowUI~=nil end
+    if spec.action=="items" or spec.action=="profs" then return not combat() and addon.BagsWindowUI~=nil end
+    if spec.action=="organizer" then return not combat() and addon.BankOrganizerWindow~=nil end
+    if spec.action=="history" then return addon.NotificationsUI~=nil and addon.NotificationsUI.ToggleHistory~=nil end
+    if spec.action=="about" then return not combat() end
     local frame=spec.target and rawget(_G,spec.target)
     if not frame then return false end
     if frame.IsShown and not frame:IsShown() then return false end
@@ -413,6 +419,24 @@ local function buildMenu()
             b.run=function() if not combat() then addon.QuestWindow.Toggle() end end
         elseif spec.action=="mounts" then
             b.run=function() if not combat() then addon.CollectionsUI.Toggle() end end
+        elseif spec.action=="bags" then
+            b.run=function() addon.BagsWindowUI.Toggle(true,"bags") end
+        elseif spec.action=="items" then
+            b.run=function() if not combat() then addon.BagsWindowUI.Toggle(true,"items") end end
+        elseif spec.action=="profs" then
+            b.run=function() if not combat() then addon.BagsWindowUI.Toggle(true,"professions") end end
+        elseif spec.action=="organizer" then
+            b.run=function() if not combat() then addon.BankOrganizerWindow.Toggle(true) end end
+        elseif spec.action=="history" then
+            b.run=function() addon.NotificationsUI.ToggleHistory(true) end
+        elseif spec.action=="about" then
+            -- Como Personagens e economia: o menu fecha antes, e o Sobre fica com o foco.
+            b.run=function() if not combat() then UI.ToggleAbout(true,false) end end
+            b:SetScript("OnClick",function(self)
+                if combat() then return end
+                UI.CloseList(false)
+                safe(self.run,"corners_row")()
+            end)
         elseif spec.action=="economy" then
             b.run=function() if not combat() then addon.EconomyUI.Toggle() end end
             b:SetScript("OnClick",function(self)

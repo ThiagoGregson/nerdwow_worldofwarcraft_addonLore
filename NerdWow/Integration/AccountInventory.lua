@@ -287,12 +287,22 @@ function API.GuildWindowTab()
     if frame.mode and frame.mode~="bank" then return nil end
     return currentGuildTab()
 end
+-- Devolve os itens desenhados (ícone de GetGuildBankItemInfo), a aba e, no mesmo instante, os itens que o jogo tem nela
+-- (GetGuildBankItemLink), mais os IDs deles para carregar os dados.
 local function guildWindowItems()
     local tab=API.GuildWindowTab()
     if not tab then return nil end
-    local n=0
-    for slot=1,API.GUILD_SLOTS do if call(G("GetGuildBankItemInfo"),tab,slot)~=nil then n=n+1 end end
-    return n,tab
+    local n,links,ids=0,0,{}
+    for slot=1,API.GUILD_SLOTS do
+        if call(G("GetGuildBankItemInfo"),tab,slot)~=nil then n=n+1 end
+        local link=call(G("GetGuildBankItemLink"),tab,slot)
+        if type(link)=="string" then
+            links=links+1
+            local id=tonumber(link:match("item:(%d+)"))
+            if id then ids[#ids+1]=id end
+        end
+    end
+    return n,tab,links,ids
 end
 API.GuildWindowItems=guildWindowItems
 -- 0.28.0: a abertura do banco da guilda que termina sem nenhuma aba gravada vira registro no diagnóstico, com o motivo
@@ -319,16 +329,33 @@ local function guildEmpty(reason,detail)
 end
 API.LastGuildEmpty=function() return st.lastGuildEmpty end
 -- Conferência da janela depois de uma leitura com itens (source: "open" na leitura passiva, "sweep" depois da leitura guiada).
-local function guildWindowCheck(g,tab,read,source)
-    after(API.GUILD_CHECK_DELAY,safe(function()
+-- 0.58.0: a conferência compara a janela com o que o jogo tem na aba no mesmo instante, e não com a leitura feita
+-- API.GUILD_CHECK_DELAY s antes. Defeito da 0.56.3 (sentinela guild_window: 1 item lido, 0 desenhados, 1 resposta vazia
+-- que não apagou a foto): o item saiu da aba entre a leitura e a conferência (o jogador o tirou), e a janela, certa,
+-- mostrava a aba vazia. Agora:
+--   * a aba ficou sem itens no jogo depois da leitura: nada a conferir (a próxima leitura confere de novo; não é falha);
+--   * o jogo tem itens e a janela não desenha nenhum (ícone ainda sem dados): o NerdWow pede os dados dos itens e redesenha
+--     a janela uma vez (GuildBankFrame:Update, a mesma de API.SelectGuildTab); só então grava, com o que a janela mostra.
+API.GUILD_REDRAW_WAIT=1
+local function guildWindowCheck(g,tab,read,source,redrawn)
+    after(redrawn and API.GUILD_REDRAW_WAIT or API.GUILD_CHECK_DELAY,safe(function()
         if st.guild~=g or g.closed then return end
-        local shown,current=guildWindowItems()
-        if shown==nil or current~=tab then return end
+        local shown,current,links,ids=guildWindowItems()
+        if shown==nil or current~=tab or links==0 then return end
+        if shown<links and not redrawn then
+            local item=G("C_Item")
+            for _,id in ipairs(ids) do if item and item.RequestLoadItemDataByID then pcall(item.RequestLoadItemDataByID,id) end end
+            local frame=G("GuildBankFrame")
+            if frame and frame.Update and frame.mode=="bank" then pcall(frame.Update,frame) end
+            g.redraws=(g.redraws or 0)+1
+            guildWindowCheck(g,tab,links,source,true)
+            return
+        end
         local sentinel=addon.SentinelAPI
         if sentinel and sentinel.GuildWindow then
-            pcall(sentinel.GuildWindow,{source=source,read=read,shown=shown,queries=g.queries or 0,suspect=g.suspect or 0})
+            pcall(sentinel.GuildWindow,{source=source,read=links,shown=shown,queries=g.queries or 0,suspect=g.suspect or 0,redraws=g.redraws or 0})
         end
-        st.lastGuildWindow={source=source,read=read,shown=shown,queries=g.queries or 0}
+        st.lastGuildWindow={source=source,read=links,shown=shown,queries=g.queries or 0,redraws=g.redraws or 0}
     end,"inventory_guild"))
 end
 API.LastGuildWindow=function() return st.lastGuildWindow end

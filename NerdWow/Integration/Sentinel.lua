@@ -421,7 +421,8 @@ end
 -- 0.32.0: janela do banco da guilda depois de uma leitura do NerdWow. summary = { source ("open": leitura passiva na
 -- abertura; "sweep": depois da leitura guiada, com a aba do jogador de volta), read (itens lidos pelo NerdWow na aba que a
 -- janela mostra), shown (itens que a janela desenha nela, pela mesma chamada de GuildBankFrameMixin:Update), queries
--- (consultas do NerdWow desde a abertura), suspect (respostas vazias que não apagaram a foto) }. Reprova se o NerdWow leu
+-- (consultas do NerdWow desde a abertura), suspect (respostas vazias que não apagaram a foto), redraws (0.58.0: redesenhos
+-- da janela pedidos quando o jogo tinha itens e a janela nenhum ícone) }. read e shown são do mesmo instante (0.58.0). Reprova se o NerdWow leu
 -- itens e a janela não mostra nenhum. A primeira por versão e fonte; depois, só as que falham. Só números.
 local GUILD_SOURCES = { open = "abertura (leitura passiva)", sweep = "depois da leitura guiada (aba devolvida)" }
 function API.GuildRead(trace,read,total,passed)
@@ -452,7 +453,8 @@ function API.GuildWindow(summary)
     record("guild_window", passed, "inventario", {
         string.format("%s: %d itens lidos pelo NerdWow na aba mostrada, %d desenhados pela janela", GUILD_SOURCES[summary.source],
             n(summary.read), n(summary.shown)),
-        string.format("consultas do NerdWow desde a abertura: %d; respostas vazias que não apagaram a foto: %d", n(summary.queries), n(summary.suspect)) })
+        string.format("consultas do NerdWow desde a abertura: %d; respostas vazias que não apagaram a foto: %d; redesenhos pedidos: %d",
+            n(summary.queries), n(summary.suspect), n(summary.redraws)) })
 end
 -- 0.33.0: tabela de coleta aprendida no saque depois de uma magia de coleta reconhecida pelo nome. Grava o ID e o nome da
 -- magia do jogo (nunca item nem jogador) e quantos itens entraram; a primeira por versão.

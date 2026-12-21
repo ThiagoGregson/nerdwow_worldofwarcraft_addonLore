@@ -169,9 +169,24 @@ Corners.MICRO = {
         action = "mounts", description = "Montarias da conta e tentativas por personagem." },
     { id = "economy", title = byId.economy.title, icon = byId.economy.icon, binding = { "NERDWOW_ECONOMY" },
         action = "economy", description = byId.economy.description },
+    -- 0.58.0 (Dev/Decisões-confirmadas.md, "Atalhos no Menu", 21/12/2026): toda janela do NerdWow tem entrada no Menu, com
+    -- ícone, a tecla quando houver (GetBindingKey) e busca. Bolsas usa as teclas do jogo, que abrem a aba Bolsas.
+    { id = "nwbags", title = "Bolsas", icon = byId.bags.icon, binding = { "OPENALLBAGS", "TOGGLEBACKPACK" }, action = "bags",
+        description = "Bolsas e profissões, aba Bolsas: as bolsas do personagem, também em combate." },
+    { id = "nwitems", title = "Itens da conta", icon = "icon_n_search", binding = { "NERDWOW_ACCOUNT_ITEMS" }, action = "items",
+        description = "Bolsas e profissões, aba Itens: onde estão os itens de todos os personagens." },
+    { id = "nwprof", title = "Profissões da conta", icon = "icon_i_mm_prof", binding = {}, action = "profs",
+        description = "Bolsas e profissões, aba Profissões: receitas e reagentes de todos os personagens." },
+    { id = "organizer", title = "Organizador dos bancos", icon = "icon_i_vortex", binding = { "NERDWOW_BANK_ORGANIZER" },
+        action = "organizer", description = "Categorias, abas e a arrumação do banco, do Bando de Guerra e da guilda." },
+    { id = "history", title = "Notificações", icon = "icon_i_bell", binding = {}, action = "history",
+        description = "Histórico das notificações desta sessão." },
+    { id = "about", title = byId.about.title, icon = byId.about.icon, binding = {}, action = "about",
+        description = byId.about.description },
 }
-Corners.GROUPS = { { "Personagem", { "character", "economy", "professions", "spells", "achievements", "qlog", "quests" } },
-    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "mounts", "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
+Corners.GROUPS = { { "Personagem", { "character", "professions", "spells", "achievements", "quests" } },
+    { "NerdWow", { "nwbags", "nwitems", "nwprof", "qlog", "mounts", "economy", "organizer", "history", "about" } },
+    { "Social", { "guild", "lfg", "housing" } }, { "Descobrir", { "collections", "journal", "shop" } }, { "Sistema", { "menu", "addon" } } }
 -- Rodapé do menu (MM_HINT do mockup: "<b>↑ ↓</b> escolher · <b>Enter</b> abrir · <b>Esc</b> fechar"). A Noto Sans não tem
 -- U+2191/U+2193: as setas são ícones (arrowUp/arrowDown do gerador). Hint(arrows, key) monta o texto com as setas e o
 -- realce das teclas que a integração fornece; sem eles, devolve a forma só com texto ("Setas escolher · …").

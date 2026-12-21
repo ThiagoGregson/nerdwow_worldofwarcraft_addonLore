@@ -190,6 +190,16 @@ function Get-Prop($Object, [string]$Name) {
 function Get-RectArray($Rect) {
     if ($null -ne $Rect) { return [int[]]@($Rect.left, $Rect.top, $Rect.width, $Rect.height) }
 }
+# 0.58.0: print e referência são recortados cada um pelo seu retângulo; se os recortes têm tamanhos diferentes
+# (janela redimensionada, outra escala, outro leiaute), a cena reprova por tamanho em vez de ser esticada.
+# Tolerância de 2 px por lado: o retângulo vem de GetRect × escala efetiva e o arredondamento varia 1 px.
+$SizeTolerance = 2
+function Get-SizeMismatch($ShotRect, $ReferenceRect) {
+    if ($null -eq $ShotRect -or $null -eq $ReferenceRect) { return $null }
+    $sw=[int]$ShotRect.width; $sh=[int]$ShotRect.height; $rw=[int]$ReferenceRect.width; $rh=[int]$ReferenceRect.height
+    if ([Math]::Abs($sw-$rw) -le $SizeTolerance -and [Math]::Abs($sh-$rh) -le $SizeTolerance) { return $null }
+    return "Tamanho diferente: print ${sw}x$sh, referência ${rw}x$rh (tolerância $SizeTolerance px)."
+}
 function Get-Scores($Entry, $Metrics) {
     $scores = [ordered]@{}
     if ($Entry.scene -match '^(missoes_|economia_|colecoes_|itens_conta|organizador_|profissoes_)') {
@@ -238,14 +248,20 @@ try {
         } elseif ($reference) {
             try {
                 $entry.referenceVersion=$reference.version
-                $name='par{0:D2}' -f $i
-                $m=Measure-Shot $shot (Get-VisualReferencePath $ReferenceDir $reference.file) (Get-Prop $reference 'rect') (Join-Path $OutDir $name)
-                $entry.prefix=$name; $entry.ssim=$m[0]; $entry.deltaE=$m[1]
-                $entry.regionScores=Get-Scores $entry $m
-                $entry.regions=(@(foreach ($region in $entry.regionScores.Keys) { '{0} {1:N1}' -f $region,$entry.regionScores[$region] }) -join ' · ')
-                $failed=@($entry.regionScores.Keys | Where-Object { $entry.regionScores[$_] -lt 85 })
-                $entry.status=if ($failed.Count) { 'reprovado' } else { 'aprovado' }
-                if ($failed.Count) { $entry.reason='Abaixo de 85: ' + ($failed -join ', ') }
+                $sizeWhy=Get-SizeMismatch (Get-Prop $shot 'rect') (Get-Prop $reference 'rect')
+                if ($sizeWhy) {
+                    # 0.58.0: janela de outro tamanho não é comparada; redimensionar mascarava a diferença.
+                    $entry.status='reprovado'; $entry.reason=$sizeWhy
+                } else {
+                    $name='par{0:D2}' -f $i
+                    $m=Measure-Shot $shot (Get-VisualReferencePath $ReferenceDir $reference.file) (Get-Prop $reference 'rect') (Join-Path $OutDir $name)
+                    $entry.prefix=$name; $entry.ssim=$m[0]; $entry.deltaE=$m[1]
+                    $entry.regionScores=Get-Scores $entry $m
+                    $entry.regions=(@(foreach ($region in $entry.regionScores.Keys) { '{0} {1:N1}' -f $region,$entry.regionScores[$region] }) -join ' · ')
+                    $failed=@($entry.regionScores.Keys | Where-Object { $entry.regionScores[$_] -lt 85 })
+                    $entry.status=if ($failed.Count) { 'reprovado' } else { 'aprovado' }
+                    if ($failed.Count) { $entry.reason='Abaixo de 85: ' + ($failed -join ', ') }
+                }
                 $again=Get-Reapproval $reference
                 if ($again) {
                     # A nota contra a referência antiga é informativa: a cena mudou de propósito e espera nova aprovação.

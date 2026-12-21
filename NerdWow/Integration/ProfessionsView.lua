@@ -101,6 +101,12 @@ local function select(ctx,entry)
     v.entry,v.selected,v.detailOffset=entry,entry.key,0
     ctx.render()
 end
+-- 0.58.0: detalhe por permanência (Interface/Dwell.lua, pela janela: ctx.dwell). Devolve a ação do clique e a do mouse.
+local function chooser(ctx,entry)
+    local apply=function() select(ctx,entry) end
+    if ctx.dwell then return ctx.dwell("prof:"..tostring(entry.key),apply) end
+    return apply,nil
+end
 local function track(ctx,row)
     if not canTrack(ctx,row) then return end
     if ctx.st.fixture then
@@ -175,6 +181,7 @@ local function detail(ctx,x,y,w,bottom)
     local status=not row.learned and "Receita não aprendida" or row.craftable==nil and "Quantidade indisponível" or
         ("Dá para criar "..row.craftable.." ("..row.own.." só com o que "..group.character.." tem)")
     local sub=title(group).." · "..group.character..(row.output.name and " · cria "..row.output.name or "")
+    if ctx.pinned and ctx.pinned()=="prof:"..tostring(row.key) then status=status.." · "..ctx.pinnedNote end
     local box=parts.detail(row.title,sub,status,row.output.icon or row.icon or 132926,ctx.quality(row.quality),inner,top,content,r*1.6)
     top=parts.flow(top,box.detailHeight)+g.rowGap
     if row.appearance then
@@ -331,14 +338,17 @@ function V.Render(ctx)
             local entry=v.rows[v.offset+i]
             if entry then
                 local rowY=top+(i-1)*(rowH+g.rowGap)
+                local pick,hover=chooser(ctx,entry)
                 if entry.kind=="shop" then
-                    parts.person("Lista de compras",v.model.tracked.." receitas rastreadas · "..v.model.missing.." reagentes em falta","",nil,p,rowY,left,rowH,
-                        function() select(ctx,entry) end,v.selected==entry.key)
+                    local b=parts.person("Lista de compras",v.model.tracked.." receitas rastreadas · "..v.model.missing.." reagentes em falta","",nil,p,rowY,left,rowH,
+                        pick,v.selected==entry.key)
+                    b.onHover=hover
                 elseif entry.kind=="group" then
                     local gr=entry.group
                     local class=Kit.classColor(gr.class)
-                    parts.person(gr.name.." · "..gr.character,(gr.expansion or "").." · "..(types[gr.kind] or "").." · "..#gr.rows.." receitas",gr.rank.." / "..gr.max,class and Kit.readableClass(class),
-                        p,rowY,left,rowH,function() select(ctx,entry) end,v.selected==entry.key,gr.icon,gr.max>0 and gr.rank/gr.max or 0,nil,true)
+                    local b=parts.person(gr.name.." · "..gr.character,(gr.expansion or "").." · "..(types[gr.kind] or "").." · "..#gr.rows.." receitas",gr.rank.." / "..gr.max,class and Kit.readableClass(class),
+                        p,rowY,left,rowH,pick,v.selected==entry.key,gr.icon,gr.max>0 and gr.rank/gr.max or 0,nil,true)
+                    b.onHover=hover
                 else
                     local value=not entry.learned and "Aprender" or (entry.craftable or 0)>0 and ("×"..entry.craftable) or "—"
                     local subtitle=(entry.appearance and "Aparência nova · " or "")..(entry.output.name or "").." · "..entry.group.name
@@ -347,7 +357,7 @@ function V.Render(ctx)
                     st.nextButtons={ui.objectAt("rowButton",slot),ui.objectAt("rowStar",slot)}
                     local mine=canTrack(ctx,entry)
                     local _,star=parts.row({title=entry.title,subtitle=subtitle,icon=entry.output.icon or entry.icon or 132926,value=value,color=ctx.quality(entry.quality),
-                        fraction=0,tracked=entry.tracked,selected=v.selected==entry.key,select=function() select(ctx,entry) end,
+                        fraction=0,tracked=entry.tracked,selected=v.selected==entry.key,select=pick,hover=hover,
                         track=mine and function() track(ctx,entry) end or nil},p,rowY,left,rowH)
                     if not mine then star.accountDisabled=true; if star.SetEnabled then star:SetEnabled(false) end; star.description="Rastrear · abra com o personagem da receita" end
                     st.nextButtons=nil

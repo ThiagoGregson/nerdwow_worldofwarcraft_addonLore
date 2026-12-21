@@ -506,6 +506,22 @@ function O.DrawingPages(tabs,rules,catID,warbandFirst)
     return pages
 end
 
+-- 0.58.0: rascunho da categoria sem aba (Dev/Decisões-confirmadas.md, "Desenho de categoria sem aba", 21/12/2026). Toda
+-- categoria mostra a grade 14 × 7: sem nenhuma aba real que a aceite, o desenho tem uma única página de rascunho, que não é
+-- aba nenhuma (chave O.DRAFT_KEY, que O.ParseTabKey recusa: nunca vira destino de página gravado nem aba do plano). As
+-- posições do rascunho são as posições 1 a 98 da ordem da categoria (orgOrder), as mesmas da primeira página real: ao
+-- ligar a primeira aba, o rascunho vira a página dela com os itens nas mesmas casas. Além do rascunho, nenhuma página
+-- existe sem aba real, e o NerdWow nunca cria aba no banco.
+O.DRAFT_KEY="draft"
+O.DRAFT_TITLE="Ainda sem aba no banco"
+function O.DraftPage() return {key=O.DRAFT_KEY,kind="draft",tab=0,label=O.DRAFT_TITLE,draft=true} end
+-- Páginas do desenho de uma categoria: as abas reais (O.DrawingPages) ou, sem nenhuma, só o rascunho. Devolve as páginas e
+-- se é o rascunho.
+function O.PagesOrDraft(real)
+    if real and #real>0 then return real,false end
+    return {O.DraftPage()},true
+end
+
 -- Conserva os vãos que cabem e todos os IDs, inclusive os que ainda não têm lugar.
 -- Um item novo ocupa o primeiro vazio da página preferida ou da primeira página disponível.
 function O.DrawPages(pages,manual,items,targets)

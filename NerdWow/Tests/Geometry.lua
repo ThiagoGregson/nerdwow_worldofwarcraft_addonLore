@@ -507,6 +507,7 @@ local function organizerOpen(section)
         if section=="grade8" then extraHerbs(s,6) elseif section=="grade99" then extraHerbs(s,110) end
         local env=s.r.env
         t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+        if not s.n.Dwell then t.loadModule("Interface/Dwell.lua",s.n,env) end
         t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
         local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
         Org.Initialize({Settings=s.settings})

@@ -501,6 +501,7 @@ local function orgScene(options)
     end
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
     t.loadModule("Integration/BankProof.lua",s.n,env)
+    if not s.n.Dwell then t.loadModule("Interface/Dwell.lua",s.n,env) end
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     s.org=s.n.BankOrganizerAPI
     for key,value in pairs(options.legacy or {}) do s.root[key]=value end
@@ -1634,22 +1635,31 @@ test("organizar páginas reais: Barra de ferro, migração, arraste, falta de es
     equal(#s.m.calls,0)
 end)
 
--- 0.57.0: categoria personalizada nova, sem aba ligada: lista, aviso, Editar a aba e os cinco caminhos de pôr itens;
--- ligar uma aba põe os itens no desenho, na primeira casa livre. Nada é gravado no perfil nem movido.
-test("categoria nova sem aba: lista com origem, aviso, cinco caminhos e itens no desenho ao ligar a aba",function()
+-- 0.57.0: categoria personalizada nova, sem aba ligada: lista, aviso, Editar a aba e os cinco caminhos de pôr itens.
+-- 0.58.0: a grade 14 × 7 aparece com a página única de rascunho ("Ainda sem aba no banco"); a lista com a origem fica
+-- abaixo dela, como apoio; ligar a primeira aba (pelo caminho da janela) deixa os itens nas mesmas casas, inclusive o que
+-- foi arrumado à mão no rascunho. Nada é gravado no perfil nem movido.
+test("categoria nova sem aba: rascunho na grade, lista com origem, cinco caminhos e mesmas casas ao ligar a aba",function()
     local s=orgScene()
     s.org.UseSampleForTest(s.n.SelfTestFixtures.OrganizerPages(false))
     local before=s.org.Model()
     local checks,link,restore=s.win.SampleNewCategory(function() s.r.advance(.1) end)
-    for _,name in ipairs({"created","notice","cursor","shift","link","id","search","include","select","take","back","button"}) do
+    for _,name in ipairs({"created","notice","cursor","shift","link","id","search","include","select","take","back","button","draft","arrange"}) do
         assert(checks[name],name)
     end
-    -- Sem página: nenhuma casa do desenho, nenhum "sem lugar" e o aviso no lugar da grade.
+    -- Rascunho: casas do desenho (98, uma página), sem "sem lugar", o aviso e a lista de apoio abaixo da grade.
     local surface=s.win.Surface()
-    for _,b in pairs(surface.objs.gcell or {}) do assert(not surface.used[b],"casa do desenho sem aba") end
-    equal(s.win.Text("cat.overflow"),nil); equal(s.win.Text("cat.gcount"),nil)
+    local cells=0
+    for _,b in pairs(surface.objs.gcell or {}) do if surface.used[b] then cells=cells+1 end end
+    equal(cells,98)
+    equal(surface.grid.draft,true); equal(surface.grid.pages,1)
+    equal(s.win.Text("cat.overflow"),nil)
+    assert(s.win.Text("cat.gcount"):find("rascunho",1,true),s.win.Text("cat.gcount"))
+    assert(s.win.Text("cat.listh"),"lista de apoio ausente no rascunho")
     assert(surface.noTabY and surface.noTabY>0)
-    assert(link(),"itens fora do desenho ao ligar a aba")
+    -- Nenhuma página além do rascunho e nenhuma aba criada: o desenho não tem destino gravado para o rascunho.
+    for _,targets in pairs(s.org.PageTargets()) do for _,key in pairs(targets) do assert(key~="draft","rascunho virou destino") end end
+    assert(link(),"o rascunho não virou a página da aba com os itens nas mesmas casas")
     equal(s.win.Text("cat.listh"),nil)
     restore()
     -- A amostra anterior volta; o perfil não ganhou categoria.
@@ -3404,6 +3414,7 @@ local function sampleWindow(width,height,percent)
     local s=t.configuration.accountFixtureScene(width,height)
     local env=s.r.env
     t.loadModule("Integration/BankOrganizer.lua",s.n,env)
+    if not s.n.Dwell then t.loadModule("Interface/Dwell.lua",s.n,env) end
     t.loadModule("Integration/BankOrganizerWindow.lua",s.n,env)
     local Org,W=s.n.BankOrganizerAPI,s.n.BankOrganizerWindow
     Org.Initialize({Settings=s.settings})

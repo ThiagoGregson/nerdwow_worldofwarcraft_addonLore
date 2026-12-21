@@ -41,7 +41,23 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local list=C.MenuList("",nil)
     local groups,items={},0
     for _,entry in ipairs(list) do if entry.kind=="group" then groups[#groups+1]=entry.title else items=items+1 end end
-    equal(table.concat(groups,","),"Personagem,Social,Descobrir,Sistema"); equal(items,16)
+    -- 0.58.0: grupo NerdWow com todas as janelas do addon (Bolsas, Itens, Profissões, Missões, Coleções, Personagens e
+    -- economia, Organizador, Notificações e Sobre); as Configurações seguem em Sistema, abaixo do Menu do Jogo.
+    equal(table.concat(groups,","),"Personagem,NerdWow,Social,Descobrir,Sistema"); equal(items,22)
+    local nerd={}
+    for _,entry in ipairs(list) do if entry.group=="NerdWow" then nerd[#nerd+1]=entry.spec.id end end
+    equal(table.concat(nerd,","),"nwbags,nwitems,nwprof,qlog,mounts,economy,organizer,history,about")
+    for _,id in ipairs(nerd) do
+        local spec=C.Micro(id)
+        assert(spec.action and spec.icon and spec.icon~="" and type(spec.binding)=="table" and spec.target==nil,id)
+    end
+    equal(C.Micro("organizer").binding[1],"NERDWOW_BANK_ORGANIZER"); equal(C.Micro("nwitems").binding[1],"NERDWOW_ACCOUNT_ITEMS")
+    for query,id in pairs({organizador="organizer",bancos="organizer",notificacoes="history",historico="history",sobre="about",
+        profissoes="nwprof",bolsas="nwbags",itens="nwitems"}) do
+        local hit=false
+        for _,entry in ipairs(C.MenuList(query,nil)) do if entry.spec and entry.spec.id==id then hit=true end end
+        assert(hit,"busca sem "..id..": "..query)
+    end
     -- 0.25.0: "Menu do Addon Nerdistórias" logo abaixo de "Menu do Jogo", no grupo Sistema; achado sem acento.
     equal(list[#list-1].spec.id,"menu"); equal(list[#list].spec.id,"addon"); equal(list[#list].group,"Sistema")
     for _,query in ipairs({"nerd","nerdistorias","NERDISTÓRIAS","addon","configuracoes","Configurações"}) do
@@ -55,7 +71,7 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     equal(C.Hint(),"Setas escolher · Enter abrir · Esc fechar")
     equal(C.Hint("[^][v]",function(k) return "<"..k..">" end),"[^][v] escolher · <Enter> abrir · <Esc> fechar")
     -- Sem acento e sem caixa: "GUIA" acha "Guia de Aventura"; "missoes" acha "Registro de Missões".
-    local found=C.MenuList("missoes",nil); equal(found[1].title,"Personagem"); equal(found[2].spec.id,"qlog"); equal(found[3].spec.id,"quests")
+    local found=C.MenuList("missoes",nil); equal(found[1].title,"Personagem"); equal(found[2].spec.id,"quests"); equal(found[3].title,"NerdWow"); equal(found[4].spec.id,"qlog")
     found=C.MenuList("  GUIA ",nil); equal(found[2].spec.id,"journal")
     equal(C.Fold("Configurações ÁÉÍÓÚ ç"),"configuracoes aeiou c")
     equal(#C.MenuList("nada disso existe",nil),0)
@@ -277,19 +293,55 @@ test("menu do jogo busca sem acento navega pelo teclado e devolve o foco ao bot�
     -- Moradia (desabilitada) e Loja (escondida) não aparecem.
     local order=table.concat(surface.menu.order,",")
     assert(not order:find("housing",1,true) and not order:find("shop",1,true),order)
-    equal(order,"character,professions,spells,achievements,quests,guild,lfg,collections,journal,menu,addon")
+    -- 0.58.0: Sobre o NerdWow (grupo NerdWow) é a única janela do addon nesta cena; as outras não foram carregadas.
+    equal(order,"character,professions,spells,achievements,quests,about,guild,lfg,collections,journal,menu,addon")
     -- Busca "colecoes": só Coleções, já marcada; Enter vira atalho temporário para o botão seguro da linha.
     s.ui.Query("colecoes"); equal(table.concat(surface.menu.order,","),"collections")
     equal(s.bindings.ENTER,"NerdWowCornerRow9")
     -- Setas: desce e sobe pela lista; Esc fecha e o foco volta ao botão Menu.
     s.ui.Query(""); s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,1); equal(s.bindings.ENTER,"NerdWowCornerRow1")
-    s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,2); s.ui.Key("END"); equal(s.ui.Surface().cursor,11)
+    s.ui.Key("DOWN"); equal(s.ui.Surface().cursor,2); s.ui.Key("END"); equal(s.ui.Surface().cursor,12)
     -- Menu do Addon (linha comum) e Menu do Jogo (só a tecla): sem atalho temporário de botão seguro.
-    equal(s.bindings.ENTER,nil); s.ui.Key("UP"); equal(s.ui.Surface().cursor,10); equal(s.bindings.ENTER,nil)
+    equal(s.bindings.ENTER,nil); s.ui.Key("UP"); equal(s.ui.Surface().cursor,11); equal(s.bindings.ENTER,nil)
     s.ui.Key("ESCAPE"); equal(surface.menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
     -- Cada linha segura fecha o menu depois do clique por um trecho seguro.
     local closes=0; for _,w in ipairs(s.wrapped) do if w.header==surface.menu then closes=closes+1; equal(w.post," owner:Hide() ") end end
     equal(closes,11)
+end)
+
+-- 0.58.0: cada janela do NerdWow tem entrada no Menu, que abre a janela (e a aba) certa e fecha o menu; a tecla vem de
+-- GetBindingKey quando existe.
+test("menu: cada janela do NerdWow abre pela sua linha, com a tecla do atalho",function()
+    local s=scene()
+    local calls={}
+    s.n.BagsWindowUI={Toggle=function(force,tab) calls[#calls+1]="bolsas:"..tostring(tab)..":"..tostring(force); return true end}
+    s.n.BankOrganizerWindow={Toggle=function(force) calls[#calls+1]="organizador:"..tostring(force); return true end}
+    s.n.NotificationsUI={ToggleHistory=function(open) calls[#calls+1]="historico:"..tostring(open) end,Invalidate=function() end}
+    local before=s.r.env.GetBindingKey
+    s.r.env.GetBindingKey=function(command)
+        if command=="NERDWOW_BANK_ORGANIZER" then return "CTRL-O" end
+        if command=="OPENALLBAGS" then return "B" end
+        return before(command)
+    end
+    s.ui.OpenMenu()
+    local order=table.concat(s.ui.Surface().menu.order,",")
+    assert(order:find("nwbags,nwitems,nwprof,organizer,history,about",1,true),order)
+    local function row(id) for _,f in ipairs(s.r.frames) do if f.spec and f.spec.id==id and f.label then return f end end end
+    equal(row("organizer").key.text,"Ctrl+O"); equal(row("nwbags").key.text,"B"); equal(row("history").key.text,"")
+    for _,id in ipairs({"nwbags","nwitems","nwprof","organizer","history"}) do
+        if not s.ui.Surface().menu:IsShown() then s.ui.OpenMenu() end
+        local b=assert(row(id),id)
+        equal(b.secure,false)
+        b.scripts.OnClick(b,"LeftButton")
+        equal(s.ui.Surface().menu:IsShown(),false)
+    end
+    equal(table.concat(calls,"|"),"bolsas:bags:true|bolsas:items:true|bolsas:professions:true|organizador:true|historico:true")
+    -- Em combate o menu protegido guarda o último leiaute: a linha da aba Itens não abre nada; a da aba Bolsas abre.
+    s.combat=true
+    calls={}
+    row("nwitems").scripts.OnClick(row("nwitems"),"LeftButton")
+    row("nwbags").scripts.OnClick(row("nwbags"),"LeftButton")
+    equal(table.concat(calls,"|"),"bolsas:bags:true")
 end)
 
 -- 0.25.0: item "Menu do Addon Nerdistórias": abre e fecha o livro pelo mouse e pelo teclado, mostra a tecla real da
@@ -306,7 +358,7 @@ test("menu do addon abre e fecha o livro pelo mouse e pelo teclado e mostra a te
     b.scripts.OnClick(b,"LeftButton")
     equal(config.IsOpen(),true); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
     -- Teclado: a busca "nerd" deixa só o item, Enter alterna o livro (fecha, já que está aberto).
-    s.ui.OpenMenu(); s.ui.Query("nerd"); equal(table.concat(s.ui.Surface().menu.order,","),"addon")
+    s.ui.OpenMenu(); s.ui.Query("configuracoes"); equal(table.concat(s.ui.Surface().menu.order,","),"addon")
     s.ui.Key("DOWN"); s.ui.Key("ENTER")
     equal(config.IsOpen(),false); equal(s.ui.Surface().menu:IsShown(),false); equal(s.ui.Surface().focus,"menu")
     -- Tecla real lida de GetBindingKey; sem tecla, nada.

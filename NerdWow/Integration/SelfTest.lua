@@ -402,8 +402,29 @@ local function rectText(r) return r and string.format("%d,%d %d×%d", r.left, r.
 -- jogadores, os quadros de grupo e de alvo e a pilha de notificações (fora das cenas dela), e devolve tudo logo
 -- depois. shot_private reprova (e o print não é tirado) se algo continuar visível; shot_restored reprova se algo
 -- não voltar. Uma interrupção no meio devolve tudo em finish; uma queda, no login seguinte (API.PrivacySession).
+-- 0.58.0: durante cada print um fundo fixo e opaco (strata BACKGROUND, nível 0, filho de UIParent) cobre o mundo
+-- atrás das janelas translúcidas; o HUD fica por cima dele. Sem isso a nota variava com o lugar do personagem.
+-- Mostrado depois do ShotPrivacy.Hide e escondido junto com ele (restorePrivacy cobre fim, interrupção e falha).
+local backdrop
+local SHOT_BACKDROP = { .07, .07, .08 }
+local function showBackdrop()
+    if not backdrop then
+        backdrop = CreateFrame("Frame", nil, UIParent)
+        backdrop:SetFrameStrata("BACKGROUND")
+        backdrop:SetFrameLevel(0)
+        backdrop:SetAllPoints(UIParent)
+        backdrop:EnableMouse(false)
+        local fill = backdrop:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints(backdrop)
+        fill:SetColorTexture(SHOT_BACKDROP[1], SHOT_BACKDROP[2], SHOT_BACKDROP[3], 1)
+        backdrop.fill = fill
+    end
+    backdrop:Show()
+end
+local function hideBackdrop() if backdrop then backdrop:Hide() end end
 local function restorePrivacy(current, scene, size)
     current = current or run
+    hideBackdrop()
     if not current or not current.privacy then return end
     local session = current.privacy
     current.privacy = nil
@@ -586,6 +607,7 @@ capture = function(scene, size, frame)
         return
     end
     run.privacy = session
+    showBackdrop()
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -917,7 +939,8 @@ local function cleanup()
     if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
     pcall(addon.ConfigurationUI.Close)
     pcall(addon.ConfigurationUI.SetSampleProfileForTest, nil)
-    -- Posições das peças do perfil em uso voltam como estavam.
+    -- Posições das peças do perfil em uso voltam como estavam (0.58.0: depois de desligar a camada do autoteste).
+    pcall(addon.Window.UseTestLayer, nil)
     if run.pieces and run.deps.Profiles then pcall(run.deps.Profiles.SetPieces, run.pieces) end
     -- Configurações do usuário voltam ao valor salvo no início, chave por chave.
     local settings = run.deps.Settings
@@ -2736,7 +2759,8 @@ local function organizeScene(scene)
         local newChecks, linkNew, restoreNew = Win.SampleNewCategory(wait)
         if newChecks then
             local ok, fault = protect(function()
-                for _, name in ipairs({ "created", "notice", "cursor", "shift", "link", "id", "search", "include", "select", "take", "back", "button" }) do
+                for _, name in ipairs({ "created", "notice", "cursor", "shift", "link", "id", "search", "include", "select", "take", "back", "button",
+                    "draft", "arrange" }) do
                     record("organizador_categoria_nova", size, "organize_new_" .. name, newChecks[name] == true, "categoria nova sem aba: " .. name)
                 end
                 local wn = Win.Surface()
@@ -2746,7 +2770,8 @@ local function organizeScene(scene)
                 measure("organizador_categoria_nova", size, wn.root, nil, nil, wn.window)
                 shot("organizador_categoria_nova", size, wn.frame)
                 Win.Scroll(-1e6)
-                record("organizador_categoria_nova", size, "organize_new_linked", linkNew() == true, "os itens não entraram no desenho ao ligar a aba")
+                record("organizador_categoria_nova", size, "organize_new_linked", linkNew() == true,
+                    "ao ligar a aba, o rascunho não virou a página dela com os itens nas mesmas casas")
             end)
             restoreNew()
             if not ok then record("organizador_categoria_nova", size, "organize_new_linked", false, tostring(fault)) end
@@ -2847,9 +2872,15 @@ local function organizeScene(scene)
     else run.writer.Skip({ scene = "itens_conta_organizar", check = "organize_gather_api", detail = "GetLootSourceInfo indisponível: a tabela de coleta só tem a semente" }) end
     -- 0.32.0: a janela do banco da guilda mostra os itens depois das leituras do NerdWow (sentinela guild_window, gravado na
     -- primeira abertura real da guilda e depois da leitura guiada do Organizar). O autoteste não abre o banco: lê a prova.
+    -- 0.58.0: só vale a prova desta versão. A 0.57.1 reprovou por uma prova gravada na 0.56.3 (antes da conferência no mesmo
+    -- instante): a prova de outra versão vira anotação, com o resultado dela à vista, até a próxima abertura real.
     local window = addon.SentinelAPI and addon.SentinelAPI.Case and addon.SentinelAPI.Case("guild_window")
     if not window then
         run.writer.Skip({ scene = "itens_conta_organizar", check = "guild_window", detail = "aguarda a primeira abertura real do banco da guilda" })
+    elseif window.version ~= addon.Wow.Version() then
+        run.writer.Skip({ scene = "itens_conta_organizar", check = "guild_window", detail = string.format(
+            "aguarda uma abertura real do banco da guilda nesta versão (a última prova é da %s: %s; %s)", tostring(window.version),
+            window.status == "passed" and "aprovada" or "reprovada", tostring(type(window.evidence) == "table" and window.evidence[1])) })
     else
         record("itens_conta_organizar", nil, "guild_window", window.status == "passed",
             "janela da guilda vazia depois de uma leitura do NerdWow: " .. tostring(type(window.evidence) == "table" and window.evidence[1]))
@@ -3146,7 +3177,12 @@ local function body()
     run.deps.Settings.Set("hideGameUI", true)
     -- 0.56.2: as cenas medem as janelas no tamanho e na posição padrão e sem o estado lembrado. A camada e o winState do
     -- jogador já estão em run.pieces e run.settings e voltam no fim (cleanup), inclusive numa interrupção.
-    if run.deps.Profiles then run.deps.Profiles.SetPieces(addon.Window.DefaultLayout(run.deps.Profiles.Pieces())) end
+    -- 0.58.0: e a camada do autoteste (Window.UseTestLayer) mantém todas as janelas, o minimapa, os cantos e as
+    -- notificações no lugar e no tamanho padrão até o fim, mesmo que algo grave a posição do jogador no meio.
+    if run.deps.Profiles then
+        addon.Window.UseTestLayer(run.deps.Profiles.Pieces())
+        run.deps.Profiles.SetPieces(addon.Window.DefaultLayout(run.deps.Profiles.Pieces()))
+    end
     run.deps.Settings.Set("winState", "")
     addon.Window.ForgetRecall()
     -- 0.56.3: tamanho padrão pelo espaço de referência (a borda esquerda da área livre das referências aprovadas), e não

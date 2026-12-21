@@ -520,11 +520,11 @@ Wow.Listen(function(event, loadedName, experience, money)
         minimap = addon.MinimapUI.Create({ GetSettings = settings.Get,
             SetAngle=function(angle) return settings.Set("minimapAngle",angle) end,
             GetTooltip = tooltip, OnClick = Wow.RequestSync, OnRightClick=addon.ConfigurationUI.Open })
-        addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         -- 0.23.0: cantos inferiores, menu do jogo e janela Sobre (Integration/Corners.lua).
-        addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         -- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua); o botão do NerdWow entra no aro dele.
-        addon.MinimapFrameUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end,Button=minimap})
+        addon.MinimapFrameUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end,Button=minimap})
         -- 0.27.0: inventário da conta (Inventory/Account.lua, Integration/AccountInventory.lua) e a janela Itens da conta.
         local inventoryOK,inventoryFault=addon.DiagnosticAPI.Try(function()
             local inventory,inventoryRoot,inventoryCode=addon.AccountInventory.Open(addon.database.ReadInventory())
@@ -535,20 +535,20 @@ Wow.Listen(function(event, loadedName, experience, money)
             -- 0.28.0: organizar os bancos (Integration/BankOrganizer.lua); a tela é a aba Organizar da mesma janela.
             addon.BankOrganizerAPI.Initialize({Settings=settings,OrganizerSettings=organizerSettings})
             -- 0.53.0: janela Bolsas e profissões (Integration/BagsWindow.lua), que também é a bolsa do jogo.
-            addon.BagsWindowUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
+            addon.BagsWindowUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
             -- 0.33.0: janela do organizador (Tela 9), peça própria.
-            addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
+            addon.BankOrganizerWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
             addon.EconomyAPI.Initialize(inventory)
-            addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
+            addon.EconomyUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
             addon.MountAPI.Initialize(inventory)
             addon.Achievements.Initialize(inventory)
-            addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
+            addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
             addon.QuestRegister.Initialize(inventory)
-            addon.QuestWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.WithPreview(profiles.Pieces()) or {} end})
+            addon.QuestWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end
         -- 0.24.0: notificações abaixo do minimapa (Integration/Notifications.lua).
-        addon.NotificationsUI.Initialize(settings,{Pieces=function() return profiles and profiles.Pieces() or {} end})
+        addon.NotificationsUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         settings.Subscribe(function(keys)
             local ok,fault=addon.DiagnosticAPI.Try(function()
                 local changed={}; for _,key in ipairs(keys) do changed[key]=true end

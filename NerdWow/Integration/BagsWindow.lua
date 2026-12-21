@@ -420,6 +420,8 @@ local function refreshItems()
 end
 
 -- Casas da grade (consulta) --------------------------------------------------------------------------------------------
+-- Declarado à frente: as casas usam o seletor por permanência definido mais abaixo (com o temporizador e o Alt).
+local dwellPick
 local function cellButton(index)
     ui.cells=ui.cells or {}
     local c=ui.cells[index]
@@ -435,13 +437,20 @@ local function cellButton(index)
     c.border:SetAllPoints(c); c.dim:SetAllPoints(c); c.ring:SetAllPoints(c)
     c.dim:SetColorTexture(0,0,0,.62); c.ring:SetColorTexture(1,1,1,.16)
     c.count:SetPoint("BOTTOMRIGHT",c,"BOTTOMRIGHT",-2,2); c.count:SetJustifyH("RIGHT")
-    c:SetScript("OnClick",function(self)
-        if combat() or not self.entry then return end
-        st.selectedEntry=self.entry
+    -- 0.58.0: casa de consulta com o detalhe por permanência (clique escolhe, Alt+clique fixa, parar o mouse escolhe).
+    local function apply(entry) return function()
+        if combat() or not entry then return end
+        st.selectedEntry=entry
         st.selectedKey=nil
         UI.Render()
+    end end
+    c:SetScript("OnClick",function(self)
+        if combat() or not self.entry then return end
+        local pick=dwellPick(self.entry,apply(self.entry))
+        pick()
     end)
     c:SetScript("OnEnter",function(self)
+        if self.entry and not combat() then st.dwell.Enter(self.entry,apply(self.entry)) end
         local tip=G("GameTooltip")
         if not tip or not self.entry then return end
         tip:SetOwner(self,"ANCHOR_RIGHT")
@@ -451,7 +460,10 @@ local function cellButton(index)
         tip:AddLine(self.note or "Só consulta: as ações ficam no lugar do item.",.7,.7,.7,true)
         tip:Show()
     end)
-    c:SetScript("OnLeave",function(self) local tip=G("GameTooltip"); if tip and tip:IsOwned(self) then tip:Hide() end end)
+    c:SetScript("OnLeave",function(self)
+        st.dwell.Leave(self.entry)
+        local tip=G("GameTooltip"); if tip and tip:IsOwned(self) then tip:Hide() end
+    end)
     ui.cells[index]=c
     return c
 end
@@ -471,41 +483,92 @@ end
 local function rgb(hex) return Kit.rgb(hex) end
 local function qualityColor(q) return addon.ItemQuality.Color(q or 1,"ffffff") end
 
--- Seleção pela casa segura sob o ponteiro (o clique é do template: usar, equipar, vender, arrastar).
-local hoverTimer
-local function hoverSecure(bag,slot)
-    if combat() or st.tab~="bags" or not ui.root or not ui.root:IsShown() then return end
+-- Detalhe por permanência do mouse (0.58.0; Interface/Dwell.lua): nas casas e nas linhas com painel de detalhe, o item só
+-- vira o selecionado depois que o mouse fica parado sobre ele pelo tempo de detailDwell (padrão 0,6 s). Passar a caminho
+-- do painel não troca o item (antes, a casa segura trocava em 0,15 s e só as das bordas deixavam chegar ao painel).
+-- Alt+clique fixa o item no painel; Alt+clique no mesmo desfaz. O temporizador (C_Timer.NewTimer) só existe com o mouse
+-- sobre a casa: sair o cancela. A dica do jogo continua imediata (é do template ou do OnEnter da casa).
+local function dwellTimer(seconds,callback)
+    local timer=G("C_Timer")
+    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
+    -- Sem NewTimer, After sem cancelamento: o seletor ignora o disparo de uma espera que já acabou.
+    if timer and timer.After then timer.After(seconds,callback) end
+    return {}
+end
+local PINNED
+local function altDown() local f=G("IsAltKeyDown"); return f~=nil and f()==true end
+st.dwell=addon.Dwell.New({timer=dwellTimer,delay=function() return read("detailDwell") end,
+    select=function(_,apply,reason)
+        if reason=="unpin" then if ui.root and ui.root:IsShown() then UI.Render() end; return end
+        if type(apply)=="function" then safe(apply) end
+    end})
+-- Linha ou casa com painel de detalhe: o clique escolhe na hora, Alt+clique fixa, parar o mouse escolhe depois do tempo.
+-- Devolve a ação do clique e a do mouse (on: entrou; falso: saiu).
+function dwellPick(key,apply)
+    return function() if altDown() then st.dwell.Pin(key,apply) else st.dwell.Click(key,apply) end end,
+        function(on) if on then st.dwell.Enter(key,apply) else st.dwell.Leave(key) end end
+end
+UI.DwellPick=dwellPick
+-- Marca do item fixado no estado do painel de detalhe.
+PINNED="fixado · Alt+clique solta"
+-- Item fixado no painel (chave do seletor) ou nil.
+function UI.Pinned() return (st.dwell.Pinned()) end
+
+-- Seleção pela casa segura sob o ponteiro (o clique é do template: usar, equipar, vender, arrastar; Alt+clique fixa).
+local function secureKey(bag,slot)
     local mine=me()
-    local key=mine and (mine.guid.."|"..bag..":"..slot)
-    if key==st.selectedKey then return end
-    hoverTimer=key
-    C_Timer.After(.15,function()
-        if hoverTimer~=key or combat() then return end
+    return mine and (mine.guid.."|"..bag..":"..slot),mine
+end
+local function secureApply(bag,slot)
+    return function()
+        if combat() or st.tab~="bags" or not ui.root or not ui.root:IsShown() then return end
+        local key,mine=secureKey(bag,slot)
+        if not key or key==st.selectedKey then return end
         st.selectedKey,st.selectedEntry=key,nil
         for _,e in ipairs(st.entries or {}) do if e.bag==bag and e.slot==slot and e.owner==mine.guid then st.selectedEntry=e end end
         if st.selectedEntry then UI.Render() end
-    end)
+    end
+end
+local function hoverSecure(bag,slot)
+    if combat() or st.tab~="bags" or not ui.root or not ui.root:IsShown() then return end
+    local key=secureKey(bag,slot)
+    if key then st.dwell.Enter(key,secureApply(bag,slot)) end
+end
+local function leaveSecure(bag,slot)
+    local key=secureKey(bag,slot)
+    st.dwell.Leave(key)
+end
+-- Gancho do clique (depois do template, que já usou, equipou ou vendeu): só Alt+clique esquerdo fixa.
+local function clickSecure(bag,slot,mouse)
+    if mouse~="LeftButton" or not altDown() or st.tab~="bags" or not ui.root or not ui.root:IsShown() then return end
+    local key=secureKey(bag,slot)
+    if key then st.dwell.Pin(key,secureApply(bag,slot)) end
 end
 
 -- Cabeçalho fixo da seção (0.56.3): quando o título de uma seção já saiu pelo alto da grade e as casas dela ainda estão
 -- visíveis (bolsa mais alta que a parte visível: texto grande na janela mínima), o título fica preso no alto da grade
 -- enquanto ela rola. Assim o jogador sempre sabe qual bolsa está vendo. Quadro comum, filho da grade (não das casas):
 -- mostrar, esconder e trocar o texto valem também em combate, sem tocar nas casas seguras.
+-- 0.58.0: o título fica preso até o fim da seção (qualquer pedaço dela à vista no alto). Na última faixa, mais baixa que
+-- o cabeçalho, o título da seção seguinte empurra o fixo para cima; o recorte (ui.stickClip, quadro comum sem casas
+-- seguras) corta a parte que sai pelo alto da grade. Antes, o fixo sumia quando restava menos que um cabeçalho da seção
+-- e o título ficava escondido (bags_sticky_header no fim da rolagem da janela mínima).
 local function updateStick()
-    local stick=ui.stick
-    if not stick then return end
+    local stick,clip=ui.stick,ui.stickClip
+    if not stick or not clip then return end
     local geo=st.stickGeom
     local scroll=st.scroll or 0
     local found
     if geo and scroll>.5 then
         for index,section in ipairs(st.gridSections or {}) do
-            if section.top<scroll-.5 and section.bottom>scroll+geo.headH then found=index end
+            if section.top<scroll-.5 and section.bottom>scroll+.5 then found=index end
         end
     end
     st.stickIndex=found
-    if not found then stick:Hide(); return end
+    if not found then clip:Hide(); stick:Hide(); return end
     local section=st.gridSections[found]
-    Kit.anchor(stick,ui.gridScroll,0,0,geo.w,geo.headH)
+    Kit.anchor(clip,ui.gridScroll,0,0,geo.w,geo.headH)
+    Kit.anchor(stick,clip,0,math.min(0,section.bottom-scroll-geo.headH),geo.w,geo.headH)
     stick.bg:SetColorTexture(1,1,1,1)
     local r,g,b=rgb(st.theme and st.theme.cover2 or "1a1410"); stick.bg:SetVertexColor(r,g,b,.97)
     local tx=geo.inset
@@ -521,8 +584,9 @@ local function updateStick()
     else stick.icon:Hide() end
     fit(stick.label,section.title,"winGroup",geo.w*.55,st.theme and st.theme.ink)
     Kit.anchor(stick.label,stick,tx,geo.headH*.12)
-    stick:SetFrameLevel(ui.gridContent:GetFrameLevel()+40)
-    stick:Show()
+    clip:SetFrameLevel(ui.gridContent:GetFrameLevel()+40)
+    stick:SetFrameLevel(clip:GetFrameLevel()+1)
+    clip:Show(); stick:Show()
 end
 
 -- Grade ---------------------------------------------------------------------------------------------------------------
@@ -824,6 +888,8 @@ local function summaryBags(x,y,w,bottom)
             end
         end
         local status=(e.count or 1).." neste espaço · "..where..(totalN>(e.count or 1) and (" · "..totalN.." na conta") or "")
+        local pinned=UI.Pinned()
+        if pinned~=nil and (pinned==e or pinned==st.selectedKey) then status=status.." · "..PINNED end
         local detail=parts.detail(item.name or "Carregando…",item.subclassName or item.className or M.TypeName(typeKey),status,item.icon or BAG_ICON,color,inner,top,content,r*1.6)
         detail.itemLink=not st.fixture and item.link or nil
         top=parts.flow(top,detail.detailHeight)+g.rowGap
@@ -1016,6 +1082,7 @@ local function summaryItems(x,y,w,bottom)
     for _,h in ipairs(holdersAll) do total=total+(h.count or 0); places=places+1 end
     local typeKey=S.Type(item) or "diversos"
     local status=total>0 and (total.." na conta · "..places..(places==1 and " lugar" or " lugares")) or "Ninguém da conta tem"
+    if UI.Pinned()=="item:"..tostring(row.key) then status=status.." · "..PINNED end
     local detail=parts.detail(item.name or "Carregando…",item.subclassName or item.className or M.TypeName(typeKey),status,item.icon or BAG_ICON,qualityColor(item.quality),inner,top,content,r*1.6)
     detail.itemLink=not st.fixture and item.link or nil
     top=parts.flow(top,detail.detailHeight)+g.rowGap
@@ -1297,12 +1364,17 @@ local function renderItems()
                 local item=row.item
                 local typeKey=S.Type(item) or "diversos"
                 local subtitle=(item.appearance=="faltando" and "Aparência nova · " or "")..M.TypeName(typeKey).." · "..M.ExpName(item.expansion,true)
+                local rowKey=row.key
+                local pickRow,hoverRow=dwellPick("item:"..tostring(rowKey),function()
+                    for index,r in ipairs(st.rows) do if r.key==rowKey then st.selected,st.itemKey=index,rowKey end end
+                    st.tooltipOpen=nil; st.gatherNote=nil; UI.Render()
+                end)
                 local slot=(n-1)%cap+1
                 used[slot]=true
                 st.nextButtons={ui.objectAt("rowButton",slot),ui.objectAt("rowStar",slot)}
                 parts.row({title=item.name or "Carregando…",subtitle=subtitle,icon=item.icon or BAG_ICON,value="×"..count(row.total),
                     color=qualityColor(item.quality),fraction=0,tracked=isTracked(item.itemID),selected=n==st.selected,
-                    select=function() st.selected,st.itemKey=n,row.key; st.tooltipOpen=nil; st.gatherNote=nil; UI.Render() end,
+                    select=pickRow,hover=hoverRow,
                     track=function() toggleTrack(item.itemID) end},p,top+(i-1)*(rowH+g.rowGap),left,rowH)
                 st.nextButtons=nil
             end
@@ -1342,7 +1414,7 @@ local function renderProfessions()
     end
     PV.Render({st=st,ui=ui,parts=parts,label=label,me=me,characters=characters,ownerName=ownerName,holderPlace=holderPlace,
         quality=quality,combat=combat,itemInfo=function(id) return info(tostring(id)) or {} end,
-        openItem=openRecipeItem,render=UI.Render,refresh=UI.Refresh})
+        openItem=openRecipeItem,render=UI.Render,refresh=UI.Refresh,dwell=dwellPick,pinned=UI.Pinned,pinnedNote=PINNED})
 end
 function UI.Render()
     if not ui.root or not st.geometry or not st.theme then return end
@@ -1456,6 +1528,7 @@ function UI.SetTab(key)
     if key=="organize" then local w=addon.BankOrganizerWindow; return w~=nil and w.Open("mapa") end
     if key~="bags" and key~="items" and key~="professions" then return false end
     if combat() then return false end
+    if key~=st.tab then st.dwell.Clear() end
     changeTab(key)
     if ui.search then ui.search:ClearFocus() end
     UI.Refresh()
@@ -1470,6 +1543,8 @@ function UI.Query(value)
 end
 function UI.Scroll(delta)
     if combat() and st.tab~="bags" then return end
+    -- A linha ou casa sob o mouse muda ao rolar: a espera de permanência acaba (o OnLeave não vem).
+    st.dwell.Leave()
     if st.tab=="bags" then
         if not ui.gridScroll then return end
         local step=(st.geometry and st.geometry.row or 20)*1.2
@@ -1495,6 +1570,8 @@ end
 -- Teclado (setas e páginas): move a seleção e rola o necessário para mostrá-la.
 function UI.Move(delta)
     if combat() or st.tab~="items" or #st.rows==0 then return end
+    -- As setas são escolha explícita: soltam o item fixado.
+    st.dwell.Clear()
     st.selected=math.max(1,math.min(#st.rows,(st.selected or 1)+delta))
     st.itemKey=st.rows[st.selected].key
     st.offset=math.max(st.selected-(st.visible or 1),math.min(st.offset,st.selected-1))
@@ -1575,7 +1652,9 @@ local function buildExtras()
     ui.gridScroll,ui.gridContent=scroll,content
     -- Cabeçalho fixo (updateStick): recebe o mouse para que a casa escondida embaixo dele não seja clicada às cegas; a
     -- roda continua rolando a grade.
-    local stick=CreateFrame("Frame",nil,scroll)
+    local clip=CreateFrame("Frame",nil,scroll); clip:SetClipsChildren(true); clip:EnableMouse(false); clip:Hide()
+    ui.stickClip=clip
+    local stick=CreateFrame("Frame",nil,clip)
     stick.bg=stick:CreateTexture(nil,"BACKGROUND"); stick.bg:SetAllPoints(stick)
     stick.icon=stick:CreateTexture(nil,"ARTWORK")
     stick.label=Kit.label(stick,"OVERLAY"); stick.label:SetWordWrap(false)
@@ -1597,7 +1676,7 @@ local function buildExtras()
 end
 -- Casas seguras: só com a API de contêineres e fora de combate.
 function UI.Prime()
-    if ui.gridContent and addon.BagAPI and addon.BagAPI.Available() and not combat() then BB.Prime(ui.gridContent,{enter=hoverSecure}) end
+    if ui.gridContent and addon.BagAPI and addon.BagAPI.Available() and not combat() then BB.Prime(ui.gridContent,{enter=hoverSecure,leave=leaveSecure,click=clickSecure}) end
 end
 
 -- Abrir e fechar: também em combate (só mostra e esconde; o layout feito antes fica).
@@ -1606,6 +1685,7 @@ function UI.Toggle(force,tab)
     local open=force
     if open==nil then open=not (ui.root and ui.root:IsShown()) end
     if not open then
+        st.dwell.Clear()
         if ui.root and ui.root:IsShown() then ui.root:Hide() end
         return true
     end
@@ -1883,7 +1963,8 @@ function UI.Surface()
         deferred=st.deferred==true,grid=ui.gridScroll,content=ui.gridContent,query=st.query,place=st.place,owner=st.owner,
         visible=st.visible,itemState=st.itemState,itemWho=st.itemWho,error=st.error,layoutDone=st.layoutDone==true,
         professions=st.prof,professionModel=st.profModel,scroll=st.scroll,scrollMax=st.scrollMax,contentHeight=st.contentHeight,
-        gridTallest=st.gridTallest,stick=ui.stick,stickIndex=st.stickIndex,sections=st.gridSections}
+        gridTallest=st.gridTallest,stick=ui.stick,stickIndex=st.stickIndex,sections=st.gridSections,
+        selectedEntry=st.selectedEntry,pinned=UI.Pinned()}
 end
 BINDING_NAME_NERDWOW_ACCOUNT_ITEMS="Abrir os itens da conta"
 -- Atalho "Abrir os itens da conta" (Bindings.xml): pela fachada (Integration/AccountItems.lua), na aba Itens.

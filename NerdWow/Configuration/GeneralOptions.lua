@@ -32,6 +32,8 @@ addon.GeneralOptions={Register=function(r)
     s.Register("pieceAlpha",{type="number",default=100,min=40,max=100,step=5,profile=true})
     s.Register("gridSnap",{type="boolean",default=true,profile=true})
     s.Register("pairMove",{type="boolean",default=true,profile=true})
+    -- 0.58.0: tempo com o mouse parado sobre um item para ele virar o selecionado do painel de detalhe (Interface/Dwell.lua).
+    s.Register("detailDwell",{type="number",default=.6,min=.2,max=2,step=.1,profile=true})
     -- 0.55.0: estado das janelas (aba, filtros, seleção, rolagem) por perfil, em texto compacto (WindowLayout.EncodeState).
     s.Register("winState",{type="string",default="",maxLength=4000,profile=true,
         validate=function(value) return addon.WindowLayout.DecodeState(value)~=nil end})
@@ -102,6 +104,8 @@ addon.GeneralOptions={Register=function(r)
         description="Brilhos da janela, borda que gira e virada de página. Desligue para reduzir o movimento."})
     r.RegisterOption("general",{id="minimap",order=5,group="NerdWow no jogo",kind="switch",field="minimapHidden",inverted=true,title="Botão no minimapa",
         description="Mostra o livro do NerdWow na borda do minimapa. Clique para sincronizar; botão direito abre estas configurações."})
+    r.RegisterOption("general",{id="detailDwell",order=6.5,group="NerdWow no jogo",kind="slider",field="detailDwell",suffix=" s",
+        title="Detalhe ao parar o mouse",description="Tempo com o mouse parado sobre um item para ele aparecer no painel de detalhe. Passar de passagem não troca o item; Alt+clique fixa o item no painel."})
     r.RegisterOption("general",{id="windowScale",order=7,group="NerdWow no jogo",kind="slider",soon=true,min=80,max=130,step=5,value=100,suffix="%",
         title="Escala das janelas",description="Aumenta ou diminui a conversa, o pergaminho e estas configurações."})
     r.RegisterOption("general",{id="pairMove",order=8,group="Modo de edição",kind="switch",field="pairMove",title="Mover em par",

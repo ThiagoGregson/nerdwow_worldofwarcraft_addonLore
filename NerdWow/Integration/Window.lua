@@ -682,6 +682,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         local star=h*.8
         local b=button(spec.title,x,y,w,h,spec.select,spec.selected,spec.title.." · "..(spec.subtitle or "").." · "..(spec.value or ""),spec.icon)
         style(b,"row",w,h); b.row=true
+        b.onHover=spec.hover
         local iconSize=math.min(h*.78,28.7*st.geometry.scale)
         iconFrame(b,h*.12,(h-iconSize)/2,iconSize,spec.color)
         if spec.dim then Kit.tint(b.icon,"aaaaaa",.85) end
@@ -1091,10 +1092,53 @@ function Window.DefaultLayout(layout)
     end
     return result
 end
+-- 0.58.0: camada do autoteste (Processos/Autoteste.md, "Janelas no padrão"). Defeito da 0.57.1: o print organizador_aba
+-- pegou a janela do Organizador no lugar arrastado pelo jogador (x e y gravados no perfil), e o recorte fixo do comparador
+-- pegou o mundo do jogo. Limpar a camada uma vez no início (DefaultLayout) não bastava: o que for gravado depois, ou uma
+-- gravação recusada, devolvia o lugar do jogador. Agora, enquanto o autoteste roda, a camada efetiva (Window.Effective, que
+-- todas as janelas e peças leem) ignora os valores que ainda são os do jogador: lugar e tamanho das janelas e o lugar do
+-- minimapa, dos cantos e das notificações (que formam o espaço de referência das janelas da conta). O que o autoteste
+-- grava (redimensionar ao mínimo, a cena de edição) continua valendo, porque difere do que o jogador tinha. Arrastar ou
+-- redimensionar com o mouse fica parado até o fim. Só memória: um /reload no meio deixa o perfil do jogador intacto.
+Window.TEST_HUD={"minimap","cornerLeft","cornerRight","notifications"}
+local testSnapshot
+-- layout: a camada do jogador no começo do autoteste; nil desliga.
+function Window.UseTestLayer(layout)
+    if layout==nil then testSnapshot=nil; return end
+    testSnapshot={}
+    local function keep(id)
+        local e=type(layout)=="table" and layout[id]
+        testSnapshot[id]=type(e)=="table" and {x=e.x,y=e.y,w=e.w,h=e.h} or {}
+    end
+    for _,id in ipairs(ids) do keep(id) end
+    for _,id in ipairs(Window.TEST_HUD) do keep(id) end
+end
+function Window.TestLayerOn() return testSnapshot~=nil end
+local function testView(layout)
+    if not testSnapshot then return layout end
+    local result={}
+    for id,entry in pairs(type(layout)=="table" and layout or {}) do result[id]=entry end
+    local function strip(id,size)
+        local e,u=result[id],testSnapshot[id]
+        if type(e)~="table" or not u or e.x~=u.x or e.y~=u.y or e.w~=u.w or e.h~=u.h then return end
+        local copy={}
+        for k,v in pairs(e) do copy[k]=v end
+        copy.x,copy.y=nil,nil
+        if size then copy.w,copy.h=nil,nil end
+        result[id]=copy
+    end
+    for _,id in ipairs(ids) do strip(id,true) end
+    -- O histórico das notificações guarda o tamanho do jogador (Window.Save ao fechar): volta ao padrão também.
+    for _,id in ipairs(Window.TEST_HUD) do strip(id,id=="notifications") end
+    return result
+end
+Window.TestView=testView
+
 -- Prévia do arraste de redimensionar: a entrada da peça ainda não gravada no perfil. Quem lê a camada para posicionar
 -- (Bootstrap, provedor Pieces das janelas) passa por WithPreview; só a janela arrastada muda, sem avisar as outras.
 Window.preview={}
 function Window.WithPreview(layout)
+    layout=testView(layout)
     local any=false
     for _ in pairs(Window.preview) do any=true; break end
     if not any then return layout end
@@ -1103,6 +1147,9 @@ function Window.WithPreview(layout)
     for id,entry in pairs(Window.preview) do result[id]=entry end
     return result
 end
+
+-- Camada que as peças leem: a do perfil, com a camada do autoteste e a prévia do redimensionar.
+function Window.Effective(layout) return Window.WithPreview(layout) end
 
 -- Estado lembrado (0.55.0, Roadmap 3.12) -------------------------------------------------------------------------------
 -- Cada janela registra o que lembrar: save() devolve { chave = valor simples } e load(mapa) aplica o que ainda vale
@@ -1182,7 +1229,7 @@ function Window.Handle(w,head,parent,id)
         place(d.x,d.y)
     end
     head:SetScript("OnMouseDown",function(_,key)
-        if inCombat() or not Window.profiles then return end
+        if inCombat() or not Window.profiles or Window.TestLayerOn() then return end
         front(w.parent)
         if key=="RightButton" then
             if MenuUtil and MenuUtil.CreateContextMenu then
@@ -1318,7 +1365,7 @@ function Window.Grips(w,frame,options)
             if tip and tip.IsOwned and tip:IsOwned(self) then tip:Hide() end
         end)
         g:SetScript("OnMouseDown",function(self,button)
-            if button~="LeftButton" then return end
+            if button~="LeftButton" or Window.TestLayerOn() then return end
             if inCombat() then notice(self); return end
             if not w.ResizeBegin(self.edges) then return end
             local scale=UIParent:GetEffectiveScale()
@@ -1644,7 +1691,7 @@ function Window.New(parent,options)
     function w.Render(spec)
         local L,theme,ts=spec.layout,spec.theme,spec.type
         if (w.id=="bookWindow" or w.id=="aboutWindow") and Window.profiles then
-            local pos=Window.profiles.Pieces()[w.id]
+            local pos=Window.Effective(Window.profiles.Pieces())[w.id]
             if pos then
                 local view=addon.DiagnosticAPI.Dimensions(UIParent)
                 local copy={}

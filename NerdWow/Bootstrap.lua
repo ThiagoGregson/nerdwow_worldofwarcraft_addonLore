@@ -352,7 +352,21 @@ Wow.RegisterCommand(function(message)
         Wow.Print(string.format(Text.newItemsHeader, report.enabled and Text.newItemsOn or Text.newItemsOff,
             report.open and Text.newItemsOpen or Text.newItemsClosed, report.remembered, report.bytes))
         if not report.stored then Wow.Print(Text.newItemsNoStore) end
-        for _, row in ipairs(report.bags) do Wow.Print(string.format(Text.newItemsLine, row.name, row.game, row.seen, row.glow)) end
+        -- 0.57.1: além da regra, o que os botões mostram de fato, região por região, e a linha do tempo da entrada.
+        for _, row in ipairs(report.bags) do
+            Wow.Print(string.format(Text.newItemsLine, row.name, row.game, row.seen, row.wait, row.glow))
+            local r = row.regions
+            Wow.Print(string.format(Text.newItemsRegions, row.lit, row.unauthorized, r.NewItemTexture or 0, r.flash or 0,
+                r.flashAnim or 0, r.newitemglowAnim or 0, r.BattlepayItemTexture or 0, r.BagIndicator or 0, r.ExtendedSlot or 0))
+            if #row.list > 0 then Wow.Print(string.format(Text.newItemsUnauthorized, table.concat(row.list, "; "))) end
+        end
+        local line = report.timeline
+        if not line or #line.stages == 0 then Wow.Print(Text.newItemsTimelineEmpty); return end
+        Wow.Print(string.format(Text.newItemsTimelineHeader, Text.newItemsKinds[line.kind] or line.kind))
+        for _, s in ipairs(line.stages) do
+            Wow.Print(string.format(Text.newItemsTimelineLine, Text.newItemsStages[s.s] or s.s, s.t / 1000, s.game, s.items,
+                s.guid, s.wait, s.lit, s.unauth))
+        end
         return
     end
     if argument == "botao" then
@@ -440,6 +454,8 @@ Wow.Listen(function(event, loadedName, experience, money)
         selfTest,selfTestRoot,selfTestCode,trimmedRuns=addon.SelfTest.Open(addon.database.ReadSelfTest())
         if selfTest then
             addon.database.BindSelfTest(selfTestRoot)
+            -- 0.57.1: linha do tempo dos itens novos na entrada no mundo, para o leitor do autoteste.
+            addon.NewItemsAPI.UseTimelineStore(selfTest.SetNewItemsTimeline)
             if trimmedRuns>0 then
                 addon.DiagnosticAPI.Record("interface","self_test_runs_trimmed",
                     {message=string.format(Text.selfTestRunsTrimmed,trimmedRuns)},{stage="self_test_open"})

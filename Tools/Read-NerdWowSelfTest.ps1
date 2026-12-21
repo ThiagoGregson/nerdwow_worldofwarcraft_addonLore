@@ -526,6 +526,30 @@ $professionBytes=Get-Field $run 'professionBytes'
 if ($null -ne $professionBytes) { Write-Output ("Profissões reais: {0} receitas no cache; estimativa de {1} bytes nos SavedVariables." -f (Get-Field $run 'professionRecipes'), $professionBytes) }
 $newItemsBytes=Get-Field $run 'newItemsBytes'
 if ($null -ne $newItemsBytes) { Write-Output ("Itens novos já vistos: {0} no personagem do teste; {1} bytes na conta nos SavedVariables." -f (Get-Field $run 'newItemsKeys'), $newItemsBytes) }
+# 0.57.1: linha do tempo dos itens novos na última entrada no mundo (campo aditivo newItemsTimeline da raiz, gravado pelo
+# addon a cada entrada; só contagens). Mostra, em cada momento, quantas casas o jogo marcava como novas, quantas tinham
+# GUID e quantas tinham brilho visível nos botões, e quantas sem a regra autorizar.
+$timeline = Get-Field $selfTest 'newItemsTimeline'
+if ($null -ne $timeline) {
+    $kinds = @{ login = 'login'; reload = '/reload'; zona = 'troca de zona' }
+    $stageNames = @{ entrada = 'entrada'; bag_update = 'primeiro BAG_UPDATE_DELAYED'; pintura = 'primeira pintura'; '3s' = 'após 3 s'; abertura = 'primeira abertura' }
+    $kind = [string](Get-Field $timeline 'kind')
+    Write-Output ("Itens novos na última entrada no mundo ({0}, {1}, NerdWow {2}):" -f $(if ($kinds.ContainsKey($kind)) { $kinds[$kind] } else { $kind }),
+        (Format-Time (Get-Field $timeline 'at')), (Get-Field $timeline 'version'))
+    $stages = @(Get-List (Get-Field $timeline 'stages'))
+    if ($stages.Count -eq 0) { Write-Output '  nenhum momento registrado.' }
+    foreach ($stage in $stages) {
+        $name = [string](Get-Field $stage 's')
+        $ms = Get-Field $stage 't'
+        $seconds = if ($ms -is [double]) { ($ms / 1000).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }
+        Write-Output ("  {0} +{1} s: {2} marcados pelo jogo, {3} casas com item ({4} com GUID), {5} esperando GUID, {6} com brilho visível ({7} sem autorização)." -f `
+            $(if ($stageNames.ContainsKey($name)) { $stageNames[$name] } else { $name }), $seconds,
+            (Format-Number (Get-Field $stage 'game')), (Format-Number (Get-Field $stage 'items')), (Format-Number (Get-Field $stage 'guid')),
+            (Format-Number (Get-Field $stage 'wait')), (Format-Number (Get-Field $stage 'lit')), (Format-Number (Get-Field $stage 'unauth')))
+        $unauth = Get-Field $stage 'unauth'
+        if ($unauth -is [double] -and $unauth -gt 0) { $problems.Add("itens novos: $(Format-Number $unauth) casa(s) com brilho sem autorização em '$name' na última entrada no mundo") }
+    }
+}
 if ($LimparPrintsAntigos) {
     if ($unsaved) { Write-Output 'Limpeza de prints: 0 arquivos, 0 MB liberados. Há uma execução ainda não gravada.' }
     else {

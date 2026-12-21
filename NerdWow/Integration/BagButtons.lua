@@ -6,13 +6,30 @@ local _,addon=...
 --     cada botão fica em tabelas daqui, fora dele) e nenhum método do template é chamado;
 --   * os botões nascem fora de combate, num pool que cobre a capacidade máxima de cada bolsa (B.CAPACITY), e nunca são
 --     recriados nem reancorados em combate: Place recusa e devolve false (o layout espera o fim do combate);
---   * a aparência muda só pelas regiões do template (icon, Count, IconBorder, JunkIcon, NewItemTexture, searchOverlay)
---     e por texturas próprias guardadas aqui.
+--   * a aparência muda só pelas regiões do template (icon, Count, IconBorder, JunkIcon, NewItemTexture, flash,
+--     searchOverlay; BattlepayItemTexture, BagIndicator e ExtendedSlot só para escondê-las) e por texturas próprias
+--     guardadas aqui.
 local B={TEMPLATE="ContainerFrameItemButtonTemplate",NATIVE=37}
 addon.BagButtons=B
 -- Maior bolsa do 12.x: 38 espaços; mochila com o autenticador: 24.
 B.CAPACITY={[0]=24,[1]=38,[2]=38,[3]=38,[4]=38,[5]=38}
-local st={holders={},pool={},skins={},where={},placed={},flashed={},seen={},count=0,placements=0}
+-- 0.57.1 (Dev/Bolsa-e-Comércio.md, "Brilho preso ao entrar no mundo"): regiões de brilho do template, conferidas no
+-- ContainerFrame.xml da Blizzard 12.1.7 (71586):
+--   * flash (alfa 0) e flashAnim: o piscar de item novo; NewItemTexture (alfa 0, só newitemglowAnim o acende);
+--   * BattlepayItemTexture (store-item-highlight, azul) nasce VISÍVEL: a bolsa da Blizzard o esconde em UpdateNewItem,
+--     que a bolsa do NerdWow não chama; até a 0.57.0 ele só sumia pelo OnEnter do template (mouse sobre a casa);
+--   * BagIndicator e ExtendedSlot (escondidos), newitemglowAnim (repete sem fim).
+-- A bolsa usa só NewItemTexture, flash e flashAnim, e só quando a regra autoriza; as demais ficam escondidas e paradas.
+B.GLOW_REGIONS={"NewItemTexture","flash","BattlepayItemTexture","BagIndicator","ExtendedSlot"}
+B.GLOW_ANIMATIONS={"flashAnim","newitemglowAnim"}
+local UNUSED_REGIONS={"BattlepayItemTexture","BagIndicator","ExtendedSlot"}
+local AUTHORIZED={NewItemTexture=true,flash=true,flashAnim=true}
+-- Alfa abaixo disto não aparece na tela (o cliente guarda o alfa em passos de 1/255).
+B.ALPHA_VISIBLE=1/255
+-- Espera do GUID: a cada GUID_GAP segundos, no máximo GUID_TRIES vezes; depois, só os eventos de bolsa reconferem.
+B.GUID_GAP=.5
+B.GUID_TRIES=40
+local st={holders={},pool={},skins={},where={},placed={},flashed={},seen={},lit={},cells={},pending={},count=0,placements=0}
 
 local function G(name) return rawget(_G,name) end
 local function combat() local f=G("InCombatLockdown"); return f==nil or f()==true end
@@ -46,10 +63,12 @@ function B.Placements() return st.placements end
 -- ou fechar a bolsa (todos os caminhos: Esc, B, CloseAllBags, ×, troca de aba, saída do jogo com a bolsa aberta).
 -- Só com a bolsa do NerdWow ligada (BagWindow.Enabled): com a bolsa padrão, quem marca é a própria Blizzard.
 -- Nada disso é protegido: funciona em combate, sem taint. O autoteste troca as duas fontes por dados fictícios.
+-- Key devolve a chave e se ela é GUID; Guids diz se o cliente dá GUID (sem ele, a reserva decide sem esperar).
 local GAME={
     IsNew=function(bag,slot) local api=addon.BagAPI; return api~=nil and api.IsNewItem(bag,slot) end,
     Remove=function(bag,slot) local api=addon.BagAPI; if api then api.RemoveNewItem(bag,slot) end end,
-    Key=function(bag,slot) local api=addon.BagAPI; return api and api.ItemKey(bag,slot) end,
+    Key=function(bag,slot) local api=addon.BagAPI; if not api then return nil end; return api.ItemKey(bag,slot) end,
+    Guids=function() local api=addon.BagAPI; return api~=nil and api.HasGuids~=nil and api.HasGuids()==true end,
 }
 -- Sem a memória (cliente sem inventário da conta): nada lembrado, nada gravado.
 local NONE={Has=function() return false end,Add=function() return false end}
@@ -61,17 +80,61 @@ function B.NewItemsSource() return news() end
 -- Troca a memória dos itens vistos ({Has(key), Add(key)}); nil volta à do personagem (NewItemsAPI).
 function B.UseSeenMemory(source) st.memory=source end
 function B.SeenMemory() return memory() end
+-- Fonte ou memória trocadas (autoteste): a linha do tempo da entrada no mundo não registra (NewItemsAPI.Mark).
+function B.Faked() return st.news~=nil or st.memory~=nil end
 local function enabled()
     local window=addon.BagWindow
     return window~=nil and window.Enabled~=nil and window.Enabled()==true
 end
 -- Passar o mouse vale com a abertura feita com a troca ligada e a troca ainda ligada.
 local function active() return st.open==true and enabled() end
-local function unmark(button)
-    if not button then return end
-    shown(button.NewItemTexture,false)
-    stopAnimation(button.flashAnim)
+
+-- Regra do brilho (0.56.4, com a espera do GUID da 0.57.1). Devolve o estado e a chave:
+--   "off"  o jogo não diz que o item é novo;
+--   "seen" o jogo diz novo, mas a chave (GUID ou reserva) está entre os vistos;
+--   "wait" o jogo diz novo, o cliente dá GUID e esta casa ainda não tem o dela (entrada no mundo): nada acende até o
+--          GUID chegar ou a reserva bater com a memória;
+--   "on"   o jogo diz novo e o item não foi visto: acende.
+local function decide(bag,slot)
+    local source=news()
+    if not source.IsNew(bag,slot) then return "off" end
+    local key,isGuid=source.Key(bag,slot)
+    if key and memory().Has(key) then return "seen",key end
+    if isGuid~=true and source.Guids and source.Guids() then return "wait",key end
+    return "on",key
 end
+-- Regiões que a bolsa não usa: sempre escondidas e paradas. newitemglowAnim (setToFinalAlpha) parado no meio deixaria
+-- NewItemTexture com alfa parcial: volta ao alfa 0 do template, o mesmo de quando a animação nunca tocou.
+local function quiet(button)
+    for _,key in ipairs(UNUSED_REGIONS) do shown(button[key],false) end
+    local group=button.newitemglowAnim
+    if group and group:IsPlaying() then
+        group:Stop()
+        if button.NewItemTexture then button.NewItemTexture:SetAlpha(0) end
+    end
+end
+-- Acende ou apaga o brilho de item novo de uma casa: a marca NewItemTexture e um piscar (flashAnim) por abertura.
+-- Apagado, o flash volta ao alfa 0 (setToFinalAlpha pode deixá-lo no meio se a animação parar antes do fim).
+local function light(button,on)
+    quiet(button)
+    shown(button.NewItemTexture,on)
+    if on then
+        if button.flashAnim and not st.flashed[button] then
+            st.flashed[button]=true
+            if not button.flashAnim:IsPlaying() then button.flashAnim:Play() end
+        end
+    else
+        stopAnimation(button.flashAnim)
+        if button.flash then button.flash:SetAlpha(0) end
+    end
+    st.lit[button]=on==true
+end
+local function unmark(button)
+    if button then light(button,false) end
+end
+-- Espera do GUID: enquanto houver casa esperando, reconfere só as casas pintadas, a cada GUID_GAP segundos.
+local watchGuids
+function B.Waiting() local n=0; for _ in pairs(st.pending) do n=n+1 end; return n end
 -- Item visto: lembra a chave e tira a marca do jogo, se a casa ainda tem o mesmo item.
 local function see(bag,slot,key)
     local source=news()
@@ -123,21 +186,107 @@ function B.Closed()
 end
 -- Casas com item novo mostradas nesta abertura (autoteste).
 function B.SeenCount() local n=0; for _ in pairs(st.seen) do n=n+1 end; return n end
--- /nerdwow novos: por bolsa, casas que o jogo marca como novas, quantas delas o NerdWow já viu e quantas brilham agora.
+-- Reconfere a regra nas casas postas com item e acende ou apaga só as que mudaram (marca do jogo que mudou, GUID que
+-- chegou). Também em combate: só regiões do template. Devolve quantas casas mudaram.
+function B.Recheck()
+    local changed=0
+    for button,cell in pairs(st.cells) do
+        if st.placed[button] then
+            local state,key=decide(cell.bag,cell.slot)
+            if state~="off" and st.open then st.seen[button]=key or true end
+            if state=="wait" then st.pending[button]=true else st.pending[button]=nil end
+            local on=state=="on" and cell.show
+            if on~=(st.lit[button]==true) then light(button,on); changed=changed+1 end
+        else st.pending[button]=nil end
+    end
+    watchGuids()
+    return changed
+end
+-- As tentativas voltam a zero quando nenhuma casa espera mais ou quando uma pintura põe uma casa nova em espera.
+watchGuids=function()
+    if next(st.pending)==nil then st.guidTries=0; return end
+    if st.watching or (st.guidTries or 0)>=B.GUID_TRIES then return end
+    local timer=G("C_Timer")
+    if not timer or not timer.After then return end
+    st.watching=true
+    timer.After(B.GUID_GAP,function()
+        st.watching=false
+        st.guidTries=(st.guidTries or 0)+1
+        B.Recheck()
+    end)
+end
+
+-- O que está aceso de fato numa casa posta, lido do botão: região mostrada com alfa visível, animação tocando.
+-- nil quando nada está aceso. Casa escondida (fora do layout) não conta; a janela fechada conta (acende ao abrir).
+local function visible(region) return region~=nil and region:IsShown() and region:GetAlpha()>=B.ALPHA_VISIBLE end
+local function litRegions(button)
+    if not st.placed[button] or not button:IsShown() then return nil end
+    local lit
+    for _,key in ipairs(B.GLOW_REGIONS) do
+        if visible(button[key]) then lit=lit or {}; lit[key]=true end
+    end
+    for _,key in ipairs(B.GLOW_ANIMATIONS) do
+        local group=button[key]
+        if group and group:IsPlaying() then lit=lit or {}; lit[key]=true end
+    end
+    return lit
+end
+-- Sem autorização: região que a bolsa não usa, ou região de item novo numa casa em que a regra não acende agora.
+local function unauthorized(button,lit)
+    local cell=st.cells[button]
+    local allowed=false
+    if cell then local state=decide(cell.bag,cell.slot); allowed=state=="on" and cell.show end
+    for key in pairs(lit) do if not (allowed and AUTHORIZED[key]) then return true end end
+    return false
+end
+-- Uma casa: regiões acesas ({região=true} ou nil) e se alguma está acesa sem autorização.
+function B.GlowAt(bag,slot)
+    local button=B.Button(bag,slot)
+    local lit=button and litRegions(button)
+    return lit,lit~=nil and unauthorized(button,lit)
+end
+local function poolBags()
+    local list={}
+    for bag in pairs(st.pool) do list[#list+1]=bag end
+    table.sort(list)
+    return list
+end
+-- Auditoria dos botões reais: casas com brilho visível, quantas sem autorização e quantas por região. bags nil: todas.
+-- list: até 8 casas sem autorização, "bolsa:casa região,região".
+function B.GlowAudit(bags)
+    local audit={lit=0,unauthorized=0,regions={},list={}}
+    for _,bag in ipairs(bags or poolBags()) do
+        for slot,button in ipairs(st.pool[bag] or {}) do
+            local lit=litRegions(button)
+            if lit then
+                audit.lit=audit.lit+1
+                local keys={}
+                for key in pairs(lit) do audit.regions[key]=(audit.regions[key] or 0)+1; keys[#keys+1]=key end
+                if unauthorized(button,lit) then
+                    audit.unauthorized=audit.unauthorized+1
+                    table.sort(keys)
+                    if #audit.list<8 then audit.list[#audit.list+1]=bag..":"..slot.." "..table.concat(keys,",") end
+                end
+            end
+        end
+    end
+    return audit
+end
+-- /nerdwow novos: por bolsa, pela regra (novos para o jogo, já vistos, esperando GUID, com brilho autorizado) e pelo que
+-- os botões mostram (casas com brilho visível, sem autorização e por região).
 function B.NewItemsReport(bags)
-    local source,mem=news(),memory()
     local list={}
     for _,bag in ipairs(bags or {}) do
-        local row={bag=bag,game=0,seen=0,glow=0}
+        local row={bag=bag,game=0,seen=0,wait=0,glow=0}
         for slot=1,slots(bag) do
-            if source.IsNew(bag,slot) then
-                row.game=row.game+1
-                local key=source.Key(bag,slot)
-                if key and mem.Has(key) then row.seen=row.seen+1 end
-            end
-            local button=B.Button(bag,slot)
-            if button and button.NewItemTexture and button:IsVisible() and button.NewItemTexture:IsShown() then row.glow=row.glow+1 end
+            local state=decide(bag,slot)
+            if state~="off" then row.game=row.game+1 end
+            if state=="seen" then row.seen=row.seen+1
+            elseif state=="wait" then row.wait=row.wait+1
+            elseif state=="on" then row.glow=row.glow+1 end
         end
+        local audit=B.GlowAudit({bag})
+        row.lit,row.unauthorized,row.regions,row.list=audit.lit,audit.unauthorized,audit.regions,audit.list
         list[#list+1]=row
     end
     return list
@@ -185,6 +334,13 @@ function B.Prime(parent,hooks)
             ring:SetAllPoints(button); ring:SetColorTexture(1,1,1,.12); ring:Hide()
             st.skins[button]={bg=bg,level=level,ring=ring}
             st.where[button]={bag=bag,slot=slot}
+            -- 0.57.1: o template nasce com BattlepayItemTexture visível; nada de brilho sem a regra autorizar, também
+            -- quando a casa aparece (abrir a janela, rolar) sem ser repintada.
+            light(button,false)
+            button:HookScript("OnShow",function(self)
+                quiet(self)
+                if not st.lit[self] then light(self,false) end
+            end)
             button:HookScript("OnEnter",function(self)
                 local w=st.where[self]
                 if w then B.Seen(w.bag,w.slot) end
@@ -274,22 +430,19 @@ function B.Paint(bag,slot,entry,options)
         end
         shown(button.JunkIcon,entry.junk==true and options.junkMark~=false)
         -- A foto pode ser de antes do mouse passar: o jogo decide se o item é novo agora, e o NerdWow se já foi visto.
-        local source=news()
-        local key=source.IsNew(bag,slot) and (source.Key(bag,slot) or true)
-        local fresh=key~=false and key~=nil and not (key~=true and memory().Has(key))
-        if key and st.open then st.seen[button]=key end
-        local isNew=fresh and options.newItems~=false
-        shown(button.NewItemTexture,isNew)
+        local state,key=decide(bag,slot)
+        if state~="off" and st.open then st.seen[button]=key or true end
+        -- 0.57.1: a casa fica registrada para B.Recheck (marca do jogo que muda, GUID que chega) repintar só ela.
+        st.cells[button]={bag=bag,slot=slot,show=options.newItems~=false}
+        if state=="wait" then
+            if not st.pending[button] then st.guidTries=0 end
+            st.pending[button]=true
+        else st.pending[button]=nil end
         -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): o brilho do template (newitemglowAnim) repete sem fim e
         -- redesenha a casa a cada quadro; ele nunca toca. O item novo pisca uma vez por abertura (flashAnim, que não
-        -- repete) e fica marcado pela textura parada NewItemTexture.
-        stopAnimation(button.newitemglowAnim)
-        if button.flashAnim then
-            if isNew and not st.flashed[button] then
-                st.flashed[button]=true
-                if not button.flashAnim:IsPlaying() then button.flashAnim:Play() end
-            elseif not isNew then stopAnimation(button.flashAnim) end
-        end
+        -- repete). NewItemTexture nasce com alfa 0 no template e só newitemglowAnim o acenderia: o que se vê é o piscar.
+        light(button,state=="on" and options.newItems~=false)
+        if state=="wait" then watchGuids() end
         -- Nível no canto de cima e pilha no de baixo dividem a mesma largura: com pilha, o nível sai.
         local stacked=(entry.count or 1)>1
         local level=not stacked and options.itemLevel~=false and entry.level and (item.classID==2 or item.classID==4) and tostring(entry.level) or ""
@@ -297,8 +450,9 @@ function B.Paint(bag,slot,entry,options)
     else
         skin.bg:SetColorTexture(.08,.07,.06,.35)
         if button.icon then button.icon:SetTexture(nil); button.icon:Hide() end
-        shown(button.Count,false); shown(button.IconBorder,false); shown(button.JunkIcon,false); shown(button.NewItemTexture,false)
-        stopAnimation(button.newitemglowAnim); stopAnimation(button.flashAnim)
+        shown(button.Count,false); shown(button.IconBorder,false); shown(button.JunkIcon,false)
+        st.cells[button]=nil; st.pending[button]=nil
+        light(button,false)
         skin.level:SetText(""); skin.level:Hide()
     end
     shown(button.searchOverlay,options.dim==true)

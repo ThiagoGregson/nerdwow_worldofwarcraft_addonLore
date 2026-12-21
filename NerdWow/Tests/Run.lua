@@ -727,7 +727,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.57.0")
+    equal(metadata.Version, "0.57.1")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 110)
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -764,7 +764,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.57.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.57.1 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1368,7 +1368,8 @@ test("ausência de GetMinimapShape usa borda redonda", function()
 end)
 
 -- 0.56.4: /nerdwow novos mostra, por bolsa, a marca do jogo, os já vistos e o brilho (roteiro manual dos itens novos).
-test("novos lista por bolsa as casas novas para o jogo, as já vistas e as com brilho", function()
+-- 0.57.1: também o que os botões mostram de fato, por região, as casas sem autorização e a linha do tempo da entrada.
+test("novos lista por bolsa a regra, as regiões de brilho visíveis e a linha do tempo da entrada", function()
     local c = client()
     c.start()
     local T = c.namespace.Text
@@ -1378,15 +1379,25 @@ test("novos lista por bolsa as casas novas para o jogo, as já vistas e as com b
     assert(c.messages[#c.messages]:find(T.newItemsUnavailable, 1, true), c.messages[#c.messages])
     c.namespace.NewItemsAPI.Report = function()
         return { enabled = true, open = false, remembered = 3, bytes = 48, stored = false, pruned = 0,
-            bags = { { name = "Mochila", game = 2, seen = 1, glow = 0 }, { name = "Bolsa de reagentes", game = 0, seen = 0, glow = 0 } } }
+            bags = { { name = "Mochila", game = 2, seen = 1, wait = 0, glow = 1, lit = 24, unauthorized = 24,
+                    regions = { BattlepayItemTexture = 24 }, list = { "0:1 BattlepayItemTexture" } },
+                { name = "Bolsa de reagentes", game = 0, seen = 0, wait = 0, glow = 0, lit = 0, unauthorized = 0, regions = {}, list = {} } },
+            timeline = { kind = "login", stages = { { s = "entrada", t = 0, game = 0, items = 0, guid = 0, wait = 0, lit = 0, unauth = 0 },
+                { s = "pintura", t = 1250, game = 2, items = 30, guid = 28, wait = 2, lit = 24, unauth = 24 } } } }
     end
     count = #c.messages
     c.command(" NOVOS ")
-    equal(#c.messages, count + 4)
+    equal(#c.messages, count + 10)
     assert(c.messages[count + 1]:find(string.format(T.newItemsHeader, T.newItemsOn, T.newItemsClosed, 3, 48), 1, true))
     assert(c.messages[count + 2]:find(T.newItemsNoStore, 1, true))
-    assert(c.messages[count + 3]:find("Mochila: 2 novos para o jogo, 1 já vistos pelo NerdWow, 0 com brilho.", 1, true), c.messages[count + 3])
-    assert(c.messages[count + 4]:find("Bolsa de reagentes: 0 novos", 1, true))
+    assert(c.messages[count + 3]:find("Mochila: 2 novos para o jogo, 1 já vistos pelo NerdWow, 0 esperando GUID, 1 com brilho pela regra.", 1, true), c.messages[count + 3])
+    assert(c.messages[count + 4]:find("casas com brilho visível: 24 (24 sem autorização)", 1, true), c.messages[count + 4])
+    assert(c.messages[count + 4]:find("BattlepayItemTexture 24", 1, true), c.messages[count + 4])
+    assert(c.messages[count + 5]:find("sem autorização: 0:1 BattlepayItemTexture", 1, true), c.messages[count + 5])
+    assert(c.messages[count + 6]:find("Bolsa de reagentes: 0 novos", 1, true))
+    assert(c.messages[count + 7]:find("casas com brilho visível: 0 (0 sem autorização)", 1, true))
+    assert(c.messages[count + 8]:find("Última entrada no mundo (login):", 1, true), c.messages[count + 8])
+    assert(c.messages[count + 10]:find("primeira pintura +1.3 s: 2 marcados pelo jogo, 30 casas com item (28 com GUID), 2 esperando GUID, 24 com brilho visível (24 sem autorização).", 1, true), c.messages[count + 10])
     c.command("ajuda")
     assert(c.messages[#c.messages]:find("novos", 1, true) or table.concat(c.messages, "\n"):find("/nerdwow novos", 1, true))
 end)
@@ -1433,7 +1444,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.57.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.57.1", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

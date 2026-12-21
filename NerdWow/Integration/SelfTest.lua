@@ -2195,10 +2195,16 @@ local function fakeNewItems(BB)
     local fake = { marked = {}, removed = 0, generation = {}, memory = {}, added = 0 }
     local function at(bag, slot) return bag .. ":" .. slot end
     function fake.MarkAll(cells) for _, c in ipairs(cells) do fake.marked[at(c.bag, c.slot)] = true end end
+    -- 0.57.1: com fake.guids, o cliente fictício dá GUID; até fake.ready, a casa só tem a reserva ("res...", não GUID).
     fake.source = {
         IsNew = function(bag, slot) return fake.marked[at(bag, slot)] == true end,
         Remove = function(bag, slot) if fake.marked[at(bag, slot)] then fake.removed = fake.removed + 1 end; fake.marked[at(bag, slot)] = nil end,
-        Key = function(bag, slot) return "fake" .. (fake.generation[at(bag, slot)] or 1) .. "@" .. at(bag, slot) end,
+        Key = function(bag, slot)
+            local base = (fake.generation[at(bag, slot)] or 1) .. "@" .. at(bag, slot)
+            if fake.guids and not fake.ready then return "res" .. base, false end
+            return "fake" .. base, fake.guids == true
+        end,
+        Guids = function() return fake.guids == true end,
     }
     fake.mem = {
         Has = function(key) return fake.memory[key] == true end,
@@ -2258,6 +2264,76 @@ local function newItemsCheck(record)
     local why
     for _, step in ipairs(steps) do if step ~= true then why = step end end
     record(nil, nil, "bag_new_items", ok and why == nil and #steps == 7, ok and (why or "") or tostring(fault))
+end
+-- 0.57.1: brilho preso ao entrar no mundo (Dev/Bolsa-e-Comércio.md, "Brilho preso ao entrar no mundo"). Marca e memória
+-- fictícias em duas casas seguras postas, com a janela fechada (como no desenho prévio da entrada no mundo):
+--   1. o jogo diz "novo" por um instante: as duas acendem (a regra autoriza naquele instante);
+--   2. o jogo deixa de dizer "novo": o evento de bolsa (NewItemsAPI.Changed) apaga as duas, sem redesenhar a janela;
+--   3. GUID atrasado: o jogo diz "novo", mas a casa só tem a reserva, que não está na memória: nada acende e as duas
+--      esperam o GUID;
+--   4. o GUID chega (BagButtons.Recheck, o que a espera do GUID chama): a casa já vista continua apagada e só a outra
+--      acende, sem região alguma acesa sem autorização.
+local function glowCheck(record)
+    local BB = addon.BagButtons
+    local cells = {}
+    for _, bag in ipairs(addon.BagAPI and addon.BagAPI.BagIDs() or {}) do
+        for slot = 1, BB.CAPACITY[bag] or 0 do
+            local button = BB.Button(bag, slot)
+            if #cells < 2 and button and BB.Placed(button) and button:IsShown() then cells[#cells + 1] = { bag = bag, slot = slot, button = button } end
+        end
+    end
+    if #cells < 2 then record(nil, nil, "bag_glow_relog", false, "sem duas casas postas para o teste"); return end
+    local fake = fakeNewItems(BB)
+    local steps = {}
+    local ok, fault = pcall(function()
+        local entry = { item = { icon = "Interface\\Icons\\INV_Misc_Bag_08", quality = 1 }, count = 1 }
+        local function paintAll() for _, c in ipairs(cells) do BB.Paint(c.bag, c.slot, entry, {}) end end
+        local function lit(c) return BB.GlowAt(c.bag, c.slot) ~= nil or (c.button.NewItemTexture and c.button.NewItemTexture:IsShown()) end
+        local function count() local n = 0; for _, c in ipairs(cells) do if lit(c) then n = n + 1 end end; return n end
+        local function clean() for _, c in ipairs(cells) do local _, bad = BB.GlowAt(c.bag, c.slot); if bad then return false end end; return true end
+        BB.Closed()
+        fake.MarkAll(cells); paintAll()
+        steps[#steps + 1] = count() == 2 or "o item novo não acendeu no instante em que o jogo o marcava"
+        fake.marked = {}
+        addon.NewItemsAPI.Changed()
+        steps[#steps + 1] = count() == 0 and clean() or "o brilho ficou preso depois que o jogo deixou de marcar"
+        fake.guids, fake.ready = true, false
+        fake.memory["fake1@" .. cells[1].bag .. ":" .. cells[1].slot] = true
+        fake.MarkAll(cells); BB.Opened(); paintAll()
+        steps[#steps + 1] = count() == 0 and BB.Waiting() >= 2 or string.format("acendeu antes do GUID (%d casas, %d esperando)", count(), BB.Waiting())
+        fake.ready = true
+        BB.Recheck()
+        steps[#steps + 1] = count() == 1 and lit(cells[2]) and not lit(cells[1]) and clean() and BB.Waiting() == 0
+            or "a chegada do GUID não repintou só a casa não vista"
+        BB.Closed()
+    end)
+    fake.Restore()
+    local why
+    for _, step in ipairs(steps) do if step ~= true then why = step end end
+    record(nil, nil, "bag_glow_relog", ok and why == nil and #steps == 4, ok and (why or "") or tostring(fault))
+end
+-- 0.57.1: nenhuma região de brilho visível sem a regra autorizar, nos botões reais da cena aberta. Depois, o template
+-- acende sozinho numa casa posta (BattlepayItemTexture visível, como ele nasce, e newitemglowAnim tocando): fechar e
+-- reabrir a bolsa não deixa nada aceso sem autorização.
+local function glowSceneCheck(record, reopen)
+    local BB = addon.BagButtons
+    local audit = BB.GlowAudit()
+    record(nil, nil, "bag_glow_authorized", audit.unauthorized == 0,
+        string.format("%d casas com brilho, %d sem autorização: %s", audit.lit, audit.unauthorized, table.concat(audit.list, "; ")))
+    local probe
+    for _, bag in ipairs(addon.BagAPI and addon.BagAPI.BagIDs() or {}) do
+        for slot = 1, BB.CAPACITY[bag] or 0 do
+            local button = BB.Button(bag, slot)
+            if not probe and button and BB.Placed(button) and button:IsShown() and button.BattlepayItemTexture and button.newitemglowAnim then probe = button end
+        end
+    end
+    if not probe then record(nil, nil, "bag_glow_template", false, "sem casa posta com as regiões do template"); return end
+    probe.BattlepayItemTexture:Show(); probe.newitemglowAnim:Play()
+    local reopened = reopen()
+    local after = BB.GlowAudit()
+    record(nil, nil, "bag_glow_template", reopened and after.unauthorized == 0 and not probe.BattlepayItemTexture:IsShown()
+        and not probe.newitemglowAnim:IsPlaying(),
+        string.format("reaberta %s; %d casas sem autorização: %s", tostring(reopened), after.unauthorized, table.concat(after.list, "; ")))
 end
 -- 0.56.4: cada caminho de fechamento marca como vistos os itens novos mostrados naquela abertura: Esc, tecla B,
 -- CloseAllBags (vendedor, banco, correio, troca), o × da janela, a troca de aba e a saída do jogo com a bolsa aberta
@@ -2325,8 +2401,13 @@ local function bagsLive(record)
     record(nil, nil, "secure_buttons", BB.Ready() and #missing == 0 and BB.Count() > 0,
         string.format("%d botões; sem botão: %s", BB.Count(), table.concat(missing, ", ", 1, math.min(#missing, 8))))
     record(nil, nil, "secure_cells_shown", UI.Surface().secure == true, "a aba Bolsas não usou as casas seguras")
+    glowSceneCheck(record, function()
+        UI.Toggle(false); wait(API.SETTLE)
+        UI.Toggle(true, "bags")
+        return waitFor(shownBags, 3)
+    end)
     Bag.ClickBinding("OPENALLBAGS")
-    if waitFor(function() return not UI.IsShown() end, 3) then newItemsCheck(record); closingPathsCheck(record) end
+    if waitFor(function() return not UI.IsShown() end, 3) then newItemsCheck(record); glowCheck(record); closingPathsCheck(record) end
     record(nil, nil, "bag_key_closes", waitFor(function() return not UI.IsShown() end, 3), "B não fechou a janela")
     -- Aberturas do jogo: OpenAllBags (vendedor, banco, correio) abre a aba Bolsas; CloseAllBags fecha.
     if NerdWowSelfTestOpenNativeBags() then
@@ -3075,7 +3156,7 @@ local function body()
     -- item novo do jogo, mas não a tira. Devolvido em cleanup.
     if addon.BagButtons and addon.BagButtons.UseNewItems then
         local game = addon.BagButtons.NewItemsSource()
-        addon.BagButtons.UseNewItems({ IsNew = game.IsNew, Remove = function() end, Key = game.Key })
+        addon.BagButtons.UseNewItems({ IsNew = game.IsNew, Remove = function() end, Key = game.Key, Guids = game.Guids })
         -- 0.56.4: nem a memória de itens vistos do personagem é gravada (lida, sim).
         local memory = addon.BagButtons.SeenMemory()
         addon.BagButtons.UseSeenMemory({ Has = memory.Has, Add = function() return false end })

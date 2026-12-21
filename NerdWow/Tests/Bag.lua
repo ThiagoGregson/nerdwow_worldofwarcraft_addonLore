@@ -217,6 +217,7 @@ local function memoryEnv(options)
     n.BagAPI={keys={},complete=true}
     function n.BagAPI.ItemKeys() return n.BagAPI.keys,n.BagAPI.complete end
     local env={type=type,pairs=pairs,ipairs=ipairs,rawget=rawget,string=string,table=table,math=math}
+    for key,value in pairs(options.env or {}) do env[key]=value end
     env._G=env
     t.loadModule("Integration/NewItems.lua",n,env)
     return n.NewItemsAPI,n,real,testStore
@@ -240,6 +241,66 @@ test("itens vistos: lembrados por personagem na base real, poda só com leitura 
     -- Item que saiu (podado) e voltou com GUID novo: não está lembrado, brilha de novo.
     equal(M.Has("0-1-CCC"),false)
     equal(#n.DiagnosticAPI.records,0)
+end)
+-- 0.57.1: linha do tempo da última entrada no mundo (Integration/NewItems.lua) e a gravação validada na raiz do
+-- autoteste (Diagnostics/SelfTest.lua, campo aditivo newItemsTimeline).
+test("itens novos: linha do tempo da entrada no mundo, um registro por momento, e reconferência nos eventos",function()
+    local clock,timers=100,{}
+    local M,n=memoryEnv({env={GetTime=function() return clock end,time=function() return 1766000000 end,
+        C_Container={GetContainerNumSlots=function() return 2 end},C_Timer={After=function(_,fn) timers[#timers+1]=fn end}}})
+    n.BagAPI.Available=function() return true end
+    n.BagAPI.BagIDs=function() return {0} end
+    local marked={["0:1"]=true,["0:2"]=true}
+    n.BagAPI.IsNewItem=function(bag,slot) return marked[bag..":"..slot]==true end
+    local guids={["0:1"]="0-1-AAA"}
+    n.BagAPI.ItemKey=function(bag,slot) local g=guids[bag..":"..slot]; if g then return g,true end; return "L1@"..bag..":"..slot,false end
+    local audit,rechecks,faked={lit=2,unauthorized=2},0,false
+    n.BagButtons={GlowAudit=function() return audit end,Waiting=function() return 1 end,
+        Recheck=function() rechecks=rechecks+1; return 0 end,Faked=function() return faked end}
+    n.Wow={Version=function() return "0.57.1" end}
+    local root={schemaVersion=1,runs={}}
+    local store=assert(n.SelfTest.Open(root))
+    M.UseTimelineStore(store.SetNewItemsTimeline)
+    equal(M.Mark("entrada"),false,"sem entrada no mundo não há linha do tempo")
+    M.OnEvent("PLAYER_ENTERING_WORLD",true,false)
+    local line=store.NewItemsTimeline()
+    equal(line.kind,"login"); equal(line.version,"0.57.1"); equal(line.at,1766000000); equal(#line.stages,1)
+    local first=line.stages[1]
+    equal(first.s,"entrada"); equal(first.t,0); equal(first.game,2); equal(first.items,2); equal(first.guid,1)
+    equal(first.wait,1); equal(first.lit,2); equal(first.unauth,2)
+    -- Primeiro BAG_UPDATE_DELAYED: registra e reconfere; o segundo só reconfere.
+    clock=100.4
+    M.OnEvent("BAG_UPDATE_DELAYED"); M.OnEvent("BAG_UPDATE_DELAYED"); M.OnEvent("BAG_NEW_ITEMS_UPDATED")
+    equal(rechecks,3); equal(#store.NewItemsTimeline().stages,2); equal(store.NewItemsTimeline().stages[2].t,400)
+    -- Durante o autoteste (fonte fictícia) nada é gravado.
+    faked=true; equal(M.Mark("pintura"),false); faked=false
+    clock=101; marked={}; guids["0:2"]="0-1-BBB"; audit={lit=0,unauthorized=0}
+    equal(M.Mark("pintura"),true); equal(M.Mark("pintura"),false)
+    -- 3 s depois: reconfere, registra e poda.
+    clock=103; equal(#timers,1); timers[1]()
+    equal(rechecks,4)
+    line=store.NewItemsTimeline()
+    equal(#line.stages,4); equal(line.stages[4].s,"3s"); equal(line.stages[4].game,0); equal(line.stages[4].guid,2)
+    equal(line.stages[4].t,3000)
+    -- Nova entrada (troca de zona) recomeça a linha do tempo.
+    M.OnEvent("PLAYER_ENTERING_WORLD",false,false)
+    line=store.NewItemsTimeline(); equal(line.kind,"zona"); equal(#line.stages,1)
+    equal(#n.DiagnosticAPI.records,0)
+end)
+test("autoteste: linha do tempo dos itens novos só é gravada válida",function()
+    local S=core().SelfTest
+    local root={schemaVersion=1,runs={}}
+    local store=assert(S.Open(root))
+    local good={kind="reload",at=5,version="0.57.1",stages={{s="entrada",t=0,game=1,items=2,guid=2,wait=0,lit=0,unauth=0}}}
+    equal(store.SetNewItemsTimeline(good),true); equal(root.newItemsTimeline.stages[1].game,1)
+    equal(store.SetNewItemsTimeline({kind="outro",stages={}}),false)
+    equal(store.SetNewItemsTimeline({kind="login",stages={{s="inventado",t=0,game=0,items=0,guid=0,wait=0,lit=0,unauth=0}}}),false)
+    equal(store.SetNewItemsTimeline({kind="login",stages={{s="entrada",t=-1,game=0,items=0,guid=0,wait=0,lit=0,unauth=0}}}),false)
+    equal(store.SetNewItemsTimeline({kind="login",stages={good.stages[1],good.stages[1]}}),false,"momento repetido")
+    equal(root.newItemsTimeline.kind,"reload","valor inválido não sobrescreve")
+    -- Campo gravado inválido não derruba a raiz: a leitura devolve nil.
+    root.newItemsTimeline={kind=1}
+    assert(S.Open(root)); equal(store.NewItemsTimeline(),nil)
 end)
 test("itens vistos: gravação recusada e conjunto cheio viram diagnóstico, uma vez",function()
     local A=core().AccountInventory

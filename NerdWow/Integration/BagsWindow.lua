@@ -1378,6 +1378,15 @@ function UI.Notice()
     Kit.anchor(ui.notice,ui.win.body,g.pad+g.w*.42,g.height-g.row*.5)
 end
 
+-- 0.57.1: momentos da linha do tempo dos itens novos (NewItemsAPI.Mark grava só a primeira vez depois da entrada no
+-- mundo e nada durante o autoteste).
+-- Falha vira diagnóstico e não impede abrir a bolsa.
+local function markTimeline(stage)
+    local items=addon.NewItemsAPI
+    if not items or not items.Mark then return end
+    local ok,fault=addon.DiagnosticAPI.Try(items.Mark,stage)
+    if not ok then addon.DiagnosticAPI.Record("interface","new_items_timeline_failed",fault,{stage="new_items"}) end
+end
 -- Repintura em combate: só as casas seguras já postas, pelas regiões do template; a posição não muda.
 local function repaintSecure()
     if not st.layouts then return end
@@ -1615,6 +1624,7 @@ function UI.Toggle(force,tab)
     if combat() then
         if not st.layoutDone then ui.root:Hide(); return false end
         if st.tab=="bags" then repaintSecure() end
+        if not was then markTimeline("abertura") end
         return true
     end
     if not ui.gridScroll then buildExtras() end
@@ -1626,6 +1636,8 @@ function UI.Toggle(force,tab)
     if not was and st.fontWait=="limit" then st.fontWait,st.fontTries=nil,0 end
     if not was or not st.layoutDone or st.dirty then safe(UI.Layout)
     else safe(UI.Refresh) end
+    if st.tab=="bags" then markTimeline("pintura") end
+    if not was then markTimeline("abertura") end
     return true
 end
 function UI.IsShown() return ui.root~=nil and ui.root:IsShown() end
@@ -1643,6 +1655,7 @@ function UI.Prelayout()
     if not ui.root then build(); buildExtras() end
     ui.root:Show(); ui.win.Show()
     local ok=safe(UI.Layout)
+    if st.tab=="bags" then markTimeline("pintura") end
     ui.root:Hide()
     return ok
 end

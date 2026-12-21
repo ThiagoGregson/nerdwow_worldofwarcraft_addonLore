@@ -70,7 +70,67 @@ function M.Count() load(); return st.count or 0 end
 -- Bytes de todos os conjuntos da conta no SavedVariables (leitor do autoteste).
 function M.Bytes() local base=store(); return base and base.NewSeenBytes() or 0 end
 
--- /nerdwow novos: por bolsa, casas que o jogo marca como novas, quantas o NerdWow já viu e quantas brilham agora.
+-- Linha do tempo da última entrada no mundo (0.57.1; Dev/Bolsa-e-Comércio.md, "Brilho preso ao entrar no mundo").
+-- Cinco momentos, cada um gravado só na primeira vez depois do PLAYER_ENTERING_WORLD: entrada, primeiro
+-- BAG_UPDATE_DELAYED, primeira pintura da bolsa, 3 s depois e primeira abertura. Cada momento conta as casas que o jogo
+-- marca como novas, as casas com item e quantas têm GUID, as casas esperando GUID e as casas com brilho visível nos
+-- botões (e quantas sem a regra autorizar). Gravada na raiz do autoteste (NerdWow_SelfTest.newItemsTimeline, campo
+-- aditivo) para o leitor mostrar; nada do personagem além de contagens.
+M.STAGES={"entrada","bag_update","pintura","3s","abertura"}
+local STAGE={}
+for index,name in ipairs(M.STAGES) do STAGE[name]=index end
+local function clock() local f=rawget(_G,"GetTime"); return f and f() or 0 end
+local function size(bag)
+    local C=rawget(_G,"C_Container")
+    local n=C and C.GetContainerNumSlots and C.GetContainerNumSlots(bag)
+    return type(n)=="number" and math.min(n,addon.Bag.MAX_SLOTS) or 0
+end
+local function snapshot()
+    local api,buttons=addon.BagAPI,addon.BagButtons
+    local s={game=0,items=0,guid=0,wait=0,lit=0,unauth=0}
+    if not api or not api.Available() then return s end
+    for _,bag in ipairs(api.BagIDs()) do
+        for slot=1,size(bag) do
+            local key,isGuid=api.ItemKey(bag,slot)
+            if key then s.items=s.items+1; if isGuid then s.guid=s.guid+1 end end
+            if api.IsNewItem(bag,slot) then s.game=s.game+1 end
+        end
+    end
+    if buttons then
+        local audit=buttons.GlowAudit()
+        s.lit,s.unauth,s.wait=audit.lit,audit.unauthorized,buttons.Waiting()
+    end
+    return s
+end
+-- writer(timeline) grava a linha do tempo (SelfTest handle: SetNewItemsTimeline); nil desliga a gravação.
+function M.UseTimelineStore(writer) st.saveTimeline=writer end
+-- kind: "login", "reload" ou "zona" (PLAYER_ENTERING_WORLD com isInitialLogin, isReloadingUi ou nenhum dos dois).
+function M.BeginTimeline(kind)
+    local version=addon.Wow and addon.Wow.Version and addon.Wow.Version() or nil
+    local now=rawget(_G,"time")
+    st.timeline={kind=kind,at=now and now() or nil,version=version,stages={}}
+    st.started,st.marked=clock(),{}
+end
+-- Grava um momento (uma vez por entrada no mundo). Durante o autoteste (fonte ou memória fictícias) nada é gravado.
+function M.Mark(stage)
+    local line=st.timeline
+    if not line or not STAGE[stage] or st.marked[stage] then return false end
+    if addon.BagButtons and addon.BagButtons.Faked and addon.BagButtons.Faked() then return false end
+    st.marked[stage]=true
+    local s=snapshot()
+    s.s=stage; s.t=math.max(0,math.floor((clock()-st.started)*1000+.5))
+    line.stages[#line.stages+1]=s
+    if st.saveTimeline then st.saveTimeline(line) end
+    return true
+end
+function M.Timeline() return st.timeline end
+-- Marca do jogo que mudou ou bolsa que atualizou: só as casas cuja decisão mudou são repintadas (BagButtons.Recheck).
+function M.Changed()
+    local buttons=addon.BagButtons
+    return buttons and buttons.Recheck and buttons.Recheck() or 0
+end
+
+-- /nerdwow novos: por bolsa, pela regra e pelo que os botões mostram (BagButtons.NewItemsReport), e a linha do tempo.
 local NAMES={[0]="Mochila"}
 function M.Report()
     local api,buttons=addon.BagAPI,addon.BagButtons
@@ -84,19 +144,33 @@ function M.Report()
     local window,bags=addon.BagWindow,addon.BagsWindowUI
     return {bags=rows,enabled=window~=nil and window.Enabled~=nil and window.Enabled(),
         open=bags~=nil and bags.IsShown() and bags.Tab()=="bags",remembered=M.Count(),bytes=M.Bytes(),pruned=st.pruned,
-        stored=load()~=nil}
+        stored=load()~=nil,timeline=st.timeline}
 end
 
--- Entrada no mundo: poda depois que as bolsas carregam (leitura incompleta espera a próxima). Sem a API de contêineres
--- (cliente simulado ou restrito) não há bolsas a podar: nenhum receptor é criado, como no inventário da conta.
-if rawget(_G,"CreateFrame") and rawget(_G,"C_Container") then
-    local events=CreateFrame("Frame")
-    events:RegisterEvent("PLAYER_ENTERING_WORLD")
-    events:SetScript("OnEvent",function()
+-- Entrada no mundo: linha do tempo, reconferência do brilho e poda depois que as bolsas carregam (leitura incompleta
+-- espera a próxima). Sem a API de contêineres (cliente simulado ou restrito) não há bolsas: nenhum receptor é criado,
+-- como no inventário da conta. Falhas viram diagnóstico (DiagnosticAPI.Try), nunca são caladas.
+local function guarded(code,fn,...)
+    local ok,fault=addon.DiagnosticAPI.Try(fn,...)
+    if not ok then addon.DiagnosticAPI.Record("interface",code,fault,{stage="new_items"}) end
+end
+function M.OnEvent(name,isLogin,isReload)
+    if name=="PLAYER_ENTERING_WORLD" then
+        M.BeginTimeline(isLogin and "login" or isReload and "reload" or "zona")
+        guarded("new_items_timeline_failed",M.Mark,"entrada")
         local timer=rawget(_G,"C_Timer")
         if timer and timer.After then timer.After(3,function()
-            local ok,fault=addon.DiagnosticAPI.Try(M.Prune)
-            if not ok then addon.DiagnosticAPI.Record("interface","new_items_prune_failed",fault,{stage="new_items"}) end
+            guarded("new_items_recheck_failed",M.Changed)
+            guarded("new_items_timeline_failed",M.Mark,"3s")
+            guarded("new_items_prune_failed",M.Prune)
         end) end
-    end)
+        return
+    end
+    guarded("new_items_recheck_failed",M.Changed)
+    if name=="BAG_UPDATE_DELAYED" then guarded("new_items_timeline_failed",M.Mark,"bag_update") end
+end
+if rawget(_G,"CreateFrame") and rawget(_G,"C_Container") then
+    local events=CreateFrame("Frame")
+    for _,name in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED","BAG_NEW_ITEMS_UPDATED"}) do events:RegisterEvent(name) end
+    events:SetScript("OnEvent",function(_,name,a,b) M.OnEvent(name,a,b) end)
 end

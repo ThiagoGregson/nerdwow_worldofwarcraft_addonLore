@@ -102,6 +102,12 @@ local function locationOf(bag, slot)
     if type(location) ~= "table" or type(location.CreateFromBagAndSlot) ~= "function" then return nil end
     return location:CreateFromBagAndSlot(bag, slot)
 end
+-- 0.57.1: o cliente dá GUID de item (C_Item.GetItemGUID e ItemLocation). Com ele, casa ocupada sem GUID é item ainda
+-- carregando: a poda espera, e o brilho de item novo também (BagButtons, "espera do GUID").
+function API.HasGuids()
+    return type(namespace("C_Item", "GetItemGUID")) == "function" and type(namespace("C_Item", "DoesItemExist")) == "function"
+        and locationOf(0, 1) ~= nil
+end
 function API.ItemKey(bag, slot)
     local r = reader()
     local exists, guidOf = namespace("C_Item", "DoesItemExist"), namespace("C_Item", "GetItemGUID")
@@ -121,7 +127,7 @@ function API.ItemKeys()
     if not API.Available() then return nil, false end
     local r = reader()
     local numSlots, info = namespace("C_Container", "GetContainerNumSlots"), namespace("C_Container", "GetContainerItemInfo")
-    local guids = type(namespace("C_Item", "GetItemGUID")) == "function" and locationOf(0, 1) ~= nil
+    local guids = API.HasGuids()
     local keys, complete = {}, true
     for _, id in ipairs(API.BagIDs()) do
         local size = r.Number(r.Call(numSlots, id), 0) or 0

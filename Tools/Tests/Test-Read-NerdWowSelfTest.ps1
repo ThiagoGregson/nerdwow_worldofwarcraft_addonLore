@@ -251,6 +251,25 @@ try {
     # 0.56.4: tamanho do conjunto de itens novos já vistos.
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0, ["newItemsBytes"] = 48, ["newItemsKeys"] = 3,')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Itens novos já vistos: 3 no personagem do teste; 48 bytes na conta', 'RESULTADO: APROVADO')
+    # 0.57.1: linha do tempo dos itens novos na última entrada no mundo; brilho sem autorização reprova.
+    $timeline = @'
+["newItemsTimeline"] = {
+["kind"] = "login",
+["at"] = 1795000000,
+["version"] = "0.57.1",
+["stages"] = {
+{ ["s"] = "entrada", ["t"] = 0, ["game"] = 0, ["items"] = 0, ["guid"] = 0, ["wait"] = 0, ["lit"] = 0, ["unauth"] = 0, }, -- [1]
+{ ["s"] = "pintura", ["t"] = 1250, ["game"] = 30, ["items"] = 30, ["guid"] = 28, ["wait"] = 2, ["lit"] = 0, ["unauth"] = 0, }, -- [2]
+},
+},
+'@
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,' $brokenEvent $timeline)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 0 @('Itens novos na última entrada no mundo \(login, .*NerdWow 0\.57\.1\):',
+        'entrada \+0\.0 s: 0 marcados pelo jogo', 'primeira pintura \+1\.3 s: 30 marcados pelo jogo, 30 casas com item \(28 com GUID\), 2 esperando GUID, 0 com brilho visível \(0 sem autorização\)',
+        'RESULTADO: APROVADO')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 0,' $brokenEvent ($timeline -replace '\["lit"\] = 0, \["unauth"\] = 0, \}, -- \[2\]', '["lit"] = 24, ["unauth"] = 24, }, -- [2]'))
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoCompare')) 1 @('24 com brilho visível \(24 sem autorização\)',
+        "RESULTADO: REPROVADO — .*24 casa\(s\) com brilho sem autorização em 'pintura'")
     Write-Fixture $account (Saved 'passed' '' $oldError '["taintLog"] = 1,')
     Expect (Invoke-Reader @('-RetailPath', $retail)) 0 @('Taint: taintLog 1 no início; nenhum taint\.log disponível')
     # 0.16.2: CVar ligada pelo autoteste, restauração após a recarga e recusa da API.

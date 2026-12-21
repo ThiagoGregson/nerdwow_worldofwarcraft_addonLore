@@ -93,6 +93,30 @@ local function copy(value)
     return result
 end
 
+-- 0.57.1: linha do tempo dos itens novos (NewItemsAPI). { kind, at, version, stages = { { s, t, game, items, guid,
+-- wait, lit, unauth }, ... } }: kind login, reload ou zona; s um dos cinco momentos; t em ms desde a entrada; o resto
+-- contagens. Devolve uma cópia limpa ou nil quando algo não vale.
+SelfTest.TIMELINE_STAGES = { entrada = true, bag_update = true, pintura = true, ["3s"] = true, abertura = true }
+SelfTest.TIMELINE_KINDS = { login = true, reload = true, zona = true }
+local TIMELINE_COUNTS = { "t", "game", "items", "guid", "wait", "lit", "unauth" }
+function SelfTest.CleanTimeline(value)
+    if type(value) ~= "table" or not SelfTest.TIMELINE_KINDS[value.kind] or type(value.stages) ~= "table" then return nil end
+    if value.at ~= nil and not count(value.at) then return nil end
+    local clean = { kind = value.kind, at = value.at, version = text(value.version, 24), stages = {} }
+    local seen = {}
+    for index, stage in ipairs(value.stages) do
+        if index > 8 or type(stage) ~= "table" or not SelfTest.TIMELINE_STAGES[stage.s] or seen[stage.s] then return nil end
+        seen[stage.s] = true
+        local row = { s = stage.s }
+        for _, key in ipairs(TIMELINE_COUNTS) do
+            if not count(stage[key]) then return nil end
+            row[key] = stage[key]
+        end
+        clean.stages[index] = row
+    end
+    return clean
+end
+
 -- Proporção nomeada mais próxima (3% de folga); fora disso, largura por altura com duas casas.
 function SelfTest.Ratio(width, height)
     if not dimension(width) or not dimension(height) or height == 0 then return nil end
@@ -355,6 +379,15 @@ local function handle(root)
         for _ in pairs(root.shotCVarsRestore) do return end
         root.shotCVarsRestore = nil
     end
+    -- 0.57.1: linha do tempo dos itens novos na última entrada no mundo (campo aditivo root.newItemsTimeline,
+    -- Integration/NewItems.lua). Só contagens; valor inválido é recusado sem escrita.
+    function h.SetNewItemsTimeline(value)
+        local clean = SelfTest.CleanTimeline(value)
+        if not clean then return false end
+        root.newItemsTimeline = clean
+        return true
+    end
+    function h.NewItemsTimeline() return SelfTest.CleanTimeline(root.newItemsTimeline) end
     -- Sentinela passivo (campo aditivo root.sentinel); nil se o campo gravado for inválido.
     local sentinel
     function h.Sentinel()

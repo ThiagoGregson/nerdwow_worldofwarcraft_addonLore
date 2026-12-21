@@ -891,13 +891,18 @@ local function bagButtonsEnv(news)
     function n.BagAPI.IsNewItem(bag,slot) return env.C_NewItems.IsNewItem(bag,slot) end
     function n.BagAPI.RemoveNewItem(bag,slot) env.C_NewItems.RemoveNewItem(bag,slot) end
     function n.BagAPI.ItemKey(bag,slot) local guid=env.guids[bag..":"..slot]; return guid,guid~=nil end
-    local function region()
-        local r={shown=true}
+    -- 0.57.1: regiões com alfa; o botão nasce como o template (BattlepayItemTexture visível). NewItemTexture com alfa 1
+    -- aqui (no template é 0) para a auditoria do que está visível também enxergar a marca.
+    local function region(alpha)
+        local r={shown=true,alpha=alpha or 1}
         for _,m in ipairs({"SetAllPoints","SetColorTexture","SetPoint","SetJustifyH","SetVertexColor","SetTexture","ClearAllPoints"}) do r[m]=function() end end
         function r:SetText(v) self.text=v end
         function r:SetShown(v) self.shown=v==true end
         function r:Show() self.shown=true end
         function r:Hide() self.shown=false end
+        function r:IsShown() return self.shown end
+        function r:SetAlpha(v) self.alpha=v end
+        function r:GetAlpha() return self.alpha end
         return r
     end
     local function animation(playing)
@@ -917,11 +922,17 @@ local function bagButtonsEnv(news)
         function f:SetScale() end
         if kind=="ItemButton" then
             f.icon,f.Count,f.IconBorder,f.JunkIcon,f.NewItemTexture,f.searchOverlay=region(),region(),region(),region(),region(),region()
+            f.flash,f.BattlepayItemTexture,f.BagIndicator,f.ExtendedSlot=region(0),region(),region(),region()
+            f.BagIndicator.shown,f.ExtendedSlot.shown=false,false
             f.newitemglowAnim=animation(false)
             f.flashAnim=animation(false)
         end
         return f
     end
+    -- Relógio do C_Timer simulado: env.timers guarda os pedidos; env.runTimers roda os que estão na fila.
+    env.timers={}
+    env.C_Timer={After=function(delay,fn) env.timers[#env.timers+1]={delay=delay,fn=fn} end}
+    function env.runTimers() local list=env.timers; env.timers={}; for _,entry in ipairs(list) do entry.fn() end; return #list end
     t.loadModule("Integration/BagButtons.lua",n,env)
     assert(n.BagButtons.Prime(env.CreateFrame("Frame")))
     return n.BagButtons,env,n,function(v) combat=v end
@@ -1067,6 +1078,117 @@ test("bolsas: troca de aba, saída do jogo e troca desligada com a bolsa aberta 
     local row=B5.NewItemsReport({0})[1]
     equal(row.bag,0); equal(row.game,2); equal(row.seen,1); equal(row.glow,1)
     equal(env5.C_NewItems.removed,0)
+end)
+
+-- 0.57.1 (Dev/Bolsa-e-Comércio.md, "Brilho preso ao entrar no mundo"): o template nasce com BattlepayItemTexture visível
+-- (ContainerFrame.xml 12.1.7) e só o UpdateNewItem da bolsa da Blizzard o escondia. Nenhuma região de brilho fica
+-- visível sem a regra autorizar, e a auditoria lê o que os botões mostram de fato.
+local function placeBoth(B) for slot=1,2 do assert(B.Place(0,slot,(slot-1)*40,0,37)) end end
+test("bolsas: o brilho azul do template (BattlepayItemTexture) nunca aparece, nem ao mostrar a casa",function()
+    local B,env=bagButtonsEnv(newItemsApi())
+    local one,two=B.Button(0,1),B.Button(0,2)
+    equal(one.BattlepayItemTexture.shown,false,"o brilho azul do template ficou visível ao criar a casa")
+    placeBoth(B)
+    local entry={item={icon=1,quality=1},count=1}
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    local audit=B.GlowAudit()
+    equal(audit.lit,0); equal(audit.unauthorized,0)
+    -- O template acende sozinho (como nasce) e o brilho repetido toca: a auditoria vê, por região.
+    one.BattlepayItemTexture:Show(); two.newitemglowAnim.playing=true
+    audit=B.GlowAudit()
+    equal(audit.lit,2); equal(audit.unauthorized,2)
+    equal(audit.regions.BattlepayItemTexture,1); equal(audit.regions.newitemglowAnim,1)
+    equal(audit.list[1],"0:1 BattlepayItemTexture"); equal(audit.list[2],"0:2 newitemglowAnim")
+    local lit,bad=B.GlowAt(0,1); equal(lit.BattlepayItemTexture,true); equal(bad,true)
+    -- Mostrar a casa (abrir a janela, OnShow) apaga e para o que o template acendeu, sem repintar.
+    one.hooks.OnShow(one); two.hooks.OnShow(two)
+    equal(one.BattlepayItemTexture.shown,false); equal(two.newitemglowAnim:IsPlaying(),false)
+    equal(B.GlowAudit().lit,0)
+    -- O relatório do /nerdwow novos conta pela regra e pelo que está visível.
+    one.BattlepayItemTexture:Show()
+    local row=B.NewItemsReport({0})[1]
+    equal(row.game,0); equal(row.glow,0); equal(row.lit,1); equal(row.unauthorized,1); equal(row.regions.BattlepayItemTexture,1)
+    -- Pintar também apaga.
+    B.Paint(0,1,entry,{})
+    equal(one.BattlepayItemTexture.shown,false); equal(B.GlowAudit().unauthorized,0)
+end)
+
+test("bolsas: relog com o jogo marcando novo por um instante não deixa brilho preso, e só as casas afetadas mudam",function()
+    local B,env=bagButtonsEnv()
+    placeBoth(B)
+    local one,two=B.Button(0,1),B.Button(0,2)
+    local entry={item={icon=1,quality=1},count=1}
+    -- Desenho prévio da entrada no mundo (janela fechada): o jogo diz "novo" naquele instante, e a regra acende.
+    B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    equal(one.NewItemTexture.shown,true); equal(two.NewItemTexture.shown,true); equal(one.flashAnim.plays,1)
+    local audit=B.GlowAudit(); equal(audit.lit,2); equal(audit.unauthorized,0)
+    -- A marca some de uma casa: a reconferência (evento de bolsa) apaga só ela.
+    env.C_NewItems.marked["0:2"]=nil
+    equal(B.Recheck(),1)
+    equal(one.NewItemTexture.shown,true); equal(two.NewItemTexture.shown,false); equal(two.flash.alpha,0)
+    -- A marca some de todas: nada fica aceso, e reconferir de novo não muda nada.
+    env.C_NewItems.marked={}
+    equal(B.Recheck(),1); equal(B.Recheck(),0)
+    equal(one.NewItemTexture.shown,false); equal(B.GlowAudit().lit,0)
+    -- Abrir depois: nada pisca nem aparece.
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    equal(one.flashAnim.plays,1); equal(B.GlowAudit().lit,0); equal(B.SeenCount(),0)
+    -- O jogo volta a marcar com a janela aberta: só a casa marcada acende, sem novo layout, e conta como mostrada.
+    env.C_NewItems.marked["0:1"]=true
+    equal(B.Recheck(),1)
+    equal(one.NewItemTexture.shown,true); equal(two.NewItemTexture.shown,false); equal(B.SeenCount(),1)
+    equal(B.GlowAudit().unauthorized,0)
+end)
+
+test("bolsas: com o GUID atrasado nada acende antes; a chegada repinta só a casa afetada",function()
+    local B,env,n=bagButtonsEnv()
+    n.BagAPI.HasGuids=function() return true end
+    -- Casa 3: sem GUID, mas a reserva bate com a memória (já vista): decide sem esperar.
+    function n.BagAPI.ItemKey(bag,slot)
+        local guid=env.guids[bag..":"..slot]
+        if guid then return guid,true end
+        return "L6948@"..bag..":"..slot,false
+    end
+    local mem=seenMemory({"0-1-AAA","L6948@0:2"}); B.UseSeenMemory(mem)
+    placeBoth(B)
+    local one,two=B.Button(0,1),B.Button(0,2)
+    local entry={item={icon=1,quality=1},count=1}
+    env.guids={}
+    env.C_NewItems.marked["0:2"]=true
+    B.Opened(); B.Paint(0,1,entry,{}); B.Paint(0,2,entry,{})
+    equal(one.NewItemTexture.shown,false,"acendeu antes do GUID"); equal(one.flashAnim.plays,0)
+    equal(two.NewItemTexture.shown,false,"a reserva vista acendeu")
+    equal(B.Waiting(),1); equal(B.NewItemsReport({0})[1].wait,1)
+    -- A espera reconfere a cada GUID_GAP s; sem o GUID, continua esperando.
+    equal(#env.timers,1); equal(env.timers[1].delay,B.GUID_GAP)
+    env.runTimers()
+    equal(one.NewItemTexture.shown,false); equal(#env.timers,1)
+    -- O GUID chega e é de um item já visto: continua apagada, e a espera termina.
+    env.guids["0:1"]="0-1-AAA"
+    env.runTimers()
+    equal(one.NewItemTexture.shown,false); equal(B.Waiting(),0); equal(#env.timers,0)
+    -- Outra entrada: o GUID chega e é de um item não visto: só essa casa acende.
+    local B2,env2,n2=bagButtonsEnv()
+    n2.BagAPI.HasGuids=function() return true end
+    n2.BagAPI.ItemKey=function(bag,slot) local guid=env2.guids[bag..":"..slot]; if guid then return guid,true end; return "L1@"..bag..":"..slot,false end
+    B2.UseSeenMemory(seenMemory({"0-1-BBB"}))
+    placeBoth(B2)
+    env2.guids={["0:2"]="0-1-BBB"}
+    B2.Opened(); B2.Paint(0,1,entry,{}); B2.Paint(0,2,entry,{})
+    equal(B2.Button(0,1).NewItemTexture.shown,false); equal(B2.Waiting(),1)
+    env2.guids["0:1"]="0-1-NEW"
+    equal(B2.Recheck(),1)
+    equal(B2.Button(0,1).NewItemTexture.shown,true); equal(B2.Button(0,1).flashAnim.plays,1)
+    equal(B2.Button(0,2).NewItemTexture.shown,false); equal(B2.GlowAudit().unauthorized,0)
+    -- Limite da espera: sem GUID nunca, a espera para depois de GUID_TRIES tentativas (os eventos continuam valendo).
+    local B3,env3,n3=bagButtonsEnv()
+    n3.BagAPI.HasGuids=function() return true end
+    n3.BagAPI.ItemKey=function() return nil end
+    placeBoth(B3)
+    B3.Paint(0,1,entry,{})
+    local rounds=0
+    while env3.runTimers()>0 do rounds=rounds+1; assert(rounds<=B3.GUID_TRIES,"a espera do GUID não para") end
+    equal(rounds,B3.GUID_TRIES); equal(B3.Waiting(),1); equal(B3.Button(0,1).NewItemTexture.shown,false)
 end)
 
 test("bolsas: bolsas padrão escondidas não recebem eventos e voltam como estavam",function()

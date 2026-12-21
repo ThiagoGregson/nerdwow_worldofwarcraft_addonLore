@@ -443,7 +443,7 @@ fakeBags=function(c)
             if s.tab=="bags" and tab~="bags" then n.BagButtons.Commit() end
             s.tab=tab
         end
-        if s.shown and not was then n.BagButtons.Opened() end
+        if s.shown and not was then n.BagButtons.Opened(); if s.showCells then s.showCells() end end
         if was and not s.shown then n.BagButtons.Closed() end
         return true
     end
@@ -487,15 +487,22 @@ fakeBags=function(c)
     local buttons=n.BagButtons
     -- 0.56.3: casas seguras de verdade (BagButtons sobre os quadros simulados), com as regiões do template que a marca de
     -- item novo usa, para a conferência bag_new_items rodar inteira.
-    local function region()
-        local r={shown=false}
+    -- 0.57.1: alfa e as demais regiões de brilho como o template nasce (ContainerFrame.xml 12.1.7): flash e NewItemTexture
+    -- com alfa 0, BattlepayItemTexture visível, BagIndicator e ExtendedSlot escondidos, newitemglowAnim parado.
+    local function region(shown,alpha)
+        local r={shown=shown==true,alpha=alpha or 1}
         function r:SetShown(v) self.shown=v==true end
         function r:Show() self.shown=true end
         function r:Hide() self.shown=false end
         function r:IsShown() return self.shown end
+        function r:SetAlpha(v) self.alpha=v end
+        function r:GetAlpha() return self.alpha end
         for _,m in ipairs({"SetTexture","SetVertexColor","SetText","SetAllPoints","SetColorTexture","SetPoint","SetJustifyH",
             "ClearAllPoints","SetScale","SetID"}) do r[m]=r[m] or function() end end
         return r
+    end
+    local function animation()
+        return {playing=false,Play=function(a) a.playing=true end,Stop=function(a) a.playing=false end,IsPlaying=function(a) return a.playing end}
     end
     local create=c.env.CreateFrame
     c.env.CreateFrame=function(kind)
@@ -504,14 +511,20 @@ fakeBags=function(c)
         function f:CreateFontString() return region() end
         function f:HookScript(name,fn) self[name]=fn end
         if kind=="ItemButton" then
-            f.icon,f.NewItemTexture,f.Count,f.IconBorder,f.JunkIcon=region(),region(),region(),region(),region()
-            f.flashAnim={playing=false,Play=function(a) a.playing=true end,Stop=function(a) a.playing=false end,IsPlaying=function(a) return a.playing end}
+            f.icon,f.Count,f.IconBorder,f.JunkIcon=region(),region(),region(),region()
+            f.NewItemTexture,f.flash=region(true,0),region(true,0)
+            f.BattlepayItemTexture,f.BagIndicator,f.ExtendedSlot=region(true),region(),region()
+            f.flashAnim,f.newitemglowAnim=animation(),animation()
         end
         return f
     end
     c.env.C_Container.GetContainerNumSlots=c.env.C_Container.GetContainerNumSlots or function() return 0 end
     assert(buttons.Prime(c.env.CreateFrame("Frame")),"casas seguras do dublê")
     c.env.CreateFrame=create
+    -- Duas casas postas da mochila: abrir a janela mostra as casas, e o cliente dispara o OnShow delas.
+    s.placed={}
+    for slot=1,2 do assert(buttons.Place(0,slot,(slot-1)*40,0,37)); s.placed[slot]=buttons.Button(0,slot) end
+    s.showCells=function() for _,button in ipairs(s.placed) do if button.OnShow then button.OnShow(button) end end end
     local seen=buttons.Seen
     buttons.Seen=function(...) s.newItemsSeen=(s.newItemsSeen or 0)+1; return seen(...) end
     buttons.Missing=function() return {} end
@@ -784,7 +797,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.57.0")
+    equal(run.version,"0.57.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1019,6 +1032,15 @@ test("autoteste: relatório identifica tecla e comando; B abre e fecha a aba Bol
     for _,failure in ipairs(run.failures) do if failure.check=="bag_new_items" then newItems=failure.detail or "reprovada" end end
     equal(newItems,nil,"bag_new_items")
     assert((c.bagsState.newItemsSeen or 0)>0,"a conferência bag_new_items não rodou")
+    -- 0.57.1: brilho preso ao entrar no mundo: relog com a marca por um instante, GUID atrasado, nenhuma região acesa sem
+    -- autorização nos botões e o template acendendo sozinho (BattlepayItemTexture, newitemglowAnim) apagado ao reabrir.
+    for _,check in ipairs({"bag_glow_relog","bag_glow_authorized","bag_glow_template"}) do
+        for _,list in ipairs({run.failures,run.notes}) do
+            for _,entry in ipairs(list) do assert(entry.check~=check,check..": "..tostring(entry.detail)) end
+        end
+    end
+    local battlepay=c.bagsState.placed[1].BattlepayItemTexture
+    equal(battlepay.shown,false,"BattlepayItemTexture visível depois do autoteste")
     -- 0.56.4: cada caminho de fechamento lembra os itens vistos e tira a marca do jogo.
     for _,list in ipairs({run.failures,run.notes}) do
         for _,entry in ipairs(list) do

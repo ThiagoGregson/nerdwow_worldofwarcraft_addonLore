@@ -155,6 +155,8 @@ end
 
 -- saved: o valor gravado (ou nil). Devolve handle, raiz, código. Raiz de esquema mais novo: só leitura (code
 -- "schema_newer"); raiz com outro formato é trocada por uma nova (code "repaired").
+-- Limite do texto de missões das histórias concluídas por personagem (cerca de 20 mil missões).
+A.MAX_STORY_DONE=65536
 function A.Open(saved)
     local root,code=saved,nil
     if type(root)~="table" then root={}; if saved~=nil then code="repaired" end end
@@ -172,6 +174,9 @@ function A.Open(saved)
                 char.places=type(char.places)=="table" and char.places or {}
                 -- 0.56.4 (aditivo): itens novos já vistos; texto inválido ou grande demais sai.
                 if char.newSeen~=nil and (type(char.newSeen)~="string" or char.newSeen=="" or #char.newSeen>A.MAX_NEW_SEEN) then char.newSeen=nil end
+                -- 0.59.0 (aditivo): missões das histórias concluídas (Integration/QuestStories.lua). "" vale (personagem
+                -- registrado sem nenhuma); outro tipo ou texto grande demais sai e o personagem volta a "sem registro".
+                if char.storyDone~=nil and (type(char.storyDone)~="string" or #char.storyDone>A.MAX_STORY_DONE) then char.storyDone=nil end
                 for name,place in pairs(char.places) do
                     if A.CHAR_PLACES[name] then char.places[name]=validPlace(place) else char.places[name]=nil end
                 end

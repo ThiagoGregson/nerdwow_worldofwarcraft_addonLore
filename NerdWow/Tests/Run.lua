@@ -735,9 +735,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.58.0")
+    equal(metadata.Version, "0.59.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 111) -- 0.58.0: Interface/Dwell.lua
+    equal(#order, 112) -- 0.59.0: Integration/QuestStories.lua
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -772,7 +772,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.58.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.59.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1452,7 +1452,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.58.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.59.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1574,7 +1574,7 @@ local inventoryFixtures={test=test,equal=equal,core=core,serialize=serialize}
 local inventorySuite=assert(loadstring(sources["Tests/AccountInventory.lua"],"@Tests/AccountInventory.lua"))
 inventorySuite(inventoryFixtures)
 local economySuite=assert(loadstring(sources["Tests/Economy.lua"],"@Tests/Economy.lua"))
-for _,name in ipairs({"Mounts","Achievements","QuestRegister"}) do
+for _,name in ipairs({"Mounts","Achievements","QuestRegister","QuestStories"}) do
     local path="Tests/"..name..".lua"
     assert(loadstring(sources[path],"@"..path))({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 end
@@ -1617,6 +1617,10 @@ if inventoryFixtures.inventorySize then
     local z=inventoryFixtures.inventorySize
     report=report..string.format("\nInventário da conta: %d espaços (10 personagens com bolsas, 6 abas de banco e equipado; 5 abas do Bando de Guerra; guilda com 8 abas) = %.1f KiB serializados; %d posses lidas em %.1f ms (LuaJIT, fora do cliente).",
         z.slots,z.bytes/1024,z.holdings,z.decodeMs)
+end
+if configurationFixtures.storyBytes then
+    report=report..string.format("\nHistórias (0.59.0): missões concluídas de 60 personagens (1000 sorteios com repetição entre 3000 missões acompanhadas, por personagem) = %.1f KiB no SavedVariables (%.0f bytes por personagem).",
+        configurationFixtures.storyBytes/1024,configurationFixtures.storyBytes/60)
 end
 if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
 if previewFonts then

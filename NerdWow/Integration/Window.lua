@@ -678,8 +678,9 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         disable(b)
         return b
     end
+    -- spec.star==false (0.59.0, Histórias): linha sem o controle de rastreio; o valor vai até a borda.
     function C.row(spec,x,y,w,h)
-        local star=h*.8
+        local star=spec.star==false and h*.12 or h*.8
         local b=button(spec.title,x,y,w,h,spec.select,spec.selected,spec.title.." · "..(spec.subtitle or "").." · "..(spec.value or ""),spec.icon)
         style(b,"row",w,h); b.row=true
         b.onHover=spec.hover
@@ -715,6 +716,7 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
             text(b,"value",spec.value,w-star-right,h*.15,right-h*.13,h*.65,"winCount",spec.valueColor or st.theme.inkSoft,"CENTER")
         end
         Kit.meter(b,left,h*.88,room,math.max(2,h*.055),spec.fraction or 0,spec.color or st.theme.glow)
+        if spec.star==false then mark("rows",b); return b end
         local toggle=button("",x+w-star,y,star,h,spec.track,spec.tracked,spec.tracked and "Parar rastreio" or "Rastrear","icon_i_nd_star")
         style(toggle,"star",star,h); Kit.tint(toggle.icon,spec.tracked and "ffd100" or st.theme.inkSoft,spec.tracked and 1 or .55)
         -- A estrela pertence ao controle de rastreio, que recebe clique e teclado próprios.
@@ -866,6 +868,38 @@ function Kit.AccountComponents(st,ui,button,fit,label,panel)
         b.accountCount=count
         Kit.meter(b,h*.85,h*.84,w-h*1.0,math.max(2,h*.065),fraction,done and "2bd94f" or "ffd100")
         return b
+    end
+    -- 0.59.0 (Histórias): um capítulo da linha do tempo. Marcador (concluído, em andamento ou não iniciado), nome do
+    -- capítulo, linha de estado (missão entre aspas e quem concluiu ou tem no registro), barra de progresso e, à direita,
+    -- o botão (Abrir no Registro ou Capítulos da conquista). h acomoda as duas linhas pela altura de cada papel.
+    function C.chapterHeight(h)
+        local h1,h2=lineHeight("winSegment"),lineHeight("winRowNote")
+        return math.max(h,(h1+h2+h1*(1.4/NORMAL-1))/.82)
+    end
+    function C.chapter(title,sub,state,fraction,x,y,w,h,action,actionLabel)
+        local done,open=state=="done",state=="log"
+        local h1,h2=lineHeight("winSegment"),lineHeight("winRowNote")
+        local excess=1.4/NORMAL-1
+        h=C.chapterHeight(h)
+        local b=button(title,x,y,w,h,nil,false,title.." · "..sub,done and "icon_n_check" or "ring9_1")
+        style(b,"objective",w,h); disable(b)
+        local marker=math.min(h*.42,h1*1.2)
+        Kit.anchor(b.icon,b,h*.16,(h-marker)/2,marker,marker)
+        Kit.tint(b.icon,done and "2bd94f" or open and "ffd100" or st.theme.inkSoft,done and 1 or open and .9 or .55)
+        local left=h*.16+marker+h*Kit.ROW_ICON_GAP*1.6
+        local buttonW=action and math.max(h*1.4,measure(actionLabel,"winButton")+h*.5) or 0
+        local room=math.max(1,w-left-buttonW-h*.30)
+        local y1=math.max(h*.03,(h*.88-h1-h2-h1*excess)/2)
+        main(b,title,left,y1,room,h1,"winSegment",st.theme.ink)
+        text(b,"sub",sub,left,y1+h1+h1*excess,room,h2,"winRowNote",st.theme.inkSoft)
+        Kit.meter(b,left,h*.90,room,math.max(2,h*.055),fraction or 0,done and "2bd94f" or "ffd100")
+        local opener
+        if action then
+            local bh=math.min(h*.62,lineHeight("winButton")*1.7)
+            opener=C.action(actionLabel,x+w-buttonW-h*.14,y+(h-bh)/2,buttonW,bh,action)
+        end
+        b.chapterState=state
+        return b,h,opener
     end
     function C.achievement(chapter,title,count,fraction,x,y,w,h,action)
         local b=button(chapter,x,y,w,h,nil,false,chapter.." · "..title.." · "..count)

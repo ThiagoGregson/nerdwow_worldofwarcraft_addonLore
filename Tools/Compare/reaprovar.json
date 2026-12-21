@@ -1,8 +1,8 @@
 {
     "schemaVersion": 1,
-    "version": "0.58.0",
-    "reason": "desde a 0.58.0 o autoteste cobre o mundo com um fundo fixo e opaco durante cada print e prende todas as janelas na posição e no tamanho padrão; toda referência anterior tem o mundo do jogo atrás de janelas translúcidas",
+    "version": "0.59.0",
+    "reason": "a 0.59.0 troca as casas vazias do rascunho de categoria pelos ícones reais dos itens na composição de teste",
     "scenes": [
-        "*"
+        "organizador_categoria_nova"
     ]
 }

@@ -252,7 +252,8 @@ end
 -- "Aba livre" não aceita nada até o teste ligá-la à categoria criada; Minério de Cobre e Barra de ferro estão no banco,
 -- os outros itens só existem no cache fictício (postos por ID, link, Shift+clique e busca sem acento).
 function Fixtures.OrganizerNewCategory()
-    local function item(id,name,icon) return {itemID=id,name=name,classID=7,subclassID=7,expansion=0,stack=20,quality=1,icon=icon} end
+    -- 0.59.0: caminho completo do ícone (só o nome do arquivo não desenha: o print da 0.58.0 tinha as casas vazias).
+    local function item(id,name,icon) return {itemID=id,name=name,classID=7,subclassID=7,expansion=0,stack=20,quality=1,icon=INV_ICON..icon} end
     local sample={kind="warband",drawingItems=true,containers={
         {key="warband:15",id=15,tab=1,label="Mineração",slots=98,items={[1]={item="2770",count=20}}},
         {key="warband:16",id=16,tab=2,label="Ferraria",slots=98,items={[1]={item="3575",count=1}}},
@@ -547,6 +548,60 @@ local missionAchievements={
     {40,"Coroa de Gelo: O destino final","achievement_zone_icecrown_07",{"Cruzado Brindeiro","Ensinado o significado do medo","O meu é meu, o seu é nosso","Malykriss: o forte torpe","O impensável","O coração do Lich Rei","Tomando a saronita","Desafiando o Flagelo","Aldur'thar: o portão da desolação"},{1,3,4,5,7,8}},
     {41,"Historiador de Nortúndria","achievement_zone_northrend_01",{"Na Tundra a diversão abundra!","Acampando no Ermo","O império de Zul'Drak","O pico dos ventos tempestuosos","Um tour pelo Fiorde","Por um triz na Serra Gris","Bacia adentro","Coroa de Gelo: O destino final"},{1,2,5,6}}
 }
+-- 0.59.0: abas Histórias e Conta, na composição do mockup (Identidade/nerdwow.js: CO_A 36 a 41, CQ_Q e CQ_ST). Só
+-- conquistas de missão: as correntes lendárias do mockup ficam de fora, como no jogo (Dev/Missões.md). Personagens e
+-- progresso fictícios; o registro de cada um sai das missões do exemplo do Registro (rows).
+local storyQuests={
+    [12516]="Colhendo bons frutos",[12730]="Convocação em Zol'Heb",[12883]="Ordens de Drakuru",[12713]="Traição",
+    [12685]="Aqui se faz, aqui se paga",[12948]="O campeão da Angústia",[12919]="Vingança do Rei da Tempestade",[12596]="Pa'Troll",
+    [12824]="Demolidor extraordinário",[12928]="Invólucro de Norgannon",[12876]="Convidados indesejáveis",[13058]="Mudando a direção do vento",
+    [13064]="Rivalidade fraterna",[13047]="O Juízo",[12868]="Sirana Gritálgida",[13007]="O colosso de ferro",
+    [12972]="Você vai precisar de um urso",[13001]="Forja da lança de Hodir",[12595]="Em busca de uma caça maior",
+    [12540]="Apenas seguindo ordens",[12561]="Uma questão de confiança",[12614]="Agressão pós-parto",[12581]="O fardo de um herói",
+    [12546]="Reivindicação",[13083]="Há luz na escuridão",[13235]="O gigante de carne campeão",[12899]="A Abóbada das Sombras",
+    [13164]="O destino de Ruinassangue",[13219]="Batalha em Valhalas: o desafio final",[13364]="O gambito de Tirion",
+    [13174]="Em meio à confusão",[13157]="O Pináculo dos Cruzados"}
+local storySpecs={
+    {36,"Concluir as histórias de Zul'Drak listadas abaixo.",{12516,12730,12883,12713,12685,12948,12919,12596}},
+    {38,"Concluir as histórias dos Picos Tempestuosos listadas abaixo.",{12824,12928,12876,13058,13064,13047,12868,13007,false,12972,13001},{[9]=true}},
+    {39,"Concluir as histórias da Bacia Sholazar listadas abaixo.",{12595,12540,12561,12614,12581,12546}},
+    {40,"Concluir as histórias da Coroa de Gelo listadas abaixo.",{13083,13235,12899,13164,13219,13364,13174,13157,false}},
+    {41,"Obter as conquistas de missões de Nortúndria listadas abaixo.",{false,false,"36","38",false,false,"39","40"},{[1]=true,[2]=true,[5]=true,[6]=true}}}
+local storyDone={
+    Lunaris={12824,12876,13058,12868,13007,12972,12595,12540,12561,12614,12516,12730,12883,12713,12685},
+    Thalyss={13001,12948},Seraphine={},
+    Kaelthar={13083,12899,13164,13219,13157,13174},Mirabel={},Brontus={}}
+function Fixtures.AccountStories(rows,unregistered)
+    local byID={}
+    for _,a in ipairs(missionAchievements) do byID[a[1]]=a end
+    local stories={}
+    for _,spec in ipairs(storySpecs) do
+        local a=byID[spec[1]]
+        local story={key="a"..a[1],id=a[1],name=a[2],icon=INV_ICON..a[3],points=10,description=spec[2],account=true,
+            meta=spec[1]==41,category="Nortúndria",chapters={}}
+        for i,name in ipairs(a[4]) do
+            local link=spec[3][i]
+            story.chapters[i]={name=name,quest=type(link)=="number" and link or nil,sub=type(link)=="string" and tonumber(link) or nil,
+                done=spec[4] and spec[4][i]==true or false}
+        end
+        stories[#stories+1]=story
+    end
+    local chars={}
+    for _,person in ipairs(rows.people) do
+        local done,log,count={},{},0
+        for _,id in ipairs(storyDone[person.name] or {}) do done[id]=true end
+        for _,v in ipairs(rows) do
+            if v.name==person.name then
+                log[v.id]=addon.QuestStories and addon.QuestStories.LogFraction(v) or 0
+                count=count+1
+            end
+        end
+        local missing=unregistered and unregistered[person.name]
+        chars[#chars+1]={name=person.name,class=person.class,color=person.classColor,icon=person.icon,
+            registered=not missing,done=missing and {} or done,log=log,logCount=count}
+    end
+    return {stories=stories,chars=chars,title=function(id) return storyQuests[id] end}
+end
 function Fixtures.AccountQuests()
     local rows={
         {
@@ -809,6 +864,7 @@ function Fixtures.AccountQuests()
             row.links={{tab=3,id=row.achievement,title=achievement[2],chapter=row.chapter,have=#achievement[5],need=#achievement[4]}}
         end
     end
+    rows.stories=Fixtures.AccountStories(rows)
     return rows
 end
 

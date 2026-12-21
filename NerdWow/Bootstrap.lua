@@ -544,6 +544,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             addon.Achievements.Initialize(inventory)
             addon.CollectionsUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
             addon.QuestRegister.Initialize(inventory)
+            addon.QuestStories.Initialize(inventory)
             addon.QuestWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         end)
         if not inventoryOK then addon.DiagnosticAPI.Record("interface","inventory_failed",inventoryFault,{stage="inventory_open"}) end

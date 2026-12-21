@@ -996,7 +996,9 @@ local function performanceScene()
     end
     local W,Org,Inv,Bags=addon.BankOrganizerWindow,addon.BankOrganizerAPI,addon.AccountInventoryAPI,addon.BagsWindowUI
     local F=addon.SelfTestFixtures
-    local windows={{"missoes",addon.QuestWindow,F.AccountQuests},{"colecoes",addon.CollectionsUI,F.AccountCollections},{"economia",addon.EconomyUI,F.Economy}}
+    -- 0.59.0: Missões também nas abas Histórias e Conta (quarta posição: a aba).
+    local windows={{"missoes",addon.QuestWindow,F.AccountQuests},{"missoes_historias",addon.QuestWindow,F.AccountQuests,2},
+        {"missoes_conta",addon.QuestWindow,F.AccountQuests,3},{"colecoes",addon.CollectionsUI,F.AccountCollections},{"economia",addon.EconomyUI,F.Economy}}
     local settings=run.deps.Settings
     performanceSampler=performanceSampler or CreateFrame("Frame",nil,UIParent)
     local sampler=performanceSampler
@@ -1098,6 +1100,7 @@ local function performanceScene()
     for _,entry in ipairs(windows) do
         local UI=entry[2]
         UI.UseFixture(entry[3]()); assert(UI.Toggle(true))
+        if entry[4] then UI.SetTab(entry[4]) end
         if not measureState(entry[1],UI.Surface().root) then run.perfCleanup(); return end
         UI.Toggle(false); UI.UseFixture(nil)
     end
@@ -1286,6 +1289,7 @@ local function measure(scene, size, root, paper, expect, window)
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
     if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
+        or scene=="missoes_historias" or scene=="missoes_conta"
         or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" or scene=="profissoes_lista" then
         local active=0
         local function audit(frame)
@@ -1772,13 +1776,27 @@ local function cornersScene(scene)
             record("menu_jogo", size, "menu_addon_place", full[#full - 1] == "menu" and full[#full] == "addon"
                 and type(gameBottom) == "number" and type(bookTop) == "number" and math.abs(gameBottom - bookTop) <= 1,
                 "ordem " .. table.concat(full, ",") .. "; base do Menu do Jogo " .. tostring(gameBottom) .. ", topo do item " .. tostring(bookTop))
+            -- 0.59.0: "nerdistorias" acha o Menu do Addon e também Sobre (a descrição cita a marca); os dois são
+            -- resultados certos, em qualquer ordem, e nenhum outro. O teclado desce até a linha do Menu do Addon
+            -- pela posição dela (antes supunha a primeira).
+            local function pick(id)
+                for index, value in ipairs(C.Surface().menu.order or {}) do
+                    if value == id then for _ = 1, index do C.Key("DOWN") end; return true end
+                end
+                return false
+            end
             C.Query("nerdistorias")
-            local found = table.concat(C.Surface().menu.order or {}, ",")
-            record("menu_jogo", size, "menu_addon_search", found == "addon", "busca devolveu " .. found)
-            C.Key("DOWN"); C.Key("ENTER"); wait(API.SETTLE)
+            local order = C.Surface().menu.order or {}
+            local found = table.concat(order, ",")
+            local valid = { about = true, addon = true }
+            local hits, extra = {}, 0
+            for _, id in ipairs(order) do if valid[id] then hits[id] = true else extra = extra + 1 end end
+            record("menu_jogo", size, "menu_addon_search", hits.addon == true and hits.about == true and extra == 0,
+                "busca devolveu " .. found .. " (esperado: about e addon)")
+            pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
             record("menu_jogo", size, "menu_addon_open", config.IsOpen() == true and call(s.menu, "IsVisible") ~= true
                 and C.Surface().focus == "menu", "livro " .. tostring(config.IsOpen()) .. ", foco em " .. tostring(C.Surface().focus))
-            C.OpenMenu(); wait(API.SETTLE); C.Query("addon"); C.Key("DOWN"); C.Key("ENTER"); wait(API.SETTLE)
+            C.OpenMenu(); wait(API.SETTLE); C.Query("addon"); pick("addon"); C.Key("ENTER"); wait(API.SETTLE)
             record("menu_jogo", size, "menu_addon_close", config.IsOpen() ~= true, "o livro continuou aberto")
             if wasOpen and not config.IsOpen() then config.Open() end
         end
@@ -2007,6 +2025,72 @@ local function minimapScene(scene)
     Mm.Apply()
 end
 
+-- 0.59.0: abas Histórias e Conta da janela Missões, com os dados fictícios na composição do mockup (O Império de
+-- Zul'Drak escolhida; Lunaris, Thalyss, Seraphine, Kaelthar, Mirabel e Brontus na tabela). Além do print e das
+-- verificações de toda cena (texto, clique, contraste, regiões), confere os ícones do exemplo, o redesenho parado,
+-- o cabeçalho fixo da tabela ao rolar e que "sem registro" e "não iniciada" são estados diferentes.
+local fixtureIcons
+local function storyScenes(UI,fixture,size,visible,accountRegions)
+    local H=addon.QuestStories
+    local icons={}
+    for _,story in ipairs(fixture.stories.stories) do icons[#icons+1]=story end
+    for _,char in ipairs(fixture.stories.chars) do icons[#icons+1]=char end
+    for i,scene in ipairs({"missoes_historias","missoes_conta"}) do
+        UI.SetTab(i+1)
+        UI.Query("")
+        wait(API.SETTLE)
+        local s=UI.Surface()
+        local ok=visible and s.tab==i+1
+        if i==1 then
+            ok=ok and #s.rows==#fixture.stories.stories and s.storyKey=="a36"
+            result({scene=scene,textSize=size,check="story_selected",passed=ok==true,
+                detail=string.format("aba %s, %d histórias, escolhida %s",tostring(s.tab),#(s.rows or {}),tostring(s.storyKey))})
+        else
+            local before
+            for _,b in ipairs(s.controls or {}) do
+                if b:IsShown() and b.description and b.description:find("^Lunaris: %d+ de") then before=b:GetTop() end
+            end
+            UI.Scroll(3); wait(API.SETTLE)
+            local after
+            local moved=UI.Surface().offset
+            for _,b in ipairs(UI.Surface().controls or {}) do
+                if b:IsShown() and b.description and b.description:find("^Lunaris: %d+ de") then after=b:GetTop() end
+            end
+            UI.Scroll(-1000); wait(API.SETTLE)
+            result({scene=scene,textSize=size,check="account_header_fixed",
+                passed=before~=nil and after~=nil and moved==3 and math.abs(before-after)<.5,
+                detail="cabeçalho antes "..tostring(before)..", depois "..tostring(after)..", deslocamento "..tostring(moved)})
+            -- Personagem que não entrou depois desta versão: "sem registro", nunca "não iniciada".
+            local model=H.Model(addon.SelfTestFixtures.AccountStories(fixture,{Brontus=true}))
+            local brontus,mirabel
+            for _,c in ipairs(model.chars) do if c.name=="Brontus" then brontus=c elseif c.name=="Mirabel" then mirabel=c end end
+            local unknown=brontus and H.Cell(brontus,12546)
+            local none=mirabel and H.Cell(mirabel,12546)
+            local legend=false
+            for _,b in ipairs(UI.Surface().controls or {}) do
+                if b:IsShown() and b.description=="Brontus: "..H.NOT_STARTED then legend=true end
+            end
+            result({scene=scene,textSize=size,check="account_unregistered",
+                passed=unknown=="unknown" and none=="none" and H.UNREGISTERED~=H.NOT_STARTED and legend,
+                detail="sem registro "..tostring(unknown)..", não iniciada "..tostring(none)..", casa de Brontus "..tostring(legend)})
+            s=UI.Surface()
+            ok=ok and #s.rows>0
+        end
+        if i==1 then fixtureIcons(icons,scene) end
+        if ok then
+            accountRegions(scene,size,s)
+            checkTheme(scene,size,s.theme)
+            measure(scene,size,s.root,nil,nil,s.window)
+            local before=UI.Surface().renders
+            wait(API.SETTLE*2)
+            result({scene=scene,textSize=size,check="idle_redraw",passed=type(before)=="number" and UI.Surface().renders==before,
+                detail=tostring(UI.Surface().renders-(before or 0)).." redesenhos parada"})
+            shot(scene,size,s.frame)
+        end
+    end
+    UI.SetTab(1)
+end
+
 local function accountScene(collections,quests)
     if quests and not (global("C_QuestLog") and global("C_QuestLog").GetNumQuestLogEntries) then return end
     local id=quests and "quests" or collections and 'collections' or 'economy'
@@ -2087,6 +2171,7 @@ local function accountScene(collections,quests)
                     shot(scene,size,s.frame)
                 end
             end
+            storyScenes(UI,fixture,size,visible,accountRegions)
         elseif collections then
             for i,scene in ipairs({"colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas"}) do
                 if i>=3 then UI.SetTab(i-1) end
@@ -2183,7 +2268,7 @@ local function drawable(icon)
     end
     return plain(iconProbe:GetTexture()) ~= nil
 end
-local function fixtureIcons(info, scene)
+function fixtureIcons(info, scene)
     local C = rawget(_G, "C_Item")
     local byID = C and C.GetItemIconByID
     local missing = {}

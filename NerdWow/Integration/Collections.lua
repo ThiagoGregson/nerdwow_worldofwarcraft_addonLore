@@ -613,7 +613,9 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
     end
 
     function UI.Initialize(settings, options)
-        if UI.SetTab and A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
+        -- 0.59.0: a janela é escolhida pela peça (Missões também tem abas desde as Histórias).
+        local collections=PIECE=="mounts"
+        if collections and A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
         st.settings, st.pieces = settings, options.Pieces
         -- 0.55.0 (Roadmap 3.12): aba, filtro, ordem, busca, item selecionado e rolagem, por perfil. Número fora do que a
         -- janela tem (UI.STATE) é ignorado; selecionado e deslocamento passam pelo limite do Refresh(true).
@@ -623,8 +625,11 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         end
         addon.Window.Keep(PIECE,{settings=settings,shown=function() return ui.root~=nil and ui.root:IsShown() end,
             save=function()
-                return {tab=UI.SetTab and st.tab or nil,mode=st.mode,sort=st.sort,query=st.query~="" and st.query or nil,
+                local out={tab=UI.SetTab and st.tab or nil,mode=st.mode,sort=st.sort,query=st.query~="" and st.query or nil,
                     selected=(st.selected or 1)>1 and st.selected or nil,offset=(st.offset or 0)>0 and st.offset or nil}
+                -- Estado próprio da janela (Missões: filtros, busca e seleção de cada aba).
+                if UI.SaveExtra then for key,value in pairs(UI.SaveExtra()) do out[key]=value end end
+                return out
             end,
             load=function(map)
                 local limits=UI.STATE or {}
@@ -634,6 +639,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
                 if type(map.query)=="string" then st.query=map.query:sub(1,64) end
                 if whole(map.selected,1e6) then st.selected=map.selected end
                 if type(map.offset)=="number" and map.offset>=0 then st.offset=math.floor(map.offset) end
+                if UI.LoadExtra then UI.LoadExtra(map) end
             end})
 
         settings.Subscribe(function(keys)
@@ -645,8 +651,8 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
                 end
             end
         end)
-        if not rawget(_G, "CreateFrame") or not rawget(_G, UI.SetTab and "C_MountJournal" or "C_QuestLog") then return end
-        if not UI.SetTab and not C_QuestLog.GetNumQuestLogEntries then return end
+        if not rawget(_G, "CreateFrame") or not rawget(_G, collections and "C_MountJournal" or "C_QuestLog") then return end
+        if not collections and not C_QuestLog.GetNumQuestLogEntries then return end
         local events = CreateFrame("Frame")
         for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
             events:RegisterEvent(name)

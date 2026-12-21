@@ -797,7 +797,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.58.0")
+    equal(run.version,"0.59.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1502,17 +1502,30 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
     local query
     local regions={}
     for _,name in ipairs({"header","tabs","search","chips","rows","details"}) do regions[#regions+1]={name=name,visible=true} end
+    -- 0.59.0: abas Histórias (2) e Conta (3); a tabela rola por baixo do cabeçalho fixo dos personagens.
+    local questTab,offset=1,0
+    local function control(description) return {description=description,IsShown=function() return true end,GetTop=function() return 500 end} end
     c.namespace.QuestWindow={
-        UseFixture=function(value) fixture=value end,
+        UseFixture=function(value) fixture=value; questTab,offset=1,0 end,
         Toggle=function(value) shown=value end,
         Query=function(q) query=q end,
+        SetTab=function(i) questTab=i end,
+        Scroll=function(delta) if questTab==3 then offset=math.max(0,offset+delta) end end,
         Surface=function()
             assert(fixture and fixture.defaultWho=="Lunaris")
             local rows={}
+            if questTab==2 then
+                for _,story in ipairs(fixture.stories.stories) do rows[#rows+1]={key=story.key,name=story.name} end
+                return {frame=frame,root=frame,theme="nerdistorias",tab=2,rows=rows,selected=1,storyKey="a36",regions=regions,renders=4,controls={}}
+            elseif questTab==3 then
+                rows={{kind="section"},{kind="quest"}}
+                return {frame=frame,root=frame,theme="nerdistorias",tab=3,rows=rows,selected=1,offset=offset,regions=regions,renders=4,
+                    controls={control("Lunaris: 5 de 35 missões no registro"),control("Brontus: não iniciada")}}
+            end
             if query~="prontas" then
                 rows={{title="Reivindicação"},{},{},{},{}}
             end
-            return {frame=frame,root=frame,theme="nerdistorias",rows=rows,selected=1,regions=regions}
+            return {frame=frame,root=frame,theme="nerdistorias",tab=1,rows=rows,selected=1,regions=regions}
         end,
     }
     local collectionTab=1
@@ -1543,8 +1556,14 @@ test("economia: autoteste fotografa dados fictícios das duas abas sem vazar o c
             counts[shot.scene]=(counts[shot.scene] or 0)+1
         end
     end
-    for _,scene in ipairs({"missoes_registro","missoes_busca","colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
-        equal(counts[scene],3)
+    for _,scene in ipairs({"missoes_registro","missoes_busca","missoes_historias","missoes_conta","colecoes_montarias","colecoes_busca","colecoes_transmog","colecoes_conquistas","economia_personagem","economia_conta","economia_moedas","economia_reputacao"}) do
+        equal(counts[scene],3,scene)
+    end
+    -- Verificações próprias das Histórias e da Conta (escolhida, ícones, redesenho parado, cabeçalho fixo, sem
+    -- registro): nenhuma reprovada nos três tamanhos de texto.
+    for _,failure in ipairs(run.failures) do
+        assert(failure.scene~="missoes_historias" and failure.scene~="missoes_conta",
+            tostring(failure.scene)..": "..tostring(failure.check).." "..tostring(failure.detail))
     end
     equal(mode,3); equal(shown,false); equal(fixture,nil); equal(#c.leaks,0)
     equal(cornerClicks,9); equal(menuClicks,9)

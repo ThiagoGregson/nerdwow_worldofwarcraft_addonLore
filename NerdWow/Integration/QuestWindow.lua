@@ -23,7 +23,7 @@ addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BO
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
 -- 0.55.0: filtros (Todas, Prontas, Rastreadas, Com conquista, Com projeto) e ordens (zona, nome) do estado lembrado.
-UI.STATE={mode=5,sort=2}
+UI.STATE={tab=3,mode=5,sort=2}
 
 
 -- 12.1.7: GetCoinTextureString não existe como global (35 falhas qlog_window_failed na 0.45.0 e na 0.46.0, que
@@ -72,11 +72,11 @@ local function watch(v)
 end
 
 local parts=Kit.AccountComponents(st,ui,button,fit,label,panel)
+local EMPTY_STATS={all=0,ready=0,tracked=0,ach=0,project=0,names={},people={},classes={},achievements=0}
 
-local function render()
-    if not ui.root or not ui.root:IsShown() or not st.geometry or combat() then return end
-    ui.used,st.controls={},{}
-    parts.begin()
+local render
+-- Aba Registro (0.45.0): lista agrupada por zona e o painel da missão escolhida.
+local function renderLog()
     local g=st.geometry
     local total=g.height
     local r,p,w=g.row,g.pad,g.w
@@ -86,10 +86,7 @@ local function render()
     local left=w*.46
     st.listRight=p+left
     local x,width=left+2*p,w-left-p
-    local stats=st.stats or {all=0,ready=0,tracked=0,ach=0,project=0,names={},people={},classes={},achievements=0}
-    ui.win.AccountHeading(stats.all.." missões nos registros de "..#stats.names.." personagens · "..stats.achievements.." conquistas de missão ligadas",stats.tracked)
-    parts.tabs({{title="Registro",count=stats.all,action=function() st.mode=1; UI.Query("") end},
-        {title="Histórias",count="Em breve"},{title="Conta",count="Em breve"}},p,0,w,g.tab,1,read("reduceMotion")~=true)
+    local stats=st.stats or EMPTY_STATS
     parts.search(p,g.searchY,w,g.search,"Buscar…  @nome  zona:  tipo:  /",st.sort==1 and "Por zona" or "Por nome",function()
         st.sort=3-st.sort; UI.Refresh()
     end,function() st.help=not st.help; render() end)
@@ -262,6 +259,310 @@ local function render()
         end
     end
     label(st.error or (st.busy and "Buscando…" or #st.rows.." missões · Setas selecionar · / buscar"),p,bottom+r*.05,w,"winStatNote")
+end
+
+-- 0.59.0: abas Histórias e Conta (Identidade/tela-1-jogo.html, .is-qlog; Dev/Missões.md, "Histórias e Conta").
+local H=addon.QuestStories
+local INK_DONE,INK_LOG="2bd94f","ffd100"
+local function mark(region,object)
+    local regions=ui.win.accountRegions
+    local list=regions[region] or {}; regions[region]=list; list[#list+1]=object
+end
+local function altDown() local f=rawget(_G,"IsAltKeyDown"); return f~=nil and f()==true end
+local function dwellTimer(seconds,callback)
+    local timer=rawget(_G,"C_Timer")
+    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
+    -- Sem NewTimer, After sem cancelamento: o seletor ignora o disparo de uma espera que já acabou.
+    if timer and timer.After then timer.After(seconds,callback) end
+    return {}
+end
+local function selectStory(key)
+    if not key or st.storyKey==key and st.rows[st.selected] and st.rows[st.selected].key==key then return end
+    st.storyKey,st.chapterPage=key,0
+    for i,row in ipairs(st.rows) do if row.key==key then st.selected=i end end
+    render()
+end
+-- Detalhe por permanência (Interface/Dwell.lua): a história só vai para o painel com o mouse parado; Alt+clique fixa.
+st.dwell=addon.Dwell.New({timer=dwellTimer,delay=function() return st.settings and read("detailDwell") end,
+    select=function(key,_,reason)
+        if reason=="unpin" then render(); return end
+        selectStory(key)
+    end})
+local function storyPick(key)
+    return function() if altDown() then st.dwell.Pin(key) else st.dwell.Click(key) end end,
+        function(on) if on then st.dwell.Enter(key) else st.dwell.Leave(key) end end
+end
+function UI.Pinned() return (st.dwell.Pinned()) end
+
+-- Leva ao Registro com a missão do personagem escolhida (botão Abrir e casa de porcentagem da Conta).
+function UI.OpenQuest(quest,name)
+    st.focusQuest={id=quest,name=name}
+    st.stash[1]={query="",selected=1,offset=0}
+    st.personFilter,st.mode=nil,1
+    UI.SetTab(1,true)
+end
+local function openAchievement(story)
+    if st.fixture then speak("Ver em Conquistas: "..story.name); return end
+    if Q.Open({tab=3,id=story.id}) then UI.Toggle(false) end
+end
+
+local function storyHelp(inner,y,content,lines)
+    for i,v in ipairs(lines) do label(v,inner,y+st.geometry.row*(i-.85),content,"winRowNote") end
+end
+
+local function renderStories()
+    local g=st.geometry
+    local r,p,w=g.row,g.pad,g.w
+    local h,gap=g.action,g.rowGap
+    local y,bottom=g.listY,g.height-r*.80
+    local left=w*.46
+    st.listRight=p+left
+    local x,width=left+2*p,w-left-p
+    parts.search(p,g.searchY,w,g.search,"Buscar história, capítulo ou missão…  ( / )",nil,nil,function() st.help=not st.help; render() end)
+    local counts=st.storyCounts or {0,0,0}
+    local chipX=p
+    for i,name in ipairs(H.STATUS) do
+        chipX=chipX+parts.chip(name,counts[i],chipX,g.chipY,w/3-r*.13,g.chip,function() st.storyStatus=i; UI.Refresh(true) end,st.storyStatus==i)
+    end
+    label(#st.rows..(#st.rows==1 and " história" or " histórias"),p+w*.80,g.resultY,w*.20,"winRowNote",st.theme.inkSoft)
+    parts.panel(x,y,width,bottom-y)
+    local rowH,top=g.progressRowHeight,y
+    st.visible=0
+    for n=st.offset+1,#st.rows do
+        if top+rowH>bottom then break end
+        local row=st.rows[n]
+        local story,sum=row.story,row.summary
+        local click,hover=storyPick(row.key)
+        parts.row({title=story.name,subtitle="Conquista de missões · "..sum.have.." / "..sum.total.." "..sum.unit,
+            icon=story.icon or "Interface\\Icons\\achievement_quests_completed_08",color="ffd100",
+            value=(story.points or 0)>0 and tostring(story.points) or nil,fraction=sum.fraction,selected=n==st.selected,
+            star=false,select=click,hover=hover},p,top,left,rowH)
+        st.visible=st.visible+1
+        top=top+rowH+gap
+    end
+    local inner,content=x+p,width-p*2
+    local row=st.rows[st.selected]
+    if st.help then
+        storyHelp(inner,y,content,{"palavras, sem precisar de acento","-palavra · exclui o que tiver a palavra",
+            "Mouse parado · mostra a história no painel","Alt+clique · fixa; de novo, solta","Abrir · leva ao Registro de quem tem a missão"})
+    elseif row then
+        local story,sum=row.story,row.summary
+        local pinned=st.dwell.Pinned()==row.key
+        local status=(sum.complete and "Concluída" or ("Em andamento · "..sum.have.." de "..sum.total))..
+            ((story.points or 0)>0 and (" · "..story.points.." pontos") or "")..(pinned and " · fixada · Alt+clique solta" or "")
+        local detailY=y+p*.35
+        local detail=parts.detail(story.name,"Conquista de missões · "..(story.account~=false and "progresso ligado à conta" or "progresso do personagem"),
+            status,story.icon or "Interface\\Icons\\achievement_quests_completed_08","ffd100",inner,detailY,content,r*1.6)
+        detailY=parts.flow(detailY,detail.detailHeight)+gap
+        local text=(story.description or "")..(story.meta and "" or " Cada capítulo termina numa missão; vale a de qualquer personagem da conta.")
+        if text:match("%S") then
+            detail.description=detail.description.."\n"..text
+            local used=parts.quote(text:gsub("^%s+",""),inner,detailY,content,r*1.8,"winRowNote",st.theme.ink)
+            detailY=parts.flow(detailY,used)+gap
+        end
+        local heading=r*.78
+        local nodeH=parts.chapterHeight(g.person)
+        local actionsH=h+gap
+        local slots=math.max(1,math.floor((bottom-detailY-heading-actionsH-gap)/(nodeH+gap)))
+        local pages=math.max(1,math.ceil(#story.chapters/slots))
+        st.chapterPage=(st.chapterPage or 0)%pages
+        st.chapterSlots,st.chapterPages=slots,pages
+        label(story.meta and "CONQUISTAS" or "CAPÍTULOS",inner,detailY,content,"winGroup",st.theme.inkSoft)
+        if pages>1 then
+            parts.action("Capítulos "..(st.chapterPage+1).."/"..pages.." ›",inner+content*.58,detailY,content*.42,r*.43,
+                function() st.chapterPage=(st.chapterPage+1)%pages; render() end)
+        end
+        detailY=parts.flow(detailY,heading)
+        local first,last=st.chapterPage*slots+1,math.min((st.chapterPage+1)*slots,#story.chapters)
+        local previous
+        for index=first,last do
+            local chapter=story.chapters[index]
+            local node=H.Chapter(st.storyModel,chapter)
+            local action,actionLabel
+            if node.open then
+                local open=node.open
+                action,actionLabel=function() UI.OpenQuest(open.quest,open.name) end,"Abrir"
+            elseif node.story then
+                local key=node.story
+                action,actionLabel=function()
+                    if not st.storyCounts or st.storyStatus~=1 or st.query~="" then st.storyStatus=1; st.query=""; ui.search:SetText("") end
+                    st.dwell.Clear(); st.storyKey,st.chapterPage=key,0; UI.Refresh(true)
+                end,"Capítulos"
+            end
+            local b,used=parts.chapter(chapter.name or "",node.sub,node.state,node.fraction,inner,detailY,content,nodeH,action,actionLabel)
+            -- Linha do tempo: o vão entre dois capítulos liga os marcadores (verde depois de um capítulo concluído).
+            if previous then
+                local line=object("bar")
+                local cx=inner+nodeH*.16+math.min(nodeH*.42,b.icon:GetWidth())/2
+                Kit.anchor(line,ui.win.body,cx-1,detailY-gap,2,gap)
+                line:SetColorTexture(1,1,1,1)
+                Kit.tint(line,previous=="done" and INK_DONE or st.theme.inkSoft,previous=="done" and .8 or .35)
+                line:Show()
+            end
+            previous=node.state
+            mark("details",b)
+            detailY=parts.flow(detailY,used)+gap
+        end
+        local cell=(content-gap)/2
+        parts.action("Ver em Conquistas",inner,detailY,cell,h,function() openAchievement(story) end,nil,nil,true)
+        if story.reward then label("Recompensa: "..story.reward,inner+cell+gap,detailY+h*.2,cell,"winRowNote",st.theme.ink) end
+        parts.flow(detailY,h)
+    else
+        parts.empty("Nenhuma história com estes filtros.",p,y+p,left,"rows")
+        local center=(y+bottom)/2-r*.8
+        parts.empty(#(st.storyModel and st.storyModel.stories or {})==0 and "Nenhuma conquista de missão lida ainda." or "Nada para mostrar.",
+            inner,center,content,"details",true)
+        if st.query~="" or st.storyStatus~=1 then
+            parts.action("Limpar busca",inner+content*.30,center+r*.8,content*.40,h,function()
+                st.storyStatus,st.help=1,false
+                ui.search:ClearFocus(); UI.Query("")
+            end)
+        end
+    end
+    label(st.error or (#st.rows.." histórias · Setas selecionar · Alt+clique fixa · / buscar"),p,bottom+r*.05,w,"winStatNote")
+end
+
+-- Casa da tabela: concluída (✓), no registro (porcentagem, abre o Registro), não iniciada (ponto) ou sem registro (—).
+local function cell(kind,char,quest,f,x,y,w,h)
+    local who=char.name..": "
+    if kind=="log" then
+        local pct=math.floor(f*100)
+        local b=parts.action(pct.."%",x+w*.10,y+h*.10,w*.80,h*.80,function() UI.OpenQuest(quest,char.name) end)
+        b.label:SetJustifyH("CENTER")
+        b.description=who..pct.."% · abrir no registro"
+        b.cellState="log"
+        mark("rows",b)
+        return b
+    end
+    local description=kind=="done" and "concluída" or kind=="unknown" and (H.UNREGISTERED.." · entre com o personagem para registrar") or H.NOT_STARTED
+    local icon=kind=="done" and "icon_n_check" or kind=="none" and "ring9_1" or nil
+    local b=button(kind=="unknown" and "—" or "",x,y,w,h,nil,false,who..description,icon)
+    b.accountDisabled=true
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+    b:SetEnabled(false)
+    b.flat=true
+    if icon then
+        local size=math.min(h*(kind=="done" and .55 or .32),w*.5)
+        Kit.anchor(b.icon,b,(w-size)/2,(h-size)/2,size,size)
+        Kit.tint(b.icon,kind=="done" and INK_DONE or st.theme.inkSoft,kind=="done" and 1 or .55)
+    end
+    b.cellState=kind
+    mark("rows",b)
+    return b
+end
+
+local function renderAccount()
+    local g=st.geometry
+    local r,p,w=g.row,g.pad,g.w
+    local h=g.action
+    local model=st.storyModel or H.Model({})
+    parts.search(p,g.searchY,w,g.search,"Buscar missão ou capítulo…  zona:  tipo:  ( / )",nil,nil,function() st.help=not st.help; render() end)
+    local counts=st.accountCounts or {0,0,0}
+    local chipX=p
+    for i,name in ipairs(H.ACCOUNT_STATUS) do
+        chipX=chipX+parts.chip(name,counts[i],chipX,g.chipY,w/3-r*.13,g.chip,function() st.accountStatus=i; UI.Refresh() end,st.accountStatus==i)
+    end
+    local total=st.accountTotal or 0
+    label(total..(total==1 and " missão" or " missões"),p+w*.80,g.resultY,w*.20,"winRowNote",st.theme.inkSoft)
+    local y,bottom=g.listY,g.height-r*.80
+    local legendH=r*.80
+    local tableBottom=bottom-legendH
+    st.listRight=p+w
+    parts.panel(p,y,w,tableBottom-y)
+    local inner,content=p+p*.6,w-p*1.2
+    if st.help then
+        storyHelp(inner,y,content,{"palavras, sem precisar de acento","zona:zul · pela zona (categoria da história)",
+            "tipo:historia · pelo tipo","-palavra · exclui o que tiver a palavra","Porcentagem · abre a missão no Registro"})
+        return
+    end
+    -- Colunas: a primeira com a missão; uma por personagem, com mínimo confortável; personagens demais viram páginas.
+    local chars=model.chars
+    local firstW=content*.34
+    local avail=content-firstW
+    local least=r*2.5
+    local per=math.max(1,math.min(#chars,math.floor(avail/least)))
+    local pages=math.max(1,math.ceil(#chars/per))
+    st.colPage=(st.colPage or 0)%pages
+    local shown={}
+    for i=st.colPage*per+1,math.min(#chars,(st.colPage+1)*per) do shown[#shown+1]=chars[i] end
+    local colW=#shown>0 and avail/#shown or avail
+    -- Cabeçalho fixo dos personagens: fica no alto da tabela enquanto as linhas rolam por baixo.
+    local headH=r*1.45
+    local headY=y+p*.4
+    label("MISSÃO",inner,headY+headH*.30,firstW*.6,"winGroup",st.theme.inkSoft)
+    if pages>1 then
+        parts.action("Personagens "..(st.colPage+1).."/"..pages.." ›",inner,headY+headH*.62,firstW-r*.4,r*.50,
+            function() st.colPage=(st.colPage+1)%pages; render() end)
+    end
+    for i,c in ipairs(shown) do
+        local color=Kit.classColor(c.class) or c.color
+        local b=parts.person(c.name,(c.logCount or 0).."/"..H.MAX_LOG,"",color and Kit.readableClass(color),
+            inner+firstW+(i-1)*colW+2,headY,colW-4,headH*.82,nil,false,c.icon or Kit.classIcon(c.class))
+        b.description=c.name..": "..(c.logCount or 0).." de "..H.MAX_LOG.." missões no registro"..(c.registered and "" or " · "..H.UNREGISTERED)
+        mark("details",b)
+    end
+    local bodyTop=headY+headH
+    local divider=object("bar")
+    Kit.anchor(divider,ui.win.body,inner,bodyTop-2,content,1)
+    divider:SetColorTexture(1,1,1,1); Kit.tint(divider,st.theme.metal,.45); divider:Show()
+    local rowH=r*1.02
+    local visible=math.max(1,math.floor((tableBottom-p*.4-bodyTop)/rowH))
+    st.visible=visible
+    st.offset=math.max(0,math.min(st.offset,#st.rows-visible))
+    local top=bodyTop
+    for n=st.offset+1,math.min(#st.rows,st.offset+visible) do
+        local line=st.rows[n]
+        if line.kind=="section" then
+            local b=parts.group(line.story.name,line.have.." / "..line.total.." concluídas na conta",nil,inner,top+rowH*.08,content,rowH*.84)
+            mark("rows",b)
+        else
+            local title=line.title or Q.Title(line.quest,true) or "Carregando…"
+            local name=title..(line.chapter and line.chapter~=title and (" · "..line.chapter) or "")
+            local fs=label(name,inner+r*.2,top+rowH*.22,firstW-r*.4,"winRowNote",st.theme.ink)
+            mark("rows",fs)
+            for i,c in ipairs(shown) do
+                local kind,f=H.Cell(c,line.quest)
+                cell(kind,c,line.quest,f,inner+firstW+(i-1)*colW+colW*.18,top+rowH*.08,colW*.64,rowH*.84)
+            end
+        end
+        top=top+rowH
+    end
+    if #st.rows==0 then
+        parts.empty(#model.stories==0 and "Nenhuma conquista de missão lida ainda." or "Nenhuma missão com estes filtros.",inner,bodyTop+r*.4,content,"rows",true)
+    elseif #st.rows>visible then
+        label((st.offset+1).."–"..math.min(#st.rows,st.offset+visible).." de "..#st.rows,p+w*.70,tableBottom+legendH*.12,w*.30,"winRowNote",st.theme.inkSoft)
+    end
+    -- Legenda.
+    local lx,ly=p,tableBottom+legendH*.12
+    local size=legendH*.42
+    for _,entry in ipairs({{"icon_n_check",INK_DONE,"concluída"},{nil,nil,"60 · no registro (clique para abrir)"},
+        {"ring9_1",st.theme.inkSoft,H.NOT_STARTED},{nil,nil,"— · "..H.UNREGISTERED}}) do
+        if entry[1] then
+            local t=object("bar")
+            Kit.symbol(t,entry[1],entry[2]); Kit.anchor(t,ui.win.body,lx,ly+legendH*.08,size,size); t:Show()
+            lx=lx+size*1.4
+        end
+        local fs=label(entry[3],lx,ly,w*.22,"winRowNote",st.theme.inkSoft)
+        mark("details",fs)
+        lx=lx+math.min(w*.22,fs:GetUnboundedStringWidth()+r*.2)+r*.5
+    end
+    label(st.error or (total.." missões · Roda rola · / buscar"),p,bottom+r*.05,w,"winStatNote")
+end
+
+render=function()
+    if not ui.root or not ui.root:IsShown() or not st.geometry or combat() then return end
+    st.renders=(st.renders or 0)+1
+    ui.used,st.controls={},{}
+    parts.begin()
+    local g=st.geometry
+    ui.win.accountFlowMargin=g.pad
+    local stats=st.stats or EMPTY_STATS
+    ui.win.AccountHeading(stats.all.." missões nos registros de "..#stats.names.." personagens · "..stats.achievements.." conquistas de missão ligadas",stats.tracked)
+    local stories=st.storyModel and #st.storyModel.stories or #(st.fixture and st.fixture.stories and st.fixture.stories.stories or addon.Achievements.stories or {})
+    parts.tabs({{title="Registro",count=stats.all,action=function() UI.SetTab(1) end},
+        {title="Histórias",count=stories,action=function() UI.SetTab(2) end},
+        {title="Conta",action=function() UI.SetTab(3) end}},g.pad,0,g.w,g.tab,st.tab,read("reduceMotion")~=true)
+    if st.tab==2 then renderStories() elseif st.tab==3 then renderAccount() else renderLog() end
     for kind,list in pairs(ui.objects) do
         for i=(ui.used[kind] or 0)+1,#list do
             if kind=="panel" then list[i].SetShown(false) else list[i]:Hide() end
@@ -270,14 +571,55 @@ local function render()
     paintFocus(false)
 end
 
+-- Entrada das abas Histórias e Conta: a do exemplo (autoteste) ou a dos dados gravados da conta.
+local function storyInput()
+    if st.fixture then return st.fixture.stories or {stories={},chars={}} end
+    return H.Input()
+end
+local function settleStories(keep)
+    if not st.storyModel then st.storyModel=H.Model(storyInput()) end
+    local model=st.storyModel
+    if st.tab==2 then
+        local rows,counts,err=H.StoryRows(model,st.query,st.storyStatus)
+        st.rows,st.storyCounts,st.error=rows,counts,err and err.message
+        local index
+        for i,row in ipairs(rows) do if row.key==st.storyKey then index=i end end
+        if not index then index=1; st.storyKey=rows[1] and rows[1].key end
+        st.selected=index
+        st.offset=math.max(0,math.min(keep and st.offset or 0,index-1))
+        if st.visible and st.visible>0 and index>st.offset+st.visible then st.offset=index-st.visible end
+    else
+        local rows,counts,total,err=H.AccountRows(model,st.query,st.accountStatus)
+        st.rows,st.accountCounts,st.accountTotal,st.error=rows,counts,total,err and err.message
+        st.selected=1
+        if not keep then st.offset=0 end
+    end
+    st.suggestions,st.busy={},false
+end
+-- Registro: a missão pedida por Abrir (Histórias) ou pela casa da Conta fica escolhida, no personagem pedido.
+local function settleFocus()
+    local focus=st.focusQuest
+    if not focus then return end
+    st.focusQuest=nil
+    for n,row in ipairs(st.rows) do
+        if row.id==focus.id then
+            st.selected,st.offset=n,math.max(0,n-1)
+            for _,holder in ipairs(row.holders) do if holder.name==focus.name then st.detailHolder=holder end end
+            return
+        end
+    end
+end
+
 function UI.Refresh(keep)
     if not ui.root or not ui.root:IsShown() or not st.geometry or combat() then return end
     st.generation=st.generation+1
     local gen=st.generation
+    local tab=st.tab
     local start
+    -- O Registro sempre é lido: o cabeçalho da janela mostra os números dele em todas as abas.
+    local logQuery=tab==1 and st.query..(st.personFilter and " @"..st.personFilter or "") or ""
     local job=coroutine.create(function()
-        local query=st.query..(st.personFilter and " @"..st.personFilter or "")
-        return Q.List(st.fixture,query,st.mode,function()
+        return Q.List(st.fixture,logQuery,tab==1 and st.mode or 1,function()
             if not st.fixture and debugprofilestop()-start>=2 then coroutine.yield() end
         end)
     end)
@@ -289,6 +631,11 @@ function UI.Refresh(keep)
         if not ok then st.busy=false; error(rows) end
         if not rows then C_Timer.After(0,function() safe(step) end); return end
         st.stats=stats
+        if tab~=1 then
+            settleStories(keep)
+            render()
+            return
+        end
         table.sort(rows,function(a,b)
             if st.sort==1 and a.holders[1].area~=b.holders[1].area then return (a.holders[1].areaOrder or a.holders[1].area)<(b.holders[1].areaOrder or b.holders[1].area) end
             if st.sort==1 and st.fixture and st.fixture.defaultWho and a.holders[1].tracked~=b.holders[1].tracked then return a.holders[1].tracked end
@@ -301,11 +648,13 @@ function UI.Refresh(keep)
         st.offset=keep and math.min(st.offset,st.selected-1) or 0
         if not keep then st.page,st.linkPage,st.accountPage=0,0,0 end
         st.suggestion=1
+        settleFocus()
         render()
     end
     step()
 end
 function UI.Reload()
+    st.storyModel=nil
     if not st.fixture then safe(UI.Refresh,true) end
 end
 function UI.Query(q)
@@ -314,13 +663,98 @@ function UI.Query(q)
     ui.search:SetText(q)
     UI.Refresh()
 end
+-- Troca de aba: busca, seleção e rolagem de cada aba ficam guardadas (st.stash) e voltam ao retornar.
+function UI.SetTab(tab,force)
+    if tab~=1 and tab~=2 and tab~=3 then return end
+    if tab==st.tab and not force then return end
+    if tab~=st.tab then
+        st.stash[st.tab]={query=st.query,selected=st.selected,offset=st.offset}
+        local saved=st.stash[tab] or {}
+        st.query,st.selected,st.offset=saved.query or "",saved.selected or 1,saved.offset or 0
+        st.tab=tab
+    elseif st.stash[tab] then
+        local saved=st.stash[tab]
+        st.query,st.selected,st.offset=saved.query or "",saved.selected or 1,saved.offset or 0
+    end
+    st.help,st.rows,st.chapterPage=false,{},0
+    if ui.search then ui.search:SetText(st.query) end
+    UI.Refresh(true)
+end
 st.suggestions={}
+st.stash,st.storyStatus,st.accountStatus={}, 1, 1
 addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,read,speak,TITLE,PIECE,nil)
+-- 0.59.0: estado lembrado de cada aba. As chaves comuns (query, selected, offset) são da aba aberta; as das outras vão
+-- com prefixo (l, h, c). Filtros de Histórias (hSt) e de Conta (cSt) e a história escolhida (hSel) sempre.
+local PREFIX={"l","h","c"}
+function UI.SaveExtra()
+    local out={hSt=st.storyStatus>1 and st.storyStatus or nil,cSt=st.accountStatus>1 and st.accountStatus or nil,hSel=st.storyKey}
+    for tab,prefix in ipairs(PREFIX) do
+        local saved=tab~=st.tab and st.stash[tab]
+        if saved then
+            if saved.query and saved.query~="" then out[prefix.."Q"]=saved.query end
+            if (saved.offset or 0)>0 then out[prefix.."Off"]=saved.offset end
+            if tab==1 and (saved.selected or 1)>1 then out.lSel=saved.selected end
+        end
+    end
+    return out
+end
+function UI.LoadExtra(map)
+    local function whole(value,most) return type(value)=="number" and value==math.floor(value) and value>=1 and value<=most end
+    if whole(map.hSt,#H.STATUS) then st.storyStatus=map.hSt end
+    if whole(map.cSt,#H.ACCOUNT_STATUS) then st.accountStatus=map.cSt end
+    if type(map.hSel)=="string" and map.hSel:match("^a%d+$") then st.storyKey=map.hSel end
+    st.stash={}
+    for tab,prefix in ipairs(PREFIX) do
+        if tab~=st.tab then
+            local q,off,sel=map[prefix.."Q"],map[prefix.."Off"],map[prefix.."Sel"]
+            st.stash[tab]={query=type(q)=="string" and q:sub(1,64) or "",offset=type(off)=="number" and off>=0 and math.floor(off) or 0,
+                selected=whole(sel,1e6) and sel or 1}
+        end
+    end
+end
+-- A roda e as setas rolam a tabela da aba Conta (lista virtual); nas Histórias, a seleção é do teclado (com uma
+-- história fixada, o painel fica com ela).
+local scroll=UI.Scroll
+function UI.Scroll(delta)
+    if st.tab==3 then
+        local most=math.max(0,#st.rows-(st.visible or 1))
+        local offset=math.max(0,math.min(most,st.offset+delta))
+        if offset~=st.offset then st.offset=offset; render() end
+        return
+    end
+    if st.tab==2 and st.dwell.Pinned() then speak("História fixada · Alt+clique solta"); return end
+    scroll(delta)
+    if st.tab==2 and st.rows[st.selected] then st.storyKey,st.chapterPage=st.rows[st.selected].key,0 end
+end
+local useFixture=UI.UseFixture
+function UI.UseFixture(data)
+    useFixture(data)
+    st.stash,st.storyStatus,st.accountStatus,st.storyKey,st.colPage,st.chapterPage={},1,1,nil,0,0
+    st.storyModel,st.focusQuest=nil,nil
+    st.dwell.Clear()
+end
+-- Histórias novas ou progresso novo nas conquistas: o modelo é refeito na próxima atualização.
+local initialize=UI.Initialize
+function UI.Initialize(settings,options)
+    initialize(settings,options)
+    local A=addon.Achievements
+    if A and A.Subscribe and not st.subscribed then st.subscribed=true; A.Subscribe(function() UI.Reload() end) end
+end
+-- Fechar a janela solta a história fixada (como nas outras janelas com detalhe por permanência).
+local toggle=UI.Toggle
+function UI.Toggle(force)
+    local result=toggle(force)
+    if ui.root and not ui.root:IsShown() then st.dwell.Clear() end
+    return result
+end
 function UI.Surface()
     if not ui.root then return {} end
     local parts=ui.win.Parts()
     return {root=ui.root,window=parts,frame=parts.frame,theme=st.theme and st.theme.key,
-        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls,regions=addon.Window.AccountRegions(ui.win)}
+        tab=st.tab,geometry=st.geometry,rows=st.rows,selected=st.selected,controls=st.controls,regions=addon.Window.AccountRegions(ui.win),
+        renders=st.renders or 0,storyKey=st.storyKey,storyCounts=st.storyCounts,accountCounts=st.accountCounts,
+        offset=st.offset,visible=st.visible,model=st.storyModel,pinned=UI.Pinned(),query=st.query,
+        storyStatus=st.storyStatus,accountStatus=st.accountStatus,chapterSlots=st.chapterSlots,chapterPages=st.chapterPages}
 end
 BINDING_NAME_NERDWOW_QUESTS=TITLE
 function NerdWow_ToggleQuests() return UI.Toggle() end

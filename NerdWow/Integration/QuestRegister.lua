@@ -129,6 +129,22 @@ function Q.Text(id,need)
     end
     return t.title or (pending[id]==false and "Missão #"..id or "Carregando…"),t.objectives or {}
 end
+-- 0.59.0 (Histórias e Conta): título de qualquer missão, do cache do cliente; sem pedido ao servidor, a não ser com
+-- request (só as linhas visíveis pedem: as histórias citam milhares de missões). Sem título ainda: nil.
+function Q.Title(id,request)
+    local t=cache[id]
+    if t and t.title then return t.title end
+    local L=rawget(_G,"C_QuestLog")
+    local title=L and L.GetTitleForQuestID and L.GetTitleForQuestID(id)
+    if type(title)=="string" and title~="" then
+        t=t or {}; t.title=title; cache[id]=t
+        return title
+    end
+    if request and pending[id]==nil and L and L.RequestLoadQuestByID then
+        pending[id]=true
+        L.RequestLoadQuestByID(id)
+    end
+end
 function Q.Description(id)
     local t=cache[id]
     if t and t.description then return t.description end

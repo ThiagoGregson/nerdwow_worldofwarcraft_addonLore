@@ -5,6 +5,8 @@ addon.Achievements=A
 local S=addon.ItemSearch
 local store,characters,tracking={}, {}, {}
 local account={}
+local listeners={}
+A.stories={}
 function A.Size(root)
     local function field(name,value)
         if type(value)~="string" then return 0 end
@@ -215,11 +217,15 @@ local function faction(description)
     end
 end
 
+-- Tipos de critério de GetAchievementCriteriaInfo: 27 = concluir a missão asset; 8 = obter a conquista asset.
+A.CRITERIA_QUEST,A.CRITERIA_ACHIEVEMENT=27,8
+-- 0.59.0 (Histórias): além das recompensas e da categoria Coleções, entram as conquistas de missão (algum critério do
+-- tipo 27) e as metaconquistas (tipo 8); a varredura completa só mantém a meta cujas conquistas incluem uma história.
+-- m.chapters[i] guarda, na ordem dos critérios, a missão (quest) ou a conquista (sub) de cada capítulo.
 function A.Read(id,category,path,includeAll)
     local _,name,points,done,_,_,_,description,flags,icon,reward,guild,personal,_,stat=GetAchievementInfo(id)
     if not name or guild or stat then return end
     local kind,item,mount=A.Reward(id,reward)
-    if not includeAll and not kind then return end
     local shared=bit.band(flags or 0,ACHIEVEMENT_FLAGS_ACCOUNT)~=0
     local m={id="a:"..id,achievement=id,category=category,path=path,source=category,name=name,key=S.Fold(name),
         description=description or "",reward=reward or "",rewardKind=kind,rewardItem=item,mount=mount,points=points or 0,
@@ -228,9 +234,15 @@ function A.Read(id,category,path,includeAll)
     local text={name,m.description,path,m.reward}
     for i=1,GetAchievementNumCriteria(id) do
         local title,kindID,complete,quantity,need,_,_,asset=GetAchievementCriteriaInfo(id,i)
-        if kindID==27 and asset then
+        if kindID==A.CRITERIA_QUEST and type(asset)=="number" and asset>0 then
             m.quests=m.quests or {}
             m.quests[asset]=title or true
+            m.chapters=m.chapters or {}
+            m.chapters[i]={quest=asset}
+        elseif kindID==A.CRITERIA_ACHIEVEMENT and type(asset)=="number" and asset>0 then
+            m.chapters=m.chapters or {}
+            m.chapters[i]={sub=asset}
+            m.meta=true
         end
         if title then
             text[#text+1]=title
@@ -240,6 +252,8 @@ function A.Read(id,category,path,includeAll)
         else m.criteria[i]={name="Critério "..i,need=1} end
     end
     m.hay=table.concat(text," ")
+    if not includeAll and not kind and not m.quests and not m.meta then return end
+    m.story=m.quests~=nil
     return m,row
 end
 
@@ -254,11 +268,12 @@ local function scan(pause,onlyProgress)
         if not tracking[c.guid] then tracking[c.guid]=A.Decode(char.achievementTracks,pause) end
     end
     local rows,categories,visited,seen,own,shared={},{},{},{},{},{}
-    local function visit(id,label,path,collection)
+    local function visit(id,label,path,collection,cached)
         local m,row=A.Read(id,label,path,collection)
         if m then
+            -- Releitura do progresso: a origem (Coleções) e a meta-história vêm da varredura completa.
+            if cached then m.collection,m.storyMeta=cached.collection,cached.storyMeta else m.collection=collection or nil end
             rows[#rows+1]=m
-            if not seen[label] then categories[#categories+1]=label; seen[label]=true end
             if m.account then shared[id]=row else own[id]=row end
             m.fraction=m.owned and 1 or A.Fraction(m.criteria,row)
             if not m.account and not m.owned then
@@ -271,7 +286,7 @@ local function scan(pause,onlyProgress)
     end
     if onlyProgress and #A.rows>0 then
         for _,cached in ipairs(A.rows) do
-            visit(cached.achievement,cached.category,cached.path,true)
+            visit(cached.achievement,cached.category,cached.path,true,cached)
         end
     else
         for _,cat in ipairs(GetCategoryList()) do
@@ -295,6 +310,29 @@ local function scan(pause,onlyProgress)
         end
     end
     if #rows==0 then return end
+    -- Meta sem recompensa e fora de Coleções só fica quando alguma conquista dela é uma história (capítulos em conquistas).
+    local byID={}
+    for _,m in ipairs(rows) do byID[m.achievement]=m end
+    local kept={}
+    for _,m in ipairs(rows) do
+        if m.meta and not m.story then
+            local story=m.storyMeta
+            if not story then
+                for _,chapter in pairs(m.chapters) do
+                    local sub=chapter.sub and byID[chapter.sub]
+                    if sub and sub.story then story=true; break end
+                end
+            end
+            if story then m.story,m.storyMeta=true,true end
+        end
+        if m.story or m.rewardKind or m.collection then kept[#kept+1]=m
+        else own[m.achievement],shared[m.achievement]=nil,nil end
+        pause()
+    end
+    rows=kept
+    for _,m in ipairs(rows) do
+        if not seen[m.category] then categories[#categories+1]=m.category; seen[m.category]=true end
+    end
     -- Algumas recompensas trazem só o nome localizado da montaria.
     local missing={}
     for _,m in ipairs(rows) do
@@ -321,7 +359,9 @@ local function scan(pause,onlyProgress)
     table.sort(categories)
     A.rows,A.categories=rows,categories
     A.questLinks,A.questChapters,A.questAchievements={},{},{}
+    local stories={}
     for _,m in ipairs(rows) do
+        if m.story then stories[#stories+1]=m end
         if m.quests then
             for id,chapter in pairs(m.quests) do
                 A.questLinks[id]=m.achievement
@@ -333,7 +373,23 @@ local function scan(pause,onlyProgress)
         end
         pause()
     end
+    A.stories=stories
     if A.changed then A.changed() end
+    for _,listener in ipairs(listeners) do listener() end
+end
+
+-- Progresso da conquista na conta: o da conta (conquista do Bando de Guerra) ou o do personagem conectado.
+function A.StoryProgress(m)
+    if m.example then return m.example.aurora end
+    if m.account then return account[m.achievement] end
+    local me=addon.AccountInventoryAPI.Me()
+    local data=me and characters[me.guid]
+    return data and data[m.achievement]
+end
+-- Quem mais precisa saber de uma varredura concluída (Histórias grava as missões concluídas de cada personagem).
+function A.Subscribe(fn)
+    if type(fn)~="function" then error("A.Subscribe exige uma função") end
+    listeners[#listeners+1]=fn
 end
 
 function A.Initialize(db)

@@ -4,6 +4,7 @@ local function scene(w,h)
     local s=t.configuration.mountScene(w or 1280,h or 720)
     local e=s.r.env
     t.loadModule("Integration/QuestRegister.lua",s.n,e)
+    t.loadModule("Integration/QuestStories.lua",s.n,e)
     t.loadModule("Integration/QuestWindow.lua",s.n,e)
     local U=s.n.QuestWindow
     U.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
@@ -237,6 +238,7 @@ t.test("registro: redimensionar pelas bordas ao vivo, mínimo e máximo na tela,
     local s=t.configuration.mountScene(1920,1080)
     local e=s.r.env
     t.loadModule("Integration/QuestRegister.lua",s.n,e)
+    t.loadModule("Integration/QuestStories.lua",s.n,e)
     t.loadModule("Integration/QuestWindow.lua",s.n,e)
     local U,W=s.n.QuestWindow,s.n.Window
     local saved={}

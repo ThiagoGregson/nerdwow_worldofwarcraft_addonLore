@@ -102,6 +102,11 @@ function View.New(callbacks)
         frame:SetVerticalScroll(math.max(0,math.min(frame:GetVerticalScrollRange(),frame:GetVerticalScroll()-delta*1.2*st.layout.u)))
         scrollbars()
     end
+    for name,frame in pairs({indice=indexScroll,opcoes=optionScroll}) do
+        addon.Window.TrackScroll(frame,name,function() return frame:GetVerticalScroll() end,function(value)
+            frame:SetVerticalScroll(value); scrollbars()
+        end)
+    end
     indexScroll:SetScript("OnMouseWheel",safe(wheel)); optionScroll:SetScript("OnMouseWheel",safe(wheel))
     local function hover(frame,callback)
         local previousEnter,previousLeave=frame:GetScript("OnEnter"),frame:GetScript("OnLeave")

@@ -119,6 +119,7 @@ addon.Pieces.Register({id="notifications",title="Notificações",chapter="notifi
 -- Áreas ocupadas: rastreador de objetivos (posição real), janelas abertas do NerdWow e, nos testes, as simuladas.
 UI.TRACKER={"ObjectiveTrackerFrame"}
 local function occupied(height)
+    if st.replaceObstacles then return st.obstacles or {} end
     local list={}
     for _,name in ipairs(UI.TRACKER) do
         local frame=G(name)
@@ -534,6 +535,7 @@ local function layoutHistory(y,avail)
     local ry=0
     local rowIndex,groupIndex=0,0
     local ih=1.7*e
+    local fit=st.beforeFixture and {height=maxH,listWidth=listW,rows=0} or nil
     for _,item in ipairs(view) do
         if item.group then
             groupIndex=groupIndex+1
@@ -564,12 +566,18 @@ local function layoutHistory(y,avail)
             Kit.anchor(b.small,b,tx,ty); Kit.anchor(b.title,b,tx,ty+sh)
             Kit.anchor(b.ago,b,listW-.4*e-aw,(rh-b.ago:GetHeight())/2)
             local inside=ry-st.scroll>=-.5 and ry-st.scroll+rh<=maxH+.5
+            if fit then
+                if rowIndex==1 then fit.textWidth,fit.pitch=tw,rh+.15*e end
+                if rowIndex==7 then fit.seventhBottom=ry-st.scroll+rh end
+                if inside then fit.rows=fit.rows+1 end
+            end
             b:SetShown(inside); ry=ry+rh+.15*e
         end
     end
     for index=rowIndex+1,#ui.rows do ui.rows[index]:Hide() end
     for index=groupIndex+1,#ui.groups do ui.groups[index]:Hide() end
     st.scrollMax=math.max(0,ry-maxH)
+    st.historyFit=fit
     if st.scroll>st.scrollMax then st.scroll=st.scrollMax end
     if rowIndex==0 then
         local ew=ts.line(h.empty,"Nada por aqui ainda.",ROLES.empty,t.inkSoft)
@@ -1152,6 +1160,9 @@ local function build()
     local list=CreateFrame("Frame",nil,hist); list:SetClipsChildren(true); list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel",function(_,delta) st.scroll=math.max(0,math.min(st.scrollMax or 0,st.scroll-delta*2*(st.M and st.M.e or 10))); UI.Layout() end)
     ui.histList=list; ui.hist=hist
+    addon.Window.TrackScroll(list,"histórico",function() return st.scroll end,function(value)
+        st.scroll=value; UI.Layout()
+    end)
     -- Esc fecha o histórico ou dispensa o cartão sob o mouse; as outras teclas seguem para o jogo. Só fora de combate.
     root:SetScript("OnKeyDown",function(self,key)
         if combat() then return end
@@ -1241,18 +1252,32 @@ function UI.Surface()
     for _,c in ipairs(ui.order or {}) do if not c.leaving and c.notice then cards[#cards+1]=c end end
     return {root=ui.root,cards=cards,bell=ui.bell,more=ui.more,history=ui.hist,historyOpen=st.history,quiet=st.quiet,model=st.q,
         secure=ui.secure,rect=st.rect,avail=st.avail,paused=st.paused,alertOff=st.alertOff,rows=ui.rows,shown=st.shown,
-        theme=st.theme and st.theme.key,moved=st.moved}
+        theme=st.theme and st.theme.key,moved=st.moved,historyFit=st.historyFit}
 end
 function UI.Fire(event,...) local handler=H[event]; if handler then handler(...) end end
 -- Evento pelo mesmo receptor do jogo (testes).
 function UI.Handle(event,...) if ui.events then ui.events:GetScript("OnEvent")(ui.events,event,...) end end
-function UI.SetObstaclesForTest(list) st.obstacles=list; st.dirty=true end
+function UI.SetObstaclesForTest(list, replace) st.obstacles=list; st.replaceObstacles=replace==true; st.dirty=true end
 function UI.SetNowForTest(value) st.now=value end
 function UI.SetHoverForTest(frame) st.hover=frame; st.dirty=true end
 function UI.Reset()
     for _,c in ipairs(ui.order or {}) do release(c) end
     ui.order={}; ui.byId={}; st.q=N.New(); st.history=false; st.filter="all"; st.scroll=0; releaseSecure()
+    st.historyFit=nil
     st.dirty=true
+end
+-- Troca só a sessão exibida. Ao sair do autoteste, o histórico, o filtro e a rolagem reais voltam juntos.
+function UI.UseFixtureForTest(on)
+    if on and not st.beforeFixture then
+        st.beforeFixture={q=st.q,history=st.history,filter=st.filter,scroll=st.scroll,ring=st.ring,hover=st.hover}
+        UI.Reset()
+        st.ring,st.hover=nil,nil
+    elseif not on and st.beforeFixture then
+        local saved=st.beforeFixture
+        UI.Reset()
+        st.q,st.history,st.filter,st.scroll,st.ring,st.hover=saved.q,saved.history,saved.filter,saved.scroll,saved.ring,saved.hover
+        st.beforeFixture=nil
+    end
 end
 -- Amostras de todos os tipos (autoteste e prints): nomes fictícios, nada é gravado.
 UI.SAMPLES={

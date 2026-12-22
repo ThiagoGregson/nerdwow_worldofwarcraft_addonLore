@@ -4,6 +4,22 @@ local t=...
 local test,equal=t.test,t.equal
 local function near(a,b,tolerance) assert(math.abs(a-b)<=(tolerance or 1e-6),"esperado "..tostring(b)..", obtido "..tostring(a)) end
 
+test("rolagem do kit: devolve o deslocamento de cada lista mesmo que a aba tenha mudado",function()
+    local W=t.configuration.scene().n.Window
+    local frame,offsets,tab={},{9,14},1
+    W.TrackScroll(frame,"lista",function() return offsets[tab] end,function(value) offsets[tab]=value end,function()
+        local saved={offsets[1],offsets[2]}
+        return function() offsets=saved end
+    end)
+    local saved=W.RememberScroll()
+    local scroll=W.ScrollControls(frame)[1]
+    scroll.write(0); equal(scroll.read(),0)
+    tab=2; scroll.write(0); equal(scroll.read(),0)
+    for _,restore in ipairs(saved) do restore() end
+    equal(scroll.read(),14)
+    tab=1; equal(scroll.read(),9)
+end)
+
 test("leiaute da janela converte px CSS em unidades de UI e cabe nas três resoluções",function()
     local W=t.core().WindowLayout
     -- 1920×1080 é a tela do mockup: p = 1, uo = 19,2 px, u = max(1,15·uo, 32) = 32.

@@ -904,7 +904,14 @@ function UI.Toggle(force)
         if combat() then return false end
         build()
         -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
-        if not st.keepHooked then st.keepHooked = true; ui.root:HookScript("OnHide", function() addon.Window.Save(PIECE) end) end
+        if not st.keepHooked then
+            st.keepHooked = true
+            ui.root:HookScript("OnHide", function() addon.Window.Save(PIECE) end)
+            addon.Window.TrackScroll(ui.win.frame, "lista", function() return st.offset end, function(value)
+                st.offset = value
+                if ui.root:IsShown() and not combat() then render() end
+            end)
+        end
         if addon.Window.Recall(PIECE) and ui.search then ui.search:SetText(st.query or "") end
         st.keyboard, st.focus = false, st.tab
         ui.root:Show()

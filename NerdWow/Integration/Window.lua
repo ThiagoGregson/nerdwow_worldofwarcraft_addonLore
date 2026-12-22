@@ -1285,6 +1285,28 @@ end
 -- Testes e autoteste: esquece o que foi carregado (a próxima abertura relê o perfil, como depois de um /reload).
 function Window.ForgetRecall(id) for key,spec in pairs(kept) do if not id or key==id then spec.recalled=nil end end end
 
+-- Roladores com estado próprio. O autoteste usa o contrato do dono para manter desenho e posição em sincronia.
+local scrollControls={}
+function Window.TrackScroll(frame, name, read, write, remember)
+    local controls=scrollControls[frame] or {}
+    scrollControls[frame]=controls
+    controls[#controls+1]={name=name,read=read,write=write,remember=remember}
+end
+function Window.ScrollControls(frame) return scrollControls[frame] end
+function Window.RememberScroll()
+    local restore={}
+    for _,controls in pairs(scrollControls) do
+        for _,control in ipairs(controls) do
+            if control.remember then restore[#restore+1]=control.remember()
+            else
+                local position=control.read()
+                restore[#restore+1]=function() control.write(position) end
+            end
+        end
+    end
+    return restore
+end
+
 function Window.Position(x,y,w,h,vw,vh)
     return math.max(0,math.min(x,vw-w)),math.max(0,math.min(y,vh-h))
 end
@@ -2094,6 +2116,16 @@ function Window.New(parent,options)
             ui.bodyView=CreateFrame("ScrollFrame",nil,content)
             body:SetParent(ui.bodyView); ui.bodyView:SetScrollChild(body)
             st.canvasOffset=0
+            Window.TrackScroll(ui.bodyView,"corpo",function() return ui.bodyView:GetVerticalScroll() end,function(value)
+                st.canvasOffset=value
+                ui.bodyView:SetVerticalScroll(value)
+            end,function()
+                local value=st.canvasOffset
+                return function()
+                    st.canvasOffset=value
+                    ui.bodyView:SetVerticalScroll(value)
+                end
+            end)
         end
         if ui.bodyView then
             local canvas=math.max(bodyHeight,minBody or 0)

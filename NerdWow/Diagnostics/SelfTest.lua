@@ -291,6 +291,13 @@ local function handle(root)
                 run.bankEvidence[index]=text(line,SelfTest.MAX_TEXT)
             end
         end
+        function writer.NotificationEvidence(line)
+            if run.status~="running" then return end
+            run.notificationEvidence=run.notificationEvidence or {}
+            if #run.notificationEvidence<#SelfTest.TEXT_SIZES then
+                run.notificationEvidence[#run.notificationEvidence+1]=text(line,2*SelfTest.MAX_TEXT)
+            end
+        end
         function writer.Performance(scene, values)
             scene=text(scene,32)
             if run.status~="running" or type(values)~="table" or not scene then return false end

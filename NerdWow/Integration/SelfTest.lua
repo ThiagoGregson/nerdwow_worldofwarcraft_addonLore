@@ -543,12 +543,47 @@ local function readability(scene, size, frame)
                 dimName and string.format(" (menor %.2f:1: %s)", dimmest, dimName:sub(1, 40)) or "") })
     end
 end
+local function scrollFrames(root, visit, visibleOnly, seen)
+    if not root or seen[root] or (visibleOnly and call(root,"IsVisible")~=true) then return end
+    seen[root]=true
+    visit(root)
+    for _,child in ipairs(list(root,"GetChildren")) do scrollFrames(child,visit,visibleOnly,seen) end
+end
+
+local function startScroll(frame, targets)
+    local controls,seen={},{}
+    local function add(name,read,write)
+        local value=read()
+        if value==nil then return end
+        local expected=targets and targets[name] or 0
+        controls[#controls+1]={name=name,read=read,expected=expected}
+        if value~=expected then write(expected) end
+    end
+    local function visit(part)
+        local managed=addon.Window.ScrollControls(part)
+        for _,control in ipairs(managed or {}) do add(control.name,control.read,control.write) end
+        if call(part,"GetObjectType")=="ScrollFrame" then
+            for _,axis in ipairs({"Vertical","Horizontal"}) do
+                if axis=="Horizontal" or not managed then
+                    local get,set="Get"..axis.."Scroll","Set"..axis.."Scroll"
+                    add(axis,function() return call(part,get) end,function(value) call(part,set,value) end)
+                    if run.nativeScroll[part] then run.touchedScroll[part]=true end
+                end
+            end
+        end
+    end
+    scrollFrames(frame,visit,true,seen)
+    for _,part in ipairs(run.shotPart or {}) do scrollFrames(part,visit,true,seen) end
+    return controls
+end
+
 local capture
-local function shot(scene, size, frame)
+local function shot(scene, size, frame, scrollTargets)
     if not run or type(Screenshot) ~= "function" then
         if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
         return
     end
+    local scrolls = run.nativeScroll and startScroll(frame, scrollTargets)
     if addon.ReplacedFrames then
         local passed,detail=addon.ReplacedFrames.Audit()
         result({scene=scene,textSize=size,check="replaced_off",passed=passed,detail=detail})
@@ -611,17 +646,18 @@ local function shot(scene, size, frame)
         end
     end
     readability(scene, size, frame)
-    capture(scene, size, frame)
+    capture(scene, size, frame, scrolls)
     releaseIsolation(run)
 end
-capture = function(scene, size, frame)
+capture = function(scene, size, frame, scrolls)
     -- 0.55.1: sem lugar no relatório o print não é tirado; nenhum arquivo fica sem registro e a falha aparece aqui.
     if run.writer.ShotRoom and not run.writer.ShotRoom() then
         result({ scene = scene, textSize = size, check = "shots_recorded", passed = false,
             detail = "print não tirado: relatório cheio (limite " .. tostring(addon.SelfTest and addon.SelfTest.MAX_SHOTS or "?") .. ")" })
         return
     end
-    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = scene:find("^notificacoes") ~= nil, banks=run.deps.Banks })
+    local notifications = scene:find("^notificacoes") ~= nil
+    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications, banks=run.deps.Banks })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
         return
@@ -640,6 +676,16 @@ capture = function(scene, size, frame)
         result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
         restorePrivacy(run,scene,size)
         return
+    end
+    if scrolls and #scrolls>0 then
+        local wrong={}
+        for _,control in ipairs(scrolls) do
+            local position=control.read()
+            if type(position)~="number" or math.abs(position-control.expected)>.5 then
+                wrong[#wrong+1]=string.format("%s: %s, esperada %.1f",control.name,tostring(position),control.expected)
+            end
+        end
+        result({scene=scene,textSize=size,check="scroll_start",passed=#wrong==0,detail=table.concat(wrong,"; ")})
     end
     local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
     local at = now()
@@ -982,6 +1028,7 @@ end
 
 local function cleanup()
     run.closing = true
+    if run.sceneUndo then pcall(run.sceneUndo) end
     if run.perfCleanup then run.perfCleanup() end
     if run.economyOpened then
         pcall(run.economyOpened.Toggle, false)
@@ -1021,6 +1068,12 @@ local function cleanup()
     if addon.CornersUI and addon.CornersUI.UseAboutStatsSource then addon.CornersUI.UseAboutStatsSource(nil) end
     -- 0.59.2: a escala da interface do jogador volta (em combate fica guardada para API.ScaleSession).
     if run.scaleHeld then run.scaleBack, run.scaleWhy = restoreUiScale(run.deps.Store, run.deps.Settings) end
+    for frame in pairs(run.touchedScroll or {}) do
+        local original=run.nativeScroll[frame]
+        if original.vertical~=nil then call(frame,"SetVerticalScroll",original.vertical) end
+        if original.horizontal~=nil then call(frame,"SetHorizontalScroll",original.horizontal) end
+    end
+    for _,restore in ipairs(run.restoreScroll or {}) do pcall(restore) end
     run.closing = false
 end
 
@@ -1344,7 +1397,8 @@ local function expectHUD(scene, size, before, hidden)
 end
 
 -- window (0.23.1, opcional): Window.Parts() da moldura da Identidade; o texto precisa caber no conteúdo útil de cada parte.
-local function measure(scene, size, root, paper, expect, window)
+local function measure(scene, size, root, paper, expect, window, scrollTargets)
+    if run.nativeScroll then startScroll(root, scrollTargets) end
     local windowParts = window and addon.LayoutCheck.WindowParts(window) or nil
     local records, total, forbidden = API.Collect(root, paper, windowParts)
     result({scene=scene,textSize=size,check="no_mockup_text",passed=not forbidden})
@@ -1992,6 +2046,8 @@ end
 -- o sentinela fica parado durante o autoteste). Pilha cheia com "+N", "×N", cartão aberto e linhas recolhidas; histórico
 -- do sino; modo discreto. Mede a pilha contra o minimapa, o rastreador de objetivos, os cantos e as janelas abertas.
 local NOTIFY_SAMPLES = { "rep", "level", "order", "invite", "ach", "explore", "done", "quest", "talk", "loot", "loot", "whisper" }
+-- A borda do rastreador nas referências fica a 9,6u da direita; Place ainda aplica sua folga normal de 0,6u.
+local NOTIFY_TRACKER_INSET = 9.6
 local function notificationsScene(scene)
     local deps, Nn = run.deps, addon.NotificationsUI
     local function record(id, size, check, passed, detail)
@@ -2000,11 +2056,18 @@ local function notificationsScene(scene)
     if not Nn or not Nn.Surface or not Nn.Surface().root then
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "notificações indisponíveis neste cliente" }); return
     end
-    local keys = { "ntfEnabled", "ntfMax", "ntfDuration", "ntfCombat" }
+    local options = { ntfEnabled=true, ntfMax=4, ntfDuration=15, ntfCombat=false, ntfSound=false }
+    for _,kind in ipairs(NOTIFY_SAMPLES) do
+        local key=addon.Notifications.TYPES[kind].option
+        if key then options[key]=true end
+    end
     local saved = {}
-    for _, key in ipairs(keys) do saved[key] = deps.Settings.Read(key) end
-    -- Tempo máximo: as amostras ficam na tela durante as medidas e os prints.
-    deps.Settings.Set("ntfEnabled", true); deps.Settings.Set("ntfMax", 4); deps.Settings.Set("ntfDuration", 15); deps.Settings.Set("ntfCombat", false)
+    for key in pairs(options) do saved[key] = deps.Settings.Read(key) end
+    deps.Settings.Apply(options)
+    Nn.UseFixtureForTest(true)
+    local screen = assert(rectOf(UIParent), "sem área para a cena de notificações")
+    local inset = math.min(screen.width,screen.height*3440/1440)/100*NOTIFY_TRACKER_INSET
+    local tracker = {left=screen.width-inset,top=0,width=inset,height=screen.height,name="rastreador fictício"}
     local function cross(a, b)
         return a and b and a.left < b.left + b.width - .5 and b.left < a.left + a.width - .5 and a.bottom < b.bottom + b.height - .5
             and b.bottom < a.bottom + a.height - .5
@@ -2020,8 +2083,7 @@ local function notificationsScene(scene)
             record(id, size, "notify_right_edge", stack and stack.left + stack.width <= minimap.left + minimap.width + 1, "pilha passa da borda direita do minimapa")
         end
         local hits = {}
-        local tracker = rawget(_G, "ObjectiveTrackerFrame")
-        if call(tracker, "IsVisible") == true and cross(stack, rectOf(tracker)) then hits[#hits + 1] = "rastreador de objetivos" end
+        if cross(stack,{left=tracker.left,bottom=0,width=tracker.width,height=tracker.height}) then hits[#hits+1]=tracker.name end
         for _, name in ipairs({ "NerdWowCornerLeft", "NerdWowCornerRight" }) do
             local frame = rawget(_G, name)
             if call(frame, "IsVisible") == true and cross(stack, rectOf(frame)) then hits[#hits + 1] = name end
@@ -2031,7 +2093,7 @@ local function notificationsScene(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
-        Nn.SetObstaclesForTest(nil); Nn.Reset()
+        Nn.SetObstaclesForTest({tracker}, true); Nn.Reset(); Nn.Layout()
         for _, kind in ipairs(NOTIFY_SAMPLES) do Nn.Sample(kind) end
         -- Entrada, posição e fala letra a letra assentadas antes de medir.
         wait(API.SETTLE * 6)
@@ -2056,21 +2118,29 @@ local function notificationsScene(scene)
             local rows = 0
             for _, row in ipairs(s.rows) do if call(row, "IsVisible") == true then rows = rows + 1 end end
             record("notificacoes_historico", size, "opened", s.historyOpen and call(s.history, "IsVisible") == true and rows > 0, "histórico vazio ou fechado")
+            local fit=s.historyFit
+            if fit and s.rect and fit.textWidth then
+                local px=addon.FontAPI.PixelsPerUnit(s.history) or 1
+                local kinds={}
+                for _,notice in ipairs(s.model.history) do kinds[#kinds+1]=notice.type end
+                run.writer.NotificationEvidence(string.format(
+                    "%d%%: %s · %d linhas · x %.1f px · lista %.1f px · texto %.1f px · passo %.2f px · altura útil %.1f px · fim da 7ª %.1f px",
+                    size,table.concat(kinds,","),fit.rows,s.rect.left*px/s.rect.scale,fit.listWidth*px,fit.textWidth*px,
+                    fit.pitch*px,fit.height*px,(fit.seventhBottom or 0)*px))
+            end
             measure("notificacoes_historico", size, s.root, nil); shot("notificacoes_historico", size, s.root)
             Nn.ToggleHistory(false)
             -- Modo discreto: uma área ocupada da largura da tela; a pilha some, o sino fica e conta.
-            local screen = rectOf(UIParent)
-            Nn.SetObstaclesForTest({ { left = 0, top = 0, width = screen and screen.width or 4000, height = screen and screen.height or 4000, name = "teste" } })
+            Nn.SetObstaclesForTest({ { left = 0, top = 0, width = screen.width, height = screen.height, name = "teste" } }, true)
             Nn.Layout(); local quiet = Nn.Sample("level"); wait(API.SETTLE)
             s = Nn.Surface()
             record("notificacoes_discreto", size, "notify_quiet", s.quiet == true and quiet == "quiet" and call(s.bell, "IsVisible") == true
                 and s.model.Badge() > 0, "modo discreto não guardou no sino")
             shot("notificacoes_discreto", size, s.root)
-            Nn.SetObstaclesForTest(nil)
         end
-        Nn.Reset(); Nn.Layout(); wait(API.SETTLE)
     end
-    for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
+    Nn.SetObstaclesForTest(nil); Nn.UseFixtureForTest(false)
+    deps.Settings.Apply(saved); Nn.Layout()
 end
 
 -- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua). Correio e coordenadas por dados fictícios de teste
@@ -2883,7 +2953,7 @@ local function organizeScene(scene)
                 local scope=Org.Scope("warband","organize")
                 Org.SetPlanForTest(addon.BankOrganizer.Plan(scope),scope)
             end
-            Win.Open(section); wait(API.SETTLE)
+            Win.Open(section); Win.Scroll(-(Win.Surface().scroll or 0)); wait(API.SETTLE)
             local w = Win.Surface()
             checkTheme(id, size, w.theme)
             record(id, size, "organizer_section", w.shown == true and w.section == section and #w.focusables > 0,
@@ -2997,11 +3067,12 @@ local function organizeScene(scene)
                     record("organizador_categoria_nova", size, "organize_new_" .. name, newChecks[name] == true, "categoria nova sem aba: " .. name)
                 end
                 local wn = Win.Surface()
-                Win.Scroll((wn.noTabY or 0) - (wn.scroll or 0) - 8); wait(API.SETTLE)
+                local offset=math.max(0,math.min(wn.maxScroll,(wn.noTabY or 0)-8))
+                Win.Scroll(offset-wn.scroll); wait(API.SETTLE)
                 wn = Win.Surface()
                 checkTheme("organizador_categoria_nova", size, wn.theme)
-                measure("organizador_categoria_nova", size, wn.root, nil, nil, wn.window)
-                shot("organizador_categoria_nova", size, wn.frame)
+                measure("organizador_categoria_nova", size, wn.root, nil, nil, wn.window, {organizador=offset})
+                shot("organizador_categoria_nova", size, wn.frame, {organizador=offset})
                 Win.Scroll(-1e6)
                 record("organizador_categoria_nova", size, "organize_new_linked", linkNew() == true,
                     "ao ligar a aba, o rascunho não virou a página dela com os itens nas mesmas casas")
@@ -3032,13 +3103,14 @@ local function organizeScene(scene)
             end)
         end
         local drawn = Win.Surface()
-        Win.Scroll((drawn.gridY or 0) - (drawn.scroll or 0)); wait(API.SETTLE)
+        local offset=math.max(0,math.min(drawn.maxScroll,drawn.gridY or 0))
+        Win.Scroll(offset-drawn.scroll); wait(API.SETTLE)
         local positions = Org.Order().min or {}
         record("organizador_desenho", size, "organize_drawing_cursor", dragIconShown == true and cursorEmpty and nativeCursor() == nil,
             "o ícone do arrasto não apareceu ou o cursor do jogo ficou ocupado")
         record("organizador_desenho", size, "organize_drawing", positions[1] == 0 and positions[17] == ids[#ids], "desenho sem vazio na origem ou sem item no destino")
-        measure("organizador_desenho", size, drawn.root, nil, nil, drawn.window)
-        shot("organizador_desenho", size, drawn.frame)
+        measure("organizador_desenho", size, drawn.root, nil, nil, drawn.window, {organizador=offset})
+        shot("organizador_desenho", size, drawn.frame, {organizador=offset})
         Win.Scroll(-1e6)
         Org.ResetOrder("min")
         Org.MakePlan("warband","organize")
@@ -3070,13 +3142,14 @@ local function organizeScene(scene)
             if step == 3 then sample.kind = "guild" end
             Win.Open("exec"); wait(API.SETTLE)
             local ws = Win.Surface()
-            Win.Scroll((ws.transportY or 0) - (ws.scroll or 0)); wait(API.SETTLE)
+            local offset=math.max(0,math.min(ws.maxScroll,ws.transportY or 0))
+            Win.Scroll(offset-ws.scroll); wait(API.SETTLE)
             local id = "organizador_" .. name
             local button = ws.objs.pill[step == 1 and "exec.trgo" or "exec.deposit"]
             record(id, size, "organize_trip", Win.Text("exec.stage"..step) ~= nil and
                 ((step == 2 and Win.Text("exec.trbags") ~= nil) or (step ~= 2 and button and ws.used[button] == true)), "etapa ausente")
-            measure(id, size, ws.root, nil, nil, ws.window)
-            shot(id, size, ws.frame)
+            measure(id, size, ws.root, nil, nil, ws.window, {organizador=offset})
+            shot(id, size, ws.frame, {organizador=offset})
         end
         sample.kind, sample.carry = "warband", nil
         if bankPlan then Org.SetPlanForTest(bankPlan, bankPlan.scope) end
@@ -3330,7 +3403,7 @@ undo.corners = function()
 end
 undo.notify = function()
     local Nn = addon.NotificationsUI
-    attemptAll({ { Nn.SetObstaclesForTest, nil }, { Nn.Reset }, { Nn.Layout } })
+    attemptAll({ { Nn.SetObstaclesForTest, nil }, { Nn.UseFixtureForTest, false }, { Nn.Layout } })
 end
 undo.minimap = function()
     local Mm = addon.MinimapFrameUI
@@ -3368,6 +3441,7 @@ end
 -- cena. Um erro interno vira o resultado internal_error da cena, com diagnóstico; a cena é desfeita e a seguinte roda.
 local function runScene(id, kind, fn, ...)
     local baseline = { settings = run.deps.Settings.Get(), pieces = run.deps.Profiles and run.deps.Profiles.Pieces() or nil }
+    if kind=="organize" or kind=="notify" then run.sceneUndo=undo[kind] end
     local co = coroutine.create(fn)
     local ok, fault = coroutine.resume(co, ...)
     while ok and coroutine.status(co) ~= "dead" do
@@ -3381,6 +3455,7 @@ local function runScene(id, kind, fn, ...)
         result({ scene = id, check = "internal_error", passed = false, detail = type(fault) == "string" and fault or "erro interno" })
     end
     resetScene(baseline, not ok and undo[kind] or nil)
+    run.sceneUndo=nil
 end
 
 -- 0.59.2: escala de referência antes das cenas. Guarda a do jogador (CVars useUiScale e uiScale e a Escala da
@@ -3461,6 +3536,13 @@ local function body()
         { id = "organizar", organize = true },
         { id = "janelas", windows = true },
     }
+    run.nativeScroll,run.touchedScroll={},{}
+    run.restoreScroll=addon.Window.RememberScroll()
+    scrollFrames(UIParent,function(frame)
+        if call(frame,"GetObjectType")=="ScrollFrame" then
+            run.nativeScroll[frame]={vertical=call(frame,"GetVerticalScroll"),horizontal=call(frame,"GetHorizontalScroll")}
+        end
+    end,false,{})
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end

@@ -2514,6 +2514,20 @@ local function build()
         W.Scroll(-delta*3*(st.e or 12)) end,"organizer_wheel")() end)
     ui.view=view
     ui.content=CreateFrame("Frame",nil,view)
+    addon.Window.TrackScroll(view,"organizador",function() return st.scroll[st.section] or 0 end,function(value)
+        W.Scroll(value-(st.scroll[st.section] or 0))
+    end,function()
+        local offsets={}
+        for key,value in pairs(st.scroll) do offsets[key]=value end
+        return function() st.scroll=offsets end
+    end)
+    addon.Window.TrackScroll(view,"grade",function()
+        return st.section=="categorias" and st.gridInfo and st.gridInfo.firstCol or nil
+    end,function(value) W.GridScroll(value-st.gridInfo.firstCol) end,function()
+        local columns={}
+        for key,value in pairs(st.gridColOf or {}) do columns[key]=value end
+        return function() st.gridColOf=columns end
+    end)
     local ghost=CreateFrame("Frame",nil,root)
     ghost:SetFrameStrata("HIGH"); ghost:SetFrameLevel(100)
     ghost:SetSize(28,28); ghost:EnableMouse(false)

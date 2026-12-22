@@ -83,6 +83,25 @@ try {
     & $deploy -SourcePath $source -AddOnsPath $addOns -Version $tocVersion -WhatIf
     Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns -Version '9.9.9' -WhatIf } 'Versão divergente'
     Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns -Version 'abc' -WhatIf } 'Versão informada inválida'
+    $gitMarker = Join-Path (Split-Path -Parent $source) '.git'
+    Write-Fixture $gitMarker 'checkout de teste'
+    function git {
+        $global:LASTEXITCODE = 0
+        'Ajuste sem número de versão'
+        'Versão: 0.59.4 - Entrega anterior'
+    }
+    try {
+        $fixtureToc = Join-Path $source 'NerdWow.toc'
+        Write-Fixture $fixtureToc ($toc -replace '(?m)^## Version:[^\r\n]*', '## Version: 0.59.3')
+        Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns -Version '0.59.3' -WhatIf } 'TOC desatualizado'
+        Expect-Failure { & $deploy -SourcePath $source -AddOnsPath $addOns } 'TOC desatualizado'
+        Write-Fixture $fixtureToc ($toc -replace '(?m)^## Version:[^\r\n]*', '## Version: 0.59.10')
+        & $deploy -SourcePath $source -AddOnsPath $addOns -Version '0.59.10' -WhatIf
+        $passed++
+    } finally {
+        Write-Fixture $fixtureToc $toc
+        Remove-Item -LiteralPath $gitMarker,'Function:\git' -Force
+    }
     Assert (-not (Test-Path -LiteralPath $destination)) 'WhatIf criou o destino'
     $passed++
     $first = & $deploy -SourcePath $source -AddOnsPath $addOns

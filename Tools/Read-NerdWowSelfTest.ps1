@@ -598,6 +598,7 @@ foreach ($entry in $runs) {
 }
 if (-not (Get-Field $run 'bankKind')) {
     foreach ($line in @(Get-List (Get-Field $run 'bankEvidence'))) { Write-Output "Banco: $line" }
+    foreach ($line in @(Get-List (Get-Field $run 'notificationEvidence'))) { Write-Output "Notificações: $line" }
 }
 $status = [string](Get-Field $run 'status')
 $counts = Get-Field $run 'counts'

@@ -1650,6 +1650,26 @@ local function buildExtras()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel",function(_,delta) UI.Scroll(-delta*3) end)
     ui.gridScroll,ui.gridContent=scroll,content
+    addon.Window.TrackScroll(scroll,"bolsas",function() return scroll:GetVerticalScroll() end,function(value)
+        st.scroll=value
+        scroll:SetVerticalScroll(value)
+        if ui.root:IsShown() then updateStick() end
+    end,function()
+        local value=st.scroll
+        return function() st.scroll=value; scroll:SetVerticalScroll(value) end
+    end)
+    addon.Window.TrackScroll(ui.win.frame,"itens",function() if st.tab=="items" then return st.offset end end,function(value)
+        st.offset=value; UI.Render()
+    end,function()
+        local value=st.offset
+        return function() st.offset=value end
+    end)
+    addon.Window.TrackScroll(ui.win.frame,"profissões",function() if st.tab=="professions" then return st.prof.offset end end,function(value)
+        st.prof.offset=value; UI.Render()
+    end,function()
+        local value=st.prof.offset
+        return function() st.prof.offset=value end
+    end)
     -- Cabeçalho fixo (updateStick): recebe o mouse para que a casa escondida embaixo dele não seja clicada às cegas; a
     -- roda continua rolando a grade.
     local clip=CreateFrame("Frame",nil,scroll); clip:SetClipsChildren(true); clip:EnableMouse(false); clip:Hide()

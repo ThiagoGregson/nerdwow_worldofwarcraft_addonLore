@@ -535,102 +535,11 @@
                                 }
                    },
                    {
-                       "scene":  "missoes_registro",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "missoes_registro-nerdistorias-85-0.58.0-c3a6c1e3425c47bd91cba99c53ccfe05.jpg",
-                       "rect":  {
-                                    "left":  1563,
-                                    "top":  484,
-                                    "width":  1740,
-                                    "height":  715
-                                }
-                   },
-                   {
-                       "scene":  "missoes_busca",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "missoes_busca-nerdistorias-85-0.58.0-8984edba71b24b9c83a10e8f76eb4479.jpg",
-                       "rect":  {
-                                    "left":  1563,
-                                    "top":  484,
-                                    "width":  1740,
-                                    "height":  715
-                                }
-                   },
-                   {
-                       "scene":  "missoes_registro",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "missoes_registro-nerdistorias-100-0.58.0-b28667a93a5b4fe986bd296bd2860266.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  486,
-                                    "width":  1911,
-                                    "height":  713
-                                }
-                   },
-                   {
-                       "scene":  "missoes_busca",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "missoes_busca-nerdistorias-100-0.58.0-8b2d4007f7234d96bc0c5956f600aa54.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  486,
-                                    "width":  1911,
-                                    "height":  713
-                                }
-                   },
-                   {
-                       "scene":  "missoes_registro",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.58.0",
-                       "file":  "missoes_registro-nerdistorias-130-0.58.0-3b8f93435f574e568067da0f24c4add4.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  489,
-                                    "width":  1911,
-                                    "height":  710
-                                }
-                   },
-                   {
-                       "scene":  "missoes_busca",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.58.0",
-                       "file":  "missoes_busca-nerdistorias-130-0.58.0-c1b08c0bb746465bb9b7e5eafe325e8b.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  489,
-                                    "width":  1911,
-                                    "height":  710
-                                }
-                   },
-                   {
                        "scene":  "organizador_mapa",
                        "theme":  "nerdistorias",
                        "textSize":  85,
                        "version":  "0.58.0",
                        "file":  "organizador_mapa-nerdistorias-85-0.58.0-aa2b02efcfec486894f3a689940a5b76.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_aba",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "organizador_aba-nerdistorias-85-0.58.0-61773ea3e79e4922bef69f93d95c6617.jpg",
                        "rect":  {
                                     "left":  550,
                                     "top":  41,
@@ -782,32 +691,6 @@
                                 }
                    },
                    {
-                       "scene":  "organizador_aba",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_aba-nerdistorias-100-0.58.0-c45f9acdebb84cfa8691e314160911a6.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_categorias",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_categorias-nerdistorias-100-0.58.0-d7a5d43d0cbc4f158a378bb390dd8ac8.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
                        "scene":  "organizador_previa",
                        "theme":  "nerdistorias",
                        "textSize":  100,
@@ -821,102 +704,11 @@
                                 }
                    },
                    {
-                       "scene":  "organizador_exec",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_exec-nerdistorias-100-0.58.0-e9859e85103947bf8d0f3a99ad8ccd5c.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_ordem",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_ordem-nerdistorias-100-0.58.0-1e653820c88b424cbf7c74f39983ed9e.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_desenho",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_desenho-nerdistorias-100-0.58.0-c15e9ea362eb4acdb7acbe50a5494d31.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_grade",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_grade-nerdistorias-100-0.58.0-e8da5bfcef414b3e89c3ee48716159bf.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_fosco_leve",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_fosco_leve-nerdistorias-100-0.58.0-42836541edc34e10bc750ca3e4bfe97a.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_fosco_forte",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_fosco_forte-nerdistorias-100-0.58.0-6d8f8869f477420da37d083ec05b51c9.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
                        "scene":  "organizador_transporte",
                        "theme":  "nerdistorias",
                        "textSize":  100,
                        "version":  "0.58.0",
                        "file":  "organizador_transporte-nerdistorias-100-0.58.0-580adf185e8e4f8a96ce663b8fadb5e2.jpg",
-                       "rect":  {
-                                    "left":  550,
-                                    "top":  41,
-                                    "width":  1871,
-                                    "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "organizador_pegar",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_pegar-nerdistorias-100-0.58.0-f3f01494bf2a4b5ab0ff2b25bc2a8104.jpg",
                        "rect":  {
                                     "left":  550,
                                     "top":  41,
@@ -1104,84 +896,6 @@
                                     "top":  41,
                                     "width":  1871,
                                     "height":  853
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_minimo",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_minimo-nerdistorias-85-0.58.0-cb4a0343f19242769ec86e10557ad78b.jpg",
-                       "rect":  {
-                                    "left":  1563,
-                                    "top":  484,
-                                    "width":  1392,
-                                    "height":  429
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_maximo",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_maximo-nerdistorias-85-0.58.0-4bff860e381f4006ad1645dfb43e9dae.jpg",
-                       "rect":  {
-                                    "left":  828,
-                                    "top":  324,
-                                    "width":  2526,
-                                    "height":  894
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_minimo",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_minimo-nerdistorias-100-0.58.0-c731b1e766b24ba6a61d083f58c065e3.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  486,
-                                    "width":  1529,
-                                    "height":  428
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_maximo",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_maximo-nerdistorias-100-0.58.0-68b72a9e65654c1984a75bd30d38e833.jpg",
-                       "rect":  {
-                                    "left":  828,
-                                    "top":  327,
-                                    "width":  2526,
-                                    "height":  892
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_minimo",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_minimo-nerdistorias-130-0.58.0-fc8a7d50c34d4a36be201acd5e0b9560.jpg",
-                       "rect":  {
-                                    "left":  1392,
-                                    "top":  489,
-                                    "width":  1529,
-                                    "height":  426
-                                }
-                   },
-                   {
-                       "scene":  "janelas_missoes_maximo",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.58.0",
-                       "file":  "janelas_missoes_maximo-nerdistorias-130-0.58.0-973076575d284284b1b9267194f851d9.jpg",
-                       "rect":  {
-                                    "left":  828,
-                                    "top":  332,
-                                    "width":  2526,
-                                    "height":  887
                                 }
                    },
                    {
@@ -2019,19 +1733,6 @@
                    {
                        "scene":  "profissoes_lista",
                        "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "profissoes_lista-nerdistorias-85-0.58.0-90aa1c5332984a839996b608765ee2ff.jpg",
-                       "rect":  {
-                                    "left":  1673,
-                                    "top":  324,
-                                    "width":  1692,
-                                    "height":  715
-                                }
-                   },
-                   {
-                       "scene":  "profissoes_lista",
-                       "theme":  "nerdistorias",
                        "textSize":  100,
                        "version":  "0.58.0",
                        "file":  "profissoes_lista-nerdistorias-100-0.58.0-5990fa5718814587afffd2a8128f7458.jpg",
@@ -2251,43 +1952,484 @@
                                 }
                    },
                    {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "missoes_registro-nerdistorias-85-0.59.3-ebaf2cd5d6cc44bf9cd59bf3ad313e68.jpg",
+                       "rect":  {
+                                    "left":  1563,
+                                    "top":  484,
+                                    "width":  1740,
+                                    "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "missoes_busca-nerdistorias-85-0.59.3-fef459b3b4914cfb8c3adbb4b997bae2.jpg",
+                       "rect":  {
+                                    "left":  1563,
+                                    "top":  484,
+                                    "width":  1740,
+                                    "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_historias",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "missoes_historias-nerdistorias-85-0.59.3-98481bacceb74ea6ab6fcade914898c3.jpg",
+                       "rect":  {
+                                    "left":  1563,
+                                    "top":  484,
+                                    "width":  1740,
+                                    "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "missoes_conta-nerdistorias-85-0.59.3-d794d99507ee439fb36dd68421cec804.jpg",
+                       "rect":  {
+                                    "left":  1563,
+                                    "top":  484,
+                                    "width":  1740,
+                                    "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "missoes_registro-nerdistorias-100-0.59.3-88230b34d09742beb74f3319bc850408.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  486,
+                                    "width":  1911,
+                                    "height":  713
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "missoes_busca-nerdistorias-100-0.59.3-8e74ffd0234f4db6afa20b45773b1089.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  486,
+                                    "width":  1911,
+                                    "height":  713
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_historias",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "missoes_historias-nerdistorias-100-0.59.3-f946d1af86894281ac0df93da389b895.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  486,
+                                    "width":  1911,
+                                    "height":  713
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "missoes_conta-nerdistorias-100-0.59.3-e6dac35dfb9d455fb133b16ad55987d2.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  486,
+                                    "width":  1911,
+                                    "height":  713
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_registro",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "missoes_registro-nerdistorias-130-0.59.3-858ea843bde6482e9214198daeca4e5c.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  490,
+                                    "width":  1911,
+                                    "height":  710
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_busca",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "missoes_busca-nerdistorias-130-0.59.3-49c5a97f12ab471f852d9630287d04ed.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  490,
+                                    "width":  1911,
+                                    "height":  710
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_historias",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "missoes_historias-nerdistorias-130-0.59.3-9a18084034274a0e89622fca35a370d5.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  490,
+                                    "width":  1911,
+                                    "height":  710
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "missoes_conta",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "missoes_conta-nerdistorias-130-0.59.3-d06b0378672044ce99ef74037384d050.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  490,
+                                    "width":  1911,
+                                    "height":  710
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
                        "scene":  "organizador_categoria_nova",
                        "theme":  "nerdistorias",
                        "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "organizador_categoria_nova-nerdistorias-85-0.58.0-90d7859d41ea47d0a8271ab7beab9e7e.jpg",
+                       "version":  "0.59.3",
+                       "file":  "organizador_categoria_nova-nerdistorias-85-0.59.3-5f30d60889d040269647666b521ccd00.jpg",
                        "rect":  {
                                     "left":  550,
                                     "top":  41,
                                     "width":  1871,
                                     "height":  853
-                                }
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
                    },
                    {
                        "scene":  "organizador_categoria_nova",
                        "theme":  "nerdistorias",
                        "textSize":  100,
-                       "version":  "0.58.0",
-                       "file":  "organizador_categoria_nova-nerdistorias-100-0.58.0-0a80eb0a707c4adfb0b39d1d3039ce98.jpg",
+                       "version":  "0.59.3",
+                       "file":  "organizador_categoria_nova-nerdistorias-100-0.59.3-d014bb5a2e6c4806b312ea63bf95c4f1.jpg",
                        "rect":  {
                                     "left":  550,
                                     "top":  41,
                                     "width":  1871,
                                     "height":  853
-                                }
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
                    },
                    {
                        "scene":  "organizador_categoria_nova",
                        "theme":  "nerdistorias",
                        "textSize":  130,
-                       "version":  "0.58.0",
-                       "file":  "organizador_categoria_nova-nerdistorias-130-0.58.0-2c1367b569c640b78197041def78f020.jpg",
+                       "version":  "0.59.3",
+                       "file":  "organizador_categoria_nova-nerdistorias-130-0.59.3-ee394dd71def482c806c025bdadb896e.jpg",
                        "rect":  {
                                     "left":  550,
                                     "top":  41,
                                     "width":  1871,
                                     "height":  853
-                                }
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_minimo",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_minimo-nerdistorias-85-0.59.3-c8407b6d67784e5980f24c35229f407e.jpg",
+                       "rect":  {
+                                    "left":  1563,
+                                    "top":  484,
+                                    "width":  1392,
+                                    "height":  429
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_maximo",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_maximo-nerdistorias-85-0.59.3-17054c74bd8e49b9b8f4f788f2f4f5a2.jpg",
+                       "rect":  {
+                                    "left":  828,
+                                    "top":  324,
+                                    "width":  2526,
+                                    "height":  894
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_minimo",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_minimo-nerdistorias-100-0.59.3-3dcbe39e1a2241169f6001ac85061b0d.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  486,
+                                    "width":  1529,
+                                    "height":  428
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_maximo",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_maximo-nerdistorias-100-0.59.3-37769375cfa748a59c1afe7c304e9e96.jpg",
+                       "rect":  {
+                                    "left":  828,
+                                    "top":  327,
+                                    "width":  2526,
+                                    "height":  892
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_minimo",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_minimo-nerdistorias-130-0.59.3-3e98eba70aec4cc0ac2ec8efa6fb9093.jpg",
+                       "rect":  {
+                                    "left":  1392,
+                                    "top":  490,
+                                    "width":  1529,
+                                    "height":  426
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "janelas_missoes_maximo",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.59.3",
+                       "file":  "janelas_missoes_maximo-nerdistorias-130-0.59.3-0f357225a2fe43ceab574fb6b5a340b9.jpg",
+                       "rect":  {
+                                    "left":  828,
+                                    "top":  332,
+                                    "width":  2526,
+                                    "height":  887
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_aba",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "organizador_aba-nerdistorias-85-0.59.3-1915bcadb75743d185d0471111e1d17b.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_aba",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_aba-nerdistorias-100-0.59.3-b5ca3c1c58ba48a0967fa6584e8df75b.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_categorias",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_categorias-nerdistorias-100-0.59.3-26b97961fdc249c688279199f0eb6436.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_exec",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_exec-nerdistorias-100-0.59.3-6c352ea22dbc4074ab154b5562a3928a.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_ordem",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_ordem-nerdistorias-100-0.59.3-f4dc42ff4e90405ebd2d99df9d0af47d.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_desenho",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_desenho-nerdistorias-100-0.59.3-e9dabacbd59041519e01bb239ed9be57.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_grade",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_grade-nerdistorias-100-0.59.3-179764b44f9d47cb8f2e25b0ad624b20.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_fosco_leve",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_fosco_leve-nerdistorias-100-0.59.3-b71025e6d5a84bc082b7503a87ef988b.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_fosco_forte",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_fosco_forte-nerdistorias-100-0.59.3-165d8129403f4c38833c8825c7858aa0.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "organizador_pegar",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.59.3",
+                       "file":  "organizador_pegar-nerdistorias-100-0.59.3-d2e57971717649bbb704f7cc4599b965.jpg",
+                       "rect":  {
+                                    "left":  550,
+                                    "top":  41,
+                                    "width":  1871,
+                                    "height":  853
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "profissoes_lista",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.3",
+                       "file":  "profissoes_lista-nerdistorias-85-0.59.3-15be3f38bc7542af841e77b94683db78.jpg",
+                       "rect":  {
+                                    "left":  1673,
+                                    "top":  324,
+                                    "width":  1692,
+                                    "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
                    }
                ]
 }

@@ -55,6 +55,24 @@ function Get-SafeTree([string]$Root) {
     }
 }
 
+function Assert-ReleaseVersion([string]$TocVersion, [string]$Source) {
+    $repository = Split-Path -Parent $Source
+    if (-not (Test-Path -LiteralPath (Join-Path $repository '.git'))) { return }
+    # Confia somente no checkout informado, inclusive quando a automação roda com outra conta do Windows.
+    $gitPath = $repository.Replace('\', '/')
+    $subjects = & git -c "safe.directory=$gitPath" -C $repository log --first-parent --format=%s
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar o histórico de versões do checkout.' }
+    foreach ($subject in $subjects) {
+        if ($subject -match '^(?:Versão:\s*|v)?(\d+\.\d+\.\d+)(?=\s|$)') {
+            $released = $Matches[1]
+            if ([version]$TocVersion -lt [version]$released) {
+                throw "TOC desatualizado: '$TocVersion' está atrás da versão '$released' registrada no histórico do git."
+            }
+            return
+        }
+    }
+}
+
 try {
     if ([string]::IsNullOrWhiteSpace($SourcePath)) {
         $SourcePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'NerdWow'
@@ -98,22 +116,24 @@ try {
         throw "TOC não encontrado: '$tocPath'."
     }
     Assert-NoLink $tocPath
+    $tocLines = [IO.File]::ReadAllLines($tocPath, [Text.Encoding]::UTF8)
+    $tocVersions = @($tocLines | ForEach-Object { if ($_ -match '^##\s*Version:\s*(.*?)\s*$') { $Matches[1] } })
+    if ($tocVersions.Count -ne 1) { throw "O TOC precisa de exatamente um '## Version:' (encontrados: $($tocVersions.Count))." }
+    if ($tocVersions[0] -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida no TOC: '$($tocVersions[0])'." }
     if (-not [string]::IsNullOrWhiteSpace($Version)) {
         if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão informada inválida: '$Version' (use MAJOR.MINOR.PATCH)." }
-        $tocVersions = @([IO.File]::ReadAllLines($tocPath, [Text.Encoding]::UTF8) | Where-Object { $_ -match '^##\s*Version:\s*(\S+)\s*$' } |
-            ForEach-Object { if ($_ -match '^##\s*Version:\s*(\S+)\s*$') { $Matches[1] } })
-        if ($tocVersions.Count -ne 1) { throw "O TOC precisa de exatamente um '## Version:' (encontrados: $($tocVersions.Count))." }
         if ($tocVersions[0] -ne $Version) {
             throw "Versão divergente: o TOC diz '$($tocVersions[0])' e a entrega é '$Version'. Atualize o '## Version:' do NerdWow.toc."
         }
     }
+    Assert-ReleaseVersion $tocVersions[0] $source
     $manifest = @{ 'NerdWow.toc' = $tocPath }
     # Bindings.xml (0.25.0): o cliente o lê da raiz do addon sem que o TOC o liste; vai junto quando existe.
     $bindingsPath = Join-Path $source 'Bindings.xml'
     if (Test-Path -LiteralPath $bindingsPath -PathType Leaf) { Assert-NoLink $bindingsPath; $manifest['Bindings.xml'] = $bindingsPath }
     $entries = @()
     $assetsDeclared = $false
-    foreach ($line in [IO.File]::ReadAllLines($tocPath, [Text.Encoding]::UTF8)) {
+    foreach ($line in $tocLines) {
         if ($line -match '^##\s*X-NerdWow-Assets:\s*(.*)$') {
             if ($assetsDeclared) { throw 'Metadado X-NerdWow-Assets duplicado.' }
             $assetsDeclared = $true

@@ -8,6 +8,36 @@ addon.SelfTestFixtures = Fixtures
 local NPC = { name = "Estalajadeira Valéria Corvaprata (exemplo)", title = "Hospedagem e Mercadorias", faction = "Alliance" }
 local PLACE = { zone = "Floresta de Elwynn", subZone = "Estalagem do Leão Orgulhoso", mapID = 37 }
 
+function Fixtures.StatusBars()
+    local S=addon.StatusBars
+    local xp=S.Experience(18420,32800,42)
+    local rested=S.Experience(18420,32800,42,8400,1,"Descansado",2)
+    local level=S.Experience(1930,34200,43)
+    local standard=S.Reputation({id=1090,name="Kirin Tor",kind="standing",reaction=6,rank=6,value=4600,max=12000,
+        icon="Interface\\Icons\\Achievement_Reputation_KirinTor"})
+    local renown=S.Reputation({id=2590,name="Conselho de Dornogal",kind="renown",blue=true,rank=14,value=1710,max=2500,
+        icon="Interface\\Icons\\UI_MajorFaction_Storm"})
+    local paragon=S.Reputation({id=2590,name=renown.name,kind="paragon",blue=true,rank=25,value=10000,max=10000,
+        account=true,reward=true,icon=renown.icon})
+    local account=S.Reputation({id=2590,name=renown.name,kind="renown",blue=true,rank=14,value=1710,max=2500,
+        account=true,icon=renown.icon})
+    return {
+        {id="status_exp",xp=xp},
+        {id="status_exp_descanso",xp=rested},
+        {id="status_exp_ganho",xp=xp,gain={from=.42,to=xp.value/xp.max,elapsed=.35}},
+        {id="status_exp_nivel",xp=level,gain={from=0,to=level.value/level.max,elapsed=.3,flash=true},
+            notice={label="Nível 43"}},
+        {id="status_rep_posicao",rep=standard},
+        {id="status_rep_renome",rep=renown},
+        {id="status_rep_paragao",rep=paragon},
+        {id="status_rep_bando",rep=account},
+        {id="status_cantos_exp",xp=xp,dock=true},
+        {id="status_cantos_rep",rep=standard,dock=true},
+        {id="status_cantos_duas",xp=rested,rep=account,dock=true},
+        {id="status_cantos_sem",dock=true},
+    }
+end
+
 local function copy(value)
     if type(value) ~= "table" then return value end
     local result = {}

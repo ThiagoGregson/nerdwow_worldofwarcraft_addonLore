@@ -23,9 +23,7 @@ local chapters={
             {"slider","Espaço entre botões",nil,{min=0,max=300,step=25,value=100,suffix="%"}},
             {"switch","Teclas de atalho",nil,{value=true}},
             {"switch","Espaços vazios","Mostra os botões ainda sem habilidade.",{value=true}},
-            {"switch","Formas",nil,{value=true}},
-            {"switch","Barra de experiência","De ponta a ponta, na base da tela.",{value=true}},
-            {"switch","Barra de reputação","Facção acompanhada, de ponta a ponta no alto da tela.",{value=true}}}},
+            {"switch","Formas",nil,{value=true}}}},
         {"Alvo e conjuração",{
             {"slider","Escala do centro","Ações, conjurações e alvo juntos.",{min=70,max=130,step=5,value=100,suffix="%"}},
             {"slider","Escala do alvo no centro",nil,{min=70,max=140,step=5,value=100,suffix="%"}},
@@ -74,10 +72,19 @@ addon.PlannedOptions={Register=function(r)
             end
         end
     end
-    -- Identidade de RP (antes "Personagem"): nome e título, ainda sem recurso.
-    r.RegisterChapter({id="character",order=11,title="Identidade de RP",description="Como os NPCs e o diário chamam o seu personagem.",soon=true})
-    r.RegisterOption("character",{id="name",order=1,group="Nome e título",kind="text",value="",placeholder="Nome de RP",title="Nome de RP",
+    r.RegisterChapter({id="character",order=11,title="Personagem",description="Barras de experiência e reputação, nome e título do personagem."})
+    for order,option in ipairs({
+        {"statusXP","Barra de experiência","Mostra a experiência do personagem e a previsão do descanso."},
+        {"statusRep","Barra de reputação","Segue a facção marcada em “Mostrar como barra” na janela Reputação."},
+        {"statusXPText","Sempre mostrar o texto de experiência","Com a opção desligada, o texto aparece sob o mouse ou conforme a opção do jogo."},
+        {"statusNarrate","Narrar o progresso das barras","Lê valores e porcentagem ao passar o mouse sobre a barra."},
+    }) do
+        local field,title,description=option[1],option[2],option[3]
+        addon.Settings.Register(field,{type="boolean",default=false,profile=true})
+        r.RegisterOption("character",{id=field,field=field,order=order,group="Barras de status",kind="switch",title=title,description=description})
+    end
+    r.RegisterOption("character",{id="name",order=5,group="Nome e título",kind="text",value="",soon=true,placeholder="Nome de RP",title="Nome de RP",
         description="Substitui o nome do personagem nas falas exibidas e no que o app exportar. O diário guarda o texto original."})
-    r.RegisterOption("character",{id="title",order=2,group="Nome e título",kind="text",value="",placeholder="Título do personagem",title="Título",
+    r.RegisterOption("character",{id="title",order=6,group="Nome e título",kind="text",value="",soon=true,placeholder="Título do personagem",title="Título",
         description="Opcional, aparece ao lado do nome na exportação."})
 end}

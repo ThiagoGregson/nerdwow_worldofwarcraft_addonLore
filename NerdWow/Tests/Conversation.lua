@@ -440,15 +440,23 @@ local function renderer(n,asynchronous)
         function f:Enable() assert(kind=="Slider" or kind=="EditBox"); self.enabled=true end
         function f:Disable() assert(kind=="Slider" or kind=="EditBox"); self.enabled=false end
         function f:SetOrientation(value) assert(kind=="Slider"); self.orientation=value end
-        function f:SetMinMaxValues(minimum,maximum) assert(kind=="Slider"); self.minimum,self.maximum=minimum,maximum end
+        function f:SetMinMaxValues(minimum,maximum) assert(kind=="Slider" or kind=="StatusBar"); self.minimum,self.maximum=minimum,maximum end
+        function f:SetStatusBarTexture(path)
+            assert(kind=="StatusBar")
+            self.barTexture=self.barTexture or self:CreateTexture(nil,"ARTWORK")
+            self.barTexture:SetTexture(path)
+        end
+        function f:GetStatusBarTexture() return self.barTexture end
+        function f:EnableMouseMotion(value) self.mouseMotion=value end
         function f:SetValueStep(step) assert(kind=="Slider"); self.step=step end
         function f:SetObeyStepOnDrag(value) assert(kind=="Slider"); self.obeyStep=value end
         function f:SetThumbTexture(value) assert(kind=="Slider" and value.kind=="Texture"); self.thumb=value end
         function f:SetValue(value)
-            assert(kind=="Slider"); local changed=self.value~=value; self.value=value
+            assert(kind=="Slider" or kind=="StatusBar"); local changed=self.value~=value; self.value=value
             if self.thumb then self.thumb:ClearAllPoints(); self.thumb:SetPoint("CENTER",self,"LEFT",(value-self.minimum)/(self.maximum-self.minimum)*self:GetWidth(),0) end
             if changed and self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
         end
+        function f:GetValue() return self.value end
         function f:SetAutoFocus(value) assert(kind=="EditBox"); self.autoFocus=value end
         function f:SetMultiLine(value) assert(kind=="EditBox"); self.multiline=value end
         function f:SetMaxLetters(value) assert(kind=="EditBox"); self.maxLetters=value end
@@ -467,6 +475,10 @@ local function renderer(n,asynchronous)
         end
         function f:SetScript(name,callback) self.scripts[name]=callback end
         function f:GetScript(name) return self.scripts[name] end
+        function f:RegisterEvent(name)
+            self.events=self.events or {}
+            self.events[name]=true
+        end
         function f:Show()
             local wasShown=self.shown; self.shown=true
             if not wasShown and self.scripts.OnShow then self.scripts.OnShow(self) end

@@ -195,13 +195,16 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[12].title,"Identidade de RP")
-    for _,id in ipairs({"cards","center","party","tooltip","character"}) do
+    equal(chapters[12].title,"Personagem")
+    for _,id in ipairs({"cards","center","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
     end
-    for _,spec in ipairs(r.Options("character")) do equal(spec.soon,true); equal(spec.field,nil) end
+    for _,spec in ipairs(r.Options("character")) do
+        if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
+        else equal(spec.soon,false); equal(n.Settings.Describe(spec.field).profile,true) end
+    end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
     equal(n.Settings.Describe("windowScale"),nil); equal(n.Settings.Describe("rpName"),nil)
     -- 0.24.0: Notificações é capítulo real (Configuration/NotificationOptions.lua), com 16 campos de perfil.
@@ -216,7 +219,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,80) -- 0.58.0: detailDwell; 0.35.0: glassOpacity e glassFrost; 0.33.0: orgSpeak; 0.30.0: orgPace e orgPaceGuild; 0.29.0: orgTabLook; 0.28.0: orgStepMode e orgButton (organizar os bancos); 0.21.0: reduceMotion e fairyDust; 0.23.0: cornersEnabled e as dez posições dos cantos; 0.26.0: 15 do minimapa; 0.26.2: 14; 0.27.0: invTooltip, invTipLines e invSort (itens da conta)
+    local fields=r.Fields(); equal(#fields,84) -- 0.60.0: quatro opções das barras de status.
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -307,12 +310,12 @@ test("renderer abre a janela da Tela 2 com marca busca índice em grupos rodapé
     -- Capítulo sem opções com efeito: "em breve" na pílula, nunca "0" (0.22.0).
     equal(s.button("Personagem e alvo").count.text,"em breve")
     for _,title in ipairs({"Personagem e alvo","Ações e combate","Minimapa","Grupo","Notificações","Propriedades","Bolsa","Diálogo",
-        "Câmera e interface","Identidade de RP","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
+        "Câmera e interface","Personagem","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
         local text=s.button(title).count.text
         assert(text=="em breve" or text:match("^[1-9]%d*$"),title..": "..text)
     end
     for _,id in ipairs({"Personagem e alvo","Ações e combate","Minimapa","Grupo","Notificações","Propriedades","Bolsa","Diálogo",
-        "Câmera e interface","Identidade de RP","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
+        "Câmera e interface","Personagem","Diário","Temas","Perfis","Avançado","Sobre","Geral"}) do
         s.select(id); assert(s.n.ConfigurationUI.IsOpen()); assert(#s.records==0,t.serialize(s.records)); equal(s.button(id).current,true)
     end
     -- Opção futura com selo "em breve" (Tamanho das janelas, no Geral).
@@ -358,7 +361,7 @@ test("restauração visual confirma ou cancela sem tocar ângulo e controles fut
     s.select("Restaurar padrões"); equal(s.root.speechSpeed,60); equal(s.root.minimapAngle,76)
     local stamped=false; for _,region in ipairs(s.r.regions) do if region.text=="Tudo voltou ao padrão" then stamped=true end end; assert(stamped)
     s.select("Câmera e interface"); local camera=s.control("camera","Button"); equal(camera.enabled,true); camera.scripts.OnClick(camera); equal(s.root.cameraEnabled,false)
-    s.select("Identidade de RP"); equal(s.control("name","EditBox").enabled,false)
+    s.select("Personagem"); equal(s.control("name","EditBox").enabled,false)
 end)
 test("indicadores são reais e atualizam sem reabrir ou reiniciar animação e sincronizar revalida combate",function()
     local s=scene(); s.open(); s.select("Diário"); assert(s.region("1284")); assert(s.region("37")); assert(s.region("18:25:43 UTC")); assert(s.region("5000"))
@@ -619,7 +622,7 @@ test("hover não habilita em breve e seleção sublinhada conserva destaque",fun
     local s=scene(); s.open(); s.select("Temas"); local choice=s.button("Neutro")
     choice.scripts.OnClick(choice); equal(s.root.theme,"neutral")
     local checked=0
-    for _,chapter in ipairs({"Identidade de RP","Personagem e alvo"}) do
+    for _,chapter in ipairs({"Personagem","Personagem e alvo"}) do
         s.select(chapter)
         for _,frame in ipairs(s.r.frames) do
             local kind=frame.kind
@@ -633,14 +636,14 @@ test("hover não habilita em breve e seleção sublinhada conserva destaque",fun
     assert(checked>=6,checked)
     s.n.ConfigurationUI.Close()
 end)
-test("Identidade de RP e Sobre abrem com Noto Sans em EditBox estrita em proporções e escalas",function()
+test("Personagem e Sobre abrem com Noto Sans em EditBox estrita em proporções e escalas",function()
     for _,size in ipairs({{1920,1080},{3440,1440},{5120,1440},{6400/3,1200}}) do
         for _,scale in ipairs({.64,.8,1,1.25}) do
             local s=scene(); s.r.parent:SetSize(size[1]/scale,size[2]/scale)
             local before=t.serialize(s.root); s.open()
-            for _,chapter in ipairs({"Identidade de RP","Sobre","Identidade de RP","Sobre"}) do
+            for _,chapter in ipairs({"Personagem","Sobre","Personagem","Sobre"}) do
                 s.select(chapter); equal(s.n.ConfigurationUI.IsOpen(),true)
-                local ids=chapter=="Identidade de RP" and {"name","title"} or {"github"}
+                local ids=chapter=="Personagem" and {"name","title"} or {"github"}
                 for _,id in ipairs(ids) do
                     local edit=assert(s.control(id,"EditBox"))
                     assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit.flags,"")
@@ -662,7 +665,7 @@ test("GitHub recebe foco seleção e Ctrl C nativo sem aceitar edição nem fech
     equal(edit:GetText(),expected); assert(expected:find("https://github.com/ThiagoGregson/",1,true))
     edit:SetText("edição indevida"); edit.scripts.OnTextChanged(edit,true); equal(edit:GetText(),expected)
     equal(edit.highlighted,true); equal(s.n.ConfigurationUI.IsOpen(),true)
-    s.select("Identidade de RP")
+    s.select("Personagem")
     for _,id in ipairs({"name","title"}) do
         local future=s.control(id,"EditBox"); equal(future.enabled,false); equal(future.parent.spec.soon,true)
         future.scripts.OnTextChanged(future,true); equal(s.root[id],nil)
@@ -675,7 +678,7 @@ test("recusa de fonte embutida em EditBox usa Arial com flags válidas e capítu
     s.r.rejectFont=function(path,_,_,object)
         return object.kind=="EditBox" and path:find("NerdWow\\Fonts\\",1,true)~=nil
     end
-    s.open(); s.select("Identidade de RP"); s.select("Sobre")
+    s.open(); s.select("Personagem"); s.select("Sobre")
     local edit=s.control("github","EditBox")
     equal(edit.font,"Fonts\\ARIALN.TTF"); equal(edit.flags,""); equal(edit.enabled,true)
     equal(s.n.ConfigurationUI.IsOpen(),true); equal(#s.records,1); equal(s.records[1].code,"font_fallback")
@@ -693,7 +696,7 @@ test("ambas fontes recusadas ou com erro conservam capítulos por objeto nativo 
                 return true
             end
         end
-        s.open(); s.select("Identidade de RP")
+        s.open(); s.select("Personagem")
         for _,id in ipairs({"name","title"}) do
             local future=assert(s.control(id,"EditBox")); equal(future.fontObject,s.r.env.GameFontNormal)
             equal(future.enabled,false); assert(future.text~="")
@@ -706,7 +709,7 @@ test("ambas fontes recusadas ou com erro conservam capítulos por objeto nativo 
         equal(s.n.ConfigurationUI.IsOpen(),true); assert(not s.region(s.n.Text.configLoading))
         local text=edit:GetText(); rejected=false; s.r.advance(1.1)
         assert(edit.font:find("NotoSans-Regular.ttf",1,true)); equal(edit:GetText(),text); equal(edit:HasFocus(),true)
-        s.select("Identidade de RP"); assert(s.control("name","EditBox").font:find("NotoSans-Regular.ttf",1,true))
+        s.select("Personagem"); assert(s.control("name","EditBox").font:find("NotoSans-Regular.ttf",1,true))
         s.n.ConfigurationUI.Close(); s.open(); s.select("Sobre"); equal(s.n.ConfigurationUI.IsOpen(),true)
         equal(#s.records,1); s.r.drain(); equal(#s.r.timers,0)
     end
@@ -718,7 +721,7 @@ test("SetFont false em EditBox com identidade Noto Sans confirmada não usa fall
             equal(flags,""); return {delay=.3,identityNow=true,factor=1}
         end
     end
-    s.open(); s.select("Identidade de RP")
+    s.open(); s.select("Personagem")
     for _,id in ipairs({"name","title"}) do
         local field=assert(s.control(id,"EditBox")); assert(field.font:find("NotoSans-Regular.ttf",1,true))
         equal(field.enabled,false); equal(field.fontObject,nil)

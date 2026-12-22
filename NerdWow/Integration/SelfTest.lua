@@ -1074,6 +1074,7 @@ local function cleanup()
         if original.horizontal~=nil then call(frame,"SetHorizontalScroll",original.horizontal) end
     end
     for _,restore in ipairs(run.restoreScroll or {}) do pcall(restore) end
+    if addon.StatusBarsUI then pcall(addon.StatusBarsUI.UseFixture,nil) end
     run.closing = false
 end
 
@@ -1134,6 +1135,7 @@ local function performanceScene()
         W.EndIdleAudit(); W.Toggle(false); Org.UseSampleForTest(nil); Inv.UseStoreForTest(nil)
         for _,entry in ipairs(windows) do entry[2].Toggle(false); entry[2].UseFixture(nil) end
         if Bags then Bags.Toggle(false) end
+        if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     end
     settings.Apply({textSize=100,themeAuto=false,theme=addon.SelfTest.THEME_APPROVED})
     W.Toggle(false)
@@ -1191,6 +1193,13 @@ local function performanceScene()
         return true
     end
     if not measureState("base") then run.perfCleanup(); return end
+    local status=addon.StatusBarsUI
+    if status and status.Available() then
+        local samples=F.StatusBars()
+        status.UseFixture(samples[#samples-1])
+        if not measureState("barras_status",status.Surface().root) then run.perfCleanup(); return end
+        status.UseFixture(false)
+    end
     local store,data=F.InventoryStore(now())
     Inv.UseStoreForTest(store,data.info)
     Org.UseSampleForTest(F.OrganizeMapSample())
@@ -1687,7 +1696,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -3441,7 +3450,7 @@ end
 -- cena. Um erro interno vira o resultado internal_error da cena, com diagnóstico; a cena é desfeita e a seguinte roda.
 local function runScene(id, kind, fn, ...)
     local baseline = { settings = run.deps.Settings.Get(), pieces = run.deps.Profiles and run.deps.Profiles.Pieces() or nil }
-    if kind=="organize" or kind=="notify" then run.sceneUndo=undo[kind] end
+    if kind=="organize" or kind=="notify" or kind=="status" then run.sceneUndo=undo[kind] end
     local co = coroutine.create(fn)
     local ok, fault = coroutine.resume(co, ...)
     while ok and coroutine.status(co) ~= "dead" do
@@ -3515,6 +3524,74 @@ local function referenceScale()
             S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
     end
 end
+local function statusScenes()
+    local ui=addon.StatusBarsUI
+    if not ui or not ui.Available() then
+        run.writer.Skip({scene="barras_status",check="opened",detail="barras indisponíveis neste cliente"})
+        return
+    end
+    local settings=run.deps.Settings
+    local samples=addon.SelfTestFixtures.StatusBars()
+    local corners=addon.CornersUI
+    local cornerDefaults={cornersEnabled=true,pieceAlpha=addon.Settings.Describe("pieceAlpha").default}
+    for _,side in ipairs({"Left","Right"}) do
+        for index=1,5 do
+            local key="corner"..side..index
+            cornerDefaults[key]=addon.Settings.Describe(key).default
+        end
+    end
+    settings.Apply(cornerDefaults)
+    if run.deps.Profiles then
+        local pieces=run.deps.Profiles.Pieces()
+        pieces.cornerLeft,pieces.cornerRight=nil,nil
+        run.deps.Profiles.SetPieces(pieces)
+    end
+    corners.SetLfgForTest("off")
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,themeAuto=false,theme=useTheme(),cornersEnabled=true})
+        for _,sample in ipairs(samples) do
+            ui.UseFixture(sample); wait(API.SETTLE)
+            local s=ui.Surface()
+            local function check(key,passed,detail)
+                result({scene=sample.id,textSize=size,check=key,passed=passed==true,detail=detail})
+            end
+            check("opened",call(s.root,"IsVisible")==true)
+            check("status_rows",(call(s.xp,"IsVisible")==true)==(sample.xp~=nil)
+                and (call(s.rep,"IsVisible")==true)==(sample.rep~=nil))
+            check("status_idle",not call(s.root,"GetScript","OnUpdate"))
+            if sample.xp then
+                check("status_rest",s.xp.tick:IsShown()==(sample.xp.forecast~=nil))
+                local gain=sample.gain
+                check("status_gain",s.xp.gain:IsShown()==(gain~=nil and gain.to>gain.from)
+                    and s.xp.highlight:IsShown()==(gain~=nil and gain.flash==true))
+                check("status_level",s.banner:IsShown()==(sample.notice~=nil))
+            end
+            if sample.rep then
+                check("status_reputation",s.rep.data.id==sample.rep.id and (not sample.rep.reward or s.rep.progress:GetValue()==sample.rep.max)
+                    and (not sample.rep.account or s.rep.text:GetText():find(addon.StatusBarsUI.AccountLabel(),1,true)~=nil))
+            end
+            if sample.dock then
+                local c=addon.CornersUI.Surface()
+                local height=UIParent:GetHeight()
+                for _,side in ipairs({"left","right"}) do
+                    local rect=rectOf(c[side])
+                    local dock=s.dock
+                    local foot=c[side] and c[side].footStroke and call(c[side].footStroke[1],"IsShown")==true
+                    check("status_dock_"..side,rect~=nil and ((not dock and not foot)
+                        or (dock and foot and math.abs(height-rect.bottom-dock.top)<=1)))
+                end
+            end
+            shot(sample.id,size,s.root)
+        end
+    end
+    ui.UseFixture(false)
+    corners.SetLfgForTest(nil)
+end
+undo.status=function()
+    if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
+    if addon.CornersUI then addon.CornersUI.SetLfgForTest(nil) end
+end
+
 local function body()
     local F = addon.SelfTestFixtures
     local scenes = {
@@ -3537,6 +3614,7 @@ local function body()
         { id = "janelas", windows = true },
     }
     run.nativeScroll,run.touchedScroll={},{}
+    if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     run.restoreScroll=addon.Window.RememberScroll()
     scrollFrames(UIParent,function(frame)
         if call(frame,"GetObjectType")=="ScrollFrame" then
@@ -3592,7 +3670,8 @@ local function body()
         else runScene(scene.id, "view", viewScene, scene) end
         if not run then return end
     end
-    runScene("desempenho","performance",performanceScene)
+    runScene("barras_status","status",statusScenes)
+    if run then runScene("desempenho","performance",performanceScene) end
 end
 
 -- Contrato com a composição -------------------------------------------------------------------

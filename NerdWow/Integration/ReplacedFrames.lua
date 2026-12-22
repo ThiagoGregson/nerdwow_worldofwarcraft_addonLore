@@ -93,6 +93,15 @@ function API.Audit()
     if addon.ConversationPlatform and addon.ConversationPlatform.ReplacedRoots then
         for _,frame in ipairs(addon.ConversationPlatform.ReplacedRoots()) do visit(frame,"alpha",true) end
     end
+    if addon.NativeStatusBars then
+        for frame,saved in pairs(addon.NativeStatusBars.Targets()) do
+            visit(frame,"hidden",true)
+            if value(frame,"IsShown")==true or input(frame) then issues[#issues+1]=name(frame).." barra ativa" end
+            for _,event in ipairs(saved.events) do
+                if value(frame,"IsEventRegistered",event) then issues[#issues+1]=name(frame).." "..event end
+            end
+        end
+    end
     local notices=addon.NotificationsUI and addon.NotificationsUI.Surface and addon.NotificationsUI.Surface()
     local alert=rawget(_G,"AlertFrame")
     if notices and notices.alertOff and alert then

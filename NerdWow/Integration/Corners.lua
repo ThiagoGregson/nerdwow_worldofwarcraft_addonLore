@@ -114,7 +114,9 @@ local function bounds(side)
         local w,h=Corners.Size(st.counts[side])
         w,h=w*u,h*u
         local bottom=height-31/34.4*u
-        if side=="right" then
+        local dock=addon.StatusBarsUI and addon.StatusBarsUI.Dock()
+        if dock then bottom=dock.top
+        elseif side=="right" then
             if addon.Window and addon.Window.TestLayerOn and addon.Window.TestLayerOn() then
                 bottom=height-Corners.REFERENCE_RIGHT_BOTTOM*u
             else
@@ -124,6 +126,7 @@ local function bounds(side)
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
         local base={left=left,top=bottom-h,width=w,height=h}
+        if addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners() then return base end
         local chat=Corners.Union(UI.ChatRects(width,height))
         if not chat then return base end
         local rect=Corners.Pick(Corners.CornerCandidates(base,side,chat,.6*u),obstacles(width,height),{width=width,height=height},.6*u)
@@ -139,7 +142,8 @@ addon.Pieces.Register({id="cornerRight",title="Canto direito",chapter="corners",
 function UI.HudTop(width,height)
     local parent=plain(UIParent:GetEffectiveScale())
     if type(parent)~="number" or parent<=0 then return nil end
-    local best
+    local dock=addon.StatusBarsUI and addon.StatusBarsUI.Dock()
+    local best=dock and dock.top
     local x0,x1=width*.3,width*.7
     for _,name in ipairs(HUD) do
         local frame=rawget(_G,name)
@@ -372,6 +376,39 @@ local function paintPanel(frame,w,h,r)
     frame.rim.Place(0,0,w,h,r,math.max(1,r*.08)); frame.rim.Color(t.metal,.6)
     Kit.anchor(frame.top,frame,r,0,w-2*r,math.max(1,r*.06))
     if t.glass then Kit.horizontal(frame.top,t.fx1,.9,t.fx3,.9) else Kit.horizontal(frame.top,t.metalHi or t.metal,.6,t.metal,.6) end
+end
+
+-- Continuação do aro sobre a faixa. A peça movida pelo perfil só ganha pé enquanto tocar o contorno.
+local function paintFoot(frame,placed,w,h)
+    local dock=addon.StatusBarsUI and addon.StatusBarsUI.Dock()
+    local touching=dock and math.abs(placed.top+placed.height-dock.top)<1 and placed.left>=dock.left-1
+        and placed.left+placed.width<=dock.right+1
+    if not touching then
+        for _,part in ipairs(frame.footStroke or {}) do part:Hide() end
+        return
+    end
+    local depth=dock.foot/placed.scale
+    local radius=math.min(depth*2,w*.13)
+    local color=st.theme.metalHi or st.theme.metal
+    local r,g,b=Kit.rgb(color)
+    frame.footStroke=frame.footStroke or {}
+    local function stroke(index,x1,y1,x2,y2)
+        local object=frame.footStroke[index] or frame:CreateLine(nil,"OVERLAY")
+        frame.footStroke[index]=object
+        object:SetStartPoint("TOPLEFT",frame,x1,-y1)
+        object:SetEndPoint("TOPLEFT",frame,x2,-y2)
+        object:SetThickness(math.max(1,dock.seam/placed.scale))
+        object:SetColorTexture(r,g,b,.88)
+        object:Show()
+    end
+    local x,y=0,h-depth
+    for i=1,6 do
+        local angle=i*math.pi/12
+        local nx,ny=radius*(1-math.cos(angle)),h-depth+2*depth*math.sin(angle)
+        stroke(i,x,y,nx,ny); stroke(6+i,w-x,y,w-nx,ny)
+        x,y=nx,ny
+    end
+    stroke(13,radius,h+depth,w-radius,h+depth)
 end
 
 -- Menu do jogo (.micro) -----------------------------------------------------------------------------------------------
@@ -1525,6 +1562,7 @@ function UI.Apply()
             corner:SetSize(w,h); corner:SetAlpha(placed.alpha)
             local btn,gap,pad=Corners.BUTTON*u,Corners.GAP*u,Corners.PAD*u
             paintPanel(corner,w,h,.9*u)
+            paintFoot(corner,placed,w,h)
             corner.bg.Color(st.theme.cover1,math.max(.55,st.theme.cover1Alpha or 1),st.theme.cover2,math.max(.7,st.theme.cover2Alpha or 1))
             for index,id in ipairs(ids) do
                 local b=cornerButton(side,id)

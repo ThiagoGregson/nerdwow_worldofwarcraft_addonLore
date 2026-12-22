@@ -1,0 +1,149 @@
+local t=...
+local test,equal=t.test,t.equal
+
+test("barras de status: descanso, limite, paragão e progresso da sessão",function()
+    local S=t.configuration.scene().n.StatusBars
+    local xp=S.Experience(80,100,40,40,1,"Descansado",2)
+    equal(xp.forecast,100); equal(xp.rest,40); equal(xp.rested,true)
+    equal(S.Experience(10,0,40),nil)
+    local value,maximum=S.Paragon(12300,10000,true); equal(value,10000); equal(maximum,10000)
+    value=S.Paragon(12300,10000,false); equal(value,2300)
+    equal(S.Paragon(0,0,true),nil)
+    local session=S.Session(0)
+    session.XP(xp)
+    equal(session.XP(S.Experience(15,120,41)),35)
+    session.XP(nil,42)
+    local total,rate=session.Rate(1800); equal(total,140); equal(rate,280)
+    for _,row in ipairs({{id=1,kind="renown",rank=14,absolute=32000},{id=1,kind="renown",rank=15,absolute=34900},
+        {id=1,kind="paragon",absolute=500},{id=1,kind="paragon",absolute=1400}}) do session.Reputation(row) end
+    total,rate=session.Rate(1800,1); equal(total,3800); equal(rate,7600)
+    local one=S.Dock(1920,1080,.8,20,true,false)
+    local both=S.Dock(1920,1080,.8,20,true,true)
+    assert(math.abs(both.extent-one.extent-both.row-both.seam)<1e-6)
+    equal(S.Dock(1920,1080,.8,20,false,false),nil)
+end)
+
+test("barras de status: desliga apenas as nativas substituídas e restaura seus eventos e entradas",function()
+    local sim=t.configuration.scene()
+    local env,n=sim.r.env,sim.n
+    env._G,env.rawget=env,rawget
+    local function native(shown)
+        local f={shown=shown,mouse=true,click=false,motion=true,wheel=true,events={CVAR_UPDATE=true}}
+        function f:IsShown() return self.shown end
+        function f:Show() self.shown=true end
+        function f:Hide() self.shown=false end
+        function f:IsMouseEnabled() return self.mouse end
+        function f:EnableMouse(on) self.mouse=on; self.motion=on; self.click=on end
+        function f:IsMouseClickEnabled() return self.click end
+        function f:EnableMouseClick(on) self.click=on end
+        function f:IsMouseMotionEnabled() return self.motion end
+        function f:EnableMouseMotion(on) self.motion=on end
+        function f:IsMouseWheelEnabled() return self.wheel end
+        function f:EnableMouseWheel(on) self.wheel=on end
+        function f:IsEventRegistered(event) return self.events[event] end
+        function f:RegisterEvent(event) self.events[event]=true end
+        function f:UnregisterEvent(event) self.events[event]=nil end
+        return f
+    end
+    local xp,rep,honor=native(true),native(false),native(false)
+    local main,secondary=native(true),native(false)
+    main.bars={xp,rep,honor}; secondary.bars={native(false),native(false),native(false)}
+    main.selected=xp
+    function main:GetShownBar() return self.selected end
+    function secondary:GetShownBar() end
+    env.MainStatusTrackingBarContainer=main
+    env.SecondaryStatusTrackingBarContainer=secondary
+    env.StatusTrackingBarInfo={BarsEnum={Experience=1,Reputation=2,Honor=3}}
+    env.hooksecurefunc=false
+    t.loadModule("Integration/NativeStatusBars.lua",n,env)
+    local N=n.NativeStatusBars
+    N.Sync(true,false)
+    equal(main.shown,false); equal(xp.wheel,false); equal(xp.events.CVAR_UPDATE,nil); equal(rep.wheel,true)
+    main.selected=honor
+    N.Sync(true,false)
+    equal(main.shown,true); equal(honor.wheel,true); equal(xp.events.CVAR_UPDATE,nil)
+    sim.combat=true
+    N.Sync(false,true); equal(xp.events.CVAR_UPDATE,nil)
+    sim.combat=false; N.Sync(false,true)
+    equal(xp.events.CVAR_UPDATE,true); equal(xp.motion,true); equal(xp.click,false); equal(rep.events.CVAR_UPDATE,nil)
+    N.Sync(false,false); equal(rep.events.CVAR_UPDATE,true); equal(next(N.Targets()),nil)
+end)
+
+test("barras de status: APIs públicas de Renome, paragão, conta e experiência bloqueada",function()
+    local sim=t.configuration.scene()
+    local n,env=sim.n,sim.r.env
+    local capped,pending,disabled=false,true,false
+    env.UnitXP=function() return 100 end
+    env.UnitXPMax=function() return 250 end
+    env.UnitLevel=function() return 42 end
+    env.IsXPUserDisabled=function() return disabled end
+    env.C_Reputation={
+        GetWatchedFactionData=function() return {factionID=2590,name="Conselho de Dornogal",reaction=5} end,
+        IsMajorFaction=function() return true end,
+        IsFactionParagonForCurrentPlayer=function() return true end,
+        IsAccountWideReputation=function() return true end,
+        GetFactionParagonInfo=function() return 12300,10000,77,pending,false end,
+    }
+    env.C_MajorFactions={
+        HasMaximumRenown=function() return capped end,
+        GetMajorFactionData=function() return {renownLevel=14,renownReputationEarned=1700,renownLevelThreshold=2500,textureKit="storm"} end,
+        GetTotalReputationForRenownLevel=function() return 30000 end,
+    }
+    t.loadModule("Integration/StatusBarData.lua",n,env)
+    local data=n.StatusBarData
+    equal(data.XP().value,100); disabled=true; equal(data.XP(),nil)
+    local r=data.Reputation()
+    equal(r.kind,"renown"); equal(r.absolute,31700); equal(r.account,true); equal(r.atlas,"majorfactions_icons_storm512")
+    capped=true
+    r=data.Reputation(); equal(r.kind,"paragon"); equal(r.reward,true); equal(r.value,10000)
+    pending=false
+    r=data.Reputation(); equal(r.reward,false); equal(r.value,2300)
+end)
+
+test("barras de status: opções da página Personagem e composição nos três tamanhos",function()
+    local sim=t.configuration.scene(true)
+    local env,n=sim.r.env,sim.n
+    env._G,env.rawget=env,rawget
+    env.GetTime=function() return sim.r.now end
+    env.UnitXP=function() return 100 end
+    env.UnitXPMax=function() return 250 end
+    env.UnitLevel=function() return 42 end
+    n.Wow.ReadLocation=function() end
+    for _,file in ipairs({"StatusBarData","NativeStatusBars","StatusBars"}) do t.loadModule("Integration/"..file..".lua",n,env) end
+    local ui=n.StatusBarsUI
+    ui.Initialize(sim.settings)
+    local events=sim.r.frames[#sim.r.frames]
+    events:GetScript("OnEvent")(events,"PLAYER_ENTERING_WORLD")
+    sim.r.advance(.3)
+    equal(sim.settings.Read("statusXP"),false); equal(sim.settings.Read("statusRep"),false); equal(ui.Surface().root,nil)
+    sim.open(); sim.select("Personagem")
+    assert(sim.region("Barra de experiência")); assert(sim.region("Barra de reputação"))
+    n.ConfigurationUI.Close()
+    for _,size in ipairs({85,100,130}) do
+        sim.settings.Set("textSize",size)
+        for _,sample in ipairs(n.SelfTestFixtures.StatusBars()) do
+            ui.UseFixture(sample); sim.r.advance(.2)
+            local s=ui.Surface()
+            assert(s.root and s.root:IsShown(),sample.id.." "..t.serialize(sim.records))
+            equal(s.root:GetScript("OnUpdate"),nil)
+            equal(s.dock~=nil,sample.xp~=nil or sample.rep~=nil)
+            if sample.xp then
+                equal(s.xp.progress.maximum,sample.xp.max)
+                equal(s.xp.tick:IsShown(),sample.xp.forecast~=nil)
+            end
+            if sample.rep then equal(s.rep.progress:GetValue(),sample.rep.value) end
+        end
+    end
+    ui.UseFixture(nil)
+    equal(ui.Surface().root:IsShown(),false)
+    sim.settings.Set("statusXP",true)
+    equal(ui.Surface().xp.progress:GetValue(),100)
+    env.UnitXP=function() return 150 end
+    events:GetScript("OnEvent")(events,"PLAYER_XP_UPDATE","player")
+    sim.r.advance(.1)
+    local s=ui.Surface()
+    assert(s.root:GetScript("OnUpdate"))
+    sim.r.advance(2)
+    if s.root:GetScript("OnUpdate") then s.root:GetScript("OnUpdate")(s.root,2) end
+    equal(s.xp.progress:GetValue(),150); equal(s.root:GetScript("OnUpdate"),nil)
+end)

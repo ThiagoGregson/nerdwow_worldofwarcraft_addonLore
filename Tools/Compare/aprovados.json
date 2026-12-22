@@ -1588,19 +1588,6 @@
                                 }
                    },
                    {
-                       "scene":  "notificacoes_historico",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.58.0",
-                       "file":  "notificacoes_historico-nerdistorias-85-0.58.0-c70ccfdc83964a43b546c63cb1f858e2.jpg",
-                       "rect":  {
-                                    "left":  2726,
-                                    "top":  323,
-                                    "width":  363,
-                                    "height":  587
-                                }
-                   },
-                   {
                        "scene":  "notificacoes_discreto",
                        "theme":  "nerdistorias",
                        "textSize":  85,
@@ -2427,6 +2414,21 @@
                                     "top":  324,
                                     "width":  1692,
                                     "height":  715
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "notificacoes_historico",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.59.5",
+                       "file":  "notificacoes_historico-nerdistorias-85-0.59.5-d8fe5ab09fa54a45a0ef7de371bfd49d.jpg",
+                       "rect":  {
+                                    "left":  2727,
+                                    "top":  323,
+                                    "width":  363,
+                                    "height":  587
                                 },
                        "uiScale":  0.64,
                        "interfaceScale":  80

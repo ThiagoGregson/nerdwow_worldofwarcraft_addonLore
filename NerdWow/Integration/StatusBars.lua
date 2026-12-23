@@ -80,8 +80,11 @@ function UI.Obstacles(xp,rep,includeCorners)
     return result
 end
 
+local function heightPixels(dock)
+    return math.ceil(dock.extent*(addon.FontAPI.PixelsPerUnit(UIParent) or 1))
+end
 local function suspension(dock)
-    local pixels=math.ceil(dock.extent*(addon.FontAPI.PixelsPerUnit(UIParent) or 1))
+    local pixels=heightPixels(dock)
     return {pixels=pixels,warning=string.format("A barra de status do NerdWow precisa de %d px livres no fundo da tela. Abra o Modo de Edição (Esc > Modo de Edição) e suba a barra de ações.",pixels)}
 end
 
@@ -89,6 +92,7 @@ local function placementObstacles(xp,rep)
     if type(st.fixture)=="table" and st.fixture.conflict then
         return {{name="HUD fictício",left=0,right=UIParent:GetWidth(),top=UIParent:GetHeight()*.8,bottom=UIParent:GetHeight()}}
     end
+    if type(st.fixture)=="table" and st.fixture.editing then return {} end
     return UI.Obstacles(xp,rep)
 end
 
@@ -320,7 +324,64 @@ local function drawBar(bar,row,w,h,d)
     bar:Show()
 end
 
-local function layout()
+-- Uma única medição atende à faixa e à prévia. A prévia não reserva espaço nem recebe entrada.
+local function hidePreview()
+    if ui.preview then
+        ui.preview:SetScript("OnUpdate",nil)
+        ui.preview:Hide()
+    end
+end
+
+local function previewColor()
+    local p=ui.preview
+    local free=S.Place(p.dock,UIParent:GetHeight(),placementObstacles(st.showXP~=nil,st.showRep~=nil))~=nil
+    if p.free==free then return end
+    p.free=free
+    Kit.tint(p.fill,free and "26bb76" or "ec464e",.68)
+end
+
+local function updatePreview(p,elapsed)
+    p.elapsed=p.elapsed+elapsed
+    if p.elapsed<.10 then return end
+    p.elapsed=0
+    local ok,fault=addon.DiagnosticAPI.Try(previewColor)
+    if not ok then
+        hidePreview()
+        addon.DiagnosticAPI.Record("interface","status_bars_failed",fault,{stage="status_preview"})
+    end
+end
+
+local function showPreview(d)
+    local p=ui.preview
+    if not p then
+        p=CreateFrame("Frame","NerdWowStatusPreview",UIParent)
+        ui.preview=p
+        p:SetFrameStrata("TOOLTIP")
+        p:EnableMouse(false)
+        p.fill=Kit.texture(p,"BACKGROUND"); p.fill:SetAllPoints()
+        p.edge=Kit.texture(p,"BORDER")
+        p.plate=Kit.texture(p,"ARTWORK")
+        p.label=Kit.label(p); p.label:SetJustifyV("MIDDLE")
+        p.label.nerdContrastBg=LABEL_BG
+    end
+    p.dock,p.elapsed,p.free=d,0,nil
+    previewColor()
+    local w=d.right-d.left
+    Kit.anchor(p,UIParent,d.left,d.top,w,d.extent)
+    Kit.anchor(p.edge,p,0,0,w,d.seam)
+    Kit.tint(p.edge,st.theme.metal,1)
+    p:Show()
+    local value=("Espaço das barras do NerdWow: %d px"):format(heightPixels(d))
+    local width=st.ts.line(p.label,value,"body","fff6ff")
+    local h=math.min(d.extent,p.label:GetHeight())
+    local pad=st.sizes.body*.7
+    Kit.anchor(p.plate,p,(w-width)/2-pad,(d.extent-h)/2,width+2*pad,h)
+    Kit.tint(p.plate,LABEL_BG,1)
+    Kit.anchor(p.label,p,(w-width)/2,(d.extent-h)/2,width,h)
+    if not st.fixture then p:SetScript("OnUpdate",updatePreview) end
+end
+
+local function layout(preview)
     local xp,rep=st.showXP,st.showRep
     local old=st.dock
     local d
@@ -341,6 +402,13 @@ local function layout()
         local xpH=xp and math.max(d.row,caption(ui.xp,xp,inner)+4) or 0
         local repH=rep and math.max(d.row,caption(ui.rep,rep,inner)+4) or 0
         d.extent=xpH+repH+2*d.pad+(xp and rep and d.seam or 0)
+        if preview then
+            ui.rail:Hide(); ui.root:Hide()
+            st.dock,st.suspension=nil,nil
+            if old and addon.CornersUI then addon.CornersUI.Schedule() end
+            showPreview(d)
+            return false
+        end
         if not S.Place(d,height,placementObstacles(type(st.fixture)=="table" or xp~=nil,type(st.fixture)=="table" or rep~=nil)) then
             -- Sem área livre, as barras nativas ficam disponíveis até que a geometria mude.
             st.suspension=suspension(d)
@@ -452,12 +520,14 @@ local function animate()
 end
 
 local function render()
+    hidePreview()
     if not st.ready or InCombatLockdown() then return end
     local pet=C_PetBattles and C_PetBattles.IsInBattle and C_PetBattles.IsInBattle()
     local xp,rep
     local sample=st.fixture
+    local preview=sample and sample.editing or (sample==nil and editing() and not pet)
     if sample then xp,rep=sample.xp,sample.rep
-    elseif sample==nil and not editing() and not pet then
+    elseif sample==nil and not pet then
         xp=read("statusXP") and st.xp or nil
         rep=read("statusRep") and st.rep or nil
     end
@@ -467,7 +537,7 @@ local function render()
     end
     local previous=st.displayedPixels
     st.showXP,st.showRep=xp,rep
-    local placed=layout()
+    local placed=layout(preview)
     local ok,fault=pcall(Native.Sync,placed and (type(sample)=="table" or xp~=nil) or false,placed and (type(sample)=="table" or rep~=nil) or false)
     if not ok then
         ui.root:Hide(); st.dock=nil
@@ -485,6 +555,7 @@ local function render()
     if previous~=st.displayedPixels and addon.ConfigurationUI and addon.ConfigurationUI.Refresh then addon.ConfigurationUI.Refresh() end
     ui.tip:Hide(); ui.xp.gain:Hide(); ui.xp.highlight:Hide()
     ui.root:SetScript("OnUpdate",nil)
+    if preview then return end
     if sample then
         ui.root:SetScript("OnUpdate",nil)
         drawNotice(sample.notice)
@@ -571,9 +642,12 @@ function UI.Initialize(settings)
         end)
     end)
     if EventRegistry and EventRegistry.RegisterCallback then
-        for _,event in ipairs({"EditMode.Enter","EditMode.Exit","EditModeManager.UpdateBottomActionBarPositions"}) do
-            EventRegistry:RegisterCallback(event,schedulePlacement,UI)
-        end
+        EventRegistry:RegisterCallback("EditMode.Enter",schedulePlacement,UI)
+        EventRegistry:RegisterCallback("EditMode.Exit",function()
+            hidePreview()
+            schedulePlacement()
+        end,UI)
+        EventRegistry:RegisterCallback("EditModeManager.UpdateBottomActionBarPositions",schedulePlacement,UI)
     end
     -- Pós-ganchos seguros: observam apenas as mudanças nativas. O callback mexe exclusivamente na faixa própria.
     if type(hooksecurefunc)=="function" then
@@ -602,7 +676,7 @@ function UI.Dock() return st.dock end
 function UI.Suspension() return st.suspension end
 function UI.ReferenceCorners() return type(st.fixture)=="table" and st.fixture.dock==true end
 function UI.Available() return st.ready and type(UIParent.CreateLine)=="function" end
-function UI.Surface() return {root=ui.root,rail=ui.rail,xp=ui.xp,rep=ui.rep,banner=ui.banner,dock=st.dock} end
+function UI.Surface() return {root=ui.root,rail=ui.rail,xp=ui.xp,rep=ui.rep,banner=ui.banner,dock=st.dock,preview=ui.preview} end
 function UI.UseFixture(sample)
     if not st.ready then return end
     st.fixture=sample

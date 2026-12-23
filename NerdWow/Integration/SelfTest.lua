@@ -3578,6 +3578,53 @@ local function referenceScale()
             S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
     end
 end
+-- Não abre nem altera o editor da Blizzard. Simula a entrada, a saída e a posição do HUD.
+local function statusEditScenes(ui,rows)
+    for _,blocked in ipairs({true,false}) do
+        local scene=blocked and "status_edicao_conflito" or "status_edicao_livre"
+        local function check(key,passed,detail)
+            result({scene=scene,textSize=100,check=key,passed=passed==true,detail=detail})
+        end
+        local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
+        if not session then check("shot_private",false,tostring(why)); return end
+        run.privacy,run.statusHud=session,true
+        local sample={xp=rows.xp,rep=rows.rep,editing=true,conflict=blocked}
+        ui.UseFixture(sample); wait(API.SETTLE)
+        local surface=ui.Surface()
+        local p=surface.preview
+        local rect=p and rectOf(p)
+        local red,green=call(p and p.fill,"GetVertexColor")
+        check("status_edit_only",call(p,"IsVisible")==true and call(p,"IsMouseEnabled")==false
+            and call(surface.rail,"IsVisible")~=true and not surface.dock,"prévia ausente, interativa ou junto da faixa real")
+        check("status_edit_color",type(red)=="number" and type(green)=="number" and
+            ((blocked and red>green) or (not blocked and green>red)),
+            "vermelho "..tostring(red)..", verde "..tostring(green))
+        local label=call(p and p.label,"GetText")
+        local scale=addon.FontAPI.PixelsPerUnit(UIParent)
+        local pixels=type(label)=="string" and tonumber(label:match("^Espaço das barras do NerdWow: (%d+) px$"))
+        check("status_edit_label",pixels and rect and scale and math.abs(pixels-rect.height*scale)<=1
+            and call(p.label,"IsTruncated")~=true,tostring(label))
+        if rect then shot(scene,100,p) end
+        if run.statusHud then restorePrivacy(run,scene,100) end
+        check("status_edit_hidden",call(p,"IsVisible")~=true,"prévia permaneceu após sair")
+        if not blocked then
+            local clean,reason=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
+            if not clean then check("status_edit_resume",false,tostring(reason)); return end
+            run.privacy,run.statusHud=clean,true
+            ui.UseFixture(sample); wait(API.SETTLE)
+            ui.UseFixture({xp=rows.xp,rep=rows.rep}); wait(API.SETTLE)
+            local rail=ui.Surface().rail
+            local actual=rectOf(rail)
+            local same=rect and actual and call(rail,"IsVisible")==true and call(p,"IsVisible")~=true
+            for _,key in ipairs({"left","bottom","width","height"}) do
+                same=same and math.abs(rect[key]-actual[key])<.01
+            end
+            check("status_edit_resume",same,"barras não voltaram na posição e tamanho da prévia")
+            restorePrivacy(run,scene,100)
+        end
+    end
+end
+
 local function statusScenes()
     local ui=addon.StatusBarsUI
     if not ui or not ui.Available() then
@@ -3635,6 +3682,7 @@ local function statusScenes()
         book.Close()
     else result({scene="status_conflito",textSize=conflictSize,check="opened",passed=false,detail="livro não abriu"}) end
     ui.UseFixture(false)
+    statusEditScenes(ui,samples[#samples-1])
     settings.Apply(savedStatus)
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme(),cornersEnabled=true})

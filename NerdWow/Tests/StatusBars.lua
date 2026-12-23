@@ -175,6 +175,10 @@ test("barras de status: opções da página Personagem e composição nos três 
         GetRect=function() return 500,0,600,100 end}
     n.Wow.ReadLocation=function() end
     for _,file in ipairs({"StatusBarData","NativeStatusBars","StatusBars"}) do t.loadModule("Integration/"..file..".lua",n,env) end
+    local callbacks={}
+    env.EventRegistry={RegisterCallback=function(_,event,fn) callbacks[event]=fn end}
+    local edit=false
+    env.EditModeManagerFrame={IsEditModeActive=function() return edit end}
     local ui=n.StatusBarsUI
     ui.Initialize(sim.settings)
     local events=sim.r.frames[#sim.r.frames]
@@ -222,6 +226,25 @@ test("barras de status: opções da página Personagem e composição nos três 
     assert(ui.Suspension()); equal(sim.settings.Read("statusXP"),true); equal(#warnings,1)
     env.MainActionBar=nil; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
     equal(ui.Suspension(),nil); assert(ui.Surface().dock)
+    local dock=ui.Dock()
+    edit=true; callbacks["EditMode.Enter"](); sim.r.advance(.2)
+    local preview=assert(ui.Surface().preview,t.serialize(sim.records))
+    assert(preview:IsShown() and not preview.mouse and not ui.Dock())
+    equal(preview:GetHeight(),dock.extent); equal(preview:GetWidth(),dock.right-dock.left)
+    assert(preview.fill.tint[2]>preview.fill.tint[1])
+    env.MainActionBar=nativeActionBar
+    preview:GetScript("OnUpdate")(preview,.12)
+    assert(preview.fill.tint[1]>preview.fill.tint[2])
+    env.MainActionBar=nil
+    preview:GetScript("OnUpdate")(preview,.12)
+    assert(preview.fill.tint[2]>preview.fill.tint[1])
+    sim.settings.Set("statusXP",false)
+    assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
+    sim.settings.Set("statusXP",true)
+    assert(preview:IsShown())
+    edit=false; callbacks["EditMode.Exit"]()
+    assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
+    sim.r.advance(.2); assert(ui.Dock()); equal(#warnings,1)
     n.Wow.Print=originalPrint
     equal(ui.Surface().xp.progress:GetValue(),100)
     env.UnitXP=function() return 150 end

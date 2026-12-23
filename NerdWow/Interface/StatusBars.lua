@@ -104,6 +104,7 @@ end
 
 function S.Place(dock,height,obstacles)
     dock.top=height-dock.bottom-dock.extent
-    if dock.top<0 or #S.Intersections(dock,obstacles)>0 then return nil end
-    return dock
+    local hits=S.Intersections(dock,obstacles)
+    if dock.top<0 or #hits>0 then return nil,hits end
+    return dock,hits
 end

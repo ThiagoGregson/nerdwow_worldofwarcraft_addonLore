@@ -137,7 +137,9 @@ local function scene(width,height,options)
     env.GetMinimapZoneText=function() return s.zone or "Dornogal" end
     env.GetZoneText=function() return "Dornogal" end
     env.GetSubZoneText=function() return s.sub or "" end
-    env.C_Map.GetPlayerMapPosition=function(id) if s.instance then return nil end; return {GetXY=function() return .5281,.4302 end} end
+    local secret={}
+    env.issecretvalue=function(v) return v==secret end
+    env.C_Map.GetPlayerMapPosition=function(id) if s.instance then return nil end; return {x=.5281,y=s.secretY and secret or .4302,GetXY=function() error("não chamar o mixin de vetor") end} end
     env.HasNewMail=function() return s.mail==true end
     env.GetLatestThreeSenders=function() return "Casa de Leilões","Thalyra" end
     env.C_Calendar={GetNumPendingInvites=function() return s.invites or 0 end}
@@ -263,6 +265,7 @@ test("correio calendário coordenadas relógio e rótulo vêm do jogo e nada pes
     s.mm.Refresh(); equal(surface.coords.text,"53, 43")
     s.cvars.coordsByTenths=true; s.mm.Refresh(); equal(surface.coords.text,"52.8, 43.0")
     assert(s.settings.Set("minimapCoordsFormat","integer")); s.mm.Refresh(); equal(surface.coords.text,"53, 43")
+    s.secretY=true; s.mm.Refresh(); equal(surface.coords.text,"—"); s.secretY=false
     s.instance=true; s.mm.Refresh(); equal(surface.coords.text,"—")
     -- Relógio: GameTime_GetTime do jogo (hora local ou do reino, 24 h); formato fixo pela opção.
     equal(surface.clock.label.text,"21:09")

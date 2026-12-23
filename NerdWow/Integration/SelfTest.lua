@@ -701,6 +701,19 @@ capture = function(scene, size, frame, scrolls)
     Screenshot()
     waitFor(function() return run.shotPending ~= true end, 5)
     local capturedRect=pixelRect(frame)
+    -- Inclui o contorno inteiro do obstáculo fictício, sem trazer o mundo de fora da composição.
+    if capturedRect and scene:find("^status_edicao_") then
+        for _,border in ipairs(frame.outlines or {}) do
+            for _,line in ipairs(border) do
+                local edge=call(line,"IsVisible")==true and pixelRect(line)
+                if edge then
+                    local top=math.min(capturedRect.top,edge.top)
+                    local bottom=math.max(capturedRect.top+capturedRect.height,edge.top+edge.height)
+                    capturedRect.top,capturedRect.height=top,bottom-top
+                end
+            end
+        end
+    end
     restorePrivacy(run, scene, size)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
@@ -1217,6 +1230,15 @@ local function performanceScene()
             else result({scene="desempenho",check="barras_status_opened",passed=false,detail="faixa suspensa durante a medição"}) end
             restorePrivacy(run,"desempenho")
         else result({scene="desempenho",check="barras_status_opened",passed=false,detail=tostring(why)}) end
+        -- Mantém o HUD visível para medir a consulta de geometria e os contornos no mesmo ritmo do editor.
+        local rows=samples[#samples-1]
+        status.UseFixture({xp=rows.xp,rep=rows.rep,editing=true,measure=true})
+        local preview=status.Surface().preview
+        local active=call(preview,"IsVisible")==true and type(call(preview,"GetScript","OnUpdate"))=="function"
+        result({scene="desempenho",check="status_previa_ativa",passed=active,detail="prévia sem leitura periódica do HUD"})
+        local measured=not active or measureState("status_previa",preview)
+        status.UseFixture(false)
+        if not measured then run.perfCleanup(); return end
     end
     local store,data=F.InventoryStore(now())
     Inv.UseStoreForTest(store,data.info)
@@ -1386,6 +1408,7 @@ local function finish(reason)
     if current.deps.Banks and not contaminatedWriter then
         if reloadWindow then reloadWindow:Hide() end
     else showReload() end
+    addon.Wow.Print("O addon não pode ler taint.log. Após /reload, confira o registro da rodada com Tools\\Read-NerdWowSelfTest.ps1.")
     current.deps.Report(status, summary)
 end
 
@@ -3580,15 +3603,28 @@ local function referenceScale()
 end
 -- Não abre nem altera o editor da Blizzard. Simula a entrada, a saída e a posição do HUD.
 local function statusEditScenes(ui,rows)
-    for _,blocked in ipairs({true,false}) do
-        local scene=blocked and "status_edicao_conflito" or "status_edicao_livre"
+    local cases={
+        {"status_edicao_conflito","MainActionBar"},
+        {"status_edicao_chat","ChatFrame1",global("HUD_EDIT_MODE_CHAT_FRAME_LABEL") or "Bate-papo"},
+        {"status_edicao_microbotoes","MicroMenuContainer",global("HUD_EDIT_MODE_MICRO_MENU_LABEL") or "Microbotões"},
+        {"status_edicao_livre"},
+    }
+    for _,entry in ipairs(cases) do
+        local scene,blocker,expected=unpack(entry)
+        local blocked=blocker~=nil
         local function check(key,passed,detail)
             result({scene=scene,textSize=100,check=key,passed=passed==true,detail=detail})
         end
         local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
         if not session then check("shot_private",false,tostring(why)); return end
         run.privacy,run.statusHud=session,true
-        local sample={xp=rows.xp,rep=rows.rep,editing=true,conflict=blocked}
+        local sample={xp=rows.xp,rep=rows.rep,editing=true,conflict=blocked,blocker=blocker}
+        local message
+        if blocked then
+            ui.UseFixture({xp=rows.xp,rep=rows.rep,conflict=true,blocker=blocker})
+            local state=ui.Suspension()
+            message=state and state.warning
+        end
         ui.UseFixture(sample); wait(API.SETTLE)
         local surface=ui.Surface()
         local p=surface.preview
@@ -3601,7 +3637,18 @@ local function statusEditScenes(ui,rows)
             "vermelho "..tostring(red)..", verde "..tostring(green))
         local label=call(p and p.label,"GetText")
         local scale=addon.FontAPI.PixelsPerUnit(UIParent)
-        local pixels=type(label)=="string" and tonumber(label:match("^Espaço das barras do NerdWow: (%d+) px$"))
+        local pixels=type(label)=="string" and tonumber(label:match("^Espaço das barras do NerdWow: (%d+) px"))
+        local edges=0
+        for _,border in ipairs(p and p.outlines or {}) do
+            for _,line in ipairs(border) do
+                local r,g=call(line,"GetVertexColor")
+                if call(line,"IsVisible")==true and r and g and r>g and rectOf(line,p) then edges=edges+1 end
+            end
+        end
+        local token="Bloqueando: "..(expected or "")
+        local named=type(label)=="string" and label:find(token,1,true)~=nil
+        check("status_blockers",blocked and named and message and message:find(token,1,true)~=nil and edges==4
+            or not blocked and not named and edges==0,"esperado "..token..", lados vermelhos "..edges..", rótulo "..tostring(label))
         check("status_edit_label",pixels and rect and scale and math.abs(pixels-rect.height*scale)<=1
             and call(p.label,"IsTruncated")~=true,tostring(label))
         if rect then shot(scene,100,p) end
@@ -3942,6 +3989,7 @@ function API.Start(deps)
             uiHeight = call(UIParent, "GetHeight"), uiScale = call(UIParent, "GetEffectiveScale"), startedAt = now(),
             taintLog = taintLog, bankKind=bankKinds and bankKinds[1] }
         local writer = beginReport(deps.Store,info)
+        writer.Skip({scene="geral",check="taint_clean",detail="O addon não pode ler Logs/taint.log. Confira o intervalo da rodada no leitor externo após /reload."})
         local build = addon.SelfTest.CompareBuild(plain(clientVersion), tonumber(plain(clientInterface)), tocInterface)
         writer.Result({ scene = "geral", check = "interface_version", passed = build.passed, detail = build.detail })
         -- Liga o registro de taint para cobrir esta execução; o original volta depois da recarga.

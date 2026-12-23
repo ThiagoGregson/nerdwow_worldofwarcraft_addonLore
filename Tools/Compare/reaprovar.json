@@ -1,11 +1,10 @@
 {
     "schemaVersion": 1,
-    "version": "0.60.1",
-    "reason": "livro: recorte da moldura nos capítulos e isolamento do quadro do personagem, inclusive nas cenas de fosco; minimapa: disco, zona e relógio fictícios; menu_jogo: lista completa sem busca e com disponibilidade fictícia na captura; vendedor: continua a reaprovação da composição fictícia de bolsas da 0.59.2",
+    "version": "0.60.4",
+    "reason": "A suspensão identifica as peças bloqueadoras. A prévia em conflito mostra os nomes e contornos. Vendedor mantém a revisão anterior das bolsas fictícias.",
     "scenes": [
-        "livro_*",
-        "minimapa",
-        "menu_jogo",
+        "status_conflito",
+        "status_edicao_conflito",
         "vendedor"
     ]
 }

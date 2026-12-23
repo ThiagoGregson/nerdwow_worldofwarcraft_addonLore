@@ -181,7 +181,7 @@ local function targets(options)
     if options and options.statusHud and addon.StatusBarsUI then
         local visited={}
         local function ignoresParentAlpha(object)
-            return type(object.IsIgnoringParentAlpha)=="function" and object:IsIgnoringParentAlpha()
+            return type(object.IsIgnoringParentAlpha)=="function" and plain(object:IsIgnoringParentAlpha())==true
         end
         local function isolateIgnored(frame,name)
             if not frame or visited[frame] or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end

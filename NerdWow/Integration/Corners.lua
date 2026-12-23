@@ -392,13 +392,18 @@ local function panel(frame)
     frame.bg=Kit.roundRect(frame,"BACKGROUND",0,1)
     frame.rim=Kit.ringRect(frame,"BORDER",0,"ring9_1")
     frame.top=Kit.texture(frame,"BORDER",1)
+    frame.fade=Kit.texture(frame,"BORDER",2,"ramp")
+    frame.fade:SetAllPoints(frame.top)
 end
 local function paintPanel(frame,w,h,r)
     local t=st.theme
     frame.bg.Place(0,0,w,h,r); frame.bg.Color(t.cover1,math.max(.86,t.cover1Alpha or 1),t.cover2,math.max(.92,t.cover2Alpha or 1))
     frame.rim.Place(0,0,w,h,r,math.max(1,r*.08)); frame.rim.Color(t.metal,.6)
     Kit.anchor(frame.top,frame,r,0,w-2*r,math.max(1,r*.06))
-    if t.glass then Kit.horizontal(frame.top,t.fx1,.9,t.fx3,.9) else Kit.horizontal(frame.top,t.metalHi or t.metal,.6,t.metal,.6) end
+    -- A rampa branca do livro decresce da esquerda para a direita. Só passam escalares pela API nativa.
+    local alpha=t.glass and .9 or .6
+    Kit.tint(frame.top,t.glass and t.fx3 or t.metal,alpha)
+    Kit.tint(frame.fade,t.glass and t.fx1 or t.metalHi or t.metal,alpha)
 end
 
 -- Continuação do aro sobre a faixa. A peça movida pelo perfil só ganha pé enquanto tocar o contorno.

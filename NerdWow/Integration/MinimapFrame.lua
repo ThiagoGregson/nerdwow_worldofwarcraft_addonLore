@@ -35,7 +35,11 @@ UI.SECURE={zone="NerdWowMinimapZone",calendar="NerdWowMinimapCalendar",clock="Ne
 
 local function G(name) return rawget(_G,name) end
 local function combat() local f=G("InCombatLockdown"); return st.combat or (f and f()==true) or false end
-local function plain(value) return addon.DialogueAPI and addon.DialogueAPI.Reader().Plain(value) or value end
+local function plain(value)
+    if addon.DialogueAPI then return addon.DialogueAPI.Reader().Plain(value) end
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
 local function readable(value)
     local check=G("issecretvalue")
     if check and check(value) then return nil end
@@ -325,9 +329,12 @@ local function playerCoords()
     id=ok and readable(id)
     if type(id)~="number" then return nil end
     local okPos,pos=pcall(map.GetPlayerMapPosition,id,"player")
-    if not okPos or not pos then return nil end
-    local x,y=pos:GetXY()
-    return readable(x),readable(y)
+    if not okPos then return nil end
+    pos=readable(pos)
+    if type(pos)~="table" then return nil end
+    -- Vector2DMixin:GetXY lê exatamente estes campos. Não encaminhe o vetor ao mixin compartilhado.
+    local x,y=readable(rawget(pos,"x")),readable(rawget(pos,"y"))
+    if type(x)=="number" and type(y)=="number" then return x,y end
 end
 local function cvar(name)
     local f=G("GetCVarBool")

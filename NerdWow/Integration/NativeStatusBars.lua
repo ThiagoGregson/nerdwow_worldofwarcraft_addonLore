@@ -11,9 +11,13 @@ local REST_EVENTS={"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","UPDATE_EXHAUSTION
 local owned,hooked={},{}
 local wantedXP,wantedRep,queued=false,false,false
 
+local function restricted(value)
+    return (issecretvalue and issecretvalue(value)) or value==true
+end
 local function mutable(frame)
-    return frame and not (type(frame.IsForbidden)=="function" and frame:IsForbidden())
-        and not (type(frame.IsProtected)=="function" and frame:IsProtected())
+    if issecretvalue and issecretvalue(frame) then return false end
+    return frame and not (type(frame.IsForbidden)=="function" and restricted(frame:IsForbidden()))
+        and not (type(frame.IsProtected)=="function" and restricted(frame:IsProtected()))
 end
 local function mute(plan,frame,events,container)
     if mutable(frame) then plan[frame]={events=events,container=container} end
@@ -22,7 +26,7 @@ function N.WillReplace(container,xp,rep)
     local kinds=StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
     if not kinds or not mutable(container) or type(container.GetShownBar)~="function" or type(container.bars)~="table" then return false end
     local selected=container:GetShownBar()
-    return selected~=nil and mutable(selected) and ((xp and selected==container.bars[kinds.Experience])
+    return mutable(selected) and ((xp and selected==container.bars[kinds.Experience])
         or (rep and selected==container.bars[kinds.Reputation])) or false
 end
 local function requireMethod(frame,name)

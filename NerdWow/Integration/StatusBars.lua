@@ -14,85 +14,102 @@ local RENOWN={"73beff","204a92"}
 local EVENTS={"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","UPDATE_EXHAUSTION","PLAYER_UPDATE_RESTING",
     "PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE","UPDATE_EXPANSION_LEVEL","ENABLE_XP_GAIN","DISABLE_XP_GAIN",
     "UPDATE_FACTION","MAJOR_FACTION_RENOWN_LEVEL_CHANGED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
-    "PLAYER_REGEN_ENABLED","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
+    "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
 
--- HUD nativo: só leitura, incluindo as regiões que se estendem para fora dos quadros (grifos, ícones e molduras).
-local HUD={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
+-- Só a geometria dos sistemas do HUD. Nunca percorra filhos ou regiões com valores secretos.
+local HUD={"MainActionBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
     "MultiBar5","MultiBar6","MultiBar7","StanceBar","PetActionBar","PossessActionBar","OverrideActionBar",
-    "ExtraActionBarFrame","ZoneAbilityFrame","MicroButtonAndBagsBar","MicroMenuContainer","BagsBar",
+    "ExtraActionBarFrame","ZoneAbilityFrame","ChatFrame1","MicroMenuContainer","BagsBar",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","PlayerFrame","TargetFrame","FocusFrame",
-    "PlayerCastingBarFrame","ChatFrame1","ChatFrame1EditBox","GeneralDockManager","ObjectiveTrackerFrame"}
+    "PlayerCastingBarFrame","ObjectiveTrackerFrame"}
+local names={StanceBar="Barra de postura",PetActionBar="Barra do ajudante",PossessActionBar="Barra de possessão",
+    OverrideActionBar="Barra de ações temporária",ExtraActionBarFrame="Ação extra",ZoneAbilityFrame="Habilidade da área",
+    ChatFrame1="Bate-papo",MicroMenuContainer="Microbotões",BagsBar="Bolsas",PlayerFrame="Quadro do jogador",
+    TargetFrame="Quadro do alvo",FocusFrame="Quadro do foco",PlayerCastingBarFrame="Barra de lançamento",
+    ObjectiveTrackerFrame="Rastreador de objetivos",MainStatusTrackingBarContainer="Barra de status principal",
+    SecondaryStatusTrackingBarContainer="Barra de status secundária",NerdWowCornerLeft="Canto esquerdo",NerdWowCornerRight="Canto direito"}
+local labels={ChatFrame1="CHAT_FRAME",MicroMenuContainer="MICRO_MENU",BagsBar="BAGS",PlayerFrame="PLAYER_FRAME",
+    TargetFrame="TARGET_FRAME",FocusFrame="FOCUS_FRAME",ObjectiveTrackerFrame="OBJECTIVE_TRACKER"}
+local numbers={MainActionBar=1,MultiBarBottomLeft=2,MultiBarBottomRight=3,MultiBarRight=4,MultiBarLeft=5,
+    MultiBar5=6,MultiBar6=7,MultiBar7=8}
 function UI.HudNames() return {unpack(HUD)} end
 
 local function plain(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
 end
-
-local function obstacleRect(object,owner,height,name)
-    if type(object.GetRect)~="function" or type(object.IsVisible)~="function" or not plain(object:IsVisible()) then return end
-    if type(object.GetEffectiveAlpha)=="function" then
-        if plain(object:GetEffectiveAlpha())==0 then return end
-    else
-        if type(object.GetAlpha)=="function" and plain(object:GetAlpha())==0 then return end
-        local ignores=type(object.IsIgnoringParentAlpha)=="function" and object:IsIgnoringParentAlpha()
-        if not ignores and type(owner.GetEffectiveAlpha)=="function" and plain(owner:GetEffectiveAlpha())==0 then return end
+local function systemName(name,frame)
+    local number=numbers[name]
+    local key=labels[name]
+    local label=key and plain(rawget(_G,"HUD_EDIT_MODE_"..key.."_LABEL"))
+    if number then
+        local pattern=plain(rawget(_G,"HUD_EDIT_MODE_ACTION_BAR_LABEL"))
+        if type(pattern)=="string" and pattern:find("%%[ds]") then return pattern:format(number) end
+        return "Barra de ações "..number
     end
-    local ok,l,b,w,h=pcall(object.GetRect,object)
-    if not ok then return end
+    if not label and frame then label=plain(frame.systemNameString) end
+    if type(label)=="string" and label~="" and not label:find("%",1,true) then return label end
+    return names[name] or name
+end
+
+local function obstacleRect(frame,height,base,name)
+    if type(frame.GetRect)~="function" or type(frame.IsVisible)~="function" or plain(frame:IsVisible())~=true then return end
+    local alpha=plain(frame.GetEffectiveAlpha) or plain(frame.GetAlpha)
+    if type(alpha)=="function" then
+        local a=plain(alpha(frame))
+        if type(a)~="number" or a<=0 then return end
+    end
+    local l,b,w,h=frame:GetRect()
     l,b,w,h=plain(l),plain(b),plain(w),plain(h)
-    local scale=type(owner.GetEffectiveScale)=="function" and plain(owner:GetEffectiveScale())
-    local base=plain(UIParent:GetEffectiveScale())
+    local scale=type(frame.GetEffectiveScale)=="function" and plain(frame:GetEffectiveScale())
     if type(l)~="number" or type(b)~="number" or type(w)~="number" or type(h)~="number" or w<=0 or h<=0
-        or type(scale)~="number" or type(base)~="number" or base<=0 then return end
+        or type(scale)~="number" or scale<=0 then return end
     local k=scale/base
-    return {name=name,left=l*k,right=(l+w)*k,top=height-(b+h)*k,bottom=height-b*k}
+    return {name=systemName(name,frame),left=l*k,right=(l+w)*k,top=height-(b+h)*k,bottom=height-b*k}
 end
 
 function UI.Obstacles(xp,rep,includeCorners)
-    local result,seen={},{}
-    local height=UIParent:GetHeight()
-    local function visit(frame,name)
-        if not frame or seen[frame] or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
-        seen[frame]=true
-        if type(frame.IsVisible)~="function" or plain(frame:IsVisible())~=true then return end
-        local rect=obstacleRect(frame,frame,height,name)
-        if rect then result[#result+1]=rect end
-        if type(frame.GetRegions)=="function" then
-            for _,region in ipairs({frame:GetRegions()}) do
-                local r=obstacleRect(region,frame,height,name)
-                if r then result[#result+1]=r end
-            end
-        end
-        if type(frame.GetChildren)=="function" then for _,child in ipairs({frame:GetChildren()}) do visit(child,name) end end
+    local result={}
+    local height,base=plain(UIParent:GetHeight()),plain(UIParent:GetEffectiveScale())
+    if type(height)~="number" or type(base)~="number" or base<=0 then return result end
+    local function measure(name)
+        local frame=plain(rawget(_G,name))
+        if not frame or (type(frame.IsForbidden)=="function" and plain(frame:IsForbidden())~=false) then return end
+        if (name=="MainStatusTrackingBarContainer" or name=="SecondaryStatusTrackingBarContainer")
+            and Native.WillReplace(frame,xp,rep) then return end
+        local r=obstacleRect(frame,height,base,name)
+        if r then result[#result+1]=r end
     end
-    for _,name in ipairs(HUD) do
-        local frame=rawget(_G,name)
-        if frame and not Native.WillReplace(frame,xp,rep) then visit(frame,name) end
-    end
-    if includeCorners then
-        for _,name in ipairs({"NerdWowCornerLeft","NerdWowCornerRight"}) do
-            local frame=rawget(_G,name)
-            local r=frame and obstacleRect(frame,frame,height,name)
-            if r then result[#result+1]=r end
-        end
-    end
+    for _,name in ipairs(HUD) do measure(name) end
+    if includeCorners then measure("NerdWowCornerLeft"); measure("NerdWowCornerRight") end
     return result
 end
 
 local function heightPixels(dock)
     return math.ceil(dock.extent*(addon.FontAPI.PixelsPerUnit(UIParent) or 1))
 end
-local function suspension(dock)
+local function blockers(hits)
+    local list,seen={},{}
+    for _,r in ipairs(hits) do
+        if not seen[r.name] then list[#list+1]=r.name; seen[r.name]=true end
+    end
+    return #list>0 and "Bloqueando: "..table.concat(list,", ") or ""
+end
+local function suspension(dock,hits)
     local pixels=heightPixels(dock)
-    return {pixels=pixels,warning=string.format("A barra de status do NerdWow precisa de %d px livres no fundo da tela. Abra o Modo de Edição (Esc > Modo de Edição) e suba a barra de ações.",pixels)}
+    local message=blockers(hits)
+    return {pixels=pixels,blockers=message,warning=string.format("A barra de status do NerdWow precisa de %d px livres no fundo da tela. %s. Abra o Modo de Edição (Esc > Modo de Edição) e suba as peças indicadas.",pixels,message)}
 end
 
 local function placementObstacles(xp,rep)
-    if type(st.fixture)=="table" and st.fixture.conflict then
-        return {{name="HUD fictício",left=0,right=UIParent:GetWidth(),top=UIParent:GetHeight()*.8,bottom=UIParent:GetHeight()}}
+    local f=st.fixture
+    if type(f)=="table" and f.conflict then
+        local name=f.blocker or "MainActionBar"
+        local w,h=UIParent:GetWidth(),UIParent:GetHeight()
+        local left=name=="ChatFrame1" and .02 or name=="MicroMenuContainer" and .75 or .35
+        return {{name=systemName(name),left=w*left,right=w*(left+.23),top=h*.8,bottom=h*.99}}
     end
-    if type(st.fixture)=="table" and st.fixture.editing then return {} end
+    if type(f)=="table" and f.editing and not f.measure then return {} end
     return UI.Obstacles(xp,rep)
 end
 
@@ -332,12 +349,57 @@ local function hidePreview()
     end
 end
 
+local function outline(p,i,r)
+    local border=p.outlines[i]
+    if not border then
+        border={}
+        p.outlines[i]=border
+        for j=1,4 do
+            local line=Kit.texture(p,"BORDER",2)
+            Kit.tint(line,"ff303d",1)
+            border[j]=line
+        end
+    end
+    if border.left==r.left and border.top==r.top and border.right==r.right and border.bottom==r.bottom then return end
+    border.left,border.top,border.right,border.bottom=r.left,r.top,r.right,r.bottom
+    local w,h=r.right-r.left,r.bottom-r.top
+    local t=math.min(3,w/2,h/2)
+    Kit.anchor(border[1],UIParent,r.left,r.top,w,t)
+    Kit.anchor(border[2],UIParent,r.left,r.bottom-t,w,t)
+    Kit.anchor(border[3],UIParent,r.left,r.top,t,h)
+    Kit.anchor(border[4],UIParent,r.right-t,r.top,t,h)
+    for _,line in ipairs(border) do line:Show() end
+end
+
 local function previewColor()
     local p=ui.preview
-    local free=S.Place(p.dock,UIParent:GetHeight(),placementObstacles(st.showXP~=nil,st.showRep~=nil))~=nil
-    if p.free==free then return end
-    p.free=free
-    Kit.tint(p.fill,free and "26bb76" or "ec464e",.68)
+    local d=p.dock
+    local placed,hits=S.Place(d,UIParent:GetHeight(),placementObstacles(st.showXP~=nil,st.showRep~=nil))
+    for i,r in ipairs(hits) do outline(p,i,r) end
+    for i=#hits+1,#p.outlines do
+        local border=p.outlines[i]
+        if border.left then
+            border.left=nil
+            for _,line in ipairs(border) do line:Hide() end
+        end
+    end
+    local message=blockers(hits)
+    if p.message==message then return end
+    p.message=message
+    Kit.tint(p.fill,placed and "26bb76" or "ec464e",.68)
+    local value=("Espaço das barras do NerdWow: %d px"):format(heightPixels(d))
+    if message~="" then value=value.."  ·  "..message end
+    local w,pad=d.right-d.left,st.sizes.body*.7
+    local width=st.ts.line(p.label,value,"body","fff6ff")
+    local h=math.min(d.extent,p.label:GetHeight())
+    if width>w-2*pad then
+        width=w-2*pad
+        h=st.ts.text(p.label,value,"body",width,1.4)
+        Kit.ink(p.label,"fff6ff",1)
+    end
+    Kit.anchor(p.plate,p,(w-width)/2-pad,(d.extent-h)/2,width+2*pad,h)
+    Kit.tint(p.plate,LABEL_BG,1)
+    Kit.anchor(p.label,p,(w-width)/2,(d.extent-h)/2,width,h)
 end
 
 local function updatePreview(p,elapsed)
@@ -364,21 +426,15 @@ local function showPreview(d)
         p.label=Kit.label(p); p.label:SetJustifyV("MIDDLE")
         p.label.nerdContrastBg=LABEL_BG
     end
-    p.dock,p.elapsed,p.free=d,0,nil
-    previewColor()
+    p.dock,p.elapsed,p.message=d,0,nil
+    p.outlines=p.outlines or {}
     local w=d.right-d.left
-    Kit.anchor(p,UIParent,d.left,d.top,w,d.extent)
+    Kit.anchor(p,UIParent,d.left,UIParent:GetHeight()-d.bottom-d.extent,w,d.extent)
     Kit.anchor(p.edge,p,0,0,w,d.seam)
     Kit.tint(p.edge,st.theme.metal,1)
     p:Show()
-    local value=("Espaço das barras do NerdWow: %d px"):format(heightPixels(d))
-    local width=st.ts.line(p.label,value,"body","fff6ff")
-    local h=math.min(d.extent,p.label:GetHeight())
-    local pad=st.sizes.body*.7
-    Kit.anchor(p.plate,p,(w-width)/2-pad,(d.extent-h)/2,width+2*pad,h)
-    Kit.tint(p.plate,LABEL_BG,1)
-    Kit.anchor(p.label,p,(w-width)/2,(d.extent-h)/2,width,h)
-    if not st.fixture then p:SetScript("OnUpdate",updatePreview) end
+    previewColor()
+    if not st.fixture or st.fixture.measure then p:SetScript("OnUpdate",updatePreview) end
 end
 
 local function layout(preview)
@@ -409,9 +465,10 @@ local function layout(preview)
             showPreview(d)
             return false
         end
-        if not S.Place(d,height,placementObstacles(type(st.fixture)=="table" or xp~=nil,type(st.fixture)=="table" or rep~=nil)) then
+        local placed,hits=S.Place(d,height,placementObstacles(type(st.fixture)=="table" or xp~=nil,type(st.fixture)=="table" or rep~=nil))
+        if not placed then
             -- Sem área livre, as barras nativas ficam disponíveis até que a geometria mude.
-            st.suspension=suspension(d)
+            st.suspension=suspension(d,hits)
             ui.rail:Hide(); ui.root:Hide(); st.dock=nil
             if old and addon.CornersUI then addon.CornersUI.Schedule() end
             return false
@@ -462,9 +519,10 @@ end
 local function ensureClearance()
     local d=st.dock
     if not d then return true end
-    local obstacles=UI.Obstacles(nil,nil,InCombatLockdown())
-    if #S.Intersections(d,obstacles)==0 then ui.rail:Show(); return true end
-    st.suspension=suspension(d)
+    local obstacles=UI.Obstacles(st.showXP~=nil,st.showRep~=nil,InCombatLockdown())
+    local hits=S.Intersections(d,obstacles)
+    if #hits==0 then ui.rail:Show(); return true end
+    st.suspension=suspension(d,hits)
     ui.rail:Hide(); ui.root:Hide(); st.dock=nil
     if not InCombatLockdown() and addon.CornersUI then addon.CornersUI.Schedule() end
     return false
@@ -535,7 +593,7 @@ local function render()
         if not (xp or rep or sample or st.notice) then return end
         build()
     end
-    local previous=st.displayedPixels
+    local previous=st.displayedWarning
     st.showXP,st.showRep=xp,rep
     local placed=layout(preview)
     local ok,fault=pcall(Native.Sync,placed and (type(sample)=="table" or xp~=nil) or false,placed and (type(sample)=="table" or rep~=nil) or false)
@@ -551,8 +609,8 @@ local function render()
     if st.suspension and sample==nil and not st.warned then
         st.warned=true; addon.Wow.Print(st.suspension.warning)
     end
-    st.displayedPixels=st.suspension and st.suspension.pixels
-    if previous~=st.displayedPixels and addon.ConfigurationUI and addon.ConfigurationUI.Refresh then addon.ConfigurationUI.Refresh() end
+    st.displayedWarning=st.suspension and st.suspension.warning
+    if previous~=st.displayedWarning and addon.ConfigurationUI and addon.ConfigurationUI.Refresh then addon.ConfigurationUI.Refresh() end
     ui.tip:Hide(); ui.xp.gain:Hide(); ui.xp.highlight:Hide()
     ui.root:SetScript("OnUpdate",nil)
     if preview then return end
@@ -626,6 +684,7 @@ function UI.Initialize(settings)
     st.settings,st.session=settings,S.Session(now())
     for _,event in ipairs(EVENTS) do frame:RegisterEvent(event) end
     frame:SetScript("OnEvent",function(_,event,value)
+        value=plain(value)
         if event=="PLAYER_XP_UPDATE" and value~="player" then return end
         if event=="CVAR_UPDATE" and value~="xpBarText" then return end
         if event=="PLAYER_ENTERING_WORLD" then st.ready=true; st.xpChanged,st.repChanged=true,true
@@ -653,8 +712,8 @@ function UI.Initialize(settings)
     if type(hooksecurefunc)=="function" then
         for _,name in ipairs(HUD) do
             local native=rawget(_G,name)
-            if native and not (type(native.IsForbidden)=="function" and native:IsForbidden()) then
-                for _,method in ipairs({"SetPoint","SetScale","SetSize","SetHeight","Show","Hide","SetShown"}) do
+            if native and not (type(native.IsForbidden)=="function" and plain(native:IsForbidden())~=false) then
+                for _,method in ipairs({"Show","Hide","SetShown"}) do
                     if type(native[method])=="function" then hooksecurefunc(native,method,schedulePlacement) end
                 end
             end

@@ -837,7 +837,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.60.3")
+    equal(run.version,"0.60.4")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -845,12 +845,13 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     -- a geometria do livro aberto; aqui o livro não abre, e a medida pulada fica registrada com o motivo.
     -- 0.23.0: sem a API de botões seguros, este cliente não monta os cantos; a cena "cantos" fica pulada com o motivo.
     -- 0.24.0: pelo mesmo motivo a cena "notificacoes" fica pulada com o motivo.
-    equal(run.counts.skipped,9)
-    local skippedStatus=false
+    equal(run.counts.skipped,10)
+    local skippedStatus,external=false,false
     for _,note in ipairs(run.notes) do
         if note.scene=="barras_status" and note.check=="opened" then skippedStatus=true end
+        if note.check=="taint_clean" and note.detail:find("taint.log",1,true) then external=true end
     end
-    equal(skippedStatus,true)
+    equal(skippedStatus,true); equal(external,true)
     for _,failure in ipairs(run.failures) do
         if failure.check=="opened" then equal(failure.theme,"nerdistorias") end
     end
@@ -1345,7 +1346,7 @@ test("autoteste registra as verificações da bolsa ao lado da loja quando ela n
     c.env.OpenAllBags=nil
     c.command("autoteste"); c.drainSelfTest()
     local run=c.root().runs[1]
-    equal(run.sessionContaminated,false); equal(run.counts.skipped,9)
+    equal(run.sessionContaminated,false); equal(run.counts.skipped,10)
     local checks={}
     for _,entry in ipairs(run.failures) do checks[entry.check]=(checks[entry.check] or 0)+1 end
     -- Só o vendedor (três tamanhos) põe uma bolsa ao lado da loja; sem a aba Bolsas neste cliente, as quatro

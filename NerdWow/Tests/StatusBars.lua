@@ -209,6 +209,16 @@ test("barras de status: opções da página Personagem e composição nos três 
     end
     ui.UseFixture(nil)
     equal(ui.Surface().root:IsShown(),false)
+    local secret={}
+    env.issecretvalue=function(v) return v==secret end
+    local function forbiddenTraversal() error("não descer pelo HUD") end
+    nativeActionBar.GetChildren,nativeActionBar.GetRegions=forbiddenTraversal,forbiddenTraversal
+    env.ChatFrame1={IsVisible=function() return true end,GetEffectiveAlpha=function() return secret end,
+        GetEffectiveScale=nativeActionBar.GetEffectiveScale,GetRect=forbiddenTraversal}
+    env.BagsBar={IsVisible=function() return true end,GetEffectiveAlpha=function() return 1 end,
+        GetEffectiveScale=nativeActionBar.GetEffectiveScale,GetRect=function() return 10,secret,100,100 end}
+    equal(#ui.Obstacles(),0)
+    env.ChatFrame1,env.BagsBar=nil,nil
     local warnings={}
     local originalPrint=n.Wow.Print
     n.Wow.Print=function(message) warnings[#warnings+1]=message end
@@ -216,6 +226,7 @@ test("barras de status: opções da página Personagem e composição nos três 
     sim.settings.Set("statusXP",true)
     local suspended=assert(ui.Suspension())
     assert(suspended.warning:find(tostring(suspended.pixels).." px",1,true))
+    assert(suspended.warning:find("Bloqueando: Barra de ações 1",1,true))
     equal(ui.Surface().dock,nil); equal(ui.Surface().root:IsShown(),false); equal(next(n.NativeStatusBars.Targets()),nil)
     equal(#warnings,1)
     sim.open(); sim.select("Personagem"); assert(sim.region("Suspensa: falta espaço no fundo da tela")); n.ConfigurationUI.Close()
@@ -235,9 +246,16 @@ test("barras de status: opções da página Personagem e composição nos três 
     env.MainActionBar=nativeActionBar
     preview:GetScript("OnUpdate")(preview,.12)
     assert(preview.fill.tint[1]>preview.fill.tint[2])
+    env.ChatFrame1,env.MicroMenuContainer=nativeActionBar,nativeActionBar
     env.MainActionBar=nil
     preview:GetScript("OnUpdate")(preview,.12)
+    assert(preview.label:GetText():find("Bloqueando: Bate-papo, Microbotões",1,true))
+    equal(#preview.outlines,2)
+    for _,edge in ipairs(preview.outlines[2]) do assert(edge:IsShown() and edge.tint[1]>edge.tint[2]) end
+    env.ChatFrame1,env.MicroMenuContainer=nil,nil
+    preview:GetScript("OnUpdate")(preview,.12)
     assert(preview.fill.tint[2]>preview.fill.tint[1])
+    for _,edge in ipairs(preview.outlines[1]) do assert(not edge:IsShown()) end
     sim.settings.Set("statusXP",false)
     assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
     sim.settings.Set("statusXP",true)

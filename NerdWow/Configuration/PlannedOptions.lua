@@ -62,6 +62,11 @@ addon.PlannedOptions={Register=function(r)
     for _,chapter in ipairs(chapters) do
         r.RegisterChapter({id=chapter.id,order=chapter.order,title=chapter.title,description=chapter.description,soon=chapter.id~="center"})
         local order=0
+        if chapter.id=="center" then
+            addon.Settings.Register("actionBarsEnabled",{type="boolean",default=true})
+            r.RegisterOption("center",{id="actionBarsEnabled",field="actionBarsEnabled",order=1,kind="switch",group="Barras de ação",
+                title="Usar as barras de ação do NerdWow",description="Desligue para voltar às barras do jogo. Em combate, a troca espera até você sair dele."})
+        end
         for _,group in ipairs(chapter.groups) do
             for _,row in ipairs(group[2]) do
                 order=order+1
@@ -69,6 +74,7 @@ addon.PlannedOptions={Register=function(r)
                 for key,value in pairs(row[4]) do spec[key]=value end
                 if spec.kind=="action" then spec.action="planned."..chapter.id end
                 if chapter.id=="center" then
+                    spec.order=order+1
                     if order==1 then
                         spec.id,spec.field,spec.value="actionRows","actionRows",nil
                         spec.description="A primeira linha fica embaixo. Em combate, a mudança espera até você sair dele."

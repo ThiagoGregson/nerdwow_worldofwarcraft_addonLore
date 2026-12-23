@@ -87,7 +87,15 @@ local function popupRect(w,h,opener,side,corner)
     local u=units(width,height)
     local chat=Corners.Union(UI.ChatRects(width,height))
     local extra=corner and {corner} or nil
-    return Corners.Pick(Corners.PopupCandidates(w,h,opener,side,chat,.3*u),obstacles(width,height,extra),{width=width,height=height},.6*u)
+    local candidates=Corners.PopupCandidates(w,h,opener,side,chat,.3*u)
+    local blockers=obstacles(width,height,extra)
+    local screen={width=width,height=height}
+    local best,idx,cost=Corners.Pick(candidates,blockers,screen,.6*u)
+    if cost==0 or not chat then return best,idx,cost end
+    -- A bandeja alta ocupa a base ao lado do chat. Tentar também as bordas
+    -- livres acima e ao lado de cada obstáculo, antes de aceitar sobreposição.
+    Corners.AddPopupGaps(candidates,blockers,w,h,.3*u)
+    return Corners.Pick(candidates,blockers,screen,.6*u,chat)
 end
 UI.PopupRect=popupRect
 

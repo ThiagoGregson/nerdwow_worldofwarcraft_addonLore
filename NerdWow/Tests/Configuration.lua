@@ -201,7 +201,8 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
     end
-    equal(r.Options("center")[1].field,"actionRows")
+    equal(r.Options("center")[1].field,"actionBarsEnabled")
+    equal(r.Options("center")[2].field,"actionRows")
     equal(n.Settings.Describe("actionRows").default,"3")
     for _,spec in ipairs(r.Options("character")) do
         if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
@@ -221,7 +222,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,85)
+    local fields=r.Fields(); equal(#fields,86)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

@@ -1376,6 +1376,10 @@ local function finish(reason)
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
     if current.writer.JournalEvidence and addon.JournalLoot then current.writer.JournalEvidence(addon.JournalLoot.Status()) end
+    if current.actionAudit then
+        current.writer.Result({scene="bloco_central",check="taint_clean",passed=current.actionAudit.ok and not current.blockedAction,
+            detail=current.blockedAction or current.actionAudit.detail})
+    end
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
     run = nil
@@ -3580,6 +3584,7 @@ local function referenceScale()
 end
 local function actionScenes(settings,samples)
     local ui=addon.ActionBarsUI
+    settings.Set("actionBarsEnabled",true)
     local s=ui and ui.Surface()
     if not s then
         result({scene="bloco_central",check="opened",passed=false,detail="Barras de ação indisponíveis"})
@@ -3595,7 +3600,7 @@ local function actionScenes(settings,samples)
         for _,b in ipairs(row.buttons) do
             for _,key in ipairs({GetBindingKey(b.command)}) do
                 keys=keys+1
-                if GetBindingAction(key,true)~="CLICK "..b:GetName()..":LeftButton" or b:GetAttribute("type")~="action" then
+                if GetBindingAction(key,true)~="CLICK "..b.frame:GetName()..":LeftButton" or b.frame:GetAttribute("type")~="action" then
                     wrong[#wrong+1]=b.command
                 end
             end
@@ -3603,16 +3608,35 @@ local function actionScenes(settings,samples)
     end
     result({scene="bloco_central",check="bindings",passed=keys>0 and #wrong==0,detail=keys.." teclas. "..table.concat(wrong,", ")})
     result({scene="bloco_central",check="pagination",passed=ui.CheckPage()})
+    local clean,detail=ui.SecureFields()
+    run.actionAudit={ok=clean,detail=detail}
+    result({scene="bloco_central",check="secure_fields",passed=clean,detail=detail})
+    run.writer.Skip({scene="bloco_central",check="hardware_click",
+        detail="Fora de combate e com cursor vazio, clique num espaço vazio e aperte a tecla dele. Confira /nerdwow diagnostico e taint.log."})
+    settings.Set("actionBarsEnabled",false)
+    local back=ui.Off()
+    for _,row in ipairs(s.rows) do
+        for _,b in ipairs(row.buttons) do
+            for _,key in ipairs({GetBindingKey(b.command)}) do
+                if GetBindingAction(key,true)~=b.command then back=false end
+            end
+        end
+    end
+    result({scene="bloco_central",check="native_restored",passed=back})
+    settings.Set("actionBarsEnabled",true)
+    local restored,why=ui.SecureFields()
+    result({scene="bloco_central",check="actions_reenabled",passed=restored and native.Active(),detail=why})
+    if not restored then run.actionAudit={ok=false,detail=why} end
     addon.StatusBarsUI.UseFixture(samples[#samples-1])
     settings.Set("actionRows","3")
     ui.UseFixture(data)
     local height=s.root:GetHeight()
     ui.TestCombat(true)
     settings.Set("actionRows","1")
-    local deferred=ui.Surface().pending and s.root:GetHeight()==height and s.rows[3]:IsShown()
+    local deferred=ui.Surface().pending and s.root:GetHeight()==height and s.rows[3].frame:IsShown()
     ui.TestCombat(false)
     ui.Layout()
-    result({scene="bloco_central",check="combat",passed=deferred and not s.rows[2]:IsShown() and s.root:GetHeight()<height})
+    result({scene="bloco_central",check="combat",passed=deferred and not s.rows[2].frame:IsShown() and s.root:GetHeight()<height})
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
         for _,item in ipairs({{"acoes_1",1,1},{"acoes_2",2,1},{"acoes_3",3,1},{"acoes_pagina_2",3,2}}) do
@@ -3627,10 +3651,10 @@ local function actionScenes(settings,samples)
             check("status_overlap",rail:IsVisible() and math.abs(s.root:GetBottom()-rail:GetTop())<1)
             local correct=true
             for n,row in ipairs(s.rows) do
-                if (row:IsVisible() and true or false)~=(n<=count) then correct=false end
+                if (row.frame:IsVisible() and true or false)~=(n<=count) then correct=false end
                 if n<=count then
                     for i,b in ipairs(row.buttons) do
-                        if b.slot~=({(page-1)*12,60,48})[n]+i or b:GetScript("OnUpdate") then correct=false end
+                        if b.slot~=({(page-1)*12,60,48})[n]+i or b.frame:GetScript("OnUpdate") then correct=false end
                     end
                 end
             end
@@ -3656,7 +3680,7 @@ local function statusScenes()
     local corners=addon.CornersUI
     local actions=addon.ActionBarsUI
     local sampleActions=addon.SelfTestFixtures.Actions()
-    local cornerDefaults={actionRows="1",cornersEnabled=true,pieceAlpha=addon.Settings.Describe("pieceAlpha").default}
+    local cornerDefaults={actionBarsEnabled=true,actionRows="1",cornersEnabled=true,pieceAlpha=addon.Settings.Describe("pieceAlpha").default}
     for _,side in ipairs({"Left","Right"}) do
         for index=1,5 do
             local key="corner"..side..index
@@ -3782,7 +3806,7 @@ local function body()
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
-    if addon.ActionBarsUI and addon.ActionBarsUI.Surface() then run.deps.Settings.Set("actionRows","3") end
+    if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3"}) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
     referenceScale()
@@ -3950,7 +3974,10 @@ function API.Running() return run ~= nil end
 -- Verdadeiro só enquanto o código do autoteste executa: a composição recusa escrever no diário.
 function API.InStep() return inStep end
 function API.BlockedWrite() if run then run.blockedWrites = run.blockedWrites + 1 end end
-function API.Handle(event)
+function API.Handle(event,source,action)
+    if run and (event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN") and plain(source)==addonName then
+        run.blockedAction=event.." "..tostring(plain(action) or "")
+    end
     if event == "SCREENSHOT_SUCCEEDED" or event == "SCREENSHOT_FAILED" then
         if run and run.shotPending == true then run.shotPending = event == "SCREENSHOT_SUCCEEDED" and "ok" or "failed" end
         return

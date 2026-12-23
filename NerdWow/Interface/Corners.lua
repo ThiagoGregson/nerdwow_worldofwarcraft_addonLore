@@ -374,12 +374,13 @@ function Corners.Clamp(rect, screen, margin)
 end
 -- Escolhe, entre os candidatos em ordem de preferência, o primeiro (depois de mantido na tela) que cobre a menor área
 -- dos obstáculos. Devolve o retângulo, a posição dele na lista e a área coberta (0 = lugar livre).
-function Corners.Pick(candidates, obstacles, screen, margin)
+function Corners.Pick(candidates, obstacles, screen, margin, priority)
     local best, index, cost
     for position, candidate in ipairs(candidates or {}) do
         local rect = Corners.Clamp(candidate, screen, margin)
         local covered = 0
         for _, obstacle in ipairs(obstacles or {}) do covered = covered + Corners.Overlap(rect, obstacle) end
+        if priority and Corners.Overlap(rect,priority)>0 then covered=covered+screen.width*screen.height end
         if not cost or covered < cost - 1e-6 then best, index, cost = rect, position, covered end
         if covered <= 1e-6 then break end
     end
@@ -421,6 +422,20 @@ function Corners.PopupCandidates(w, h, opener, side, chat, gap)
     end
     result[#result + 1] = { left = left, top = bottom + gap, width = w, height = h, side = "below" }
     return result
+end
+
+function Corners.AddPopupGaps(candidates,obstacles,w,h,gap)
+    local xs,ys={},{}
+    for _,r in ipairs(candidates) do xs[#xs+1]=r.left; ys[#ys+1]=r.top end
+    for _,r in ipairs(obstacles) do
+        xs[#xs+1]=r.left-gap-w; xs[#xs+1]=r.left+r.width+gap
+        ys[#ys+1]=r.top-gap-h; ys[#ys+1]=r.top+r.height+gap
+    end
+    for _,x in ipairs(xs) do
+        for _,y in ipairs(ys) do
+            candidates[#candidates+1]={left=x,top=y,width=w,height=h,side="free"}
+        end
+    end
 end
 
 -- Geometria do canto (.corner, .corner-row e .slot de nerdwow.css): botão de 2,02u, espaço de .16u e moldura com

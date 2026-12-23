@@ -259,6 +259,15 @@ Wow.RegisterCommand(function(message)
     if argument=="missoes" then addon.QuestWindow.Toggle(); return end
     if argument=="colecoes" then addon.CollectionsUI.Toggle(); return end
     if argument=="economia" or argument=="eco" then addon.EconomyUI.Toggle(); return end
+    if argument=="barras nativas" then
+        if not settings then Wow.Print("Aguarde o carregamento das configurações."); return end
+        settings.Set("actionBarsEnabled",false)
+        if not InCombatLockdown() then
+            Wow.Print(addon.NativeActions.Active() and "Não foi possível devolver as barras. Use /reload."
+                or "Barras de ação do jogo selecionadas.")
+        end
+        return
+    end
     if argument=="editar" then addon.EditMode.Open(); return end
     if argument=="mouse" then
         local ok,fault=addon.DiagnosticAPI.Try(addon.ReplacedFrames.Print,Wow.Print)
@@ -591,7 +600,7 @@ Wow.Listen(function(event, loadedName, experience, money)
     end
     if initialized then
         -- Combate, conversa real ou troca de mundo interrompem o autoteste antes de qualquer outro módulo.
-        addon.SelfTestAPI.Handle(event)
+        addon.SelfTestAPI.Handle(event,loadedName,experience)
         local sentinelOK,sentinelFault=addon.DiagnosticAPI.Try(addon.SentinelAPI.Handle,event,loadedName,experience)
         if not sentinelOK then addon.DiagnosticAPI.Record("interface","sentinel_failed",sentinelFault,{stage="sentinel"}) end
         if event=="SCREENSHOT_SUCCEEDED" or event=="SCREENSHOT_FAILED" then return end

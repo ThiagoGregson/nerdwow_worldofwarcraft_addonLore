@@ -1,8 +1,11 @@
 {
     "schemaVersion": 1,
-    "version": "0.61.0",
-    "reason": "Os cantos ganham a linha de ações. Ações e combate passou a ter uma opção ativa e a nota temporária saiu de Personagem. Vendedor mantém a revisão anterior das bolsas fictícias.",
+    "version": "0.62.0",
+    "reason": "Ações e combate ganhou a opção de voltar às barras nativas. Menu e Sobre passam a evitar o chat com o bloco visível. Mantidas as revisões pendentes da versão anterior.",
     "scenes": [
+        "livro_center",
+        "menu_jogo",
+        "sobre",
         "status_cantos_exp",
         "status_cantos_rep",
         "status_cantos_duas",

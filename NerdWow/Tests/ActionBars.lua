@@ -11,13 +11,26 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
         local f=create(kind,name,parent,template)
         if id then f:SetID(id) end
         if not parent then listener=f end
+        function f:UnregisterAllEvents() self.events={} end
+        function f:IsEventRegistered(name) return self.events[name] end
         f.GetName=function() return name end
         f.SetNormalTexture=noop; f.SetPushedTexture=noop; f.SetHighlightTexture=noop
-        f.SetPopupDirection=noop; f.SetPopup=noop; f.Arrow={SetShown=noop}
+        if kind=="CheckButton" then
+            equal(template,"SecureActionButtonTemplate")
+            function f:secureClick()
+                local popup=self.popup or e.SpellFlyout
+                assert(self.popup==nil and popup==e.SpellFlyout,"UseAction bloqueada por popup")
+                equal(self:GetAttribute("type"),"action")
+                return self:CalculateAction()
+            end
+        end
         f.RegisterForDrag=noop; f.RegisterForClicks=noop
         if kind=="Cooldown" then
-            f.SetDrawEdge=noop; f.SetDrawSwipe=noop; f.SetHideCountdownNumbers=noop; f.Clear=noop
-            function f:SetCooldownFromDurationObject(duration) self.duration=duration end
+            f.SetDrawEdge=noop; f.SetDrawSwipe=noop; f.SetHideCountdownNumbers=noop; function f:Clear() self.duration=nil end
+            function f:SetCooldownFromDurationObject(duration,clear)
+                assert(type(duration)=="table" and duration.valid and clear==true,"bad duration")
+                self.duration=duration.value
+            end
             local label=f:CreateFontString()
             f.GetCountdownFontString=function() return label end
         end
@@ -27,12 +40,19 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     e.Enum={EditModeActionBarSetting={AlwaysShowButtons=1}}
     e.MainActionBar={GetSettingValueBool=function() return true end}
     e.MultiBarBottomLeft=e.MainActionBar; e.MultiBarBottomRight=e.MainActionBar
-    e.RegisterStateDriver=function(frame,key,rule) if key=="page" then driver={frame=frame,rule=rule} end end
+    e.RegisterStateDriver=function(frame,key,rule) if key=="page" then driver={frame=frame,rule=rule} else frame:SetShown(frame.name=="NerdWowActionBars") end end
+    e.UnregisterStateDriver=function() assert(not s.combat) end
     e.C_ActionBar={GetActionCooldownDuration=noop,HasAction=function() return false end}
     e.wipe=function(a) for k in pairs(a) do a[k]=nil end end
     e.print=noop; e.GetActionInfo=noop
     e.GetBindingKey=function(command) if command=="ACTIONBUTTON1" then return "1","SHIFT-F" end return command end
-    n.NativeActions={Disable=function() assert(not s.combat) end}
+    local native=true
+    e.issecurevariable=function(frame,key) return key~="popup" or frame.popup==nil end
+    e.GetBindingAction=function(key) return s.bindings[key] and ("CLICK "..s.bindings[key]..":LeftButton") or key end
+    n.NativeActions={Active=function() return not native end,Disable=function() assert(not s.combat); native=false end,Restore=function() assert(not s.combat); native=true end}
+    local faults={}
+    n.DiagnosticAPI.Record=function(_,code,_,context) faults[#faults+1]=code.."/"..context.stage end
+    n.DiagnosticAPI.Capture=function(fault) return fault end
     n.StatusBarsUI={ReferenceCorners=function() return false end,Dock=function() return {top=990,left=0,right=1920,foot=4,seam=1} end}
     n.DiagnosticAPI.Try=function(fn,...) return true,fn(...) end
     for _,name in ipairs({"ActionView","ActionBars"}) do t.loadModule("Integration/"..name..".lua",n,e) end
@@ -52,8 +72,8 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     A.GetActionDisplayCount=function() return "8" end
     A.IsCurrentAction=noop; A.IsAutoRepeatAction=noop; A.IsEnabledAutoCastPetAction=noop
     A.IsUsableAction=function() return true,false end
-    A.GetActionCooldownDuration=function() return "recarga" end
-    A.GetActionChargeDuration=function() return "carga" end
+    A.GetActionCooldownDuration=function() return {valid=true,value="recarga"} end
+    A.GetActionChargeDuration=function() return {valid=true,value="carga"} end
     A.HasRangeRequirements=function() return true end
     A.IsActionInRange=function() rangeReads=rangeReads+1; return false end
     e.UnitExists=function() return hasTarget end
@@ -68,6 +88,35 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     rangeReads=0; s.tick(); equal(rangeReads,2)
     hasTarget=false; fire(listener,"PLAYER_TARGET_CHANGED")
     assert(s.tickers[before+1].cancelled and not ui.Surface().ticking)
+    equal(#faults,0)
+    e.SpellFlyout={Hide=noop}
+    equal(b.frame:secureClick(),1)
+    assert(ui.SecureFields())
+    -- Controle negativo: o valor é o mesmo, a gravação é que contamina.
+    b.frame.popup=e.SpellFlyout
+    assert(not pcall(b.frame.secureClick,b.frame))
+    assert(not ui.SecureFields())
+    b.frame.popup=nil
+    assert(not pcall(b.charge.SetCooldownFromDurationObject,b.charge,nil,true))
+    local second=view.rows[1].buttons[2]
+    A.GetActionChargeDuration=function() return nil end
+    A.GetActionCooldownDuration=function(slot) if slot==2 then return {valid=true,value="válida"} end end
+    fire(listener,"ACTIONBAR_UPDATE_COOLDOWN")
+    equal(b.cd.duration,nil); equal(b.charge.duration,nil); equal(#faults,0)
+    A.GetActionChargeDuration=function(slot) if slot==1 then return {} end end
+    fire(listener,"ACTIONBAR_UPDATE_COOLDOWN")
+    equal(faults[1],"action_button_failed/chargeDuration"); equal(b.charge.duration,nil)
+    equal(second.cd.duration,"válida")
+    A.GetActionChargeDuration=noop
+    A.GetActionCooldownDuration=function(slot) if slot==1 then error("API indisponível") end end
+    fire(listener,"ACTIONBAR_UPDATE_COOLDOWN")
+    equal(faults[2],"action_button_failed/cooldown"); equal(b.cd.duration,nil)
+    A.GetActionCooldownDuration=noop
+    local texture=A.GetActionTexture
+    A.GetActionTexture=function(slot) if slot==1 then error("ícone inválido") end return 123456 end
+    fire(listener,"ACTIONBAR_SLOT_CHANGED")
+    equal(faults[3],"action_button_failed/paint"); equal(second.icon:GetTexture(),123456)
+    A.GetActionTexture=texture
     local picked,placed,shift
     e.Settings.GetValue=function() return true end
     e.IsModifiedClick=function() return shift end
@@ -76,9 +125,9 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     e.SpellFlyout={Hide=noop}
     e.GetCursorInfo=function() return "macro" end
     e.PlaceAction=function(slot) placed=slot end
-    b.scripts.OnDragStart(b); equal(picked,nil)
-    shift=true; b.scripts.OnDragStart(b); equal(picked,1)
-    b.scripts.OnReceiveDrag(b); equal(placed,1)
+    b.frame.scripts.OnDragStart(b.frame); equal(picked,nil)
+    shift=true; b.frame.scripts.OnDragStart(b.frame); equal(picked,1)
+    b.frame.scripts.OnReceiveDrag(b.frame); equal(placed,1)
     local mode
     local env={tonumber=tonumber,self=driver.frame,GetActionBarPage=function() return 1 end}
     for key,page in pairs({Vehicle=16,Override=18,TempShapeshift=17,Bonus=11}) do
@@ -90,7 +139,7 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
         env.newstate=assert(driver.rule:match("%["..key.."%] (%w+)"))
         mode=({vehicleui="Vehicle",overridebar="Override",shapeshift="TempShapeshift",["bonusbar:5"]="Bonus"})[key]
         change()
-        equal(view.rows[1].buttons[1]:CalculateAction(),1+(page-1)*12)
+        equal(view.rows[1].buttons[1].frame:CalculateAction(),1+(page-1)*12)
     end
     for _,size in ipairs({85,100,130}) do
         s.settings.Set("textSize",size)
@@ -102,20 +151,27 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
             last=box.height
             local b=view.rows[count].buttons[1]
             local scale=n.FontAPI.Scale(size)
-            assert(b:GetWidth()>=scale.body*n.Typography.CLICK)
+            assert(b.frame:GetWidth()>=scale.body*n.Typography.CLICK)
             equal(select(2,b.key:GetFont()),scale.number)
         end
     end
     s.combat=true
     s.settings.Set("actionRows","1"); fire(listener,"UPDATE_BINDINGS")
-    assert(ui.Surface().pending and view.rows[3]:IsShown())
+    assert(ui.Surface().pending and view.rows[3].frame:IsShown())
     s.combat=false; fire(listener,"PLAYER_REGEN_ENABLED")
-    assert(not ui.Surface().pending and not view.rows[2]:IsShown())
+    assert(not ui.Surface().pending and not view.rows[2].frame:IsShown())
     ui.UseFixture({[13]={icon=135812,key="A1",count="2",proc=true}},2)
     local b=view.rows[1].buttons[1]
     equal(b.key:GetText(),"A1"); assert(b.glow:IsShown())
     ui.UseFixture(nil)
     equal(b.key:GetText(),"1"); assert(not b.glow:IsShown())
+    s.combat=true; s.settings.Set("actionBarsEnabled",false)
+    assert(not native and ui.Surface().pending)
+    s.combat=false; fire(listener,"PLAYER_REGEN_ENABLED")
+    assert(native and not ui.Surface() and not next(s.bindings) and not next(listener.events))
+    assert(not view.root:IsVisible() and ui.Off())
+    s.settings.Set("actionBarsEnabled",true)
+    assert(not native and ui.Surface() and s.bindings["1"])
 end)
 
 t.test("bloco central: retira somente as três barras dos distribuidores",function()
@@ -127,20 +183,28 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
         function f:GetParent() return self.parent end
         function f:Hide() self.hidden=true end
         function f:GetChildren() return unpack(self.actionButtons or {}) end
-        function f:EnableMouse(value) self.mouse=value end
+        function f:SetShown(value) self.hidden=not value end
+        function f:IsShown() return not self.hidden end
+        function f:GetScript() return noop end
+        function f:SetMouseClickEnabled(value) self.mouse=value end
+        function f:IsMouseClickEnabled() return self.mouse end
+        function f:SetMouseMotionEnabled(value) self.motion=value end
+        function f:IsMouseMotionEnabled() return self.motion==true end
+        function f:CalculateAction() return self.action end
         function f:EnableMouseWheel(value) self.wheel=value end
         function f:IsMouseEnabled() return self.mouse end
         function f:IsMouseWheelEnabled() return self.wheel end
-        function f:UnregisterAllEvents() self.registered=false end
-        function f:IsEventRegistered() return self.registered end
+        function f:UnregisterEvent() self.registered=false end
+        function f:RegisterEvent() self.registered=true end
+        function f:IsEventRegistered(name) return name=="PLAYER_ENTERING_WORLD" and self.registered end
         function f:GetName() return "Botão" end
         return f
     end
     env.CreateFrame=frame
     env.InCombatLockdown=function() return combat end
-    env.C_ActionBar={UnregisterActionUIButton=function(b) removed[b]=true end}
+    env.C_ActionBar={RegisterActionUIButton=function(b) removed[b]=nil end,UnregisterActionUIButton=function(b) removed[b]=true end}
     local function distributor()
-        return {frames={},UnregisterFrame=function(self,b) self.frames[b]=nil end}
+        return {frames={},RegisterFrame=function(self,b) self.frames[b]=b end,UnregisterFrame=function(self,b) self.frames[b]=nil end}
     end
     env.ActionBarActionEventsFrame=distributor()
     env.ActionBarButtonUpdateFrame=distributor()
@@ -152,6 +216,8 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
         env.ActionBarActionEventsFrame.frames[b]=b
         env.ActionBarButtonUpdateFrame.frames[b]=b
     end
+    env.MultiBarBottomLeft:Hide()
+    env.MultiBarBottomRight.mouse=false
     t.loadModule("Integration/NativeActions.lua",n,env)
     n.NativeActions.Disable()
     assert(env.MainActionBar.mouse and not next(removed))
@@ -168,4 +234,10 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
     env.MainActionBar.actionButtons[1].registered=true
     n.NativeActions.Audit(noop,issues)
     equal(#issues,1)
+    n.NativeActions.Restore()
+    assert(not n.NativeActions.Active() and not next(removed))
+    assert(env.MainActionBar.mouse and not env.MultiBarBottomRight.mouse)
+    assert(env.MainActionBar:IsShown() and not env.MultiBarBottomLeft:IsShown())
+    equal(#env.ActionBarButtonEventsFrame.frames,6)
+    assert(env.MainActionBar.registered and env.MainActionBar:GetParent()==nil)
 end)

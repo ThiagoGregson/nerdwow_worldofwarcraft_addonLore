@@ -712,6 +712,23 @@ test("desvio de áreas escolhe o primeiro lugar livre e, sem nenhum, o que cobre
     equal(C.Union({}),nil)
 end)
 
+test("bloco central: menu e Sobre sobem ao lado do chat quando a base está ocupada",function()
+    local s=scene(1280,720,{chat=false})
+    local chat={left=0,top=570,width=375,height=150}
+    local block={left=406,top=486,width=540,height=234}
+    s.ui.ChatRects=function() return {chat} end
+    s.r.env.NerdWowActionBars={IsVisible=function() return true end,
+        GetLeft=function() return block.left end,GetRight=function() return block.left+block.width end,
+        GetTop=function() return 720-block.top end,GetBottom=function() return 0 end,
+        GetEffectiveScale=function() return s.r.parent:GetEffectiveScale() end}
+    local C=t.core().Corners
+    local opener={left=14,top=653,width=86,height=46}
+    for _,w in ipairs({360,520}) do
+        local r=s.ui.PopupRect(w,430,opener,"left",opener)
+        equal(C.Overlap(r,chat),0); equal(C.Overlap(r,block),0)
+    end
+end)
+
 test("cantos, menu do jogo, menu de contexto e Sobre não cobrem o chat da Blizzard",function()
     for _,size in ipairs({{1920,1080},{1280,720},{3440,1440}}) do
         local s=scene(size[1],size[2])

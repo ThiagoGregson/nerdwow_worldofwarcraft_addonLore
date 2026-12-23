@@ -1,10 +1,9 @@
 {
     "schemaVersion": 1,
-    "version": "0.60.4",
-    "reason": "A suspensão identifica as peças bloqueadoras. A prévia em conflito mostra os nomes e contornos. Vendedor mantém a revisão anterior das bolsas fictícias.",
+    "version": "0.60.5",
+    "reason": "Personagem recebeu a nota sobre a sobreposição temporária das barras de ação. Vendedor mantém a revisão anterior das bolsas fictícias.",
     "scenes": [
-        "status_conflito",
-        "status_edicao_conflito",
+        "livro_character",
         "vendedor"
     ]
 }

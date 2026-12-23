@@ -178,26 +178,6 @@ local function targets(options)
     end
     -- O quadro do personagem atravessa o vidro do livro em algumas posições do Modo de Edição.
     if options and options.book then add("PlayerFrame") end
-    if options and options.statusHud and addon.StatusBarsUI then
-        local visited={}
-        local function ignoresParentAlpha(object)
-            return type(object.IsIgnoringParentAlpha)=="function" and plain(object:IsIgnoringParentAlpha())==true
-        end
-        local function isolateIgnored(frame,name)
-            if not frame or visited[frame] or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
-            visited[frame]=true
-            if type(frame.GetRegions)=="function" then
-                for _,region in ipairs({frame:GetRegions()}) do if ignoresParentAlpha(region) then add(name..".region",region) end end
-            end
-            if type(frame.GetChildren)=="function" then
-                for _,child in ipairs({frame:GetChildren()}) do
-                    if ignoresParentAlpha(child) then add(name..".child",child) end
-                    isolateIgnored(child,name)
-                end
-            end
-        end
-        for _,name in ipairs(addon.StatusBarsUI.HudNames()) do add(name); isolateIgnored(G(name),name) end
-    end
     if options and options.banks then
         add("NerdWowBankOrganizer")
         add("NerdWowAccountItems")

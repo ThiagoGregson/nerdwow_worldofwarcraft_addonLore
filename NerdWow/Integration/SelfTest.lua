@@ -408,7 +408,7 @@ local function rectText(r) return r and string.format("%d,%d %d×%d", r.left, r.
 -- Mostrado depois do ShotPrivacy.Hide e escondido junto com ele (restorePrivacy cobre fim, interrupção e falha).
 local backdrop
 local SHOT_BACKDROP = { .07, .07, .08 }
-local function showBackdrop()
+local function showBackdrop(status)
     if not backdrop then
         backdrop = CreateFrame("Frame", nil, UIParent)
         backdrop:SetFrameStrata("BACKGROUND")
@@ -420,6 +420,8 @@ local function showBackdrop()
         fill:SetColorTexture(SHOT_BACKDROP[1], SHOT_BACKDROP[2], SHOT_BACKDROP[3], 1)
         backdrop.fill = fill
     end
+    -- Nas cenas das barras o fundo fica entre o HUD do jogo e as amostras próprias.
+    backdrop:SetFrameStrata(status and "HIGH" or "BACKGROUND")
     backdrop:Show()
 end
 local function hideBackdrop() if backdrop then backdrop:Hide() end end
@@ -429,11 +431,6 @@ local function restorePrivacy(current, scene, size)
     if not current or not current.privacy then return end
     local session = current.privacy
     current.privacy = nil
-    current.statusCheck=nil
-    if current.statusHud then
-        current.statusHud=nil
-        if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
-    end
     local ok, wrong = addon.ShotPrivacy.Restore(session, current.deps.Store)
     current.writer.Result({ scene = scene or "geral", textSize = size, check = "shot_restored", passed = ok,
         detail = not ok and ("não voltou: " .. table.concat(wrong, ", ")) or nil })
@@ -662,15 +659,14 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     local notifications = scene:find("^notificacoes") ~= nil
-    local session,why=run.statusHud and run.privacy or nil,nil
-    if not session then session,why=addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications,
-        banks=run.deps.Banks,book=scene:find("^livro_")~=nil or scene=="status_conflito" }) end
+    local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{keepOwn=notifications,hideTracker=notifications,
+        banks=run.deps.Banks,book=scene:find("^livro_")~=nil})
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
         return
     end
     run.privacy = session
-    showBackdrop()
+    showBackdrop(scene:find("^status_")~=nil)
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -679,7 +675,6 @@ capture = function(scene, size, frame, scrolls)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
     if not private then restorePrivacy(run, scene, size); return end
-    if run.statusCheck then run.statusCheck() end
     if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame, run.shotPart) then
         result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
         restorePrivacy(run,scene,size)
@@ -701,19 +696,6 @@ capture = function(scene, size, frame, scrolls)
     Screenshot()
     waitFor(function() return run.shotPending ~= true end, 5)
     local capturedRect=pixelRect(frame)
-    -- Inclui o contorno inteiro do obstáculo fictício, sem trazer o mundo de fora da composição.
-    if capturedRect and scene:find("^status_edicao_") then
-        for _,border in ipairs(frame.outlines or {}) do
-            for _,line in ipairs(border) do
-                local edge=call(line,"IsVisible")==true and pixelRect(line)
-                if edge then
-                    local top=math.min(capturedRect.top,edge.top)
-                    local bottom=math.max(capturedRect.top+capturedRect.height,edge.top+edge.height)
-                    capturedRect.top,capturedRect.height=top,bottom-top
-                end
-            end
-        end
-    end
     restorePrivacy(run, scene, size)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
@@ -1221,22 +1203,8 @@ local function performanceScene()
     local status=addon.StatusBarsUI
     if status and status.Available() then
         local samples=F.StatusBars()
-        local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
-        if session then
-            run.privacy,run.statusHud=session,true
-            status.UseFixture(samples[#samples-1])
-            if status.Surface().dock then
-                if not measureState("barras_status",status.Surface().root) then restorePrivacy(run,"desempenho"); run.perfCleanup(); return end
-            else result({scene="desempenho",check="barras_status_opened",passed=false,detail="faixa suspensa durante a medição"}) end
-            restorePrivacy(run,"desempenho")
-        else result({scene="desempenho",check="barras_status_opened",passed=false,detail=tostring(why)}) end
-        -- Mantém o HUD visível para medir a consulta de geometria e os contornos no mesmo ritmo do editor.
-        local rows=samples[#samples-1]
-        status.UseFixture({xp=rows.xp,rep=rows.rep,editing=true,measure=true})
-        local preview=status.Surface().preview
-        local active=call(preview,"IsVisible")==true and type(call(preview,"GetScript","OnUpdate"))=="function"
-        result({scene="desempenho",check="status_previa_ativa",passed=active,detail="prévia sem leitura periódica do HUD"})
-        local measured=not active or measureState("status_previa",preview)
+        status.UseFixture(samples[#samples-1])
+        local measured=measureState("barras_status",status.Surface().root)
         status.UseFixture(false)
         if not measured then run.perfCleanup(); return end
     end
@@ -3601,77 +3569,6 @@ local function referenceScale()
             S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
     end
 end
--- Não abre nem altera o editor da Blizzard. Simula a entrada, a saída e a posição do HUD.
-local function statusEditScenes(ui,rows)
-    local cases={
-        {"status_edicao_conflito","MainActionBar"},
-        {"status_edicao_chat","ChatFrame1",global("HUD_EDIT_MODE_CHAT_FRAME_LABEL") or "Bate-papo"},
-        {"status_edicao_microbotoes","MicroMenuContainer",global("HUD_EDIT_MODE_MICRO_MENU_LABEL") or "Microbotões"},
-        {"status_edicao_livre"},
-    }
-    for _,entry in ipairs(cases) do
-        local scene,blocker,expected=unpack(entry)
-        local blocked=blocker~=nil
-        local function check(key,passed,detail)
-            result({scene=scene,textSize=100,check=key,passed=passed==true,detail=detail})
-        end
-        local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
-        if not session then check("shot_private",false,tostring(why)); return end
-        run.privacy,run.statusHud=session,true
-        local sample={xp=rows.xp,rep=rows.rep,editing=true,conflict=blocked,blocker=blocker}
-        local message
-        if blocked then
-            ui.UseFixture({xp=rows.xp,rep=rows.rep,conflict=true,blocker=blocker})
-            local state=ui.Suspension()
-            message=state and state.warning
-        end
-        ui.UseFixture(sample); wait(API.SETTLE)
-        local surface=ui.Surface()
-        local p=surface.preview
-        local rect=p and rectOf(p)
-        local red,green=call(p and p.fill,"GetVertexColor")
-        check("status_edit_only",call(p,"IsVisible")==true and call(p,"IsMouseEnabled")==false
-            and call(surface.rail,"IsVisible")~=true and not surface.dock,"prévia ausente, interativa ou junto da faixa real")
-        check("status_edit_color",type(red)=="number" and type(green)=="number" and
-            ((blocked and red>green) or (not blocked and green>red)),
-            "vermelho "..tostring(red)..", verde "..tostring(green))
-        local label=call(p and p.label,"GetText")
-        local scale=addon.FontAPI.PixelsPerUnit(UIParent)
-        local pixels=type(label)=="string" and tonumber(label:match("^Espaço das barras do NerdWow: (%d+) px"))
-        local edges=0
-        for _,border in ipairs(p and p.outlines or {}) do
-            for _,line in ipairs(border) do
-                local r,g=call(line,"GetVertexColor")
-                if call(line,"IsVisible")==true and r and g and r>g and rectOf(line,p) then edges=edges+1 end
-            end
-        end
-        local token="Bloqueando: "..(expected or "")
-        local named=type(label)=="string" and label:find(token,1,true)~=nil
-        check("status_blockers",blocked and named and message and message:find(token,1,true)~=nil and edges==4
-            or not blocked and not named and edges==0,"esperado "..token..", lados vermelhos "..edges..", rótulo "..tostring(label))
-        check("status_edit_label",pixels and rect and scale and math.abs(pixels-rect.height*scale)<=1
-            and call(p.label,"IsTruncated")~=true,tostring(label))
-        if rect then shot(scene,100,p) end
-        if run.statusHud then restorePrivacy(run,scene,100) end
-        check("status_edit_hidden",call(p,"IsVisible")~=true,"prévia permaneceu após sair")
-        if not blocked then
-            local clean,reason=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
-            if not clean then check("status_edit_resume",false,tostring(reason)); return end
-            run.privacy,run.statusHud=clean,true
-            ui.UseFixture(sample); wait(API.SETTLE)
-            ui.UseFixture({xp=rows.xp,rep=rows.rep}); wait(API.SETTLE)
-            local rail=ui.Surface().rail
-            local actual=rectOf(rail)
-            local same=rect and actual and call(rail,"IsVisible")==true and call(p,"IsVisible")~=true
-            for _,key in ipairs({"left","bottom","width","height"}) do
-                same=same and math.abs(rect[key]-actual[key])<.01
-            end
-            check("status_edit_resume",same,"barras não voltaram na posição e tamanho da prévia")
-            restorePrivacy(run,scene,100)
-        end
-    end
-end
-
 local function statusScenes()
     local ui=addon.StatusBarsUI
     if not ui or not ui.Available() then
@@ -3695,51 +3592,9 @@ local function statusScenes()
         run.deps.Profiles.SetPieces(pieces)
     end
     corners.SetLfgForTest("off")
-    -- Um obstáculo fictício garante o mesmo conflito mesmo quando o personagem já subiu o HUD no Modo de Edição.
-    local conflictSize=100
-    local savedStatus={statusXP=settings.Read("statusXP"),statusRep=settings.Read("statusRep")}
-    settings.Apply({textSize=conflictSize,themeAuto=false,theme=useTheme(),cornersEnabled=true})
-    ui.UseFixture({xp=samples[1].xp,rep=samples[#samples-1].rep,conflict=true})
-    settings.Apply({statusXP=true,statusRep=true})
-    wait(API.SETTLE)
-    local suspended=ui.Suspension()
-    local conflictSurface=ui.Surface()
-    result({scene="status_conflito",textSize=conflictSize,check="status_suspended",passed=suspended~=nil and suspended.pixels>0
-        and not conflictSurface.dock and call(conflictSurface.rail,"IsVisible")~=true and next(addon.NativeStatusBars.Targets())==nil,
-        detail=suspended and suspended.warning or "faixa não suspensa"})
-    result({scene="status_conflito",textSize=conflictSize,check="status_overlap",passed=call(conflictSurface.rail,"IsVisible")~=true,
-        detail="a faixa deve ficar suspensa com o HUD no fundo"})
-    local book=addon.ConfigurationUI
-    if book.Open() then
-        book.Select("character"); wait(API.SETTLE*3)
-        local view=book.View and book.View()
-        local window=view and view.Parts and view.Parts().window
-        if window and window.frame then
-            local title,warning=false,false
-            for _,region in ipairs(API.Collect(book.Surface())) do
-                if region.kind=="text" then
-                    title=title or region.name:find("Suspensa: falta espaço",1,true)~=nil
-                    warning=warning or region.name:find("A barra de status do NerdWow",1,true)~=nil
-                end
-            end
-            result({scene="status_conflito",textSize=conflictSize,check="status_warning",passed=title and warning,
-                detail="estado de suspensão e instrução do Modo de Edição devem aparecer no livro"})
-            shot("status_conflito",conflictSize,window.frame)
-        else result({scene="status_conflito",textSize=conflictSize,check="opened",passed=false,detail="moldura do aviso indisponível"}) end
-        book.Close()
-    else result({scene="status_conflito",textSize=conflictSize,check="opened",passed=false,detail="livro não abriu"}) end
-    ui.UseFixture(false)
-    statusEditScenes(ui,samples[#samples-1])
-    settings.Apply(savedStatus)
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme(),cornersEnabled=true})
         for _,sample in ipairs(samples) do
-            local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
-            if not session then
-                result({scene=sample.id,textSize=size,check="opened",passed=false,detail=tostring(why)})
-                return
-            end
-            run.privacy,run.statusHud=session,true
             ui.UseFixture(sample); wait(API.SETTLE)
             local s=ui.Surface()
             local function check(key,passed,detail)
@@ -3751,32 +3606,23 @@ local function statusScenes()
                 string.format("EXP %s (esperado %s), reputação %s (esperado %s)",tostring(xpVisible),tostring(sample.xp~=nil),
                     tostring(repVisible),tostring(sample.rep~=nil)))
             check("status_idle",not call(s.root,"GetScript","OnUpdate"),"OnUpdate ativo na composição de repouso")
-            run.statusCheck=function()
-                local actualSurface=ui.Surface()
-                local rail=call(actualSurface.rail,"IsVisible")==true and rectOf(actualSurface.rail)
-                local statusExpected=sample.xp~=nil or sample.rep~=nil
-                local height=UIParent:GetHeight()
-                local overlapsNative,overlapsCorners={},{}
-                if rail then
-                    local actual={left=rail.left,right=rail.left+rail.width,top=height-rail.bottom-rail.height,extent=rail.height}
-                    local seen={}
-                    for _,hit in ipairs(addon.StatusBars.Intersections(actual,ui.Obstacles())) do
-                        if not seen[hit.name] then seen[hit.name]=true; overlapsNative[#overlapsNative+1]=hit.name end
-                    end
-                    local c=corners.Surface()
-                    for _,side in ipairs({"left","right"}) do
-                        local rect=call(c[side],"IsVisible")==true and rectOf(c[side])
-                        if rect and overlaps(rail,rect) then overlapsCorners[#overlapsCorners+1]=side end
-                    end
-                    for name,button in pairs(c.buttons or {}) do
-                        local rect=call(button,"IsVisible")==true and rectOf(button)
-                        if rect and overlaps(rail,rect) then overlapsCorners[#overlapsCorners+1]=name end
-                    end
+            local rail=call(s.rail,"IsVisible")==true and rectOf(s.rail)
+            local expected=sample.xp~=nil or sample.rep~=nil
+            local collisions={}
+            if rail then
+                local c=corners.Surface()
+                local function inspect(name,frame)
+                    local rect=call(frame,"IsVisible")==true and rectOf(frame)
+                    if rect and overlaps(rail,rect) then collisions[#collisions+1]=name end
                 end
-                check("status_overlap",(rail~=nil and rail~=false)==statusExpected and #overlapsNative==0 and #overlapsCorners==0,
-                    not rail and "faixa esperada indisponível" or "cruza HUD "..table.concat(overlapsNative,", ").."; cantos "..table.concat(overlapsCorners,", "))
-                check("status_corner_overlap",#overlapsCorners==0,"cantos cruzam a faixa: "..table.concat(overlapsCorners,", "))
+                inspect("left",c.left); inspect("right",c.right)
+                for name,button in pairs(c.buttons or {}) do inspect(name,button) end
+                if xpVisible and repVisible and overlaps(rectOf(s.xp),rectOf(s.rep)) then
+                    collisions[#collisions+1]="experiência e reputação"
+                end
             end
+            check("status_overlap",(type(rail)=="table")==expected and #collisions==0,
+                #collisions>0 and "sobreposição: "..table.concat(collisions,", ") or "visibilidade da faixa divergente")
             if sample.xp then
                 local shownRest,expectedRest=call(s.xp.tick,"IsShown"),sample.xp.forecast~=nil
                 check("status_rest",shownRest==expectedRest,"previsão "..tostring(shownRest).." (esperado "..tostring(expectedRest)..")")
@@ -3812,7 +3658,6 @@ local function statusScenes()
                 end
             end
             shot(sample.id,size,s.root)
-            if run.statusHud then restorePrivacy(run,sample.id,size) end
         end
     end
     ui.UseFixture(false)

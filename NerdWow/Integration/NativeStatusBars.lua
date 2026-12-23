@@ -22,13 +22,6 @@ end
 local function mute(plan,frame,events,container)
     if mutable(frame) then plan[frame]={events=events,container=container} end
 end
-function N.WillReplace(container,xp,rep)
-    local kinds=StatusTrackingBarInfo and StatusTrackingBarInfo.BarsEnum
-    if not kinds or not mutable(container) or type(container.GetShownBar)~="function" or type(container.bars)~="table" then return false end
-    local selected=container:GetShownBar()
-    return mutable(selected) and ((xp and selected==container.bars[kinds.Experience])
-        or (rep and selected==container.bars[kinds.Reputation])) or false
-end
 local function requireMethod(frame,name)
     assert(type(frame[name])=="function","barra nativa: método indisponível "..name)
     return frame[name]

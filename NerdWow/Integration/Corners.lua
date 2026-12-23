@@ -126,7 +126,7 @@ local function bounds(side)
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
         local base={left=left,top=bottom-h,width=w,height=h}
-        if addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners() then return base end
+        if dock or (addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners()) then return base end
         local chat=Corners.Union(UI.ChatRects(width,height))
         if not chat then return base end
         local rect=Corners.Pick(Corners.CornerCandidates(base,side,chat,.6*u),obstacles(width,height),{width=width,height=height},.6*u)
@@ -1593,6 +1593,11 @@ function UI.Apply()
     local u=units(width,height)
     for _,side in ipairs({"left","right"}) do
         local corner=ui.corners[side]
+        local reference=addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners() or false
+        if (corner.statusReference or false)~=reference then
+            corner:SetFrameStrata(reference and "DIALOG" or "MEDIUM")
+            corner.statusReference=reference
+        end
         local ids=lists[side]
         local extra=side=="left" and st.lfg~="off" and 1 or 0
         for key,b in pairs(ui.buttons) do if type(key)=="string" and key:sub(1,#side+1)==side..":" then b:Hide() end end

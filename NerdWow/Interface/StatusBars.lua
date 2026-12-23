@@ -90,21 +90,3 @@ function S.Dock(width,height,scale,body,xp,rep)
     return {left=1.4*unit,right=width-1.4*unit,bottom=31*unit/34.4,extent=extent,
         row=row,pad=pad,seam=seam,foot=math.min(.28*unit*scale,pad)}
 end
-
--- A faixa inteira tem de caber na área livre, inclusive a moldura. Origem no alto, em unidades de UIParent.
-function S.Intersections(dock,obstacles)
-    local hits={}
-    for _,r in ipairs(obstacles) do
-        if dock.left<r.right and dock.right>r.left and dock.top<r.bottom and dock.top+dock.extent>r.top then
-            hits[#hits+1]=r
-        end
-    end
-    return hits
-end
-
-function S.Place(dock,height,obstacles)
-    dock.top=height-dock.bottom-dock.extent
-    local hits=S.Intersections(dock,obstacles)
-    if dock.top<0 or #hits>0 then return nil,hits end
-    return dock,hits
-end

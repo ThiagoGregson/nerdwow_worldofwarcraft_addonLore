@@ -1,19 +1,6 @@
 local t=...
 local test,equal=t.test,t.equal
 
-test("barras de status: pouso seguro evita HUD inteiro e preserva o fundo livre",function()
-    local S=t.configuration.scene().n.StatusBars
-    local dock=S.Dock(3440,1440,.8,20,{}, {})
-    local bottom=dock.bottom
-    assert(S.Place(dock,1440,{})); assert(math.abs(dock.bottom-bottom)<1e-6)
-    local obstacles={{name="ação",left=1200,right=2100,top=1270,bottom=1430},
-        {name="bolsas",left=3100,right=3440,top=1340,bottom=1440},
-        {name="segunda fila",left=1300,right=1900,top=1210,bottom=1280}}
-    equal(S.Place(dock,1440,obstacles),nil)
-    equal(dock.bottom,bottom); assert(#S.Intersections(dock,obstacles)>0)
-    equal(S.Place(S.Dock(3440,1440,.8,20,{},nil),1440,{{left=0,right=3440,top=0,bottom=1440}}),nil)
-end)
-
 test("barras de status: descanso, limite, paragão e progresso da sessão",function()
     local S=t.configuration.scene().n.StatusBars
     local xp=S.Experience(80,100,40,40,1,"Descansado",2)
@@ -169,16 +156,11 @@ test("barras de status: opções da página Personagem e composição nos três 
     env.UnitXP=function() return 100 end
     env.UnitXPMax=function() return 250 end
     env.UnitLevel=function() return 42 end
-    -- O HUD real é apenas lido, mesmo quando não oferece métodos para alterar sua âncora.
-    local nativeActionBar={IsVisible=function() return true end,GetEffectiveAlpha=function() return 1 end,
-        GetEffectiveScale=function() return env.UIParent:GetEffectiveScale() end,
-        GetRect=function() return 500,0,600,100 end}
+    -- Uma barra nativa sobreposta não deve sequer receber consultas ou mutações.
+    local touched=false
+    env.MainActionBar=setmetatable({},{__index=function() touched=true; error("acesso à barra de ações") end})
     n.Wow.ReadLocation=function() end
     for _,file in ipairs({"StatusBarData","NativeStatusBars","StatusBars"}) do t.loadModule("Integration/"..file..".lua",n,env) end
-    local callbacks={}
-    env.EventRegistry={RegisterCallback=function(_,event,fn) callbacks[event]=fn end}
-    local edit=false
-    env.EditModeManagerFrame={IsEditModeActive=function() return edit end}
     local ui=n.StatusBarsUI
     ui.Initialize(sim.settings)
     local events=sim.r.frames[#sim.r.frames]
@@ -187,6 +169,7 @@ test("barras de status: opções da página Personagem e composição nos três 
     equal(sim.settings.Read("statusXP"),false); equal(sim.settings.Read("statusRep"),false); equal(ui.Surface().root,nil)
     sim.open(); sim.select("Personagem")
     assert(sim.region("Barra de experiência")); assert(sim.region("Barra de reputação"))
+    assert(sim.region("As barras de ação do jogo ainda aparecem por cima até o NerdWow ganhar o bloco central."))
     n.ConfigurationUI.Close()
     for _,size in ipairs({85,100,130}) do
         sim.settings.Set("textSize",size)
@@ -196,7 +179,10 @@ test("barras de status: opções da página Personagem e composição nos três 
             assert(s.root and s.root:IsShown(),sample.id.." "..t.serialize(sim.records))
             equal(s.root:GetScript("OnUpdate"),nil)
             equal(s.dock~=nil,sample.xp~=nil or sample.rep~=nil)
-            if s.dock then equal(#n.StatusBars.Intersections(s.dock,ui.Obstacles()),0) end
+            if s.dock then
+                assert(math.abs(s.dock.top+s.dock.extent+s.dock.bottom-env.UIParent:GetHeight())<.001)
+                equal(s.rail:GetWidth(),s.dock.right-s.dock.left)
+            end
             if sample.xp then
                 equal(s.xp.progress.maximum,sample.xp.max)
                 equal(s.xp.tick:IsShown(),sample.xp.forecast~=nil)
@@ -209,61 +195,11 @@ test("barras de status: opções da página Personagem e composição nos três 
     end
     ui.UseFixture(nil)
     equal(ui.Surface().root:IsShown(),false)
-    local secret={}
-    env.issecretvalue=function(v) return v==secret end
-    local function forbiddenTraversal() error("não descer pelo HUD") end
-    nativeActionBar.GetChildren,nativeActionBar.GetRegions=forbiddenTraversal,forbiddenTraversal
-    env.ChatFrame1={IsVisible=function() return true end,GetEffectiveAlpha=function() return secret end,
-        GetEffectiveScale=nativeActionBar.GetEffectiveScale,GetRect=forbiddenTraversal}
-    env.BagsBar={IsVisible=function() return true end,GetEffectiveAlpha=function() return 1 end,
-        GetEffectiveScale=nativeActionBar.GetEffectiveScale,GetRect=function() return 10,secret,100,100 end}
-    equal(#ui.Obstacles(),0)
-    env.ChatFrame1,env.BagsBar=nil,nil
-    local warnings={}
-    local originalPrint=n.Wow.Print
-    n.Wow.Print=function(message) warnings[#warnings+1]=message end
-    env.MainActionBar=nativeActionBar
     sim.settings.Set("statusXP",true)
-    local suspended=assert(ui.Suspension())
-    assert(suspended.warning:find(tostring(suspended.pixels).." px",1,true))
-    assert(suspended.warning:find("Bloqueando: Barra de ações 1",1,true))
-    equal(ui.Surface().dock,nil); equal(ui.Surface().root:IsShown(),false); equal(next(n.NativeStatusBars.Targets()),nil)
-    equal(#warnings,1)
-    sim.open(); sim.select("Personagem"); assert(sim.region("Suspensa: falta espaço no fundo da tela")); n.ConfigurationUI.Close()
-    events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2); equal(#warnings,1)
-    env.MainActionBar=nil; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
-    equal(ui.Suspension(),nil); assert(ui.Surface().dock); equal(#warnings,1)
-    env.MainActionBar=nativeActionBar; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
-    assert(ui.Suspension()); equal(sim.settings.Read("statusXP"),true); equal(#warnings,1)
-    env.MainActionBar=nil; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
-    equal(ui.Suspension(),nil); assert(ui.Surface().dock)
-    local dock=ui.Dock()
-    edit=true; callbacks["EditMode.Enter"](); sim.r.advance(.2)
-    local preview=assert(ui.Surface().preview,t.serialize(sim.records))
-    assert(preview:IsShown() and not preview.mouse and not ui.Dock())
-    equal(preview:GetHeight(),dock.extent); equal(preview:GetWidth(),dock.right-dock.left)
-    assert(preview.fill.tint[2]>preview.fill.tint[1])
-    env.MainActionBar=nativeActionBar
-    preview:GetScript("OnUpdate")(preview,.12)
-    assert(preview.fill.tint[1]>preview.fill.tint[2])
-    env.ChatFrame1,env.MicroMenuContainer=nativeActionBar,nativeActionBar
-    env.MainActionBar=nil
-    preview:GetScript("OnUpdate")(preview,.12)
-    assert(preview.label:GetText():find("Bloqueando: Bate-papo, Microbotões",1,true))
-    equal(#preview.outlines,2)
-    for _,edge in ipairs(preview.outlines[2]) do assert(edge:IsShown() and edge.tint[1]>edge.tint[2]) end
-    env.ChatFrame1,env.MicroMenuContainer=nil,nil
-    preview:GetScript("OnUpdate")(preview,.12)
-    assert(preview.fill.tint[2]>preview.fill.tint[1])
-    for _,edge in ipairs(preview.outlines[1]) do assert(not edge:IsShown()) end
-    sim.settings.Set("statusXP",false)
-    assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
-    sim.settings.Set("statusXP",true)
-    assert(preview:IsShown())
-    edit=false; callbacks["EditMode.Exit"]()
-    assert(not preview:IsShown() and not preview:GetScript("OnUpdate"))
-    sim.r.advance(.2); assert(ui.Dock()); equal(#warnings,1)
-    n.Wow.Print=originalPrint
+    local dock=assert(ui.Dock())
+    events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
+    equal(ui.Dock().top,dock.top); equal(touched,false)
+    assert(ui.Surface().root:IsShown())
     equal(ui.Surface().xp.progress:GetValue(),100)
     env.UnitXP=function() return 150 end
     events:GetScript("OnEvent")(events,"PLAYER_XP_UPDATE","player")

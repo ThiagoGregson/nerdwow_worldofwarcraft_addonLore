@@ -83,8 +83,8 @@ addon.PlannedOptions={Register=function(r)
         addon.Settings.Register(field,{type="boolean",default=false,profile=true})
         r.RegisterOption("character",{id=field,field=field,order=order,group="Barras de status",kind="switch",title=title,description=description})
     end
-    r.RegisterOption("character",{id="statusSuspended",order=0,group="Barras de status",kind="info",readOnly=true,fullWidth=true,
-        title="Suspensa: falta espaço no fundo da tela",valueKey="status.suspension",visibleWhen="status.suspended"})
+    r.RegisterOption("character",{id="statusNote",order=5,group="Barras de status",kind="info",readOnly=true,fullWidth=true,
+        title="Barras de ação",value="As barras de ação do jogo ainda aparecem por cima até o NerdWow ganhar o bloco central."})
     r.RegisterOption("character",{id="name",order=6,group="Nome e título",kind="text",value="",soon=true,placeholder="Nome de RP",title="Nome de RP",
         description="Substitui o nome do personagem nas falas exibidas e no que o app exportar. O diário guarda o texto original."})
     r.RegisterOption("character",{id="title",order=7,group="Nome e título",kind="text",value="",soon=true,placeholder="Título do personagem",title="Título",

@@ -296,15 +296,8 @@ function UI.Initialize(options)
     }
     book=addon.ConfigurationBook.New({Registry=addon.ConfigurationCatalog,Settings=options.Settings,
         CanAct=function() return not InCombatLockdown() end,
-        IsVisible=function(key)
-            if key=="status.suspended" then return addon.StatusBarsUI and addon.StatusBarsUI.Suspension()~=nil end
-            return flags[key]==true
-        end,
+        IsVisible=function(key) return flags[key]==true end,
         ReadInfo=function(key)
-            if key=="status.suspension" then
-                local state=addon.StatusBarsUI and addon.StatusBarsUI.Suspension()
-                return state and state.warning or ""
-            end
             if key=="diagnostics.records" then return diagnosticText() end
             if key=="fonts.report" then return table.concat(fontReport,"\n") end
             if key=="about.version" then return addon.Wow.Version() end

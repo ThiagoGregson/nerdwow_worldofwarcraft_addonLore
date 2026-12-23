@@ -96,10 +96,22 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     local fire=listener.scripts.OnEvent
     fire(listener,"PLAYER_ENTERING_WORLD")
     local view=assert(ui.Surface())
+    local flyButton=view.rows[3].buttons[12]
+    assert(flyButton.arrow:IsShown() and not view.rows[1].buttons[1].arrow:IsShown())
+    assert(flyButton.arrow:GetWidth()*e.UIParent:GetEffectiveScale()>=13)
+    local tooltip={}
+    e.GameTooltip={SetOwner=noop,Show=noop,SetText=function(_,text) tooltip.name=text end,
+        AddLine=function(_,text) tooltip.help=text end}
+    flyButton.frame.scripts.OnEnter(flyButton.frame)
+    equal(tooltip.name,"Bandos de Guerra")
+    assert(tooltip.help:find("opções"))
     local fly={}
     n.ActionFlyouts.Frames(fly)
     equal(#fly,3)
     equal(fly[1],refs.fly31)
+    fly[1].GetPoint=function() return "BOTTOM",flyButton.frame end
+    fly[1].scripts.OnShow(fly[1]); assert(flyButton.arrowOpen)
+    fly[1].scripts.OnHide(fly[1]); assert(not flyButton.arrowOpen)
     assert(wrapped[view.rows[3].buttons[12].frame].pre==n.ActionFlyouts.click)
     for i=1,2 do
         local spell=fly[i+1]
@@ -269,6 +281,10 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
     end
     env.MultiBarBottomLeft:Hide()
     env.MultiBarBottomRight.mouse=false
+    env.hooksecurefunc=function(d,method,post)
+        local register=d[method]
+        d[method]=function(self,b) register(self,b); post(self,b) end
+    end
     t.loadModule("Integration/NativeActions.lua",n,env)
     n.NativeActions.Disable()
     assert(env.MainActionBar.mouse and not next(removed))
@@ -282,6 +298,16 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
     for _,bar in ipairs({env.MultiBarRight,env.PetActionBar,env.StanceBar}) do
         assert(bar.registered and bar.mouse and env.ActionBarButtonUpdateFrame.frames[bar.actionButtons[1]])
     end
+    local fourth=env.MainActionBar.actionButtons[1]
+    env.ActionBarActionEventsFrame:RegisterFrame(fourth)
+    assert(not env.ActionBarActionEventsFrame.frames[fourth])
+    assert(n.NativeActions.LastRegistration():find("Update"))
+    combat=true
+    env.ActionBarButtonUpdateFrame:RegisterFrame(fourth)
+    assert(env.ActionBarButtonUpdateFrame.frames[fourth])
+    combat=false
+    n.NativeActions.Resume()
+    assert(not env.ActionBarButtonUpdateFrame.frames[fourth])
     env.MainActionBar.actionButtons[1].registered=true
     n.NativeActions.Audit(noop,issues)
     equal(#issues,1)

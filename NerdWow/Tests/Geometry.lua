@@ -287,8 +287,10 @@ local function notifyCheck(s,width,height,rect)
     if r.top<mmBottom+.35*u-.5 then problems[#problems+1]=string.format("pilha acima da base do minimapa (%.1f < %.1f)",r.top,mmBottom+.35*u) end
     if r.left+r.width>s.minimap.right+.5 then problems[#problems+1]="pilha passa da borda direita do minimapa" end
     local function cross(a,b) return a.left<b.left+b.width-.5 and b.left<a.left+a.width-.5 and a.bottom<b.bottom+b.height-.5 and b.bottom<a.bottom+a.height-.5 end
-    local tracker={left=s.tracker.left,bottom=s.tracker.bottom,width=s.tracker.right-s.tracker.left,height=s.tracker.top-s.tracker.bottom}
-    if not s.nui.Surface().quiet and cross(stack,tracker) then problems[#problems+1]="pilha sobre o rastreador de objetivos" end
+    -- A pilha fica acima do rastreador sem desviar da âncora do perfil.
+    if math.abs(r.right-s.minimap.right)>.5 or math.abs(r.top-mmBottom-.35*u)>.5 then
+        problems[#problems+1]="pilha deslocada da âncora abaixo do minimapa"
+    end
     for _,side in ipairs({"left","right"}) do
         local corner=s.ui.Surface()[side]
         if corner and corner.shown and cross(stack,rect(corner)) then problems[#problems+1]="pilha sobre o canto "..side end

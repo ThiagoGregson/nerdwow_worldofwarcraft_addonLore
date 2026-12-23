@@ -341,11 +341,16 @@ try {
     $compareDir = Join-Path $fixtureRoot 'comparacao'
     $registry = Join-Path $fixtureRoot 'aprovados.json'
     Write-Fixture $registry '{"schemaVersion":1,"scenes":[]}'
-    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @("Prints: 1 de 2 encontrados em '.*Screenshots'",
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('Prints: 1 de 2 encontrados','print obrigatório ausente · edicao')
+    Write-Fixture $account (Saved 'passed' '' $oldError '["shotsExpected"] = 2,')
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('Capturas incompletas: 2 previstas e 0 registradas')
+    $oneShot=$shotsField.Substring(0,$shotsField.IndexOf(' { ["scene"] = "edicao"'))+' },'
+    Write-Fixture $account (Saved 'passed' '' $oldError $oneShot)
+    Expect (Invoke-Reader @('-RetailPath', $retail, '-NoMockupCapture', '-CompareOutDir', $compareDir, '-ApprovedFile', $registry)) 0 @("Prints: 1 de 1 encontrados em '.*Screenshots'",
         'Escala dos prints: uiScale 0\.64 · referência 0,64 · aplicada · escala do jogador devolvida \(restored\)',
         'Barra de micro menu e bolsas da Blizzard: topo a 61\.5 unidades da base',
         'Escala da interface do NerdWow nos prints: 80% · referência 80%',
-        "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg", 'edicao · tema Horda · texto 130% → sem arquivo \(sem resposta do cliente\)',
+        "livro_general · tema Nerdistórias · texto 85% → WoWScrnShot_$savedA\.jpg",
         'Prints × referência aprovada do jogo:', 'PAR 1 de 1: livro_general · tema nerdistorias · texto 85% → aguardando aprovação', 'AVISO: a comparação visual leva alguns minutos', 'Tempo da comparação: .* para 1 cenas', 'Relatório: .*relatorio\.html',
         'COMPARAÇÃO VISUAL AGUARDANDO APROVAÇÃO')
     $compareInput = [IO.File]::ReadAllText((Join-Path $compareDir 'entrada.json'), [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json

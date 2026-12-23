@@ -115,58 +115,23 @@ UI.MinimapRect=minimapRect
 local function bounds(width,height)
     local u,p=units(width,height)
     local mm=minimapRect(width,height)
-    local w=math.max(15.5*u,250*p)*((st.settings and read("textSize") or 100)/100)
+    local size=st.settings and read("textSize") or 100
+    local w=math.max(math.max(15.5*u,250*p)*size/100,22.9*addon.FontAPI.Scale(size).body)
     return {left=mm.left+mm.width-w,top=mm.top+mm.height+.35*u,width=w,height=8*u}
 end
 addon.Pieces.Register({id="notifications",title="Notificações",chapter="notifications",anchor="TOPRIGHT",bounds=bounds,hideable=true})
 
--- Áreas ocupadas: rastreador de objetivos (posição real), janelas abertas do NerdWow e, nos testes, as simuladas.
-UI.TRACKER={"ObjectiveTrackerFrame"}
-local function occupied(height)
-    if st.replaceObstacles then return st.obstacles or {} end
-    local list={}
-    for _,name in ipairs(UI.TRACKER) do
-        local frame=G(name)
-        if visible(frame) then local r=frameRect(frame,height); if r then r.name=name; list[#list+1]=r end end
-    end
-    local windows={}
-    local config=addon.ConfigurationUI and addon.ConfigurationUI.Surface and addon.ConfigurationUI.Surface()
-    if config then windows[#windows+1]={"configuracoes",config} end
-    local corners=addon.CornersUI and addon.CornersUI.Surface and addon.CornersUI.Surface()
-    if corners and corners.aboutWindow and corners.about and visible(corners.about) then windows[#windows+1]={"sobre",corners.aboutWindow.Parts().frame} end
-    -- 0.27.0: janela Itens da conta; 0.53.0: Bolsas e profissões (abas Bolsas e Itens), pelo quadro da janela (a raiz
-    -- cobre a tela e tiraria todo o espaço da pilha).
-    local items=addon.AccountItemsUI and addon.AccountItemsUI.Surface and addon.AccountItemsUI.Surface()
-    if items and items.shown and items.frame then windows[#windows+1]={"itens_conta",items.frame} end
-    for _,pair in ipairs(windows) do
-        if visible(pair[2]) then local r=frameRect(pair[2],height); if r then r.name=pair[1]; r.window=true; list[#list+1]=r end end
-    end
-    for _,r in ipairs(st.obstacles or {}) do list[#list+1]=r end
-    return list
-end
-UI.Occupied=occupied
 -- HUD de baixo (barras da Blizzard e cantos do NerdWow): limite da altura livre da pilha.
 local HUD={"NerdWowActionBars","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","NerdWowStatusBarRail",
     "MicroButtonAndBagsBar","NerdWowCornerLeft","NerdWowCornerRight"}
-local function overlaps(a,b)
-    return a.left<b.left+b.width and b.left<a.left+a.width and a.top<b.top+b.height and b.top<a.top+a.height
-end
--- Lugar da pilha w×h a partir da âncora (right, top) do perfil: desvia para a esquerda de cada área no caminho; sem lugar
--- antes da borda esquerda, modo discreto (a pilha some; o sino fica e toca). Devolve right, quiet e o limite da altura.
+-- A camada TOOLTIP pode cobrir janelas e o rastreador. O ponto superior
+-- direito vem exclusivamente de Pieces.Place, inclusive durante a edição.
 function UI.Place(anchorRight,top,w,h,width,height)
     local u=units(width,height)
-    local list=occupied(height)
     local right,quiet=anchorRight,false
-    local guard=0
-    while guard<20 do
-        guard=guard+1
-        local rect={left=right-w,top=top,width=w,height=h}
-        local hit
-        for _,r in ipairs(list) do if overlaps(rect,r) and (not hit or r.left<hit.left) then hit=r end end
-        if not hit then break end
-        right=hit.left-.6*u
-        if right-w<.5*u then quiet=true; right=anchorRight; break end
+    for _,area in ipairs(st.obstacles or {}) do
+        if area.left<=0 and area.top<=0 and area.width>=width and area.height>=height then quiet=true end
     end
     local limit=height
     for _,name in ipairs(HUD) do
@@ -859,7 +824,7 @@ function UI.Layout()
         st.alpha=placed.alpha or 1
         ui.root:SetScale(k); ui.root:SetAlpha(st.shotHidden and 0 or st.alpha)
         ui.root:SetSize(W,height)
-        ui.root:ClearAllPoints(); ui.root:SetPoint("TOPLEFT",UIParent,"TOPLEFT",(right-W*k)/k,-placed.top/k)
+        ui.root:ClearAllPoints(); ui.root:SetPoint("TOPRIGHT",UIParent,"TOPRIGHT",(right-M.width)/k,-placed.top/k)
         st.rect={left=right-W*k,top=placed.top,width=W*k,height=height*k,right=right,scale=k}
         ui.root:Show()
         UI.Tick(0)

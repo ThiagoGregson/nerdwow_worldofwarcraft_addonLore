@@ -337,6 +337,15 @@ local function handle(root)
         -- 0.55.1: lugar para mais um print, consultado antes do Screenshot(). Sem lugar, conta a recusa (shotsRefused) e
         -- devolve false: o chamador não tira o print, e Finish reprova shots_recorded. Assim nenhum arquivo de print fica
         -- no disco sem registro no relatório.
+        function writer.NativeRegistration(source)
+            run.nativeRegistration=text(source,SelfTest.MAX_TEXT)
+        end
+        function writer.StartCaptures()
+            run.shotsExpected=0
+        end
+        function writer.ExpectShot()
+            run.shotsExpected=(run.shotsExpected or 0)+1
+        end
         function writer.ShotRoom()
             if run.status ~= "running" then return false end
             if #(run.shots or {}) < SelfTest.MAX_SHOTS then return true end
@@ -399,6 +408,19 @@ local function handle(root)
                     detail = run.shotsDropped > 0 and string.format("%d print(s) tirado(s) sem registro no relatório: limite de %d prints por execução",
                         run.shotsDropped, SelfTest.MAX_SHOTS)
                         or string.format("%d print(s) não tirado(s): relatório cheio (limite de %d prints por execução)", refused, SelfTest.MAX_SHOTS) })
+            elseif run.shotsExpected and not reason then
+                local recorded=#(run.shots or {})
+                local refusedByClient,timeouts=0,0
+                for _,shot in ipairs(run.shots or {}) do
+                    if shot.outcome=="failed" then refusedByClient=refusedByClient+1
+                    elseif shot.outcome=="timeout" then timeouts=timeouts+1 end
+                end
+                local ok=recorded>0 and recorded==run.shotsExpected and refusedByClient==0 and timeouts==0
+                local detail=string.format("%d prints previstos, %d registrados, %d recusados, %d sem confirmação. Confira os arquivos com o leitor após /reload.",
+                    run.shotsExpected,recorded,refusedByClient,timeouts)
+                if run.shotsExpected==0 then detail="Nenhuma captura foi solicitada na rodada visual. Confira o início das cenas." end
+                if not ok then run.shotProblem=detail end
+                writer.Result({passed=ok,scene="autoteste",check="shots_recorded",detail=detail})
             elseif run.shots and #run.shots > 0 then
                 writer.Result({ passed = true, scene = "autoteste", check = "shots_recorded" })
             end

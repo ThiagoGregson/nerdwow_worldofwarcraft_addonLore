@@ -43,9 +43,49 @@ local function capture()
     return plan
 end
 
+-- Nos três distribuidores do Retail 120107 a lista geral é um vetor,
+-- enquanto ações e atualização usam o próprio botão como chave.
+local watching,restoring,waiting,last
+local function detach(dispatcher,button)
+    if dispatcher==ActionBarButtonEventsFrame then
+        for i,entry in pairs(dispatcher.frames) do
+            if entry==button then dispatcher.frames[i]=nil end
+        end
+    else dispatcher:UnregisterFrame(button) end
+end
+local function observe(dispatcher,button)
+    if restoring or not owned or not owned.buttons[button] then return end
+    local source=dispatcher==ActionBarButtonEventsFrame and "ActionBarButtonEventsFrame / OnLoad"
+        or dispatcher==ActionBarActionEventsFrame and "ActionBarActionEventsFrame / Update"
+        or "ActionBarButtonUpdateFrame / CheckNeedsUpdate"
+    local stack=debugstack and debugstack(2,12,0) or ""
+    local caller=""
+    for _,name in ipairs({"UpdateAction","OnShow","OnEvent","UpdateShownButtons","OnHide"}) do
+        if stack:find(name,1,true) then caller=" / "..name; break end
+    end
+    last=(button:GetName() or "Botão").." / "..source..caller
+    if InCombatLockdown() then
+        last=last.." / combate"
+        waiting=true
+        return
+    end
+    detach(dispatcher,button)
+end
+function N.LastRegistration() return last end
+function N.Resume()
+    if not waiting or InCombatLockdown() then return end
+    waiting=nil
+    if owned then N.Disable() end
+end
 function N.Disable()
     if InCombatLockdown() then return end
     if not hidden then hidden=CreateFrame("Frame",nil,UIParent); hidden:Hide() end
+    if not watching and hooksecurefunc then
+        for _,d in ipairs({ActionBarButtonEventsFrame,ActionBarActionEventsFrame,ActionBarButtonUpdateFrame}) do
+            hooksecurefunc(d,"RegisterFrame",observe)
+        end
+        watching=true
+    end
     owned=owned or capture()
     for bar in pairs(owned.bars) do
         if bar:GetParent()~=hidden then bar:SetParent(hidden) end
@@ -96,8 +136,7 @@ local function verify(plan)
     return true
 end
 
-function N.Restore()
-    if not owned or InCombatLockdown() then return end
+local function restore()
     local plan=owned
     local slots=ActionBarButtonEventsFrame.frames
     for index,b in pairs(plan.indices) do
@@ -136,6 +175,14 @@ function N.Restore()
     owned=nil
 end
 
+function N.Restore()
+    if not owned or InCombatLockdown() then return end
+    restoring=true
+    local ok,why=pcall(restore)
+    restoring,waiting=nil,nil
+    if not ok then error(why,0) end
+end
+
 function N.Active() return owned~=nil end
 function N.Audit(visit,issues)
     if not owned then return end
@@ -153,7 +200,7 @@ function N.Audit(visit,issues)
     end
     for _,dispatcher in ipairs({ActionBarButtonEventsFrame,ActionBarActionEventsFrame,ActionBarButtonUpdateFrame}) do
         for _,button in pairs(dispatcher.frames) do
-            if owned.buttons[button] then issues[#issues+1]=button:GetName().." ainda registrado" end
+            if owned.buttons[button] then issues[#issues+1]=button:GetName().." ainda registrado em "..(dispatcher.GetName and dispatcher:GetName() or "distribuidor") end
         end
     end
 end

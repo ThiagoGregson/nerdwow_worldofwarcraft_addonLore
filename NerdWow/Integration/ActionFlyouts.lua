@@ -22,7 +22,11 @@ F.click=[[
         return false
     end
 ]]
-function F.Attach(root,button)
+local views,active={},nil
+function F.IsOpen(view) return active==view end
+function F.Attach(root,view)
+    local button=view.frame
+    views[button]=view
     if SecureHandlerWrapScript then SecureHandlerWrapScript(button,"OnClick",root,F.click) end
 end
 function F.Spells(id)
@@ -74,6 +78,17 @@ function F.Refresh(root,side,theme,ts)
                 local menu=CreateFrame("Frame",nil,root,"SecureHandlerBaseTemplate")
                 menu:Hide()
                 menu:SetFrameStrata("DIALOG")
+                -- A âncora é definida pelo pré-clique seguro. Os ganchos só
+                -- atualizam texturas próprias, sem escrever no botão seguro.
+                menu:HookScript("OnShow",function(self)
+                    local _,anchor=self:GetPoint(1)
+                    active=views[anchor]
+                    if active then addon.ActionView.Arrow(active,true,true) end
+                end)
+                menu:HookScript("OnHide",function()
+                    if active then addon.ActionView.Arrow(active,active.arrow:IsShown(),false) end
+                    active=nil
+                end)
                 SecureHandlerSetFrameRef(root,"fly"..id,menu)
                 menus[id]={frame=menu,buttons={}}
             end

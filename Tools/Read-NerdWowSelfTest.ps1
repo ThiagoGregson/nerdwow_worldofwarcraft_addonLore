@@ -687,6 +687,15 @@ foreach ($note in @(Get-List (Get-Field $run 'notes'))) {
 
 # Prints (0.19.0): hora local do pedido no relatório; o arquivo pode sair até 5 s depois.
 $shots = @(Get-List (Get-Field $run 'shots'))
+$registration = Get-Field $run 'nativeRegistration'
+if ($registration) { Write-Output "Reinscrição nativa observada: $registration" }
+$expectedShots = Get-Field $run 'shotsExpected'
+if ($expectedShots -is [double] -and $expectedShots -eq 0) {
+    $problems.Add("Nenhuma captura foi solicitada na rodada visual.")
+}
+if ($expectedShots -is [double] -and $expectedShots -gt $shots.Count) {
+    $problems.Add("Capturas incompletas: $expectedShots previstas e $($shots.Count) registradas. Confira shots_recorded.")
+}
 if ($shots.Count -gt 0) {
     $shotPattern = '^WoWScrnShot_(?<stamp>\d{6}_\d{6})\.(?:jpg|jpeg|tga|png)$'
     $shotFiles = @()
@@ -734,7 +743,7 @@ if ($shots.Count -gt 0) {
             $lines.Add("  $label → $($match.File.Name)")
             $rect = Get-Field $shot 'rect'
             $entry = [ordered]@{ scene = [string](Get-Field $shot 'scene'); theme = [string](Get-Field $shot 'theme'); file = $match.File.FullName; stamp = $stamp }
-            if ($SomenteCapturas -and $outcome -ne 'ok') { continue }
+            if ($SomenteCapturas -and $outcome -eq 'failed') { continue }
             if ($null -ne $size) { $entry.textSize = [int64]$size }
             if ($rect -is [hashtable]) {
                 $entry.rect = [ordered]@{ left = [int64](Get-Field $rect 'left'); top = [int64](Get-Field $rect 'top')
@@ -754,13 +763,10 @@ if ($shots.Count -gt 0) {
             $why = if ($outcome -eq 'ok') { 'arquivo não encontrado' } elseif ($outcome -eq 'timeout') { 'sem resposta do cliente' } else { 'o cliente recusou o print' }
             $lines.Add("  $label → sem arquivo ($why)")
             $scene = [string](Get-Field $shot 'scene')
-            $mandatory = $scene -match '^(missoes_|colecoes_|economia_|itens_conta|organizador_|profissoes_)'
-            if ($mandatory) {
-                $problems.Add("print obrigatório ausente · $label")
-            }
+            $problems.Add("print obrigatório ausente · $label")
             if ($scene -ne 'autoteste_bancos') {
                 $missingPairs.Add([pscustomobject]@{ label=$label; scene=$scene; theme=Get-Field $shot 'theme'; textSize=$size;
-                    print=$null; stamp=$null; requestedStamp=$stamp; status=$(if($mandatory){'reprovado'}else{'sem print'});
+                    print=$null; stamp=$null; requestedStamp=$stamp; status='reprovado';
                     reason=$why; metrics=$null; ssim=$null; deltaE=$null; regions=''; regionScores=$null })
             }
         }

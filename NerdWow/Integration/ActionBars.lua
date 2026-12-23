@@ -70,11 +70,13 @@ local function update(b,showGrid)
     if not fixture then kind,id=GetActionInfo(slot) end
     if fixture then
         local sample=fixture[slot] or {}
+        V.Arrow(b,sample.flyout,sample.open)
         b.cd:Clear(); b.charge:Clear()
         V.Paint(b,sample.icon,sample.key or "",sample.count or "",sample.active,sample.proc,sample.auto,true,sample.seconds)
         V.Tint(b,sample.far,sample.mana,true)
         return
     end
+    V.Arrow(b,kind=="flyout",addon.ActionFlyouts.IsOpen(b))
     if not A.HasAction(slot) then
         b.cd:Clear(); b.charge:Clear()
         V.Paint(b,nil,b.keyText,"",false,false,false,showGrid)
@@ -126,7 +128,13 @@ local function leave() GameTooltip:Hide() end
 local function enter(b)
     if fixture then return end
     GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
-    GameTooltip:SetAction(b:CalculateAction())
+    local slot=b:CalculateAction()
+    local kind,id=GetActionInfo(slot)
+    if kind=="flyout" then
+        GameTooltip:SetText(GetFlyoutInfo(id) or "Menu de magias")
+        GameTooltip:AddLine("Clique para ver as opções.",1,1,1)
+        GameTooltip:Show()
+    else GameTooltip:SetAction(slot) end
 end
 local function button(row,n,i)
     local b=CreateFrame("CheckButton","NerdWowAction"..n.."Key"..i,row,"SecureActionButtonTemplate",i)
@@ -140,7 +148,7 @@ local function button(row,n,i)
     b:SetScript("OnReceiveDrag",place)
     b:HookScript("OnEnter",enter)
     b:HookScript("OnLeave",leave)
-    addon.ActionFlyouts.Attach(root,b)
+    addon.ActionFlyouts.Attach(root,view)
     V.Button(view)
     return view
 end
@@ -249,6 +257,7 @@ end
 local function event(_,name,key)
     if name=="CVAR_UPDATE" and key~="ActionButtonUseKeyDown" then return end
     if name=="PLAYER_ENTERING_WORLD" then entered=true end
+    if name=="PLAYER_REGEN_ENABLED" and addon.NativeActions.Resume then addon.NativeActions.Resume() end
     if name=="PLAYER_ENTERING_WORLD" or name=="EDIT_MODE_LAYOUTS_UPDATED" or name=="PLAYER_REGEN_ENABLED" and pending then
         configure()
     elseif ready and (name=="ACTIONBAR_SLOT_CHANGED" or name=="SPELL_FLYOUT_UPDATE" or name=="SPELLS_CHANGED" or name=="CVAR_UPDATE") then

@@ -184,6 +184,17 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     equal(root.runs[1].shots[1].scene,"bolsas_por_bolsa"); equal(root.runs[1].shots[1].rect.width,9)
     fresh.Finish(nil,800)
     clean=store.Begin({}); clean.Result({check="layout",passed=true}); equal(clean.Finish(nil),"passed")
+    local empty=store.Begin({})
+    empty.StartCaptures()
+    equal(empty.Finish(nil,809),"failed")
+    assert(empty.Summary().shotProblem:find("Nenhuma captura"))
+    for _,outcome in ipairs({"failed","timeout","missing","ok"}) do
+        local capture=store.Begin({})
+        capture.ExpectShot()
+        if outcome~="missing" then capture.Shot({scene="acoes_flyout",outcome=outcome}) end
+        equal(capture.Finish(nil,810),outcome=="ok" and "passed" or "failed")
+        if outcome~="ok" then assert(capture.Summary().shotProblem:find("previstos")) end
+    end
     local stopped=store.Begin({}); equal(stopped.Finish("combat",300),"interrupted"); equal(root.runs[1].reason,"combat")
     store.Begin({screenWidth=1280,screenHeight=720})
     equal(#root.runs,S.MAX_RUNS); equal(root.runs[1].ratio,"16:9"); equal(root.runs[3].status,"passed")
@@ -837,7 +848,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.63.0")
+    equal(run.version,"0.64.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

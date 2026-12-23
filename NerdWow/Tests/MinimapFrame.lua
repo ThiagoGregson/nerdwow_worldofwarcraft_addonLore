@@ -394,8 +394,8 @@ test("notificações ficam abaixo do minimapa e o acompanham quando ele muda de 
         s.nui.Layout()
         local mm,stack=s.mm.Rect(),s.nui.Surface().rect
         assert(stack.top>=mm.top+mm.height-.5,label..": pilha acima da base do minimapa")
-        -- Alinhada à direita do minimapa; o desvio do rastreador só a empurra para a esquerda.
-        assert(stack.left+stack.width<=mm.left+mm.width+1,label..": pilha passa da borda direita do minimapa")
+        -- A pilha mantém a borda da peça mesmo com o rastreador presente.
+        assert(math.abs(stack.right-mm.left-mm.width)<1,label..": borda direita divergente")
     end
     check("padrão")
     assert(s.settings.Set("minimapSize",150)); check("tamanho 150%")

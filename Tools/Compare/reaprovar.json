@@ -1,8 +1,11 @@
 {
     "schemaVersion": 1,
-    "version": "0.63.0",
-    "reason": "Zona longa abreviada no minimapa. Mantidas as revisões anteriores pendentes.",
+    "version": "0.64.0",
+    "reason": "Setas dos menus de magias e posição das notificações pelo Modo de edição. Mantidas as revisões anteriores pendentes.",
     "scenes": [
+        "acoes_flyout",
+        "notificacoes",
+        "notificacoes_historico",
         "minimapa",
         "livro_center",
         "menu_jogo",

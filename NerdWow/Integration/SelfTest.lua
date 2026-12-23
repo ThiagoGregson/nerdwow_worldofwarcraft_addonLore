@@ -581,8 +581,10 @@ end
 
 local capture
 local function shot(scene, size, frame, scrollTargets)
-    if not run or type(Screenshot) ~= "function" then
-        if run then run.writer.Skip({ scene = scene, textSize = size, check = "screenshot", detail = "Screenshot indisponível" }) end
+    if not run then return end
+    run.writer.ExpectShot()
+    if type(global("Screenshot")) ~= "function" then
+        result({scene=scene,textSize=size,check="screenshot",passed=false,detail="Screenshot indisponível. Captura não solicitada."})
         return
     end
     local scrolls = run.nativeScroll and startScroll(frame, scrollTargets)
@@ -1376,6 +1378,10 @@ local function finish(reason)
     current.writer.Result({ scene = "geral", check = "journal_untouched", passed = current.blockedWrites == 0,
         detail = current.blockedWrites > 0 and string.format("%d escritas bloqueadas", current.blockedWrites) or nil })
     if current.writer.JournalEvidence and addon.JournalLoot then current.writer.JournalEvidence(addon.JournalLoot.Status()) end
+    if current.actionAudit and addon.NativeActions and addon.NativeActions.LastRegistration then
+        local source=addon.NativeActions.LastRegistration()
+        if source then current.writer.NativeRegistration(source) end
+    end
     if current.actionAudit then
         current.writer.Result({scene="bloco_central",check="taint_clean",passed=current.actionAudit.ok and not current.blockedAction,
             detail=current.blockedAction or current.actionAudit.detail})
@@ -1390,6 +1396,7 @@ local function finish(reason)
         if reloadWindow then reloadWindow:Hide() end
     else showReload() end
     addon.Wow.Print("O addon não pode ler taint.log. Após /reload, confira o registro da rodada com Tools\\Read-NerdWowSelfTest.ps1.")
+    if summary.shotProblem then addon.Wow.Print(summary.shotProblem) end
     current.deps.Report(status, summary)
 end
 
@@ -2104,7 +2111,7 @@ end
 -- o sentinela fica parado durante o autoteste). Pilha cheia com "+N", "×N", cartão aberto e linhas recolhidas; histórico
 -- do sino; modo discreto. Mede a pilha contra o minimapa, o rastreador de objetivos, os cantos e as janelas abertas.
 local NOTIFY_SAMPLES = { "rep", "level", "order", "invite", "ach", "explore", "done", "quest", "talk", "loot", "loot", "whisper" }
--- A borda do rastreador nas referências fica a 9,6u da direita; Place ainda aplica sua folga normal de 0,6u.
+-- O rastreador fictício ocupa 9,6u à direita e não pode deslocar a pilha.
 local NOTIFY_TRACKER_INSET = 9.6
 local function notificationsScene(scene)
     local deps, Nn = run.deps, addon.NotificationsUI
@@ -2131,8 +2138,14 @@ local function notificationsScene(scene)
             and b.bottom < a.bottom + a.height - .5
     end
     local function placeChecks(id, size, s)
-        if s.moved then run.writer.Skip({ scene = id, textSize = size, check = "notify_place", detail = "pilha deslocada pelo jogador" }); return end
         local stack = rectOf(s.root)
+        local expected=addon.Pieces.Place("notifications",screen.width,screen.height,nil,
+            deps.Profiles and deps.Profiles.Pieces(),{scale=deps.Settings.Read("interfaceScale"),alpha=deps.Settings.Read("pieceAlpha")})
+        record(id,size,"notifications_position",stack and expected
+            and math.abs(stack.left+stack.width-expected.left-expected.width)<=1
+            and math.abs(screen.height-stack.bottom-stack.height-expected.top)<=1,
+            "topo ou borda direita diverge do Modo de edição")
+        if s.moved then return end
         -- 0.26.0: com o minimapa do NerdWow, a base é a da peça inteira (faixa, disco e relógio).
         local own = addon.MinimapFrameUI and addon.MinimapFrameUI.Surface and addon.MinimapFrameUI.Surface().root
         local minimap = call(own, "IsVisible") == true and rectOf(own) or call(rawget(_G, "Minimap"), "IsVisible") == true and rectOf(Minimap) or nil
@@ -2141,7 +2154,6 @@ local function notificationsScene(scene)
             record(id, size, "notify_right_edge", stack and stack.left + stack.width <= minimap.left + minimap.width + 1, "pilha passa da borda direita do minimapa")
         end
         local hits = {}
-        if cross(stack,{left=tracker.left,bottom=0,width=tracker.width,height=tracker.height}) then hits[#hits+1]=tracker.name end
         for _, name in ipairs({ "NerdWowCornerLeft", "NerdWowCornerRight" }) do
             local frame = rawget(_G, name)
             if call(frame, "IsVisible") == true and cross(stack, rectOf(frame)) then hits[#hits + 1] = name end
@@ -3661,9 +3673,14 @@ local function actionScenes(settings,samples)
     result({scene="bloco_central",check="combat",passed=deferred and not s.rows[2].frame:IsShown() and s.root:GetHeight()<height})
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
-        for _,item in ipairs({{"acoes_1",1,1},{"acoes_2",2,1},{"acoes_3",3,1},{"acoes_pagina_2",3,2}}) do
+        for _,item in ipairs({{"acoes_1",1,1},{"acoes_2",2,1},{"acoes_3",3,1},{"acoes_pagina_2",3,2},{"acoes_flyout",3,1}}) do
             local scene,count,page=unpack(item)
             settings.Set("actionRows",tostring(count))
+            if scene=="acoes_flyout" then
+                data[1].icon=data[2].icon
+                data[2].flyout=true
+                data[4].flyout,data[4].open=true,true
+            end
             ui.UseFixture(data,page)
             wait(API.SETTLE)
             local function check(name,ok)
@@ -3682,6 +3699,13 @@ local function actionScenes(settings,samples)
             end
             check("action_rows",correct)
             local b=s.rows[1].buttons
+            if scene=="acoes_flyout" then
+                check("flyout_arrow",not b[1].arrow:IsShown() and b[2].arrow:IsVisible()
+                    and not b[2].arrowOpen and b[4].arrow:IsVisible() and b[4].arrowOpen
+                    and b[2].arrow:GetWidth()*UIParent:GetEffectiveScale()>=13
+                    and math.abs(b[2].arrow:GetTop()-b[2].frame:GetTop())<1)
+                data=addon.SelfTestFixtures.Actions()
+            end
             check("action_states",b[3].glow:IsShown() and b[6].glow:IsShown() and b[7].count:GetText()=="2"
                 and b[8].count:GetText()=="18" and b[9].seconds:GetText()=="7" and b[12].grid:IsShown())
             check("action_idle",not ui.Surface().ticking and not s.root:GetScript("OnUpdate"))
@@ -3817,6 +3841,7 @@ local function body()
         { id = "organizar", organize = true },
         { id = "janelas", windows = true },
     }
+    run.writer.StartCaptures()
     run.nativeScroll,run.touchedScroll={},{}
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     run.restoreScroll=addon.Window.RememberScroll()
@@ -3831,6 +3856,21 @@ local function body()
     if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3"}) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
+    -- Antes da camada de referência, medir também a âncora real do perfil.
+    local notices=addon.NotificationsUI
+    if notices and notices.Surface and run.deps.Profiles and notices.Surface().root then
+        notices.Layout()
+        local screen=rectOf(UIParent)
+        local actual=rectOf(notices.Surface().root)
+        local expected=screen and addon.Pieces.Place("notifications",screen.width,screen.height,nil,
+            run.deps.Profiles.Pieces(),{scale=run.deps.Settings.Read("interfaceScale"),alpha=run.deps.Settings.Read("pieceAlpha")})
+        if expected and expected.shown~=false then
+            result({scene="notificacoes",check="notifications_position",passed=actual~=nil
+                and math.abs(actual.left+actual.width-expected.left-expected.width)<=1
+                and math.abs(screen.height-actual.bottom-actual.height-expected.top)<=1,
+                detail="Âncora do perfil antes da escala de referência"})
+        end
+    end
     referenceScale()
     -- 0.56.2: as cenas medem as janelas no tamanho e na posição padrão e sem o estado lembrado. A camada e o winState do
     -- jogador já estão em run.pieces e run.settings e voltam no fim (cleanup), inclusive numa interrupção.

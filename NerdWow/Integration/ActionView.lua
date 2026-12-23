@@ -47,6 +47,11 @@ function V.Button(b)
         shade:SetPoint("BOTTOMRIGHT",label,"BOTTOMRIGHT",1,0)
         K.tint(shade,"090711",.92)
     end
+    if b.command then
+        b.arrowBg=K.texture(face,"OVERLAY",2)
+        b.arrow=K.texture(face,"OVERLAY",3,"arrowUp")
+        b.arrow:Hide(); b.arrowBg:Hide()
+    end
     b.key:SetPoint("TOPRIGHT",-3,-1)
     b.count:SetPoint("BOTTOMRIGHT",-3,1)
     b.seconds:SetPoint("CENTER")
@@ -68,7 +73,22 @@ local function font(ts,label)
     local path,size=label:GetFont()
     label:SetFont(path,size,"OUTLINE")
 end
+function V.Arrow(b,show,open)
+    if not b.arrow or not show and not b.arrow:IsShown() then return end
+    b.arrow:SetShown(show==true)
+    b.arrowBg:SetShown(show==true)
+    b.arrowOpen=show and open==true or false
+    K.tint(b.arrow,b.arrowOpen and "ffffff" or b.arrowColor,1)
+    K.tint(b.arrowBg,b.arrowOpen and b.arrowAccent or "090711",.98)
+end
 local function buttonLayout(b,s,t,ts)
+    if b.arrow then
+        local edge=math.ceil(math.max(s*.29,13/UIParent:GetEffectiveScale()))
+        b.arrowColor=t.metalHi or t.metal
+        b.arrowAccent=t.accent or t.metal
+        K.anchor(b.arrowBg,b.frame,(s-edge)/2-1,0,edge+2,edge+1)
+        K.anchor(b.arrow,b.frame,(s-edge)/2,0,edge,edge)
+    end
     b.frame:SetSize(s,s)
     K.anchor(b.icon,b.frame,s*.055,s*.055,s*.89,s*.89)
     b.edge.Place(0,0,s,s,.12*s,.048*s)

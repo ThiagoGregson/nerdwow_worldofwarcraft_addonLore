@@ -837,7 +837,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.60.1")
+    equal(run.version,"0.60.2")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1745,6 +1745,28 @@ end)
 
 -- 0.55.1: o print conversa 85 da 0.55.0 reprovou shot_private com "visível: GameTooltip": a dica abriu depois de esconder
 -- (mouse parado sobre um botão) e o cliente devolve o alfa ao mostrar uma dica, sem passar pelo SetAlpha em Lua.
+test("autoteste: botao de margem do rastreador e sua textura ficam invisiveis e voltam",function()
+    local c=privacyClient()
+    local function frame(alpha)
+        local f={alpha=alpha}
+        function f:GetAlpha() return self.alpha end
+        function f:SetAlpha(value) self.alpha=value end
+        function f:IsVisible() return true end
+        function f:GetEffectiveAlpha() return self.alpha end
+        return f
+    end
+    local tracker,button,texture=frame(.8),frame(.6),frame(.5)
+    button.template="QuestObjectiveItemButtonTemplate"
+    function tracker:GetChildren() return button end
+    function button:GetRegions() return texture end
+    c.env.ObjectiveTrackerFrame=tracker
+    local P=c.namespace.ShotPrivacy
+    local session=assert(P.Hide(nil,{hideTracker=true}))
+    equal(tracker.alpha,0); equal(button.alpha,0); equal(texture.alpha,0)
+    assert(P.Check(session)); assert(P.Restore(session))
+    equal(tracker.alpha,.8); equal(button.alpha,.6); equal(texture.alpha,.5)
+end)
+
 test("autoteste: dica aberta pelo mouse depois de esconder fica fora do print e volta como estava",function()
     local tip,leaks
     local c=privacyClient({onShot=function() if tip.shown and tip.alpha~=0 then leaks=leaks+1 end end})

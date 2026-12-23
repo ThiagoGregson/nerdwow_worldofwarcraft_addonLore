@@ -1,6 +1,19 @@
 local t=...
 local test,equal=t.test,t.equal
 
+test("barras de status: pouso seguro evita HUD inteiro e preserva o fundo livre",function()
+    local S=t.configuration.scene().n.StatusBars
+    local dock=S.Dock(3440,1440,.8,20,{}, {})
+    local bottom=dock.bottom
+    assert(S.Place(dock,1440,{})); assert(math.abs(dock.bottom-bottom)<1e-6)
+    local obstacles={{name="ação",left=1200,right=2100,top=1270,bottom=1430},
+        {name="bolsas",left=3100,right=3440,top=1340,bottom=1440},
+        {name="segunda fila",left=1300,right=1900,top=1210,bottom=1280}}
+    equal(S.Place(dock,1440,obstacles),nil)
+    equal(dock.bottom,bottom); assert(#S.Intersections(dock,obstacles)>0)
+    equal(S.Place(S.Dock(3440,1440,.8,20,{},nil),1440,{{left=0,right=3440,top=0,bottom=1440}}),nil)
+end)
+
 test("barras de status: descanso, limite, paragão e progresso da sessão",function()
     local S=t.configuration.scene().n.StatusBars
     local xp=S.Experience(80,100,40,40,1,"Descansado",2)
@@ -156,6 +169,10 @@ test("barras de status: opções da página Personagem e composição nos três 
     env.UnitXP=function() return 100 end
     env.UnitXPMax=function() return 250 end
     env.UnitLevel=function() return 42 end
+    -- O HUD real é apenas lido, mesmo quando não oferece métodos para alterar sua âncora.
+    local nativeActionBar={IsVisible=function() return true end,GetEffectiveAlpha=function() return 1 end,
+        GetEffectiveScale=function() return env.UIParent:GetEffectiveScale() end,
+        GetRect=function() return 500,0,600,100 end}
     n.Wow.ReadLocation=function() end
     for _,file in ipairs({"StatusBarData","NativeStatusBars","StatusBars"}) do t.loadModule("Integration/"..file..".lua",n,env) end
     local ui=n.StatusBarsUI
@@ -175,6 +192,7 @@ test("barras de status: opções da página Personagem e composição nos três 
             assert(s.root and s.root:IsShown(),sample.id.." "..t.serialize(sim.records))
             equal(s.root:GetScript("OnUpdate"),nil)
             equal(s.dock~=nil,sample.xp~=nil or sample.rep~=nil)
+            if s.dock then equal(#n.StatusBars.Intersections(s.dock,ui.Obstacles()),0) end
             if sample.xp then
                 equal(s.xp.progress.maximum,sample.xp.max)
                 equal(s.xp.tick:IsShown(),sample.xp.forecast~=nil)
@@ -187,7 +205,24 @@ test("barras de status: opções da página Personagem e composição nos três 
     end
     ui.UseFixture(nil)
     equal(ui.Surface().root:IsShown(),false)
+    local warnings={}
+    local originalPrint=n.Wow.Print
+    n.Wow.Print=function(message) warnings[#warnings+1]=message end
+    env.MainActionBar=nativeActionBar
     sim.settings.Set("statusXP",true)
+    local suspended=assert(ui.Suspension())
+    assert(suspended.warning:find(tostring(suspended.pixels).." px",1,true))
+    equal(ui.Surface().dock,nil); equal(ui.Surface().root:IsShown(),false); equal(next(n.NativeStatusBars.Targets()),nil)
+    equal(#warnings,1)
+    sim.open(); sim.select("Personagem"); assert(sim.region("Suspensa: falta espaço no fundo da tela")); n.ConfigurationUI.Close()
+    events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2); equal(#warnings,1)
+    env.MainActionBar=nil; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
+    equal(ui.Suspension(),nil); assert(ui.Surface().dock); equal(#warnings,1)
+    env.MainActionBar=nativeActionBar; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
+    assert(ui.Suspension()); equal(sim.settings.Read("statusXP"),true); equal(#warnings,1)
+    env.MainActionBar=nil; events:GetScript("OnEvent")(events,"DISPLAY_SIZE_CHANGED"); sim.r.advance(.2)
+    equal(ui.Suspension(),nil); assert(ui.Surface().dock)
+    n.Wow.Print=originalPrint
     equal(ui.Surface().xp.progress:GetValue(),100)
     env.UnitXP=function() return 150 end
     events:GetScript("OnEvent")(events,"PLAYER_XP_UPDATE","player")

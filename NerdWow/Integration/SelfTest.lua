@@ -429,6 +429,11 @@ local function restorePrivacy(current, scene, size)
     if not current or not current.privacy then return end
     local session = current.privacy
     current.privacy = nil
+    current.statusCheck=nil
+    if current.statusHud then
+        current.statusHud=nil
+        if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
+    end
     local ok, wrong = addon.ShotPrivacy.Restore(session, current.deps.Store)
     current.writer.Result({ scene = scene or "geral", textSize = size, check = "shot_restored", passed = ok,
         detail = not ok and ("não voltou: " .. table.concat(wrong, ", ")) or nil })
@@ -657,8 +662,9 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     local notifications = scene:find("^notificacoes") ~= nil
-    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications,
-        banks=run.deps.Banks,book=scene:find("^livro_")~=nil })
+    local session,why=run.statusHud and run.privacy or nil,nil
+    if not session then session,why=addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications,
+        banks=run.deps.Banks,book=scene:find("^livro_")~=nil or scene=="status_conflito" }) end
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
         return
@@ -673,6 +679,7 @@ capture = function(scene, size, frame, scrolls)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
     if not private then restorePrivacy(run, scene, size); return end
+    if run.statusCheck then run.statusCheck() end
     if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame, run.shotPart) then
         result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
         restorePrivacy(run,scene,size)
@@ -693,12 +700,13 @@ capture = function(scene, size, frame, scrolls)
     run.shotPending = true
     Screenshot()
     waitFor(function() return run.shotPending ~= true end, 5)
+    local capturedRect=pixelRect(frame)
     restorePrivacy(run, scene, size)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
     if not dated then stamp = nil end
     run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
-        rect = pixelRect(frame), uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")),
+        rect = capturedRect, uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")),
         interfaceScale = run.deps.Settings.Read("interfaceScale") })
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
     wait(.85)
@@ -1200,9 +1208,15 @@ local function performanceScene()
     local status=addon.StatusBarsUI
     if status and status.Available() then
         local samples=F.StatusBars()
-        status.UseFixture(samples[#samples-1])
-        if not measureState("barras_status",status.Surface().root) then run.perfCleanup(); return end
-        status.UseFixture(false)
+        local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
+        if session then
+            run.privacy,run.statusHud=session,true
+            status.UseFixture(samples[#samples-1])
+            if status.Surface().dock then
+                if not measureState("barras_status",status.Surface().root) then restorePrivacy(run,"desempenho"); run.perfCleanup(); return end
+            else result({scene="desempenho",check="barras_status_opened",passed=false,detail="faixa suspensa durante a medição"}) end
+            restorePrivacy(run,"desempenho")
+        else result({scene="desempenho",check="barras_status_opened",passed=false,detail=tostring(why)}) end
     end
     local store,data=F.InventoryStore(now())
     Inv.UseStoreForTest(store,data.info)
@@ -2175,7 +2189,7 @@ local function notificationsScene(scene)
             Nn.Layout(); local quiet = Nn.Sample("level"); wait(API.SETTLE)
             s = Nn.Surface()
             record("notificacoes_discreto", size, "notify_quiet", s.quiet == true and quiet == "quiet" and call(s.bell, "IsVisible") == true
-                and s.model.Badge() > 0, "modo discreto não guardou no sino")
+                and s.model.Badge() > 0 and call(s.more,"IsVisible")~=true, "modo discreto não ficou só com o sino ou não guardou a contagem")
             shot("notificacoes_discreto", size, s.root)
         end
     end
@@ -3587,9 +3601,50 @@ local function statusScenes()
         run.deps.Profiles.SetPieces(pieces)
     end
     corners.SetLfgForTest("off")
+    -- Um obstáculo fictício garante o mesmo conflito mesmo quando o personagem já subiu o HUD no Modo de Edição.
+    local conflictSize=100
+    local savedStatus={statusXP=settings.Read("statusXP"),statusRep=settings.Read("statusRep")}
+    settings.Apply({textSize=conflictSize,themeAuto=false,theme=useTheme(),cornersEnabled=true})
+    ui.UseFixture({xp=samples[1].xp,rep=samples[#samples-1].rep,conflict=true})
+    settings.Apply({statusXP=true,statusRep=true})
+    wait(API.SETTLE)
+    local suspended=ui.Suspension()
+    local conflictSurface=ui.Surface()
+    result({scene="status_conflito",textSize=conflictSize,check="status_suspended",passed=suspended~=nil and suspended.pixels>0
+        and not conflictSurface.dock and call(conflictSurface.rail,"IsVisible")~=true and next(addon.NativeStatusBars.Targets())==nil,
+        detail=suspended and suspended.warning or "faixa não suspensa"})
+    result({scene="status_conflito",textSize=conflictSize,check="status_overlap",passed=call(conflictSurface.rail,"IsVisible")~=true,
+        detail="a faixa deve ficar suspensa com o HUD no fundo"})
+    local book=addon.ConfigurationUI
+    if book.Open() then
+        book.Select("character"); wait(API.SETTLE*3)
+        local view=book.View and book.View()
+        local window=view and view.Parts and view.Parts().window
+        if window and window.frame then
+            local title,warning=false,false
+            for _,region in ipairs(API.Collect(book.Surface())) do
+                if region.kind=="text" then
+                    title=title or region.name:find("Suspensa: falta espaço",1,true)~=nil
+                    warning=warning or region.name:find("A barra de status do NerdWow",1,true)~=nil
+                end
+            end
+            result({scene="status_conflito",textSize=conflictSize,check="status_warning",passed=title and warning,
+                detail="estado de suspensão e instrução do Modo de Edição devem aparecer no livro"})
+            shot("status_conflito",conflictSize,window.frame)
+        else result({scene="status_conflito",textSize=conflictSize,check="opened",passed=false,detail="moldura do aviso indisponível"}) end
+        book.Close()
+    else result({scene="status_conflito",textSize=conflictSize,check="opened",passed=false,detail="livro não abriu"}) end
+    ui.UseFixture(false)
+    settings.Apply(savedStatus)
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme(),cornersEnabled=true})
         for _,sample in ipairs(samples) do
+            local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{statusHud=true})
+            if not session then
+                result({scene=sample.id,textSize=size,check="opened",passed=false,detail=tostring(why)})
+                return
+            end
+            run.privacy,run.statusHud=session,true
             ui.UseFixture(sample); wait(API.SETTLE)
             local s=ui.Surface()
             local function check(key,passed,detail)
@@ -3601,6 +3656,32 @@ local function statusScenes()
                 string.format("EXP %s (esperado %s), reputação %s (esperado %s)",tostring(xpVisible),tostring(sample.xp~=nil),
                     tostring(repVisible),tostring(sample.rep~=nil)))
             check("status_idle",not call(s.root,"GetScript","OnUpdate"),"OnUpdate ativo na composição de repouso")
+            run.statusCheck=function()
+                local actualSurface=ui.Surface()
+                local rail=call(actualSurface.rail,"IsVisible")==true and rectOf(actualSurface.rail)
+                local statusExpected=sample.xp~=nil or sample.rep~=nil
+                local height=UIParent:GetHeight()
+                local overlapsNative,overlapsCorners={},{}
+                if rail then
+                    local actual={left=rail.left,right=rail.left+rail.width,top=height-rail.bottom-rail.height,extent=rail.height}
+                    local seen={}
+                    for _,hit in ipairs(addon.StatusBars.Intersections(actual,ui.Obstacles())) do
+                        if not seen[hit.name] then seen[hit.name]=true; overlapsNative[#overlapsNative+1]=hit.name end
+                    end
+                    local c=corners.Surface()
+                    for _,side in ipairs({"left","right"}) do
+                        local rect=call(c[side],"IsVisible")==true and rectOf(c[side])
+                        if rect and overlaps(rail,rect) then overlapsCorners[#overlapsCorners+1]=side end
+                    end
+                    for name,button in pairs(c.buttons or {}) do
+                        local rect=call(button,"IsVisible")==true and rectOf(button)
+                        if rect and overlaps(rail,rect) then overlapsCorners[#overlapsCorners+1]=name end
+                    end
+                end
+                check("status_overlap",(rail~=nil and rail~=false)==statusExpected and #overlapsNative==0 and #overlapsCorners==0,
+                    not rail and "faixa esperada indisponível" or "cruza HUD "..table.concat(overlapsNative,", ").."; cantos "..table.concat(overlapsCorners,", "))
+                check("status_corner_overlap",#overlapsCorners==0,"cantos cruzam a faixa: "..table.concat(overlapsCorners,", "))
+            end
             if sample.xp then
                 local shownRest,expectedRest=call(s.xp.tick,"IsShown"),sample.xp.forecast~=nil
                 check("status_rest",shownRest==expectedRest,"previsão "..tostring(shownRest).." (esperado "..tostring(expectedRest)..")")
@@ -3636,6 +3717,7 @@ local function statusScenes()
                 end
             end
             shot(sample.id,size,s.root)
+            if run.statusHud then restorePrivacy(run,sample.id,size) end
         end
     end
     ui.UseFixture(false)

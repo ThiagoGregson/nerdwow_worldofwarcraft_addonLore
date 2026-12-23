@@ -133,10 +133,14 @@ local function bounds(side)
         return {left=rect.left,top=rect.top,width=w,height=h}
     end
 end
+local function dockArea(width,height)
+    local dock=addon.StatusBarsUI and addon.StatusBarsUI.Dock()
+    return dock and {left=0,top=0,right=width,bottom=dock.top} or nil
+end
 addon.Pieces.Register({id="cornerLeft",title="Canto esquerdo",chapter="corners",anchor="BOTTOMLEFT",bounds=bounds("left"),
-    pair="cornerRight",mirror=true,hideable=true})
+    area=dockArea,pair="cornerRight",mirror=true,hideable=true})
 addon.Pieces.Register({id="cornerRight",title="Canto direito",chapter="corners",anchor="BOTTOMRIGHT",bounds=bounds("right"),
-    pair="cornerLeft",mirror=true,hideable=true})
+    area=dockArea,pair="cornerLeft",mirror=true,hideable=true})
 
 -- Topo do HUD (Configurações acima dele): o mais alto entre as barras da Blizzard da base que cruzam a coluna central.
 function UI.HudTop(width,height)

@@ -74,7 +74,9 @@ local function area(width,height)
     local u=units(width,height)
     local top,bottom=0,height
     local M=addon.MinimapFrameUI
-    local mm=M and M.PlannedRect and M.PlannedRect(width,height)
+    local mm
+    if st.reference and M and M.ReferenceRect then mm=M.ReferenceRect(width,height) end
+    if mm==nil then mm=M and M.PlannedRect and M.PlannedRect(width,height) end
     if mm==nil then mm=M and M.Rect and M.Rect() end
     if mm then top=mm.top+mm.height+.4*u
     else local r=frameRect(G("MinimapCluster"),height); if r then top=r.bottom+.4*u end end

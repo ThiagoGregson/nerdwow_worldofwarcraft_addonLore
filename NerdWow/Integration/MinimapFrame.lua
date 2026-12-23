@@ -780,6 +780,13 @@ function UI.PlannedRect(width,height)
     if not placed then return false end
     return {left=placed.left,top=placed.top,width=L.width*placed.scale,height=L.height*placed.scale}
 end
+-- O espaço de referência não depende do rastreador real, que pode limitar ou deslocar o minimapa.
+function UI.ReferenceRect(width,height)
+    if not st.ready or not ui.root then return nil end
+    local value=addon.Pieces.Resolve("minimap",{}, {scale=read("interfaceScale"),alpha=read("pieceAlpha")})
+    local base=MF.Bounds(width,height,units(width,height),addon.Settings.Describe("minimapSize").default,nil,textScale())
+    return {left=base.left+base.width*(1-value.scale),top=base.top,width=base.width*value.scale,height=base.height*value.scale}
+end
 local function schedule()
     if st.queued then return end
     st.queued=true

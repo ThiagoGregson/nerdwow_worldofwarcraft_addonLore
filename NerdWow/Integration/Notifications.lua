@@ -99,6 +99,10 @@ UI.Metrics=metrics
 -- Peça e lugar -------------------------------------------------------------------------------------------------------
 -- Lugar padrão: abaixo do minimapa real (.35u), alinhado à borda direita dele. Sem minimapa visível, no alto à direita.
 local function minimapRect(width,height)
+    if st.replaceObstacles and addon.Window.TestLayerOn and addon.Window.TestLayerOn() then
+        local reference=addon.MinimapFrameUI and addon.MinimapFrameUI.ReferenceRect and addon.MinimapFrameUI.ReferenceRect(width,height)
+        if reference then return reference end
+    end
     -- 0.26.0: com o minimapa do NerdWow, abaixo da peça inteira (faixa, disco e relógio), onde quer que ela esteja.
     local own=addon.MinimapFrameUI and addon.MinimapFrameUI.Rect and addon.MinimapFrameUI.Rect()
     if own then return own end
@@ -473,7 +477,7 @@ local function layoutFoot(y)
     else bell.badge.SetShown(false) end
     bell.w=w
     local more=ui.more
-    if st.q.over>0 and not st.history then
+    if st.q.over>0 and not st.history and not st.quiet then
         local mw,mh=ts.line(more.text,"+"..st.q.over.." no histórico",ROLES.foot,t.ink)
         local w2,h2=mw+1.2*s.winSegment,mh+.5*s.winSegment
         Kit.anchor(more,ui.root,W-w-.4*e-w2,y,w2,h2); paint(more,w2,h2)
@@ -825,7 +829,7 @@ function UI.Layout()
         local footH=2*e
         local right,quiet,avail=UI.Place(placed.left+placed.width,placed.top,W*k,math.max((total+footH)*k,8*M.u),M.width,M.height)
         -- Não coube até a HUD de baixo: o mais antigo vai para o histórico ("+N").
-        while #st.q.cards>1 and (total+footH+.42*e)*k>avail do
+        while not quiet and #st.q.cards>1 and (total+footH+.42*e)*k>avail do
             st.q.Drop(st.q.cards[#st.q.cards],"over")
             local c=ui.order[#st.q.cards+1]
             if c and not c.leaving then c.leaving={elapsed=0,why="over"} end

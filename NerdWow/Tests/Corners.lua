@@ -286,6 +286,27 @@ test("cantos montam os botões padrão com botões seguros para as janelas da Bl
     assert(x(surface.buttons.menu)<x(surface.buttons.about)); assert(x(surface.buttons.bags)>x(surface.buttons.quests))
 end)
 
+test("cantos: faixa limita os deslocamentos guardados e devolve a posicao ao desligar",function()
+    local s=scene(1920,1080,{chat=false})
+    local layout=s.profiles.Pieces()
+    layout.cornerLeft={y=-10}; layout.cornerRight={y=-10}
+    s.profiles.SetPieces(layout)
+    s.ui.Apply()
+    local placedBefore=s.ui.Surface().placed
+    local before={left=placedBefore.left.top,right=placedBefore.right.top}
+    local dock={left=0,right=1920,top=850,foot=5,seam=1}
+    s.n.StatusBarsUI={Dock=function() return dock end,ReferenceCorners=function() return false end}
+    s.ui.Apply()
+    for _,side in ipairs({"left","right"}) do
+        local placed=s.ui.Surface().placed[side]
+        assert(placed.top+placed.height<=dock.top+.00001,"canto sobre a faixa")
+    end
+    dock=nil; s.ui.Apply()
+    for _,side in ipairs({"left","right"}) do
+        equal(s.ui.Surface().placed[side].top,before[side])
+    end
+end)
+
 test("menu do jogo busca sem acento navega pelo teclado e devolve o foco ao botão",function()
     local s=scene()
     s.ui.OpenMenu()

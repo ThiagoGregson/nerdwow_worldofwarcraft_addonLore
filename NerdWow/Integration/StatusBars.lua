@@ -14,7 +14,83 @@ local RENOWN={"73beff","204a92"}
 local EVENTS={"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","UPDATE_EXHAUSTION","PLAYER_UPDATE_RESTING",
     "PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE","UPDATE_EXPANSION_LEVEL","ENABLE_XP_GAIN","DISABLE_XP_GAIN",
     "UPDATE_FACTION","MAJOR_FACTION_RENOWN_LEVEL_CHANGED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
-    "PLAYER_REGEN_ENABLED","CVAR_UPDATE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
+    "PLAYER_REGEN_ENABLED","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
+
+-- HUD nativo: só leitura, incluindo as regiões que se estendem para fora dos quadros (grifos, ícones e molduras).
+local HUD={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
+    "MultiBar5","MultiBar6","MultiBar7","StanceBar","PetActionBar","PossessActionBar","OverrideActionBar",
+    "ExtraActionBarFrame","ZoneAbilityFrame","MicroButtonAndBagsBar","MicroMenuContainer","BagsBar",
+    "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","PlayerFrame","TargetFrame","FocusFrame",
+    "PlayerCastingBarFrame","ChatFrame1","ChatFrame1EditBox","GeneralDockManager","ObjectiveTrackerFrame"}
+function UI.HudNames() return {unpack(HUD)} end
+
+local function plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
+local function obstacleRect(object,owner,height,name)
+    if type(object.GetRect)~="function" or type(object.IsVisible)~="function" or not plain(object:IsVisible()) then return end
+    if type(object.GetEffectiveAlpha)=="function" then
+        if plain(object:GetEffectiveAlpha())==0 then return end
+    else
+        if type(object.GetAlpha)=="function" and plain(object:GetAlpha())==0 then return end
+        local ignores=type(object.IsIgnoringParentAlpha)=="function" and object:IsIgnoringParentAlpha()
+        if not ignores and type(owner.GetEffectiveAlpha)=="function" and plain(owner:GetEffectiveAlpha())==0 then return end
+    end
+    local ok,l,b,w,h=pcall(object.GetRect,object)
+    if not ok then return end
+    l,b,w,h=plain(l),plain(b),plain(w),plain(h)
+    local scale=type(owner.GetEffectiveScale)=="function" and plain(owner:GetEffectiveScale())
+    local base=plain(UIParent:GetEffectiveScale())
+    if type(l)~="number" or type(b)~="number" or type(w)~="number" or type(h)~="number" or w<=0 or h<=0
+        or type(scale)~="number" or type(base)~="number" or base<=0 then return end
+    local k=scale/base
+    return {name=name,left=l*k,right=(l+w)*k,top=height-(b+h)*k,bottom=height-b*k}
+end
+
+function UI.Obstacles(xp,rep,includeCorners)
+    local result,seen={},{}
+    local height=UIParent:GetHeight()
+    local function visit(frame,name)
+        if not frame or seen[frame] or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
+        seen[frame]=true
+        if type(frame.IsVisible)~="function" or plain(frame:IsVisible())~=true then return end
+        local rect=obstacleRect(frame,frame,height,name)
+        if rect then result[#result+1]=rect end
+        if type(frame.GetRegions)=="function" then
+            for _,region in ipairs({frame:GetRegions()}) do
+                local r=obstacleRect(region,frame,height,name)
+                if r then result[#result+1]=r end
+            end
+        end
+        if type(frame.GetChildren)=="function" then for _,child in ipairs({frame:GetChildren()}) do visit(child,name) end end
+    end
+    for _,name in ipairs(HUD) do
+        local frame=rawget(_G,name)
+        if frame and not Native.WillReplace(frame,xp,rep) then visit(frame,name) end
+    end
+    if includeCorners then
+        for _,name in ipairs({"NerdWowCornerLeft","NerdWowCornerRight"}) do
+            local frame=rawget(_G,name)
+            local r=frame and obstacleRect(frame,frame,height,name)
+            if r then result[#result+1]=r end
+        end
+    end
+    return result
+end
+
+local function suspension(dock)
+    local pixels=math.ceil(dock.extent*(addon.FontAPI.PixelsPerUnit(UIParent) or 1))
+    return {pixels=pixels,warning=string.format("A barra de status do NerdWow precisa de %d px livres no fundo da tela. Abra o Modo de Edição (Esc > Modo de Edição) e suba a barra de ações.",pixels)}
+end
+
+local function placementObstacles(xp,rep)
+    if type(st.fixture)=="table" and st.fixture.conflict then
+        return {{name="HUD fictício",left=0,right=UIParent:GetWidth(),top=UIParent:GetHeight()*.8,bottom=UIParent:GetHeight()}}
+    end
+    return UI.Obstacles(xp,rep)
+end
 
 local function official(key,fallback)
     local value=rawget(_G,key)
@@ -265,9 +341,16 @@ local function layout()
         local xpH=xp and math.max(d.row,caption(ui.xp,xp,inner)+4) or 0
         local repH=rep and math.max(d.row,caption(ui.rep,rep,inner)+4) or 0
         d.extent=xpH+repH+2*d.pad+(xp and rep and d.seam or 0)
-        local top=height-d.bottom-d.extent
+        if not S.Place(d,height,placementObstacles(type(st.fixture)=="table" or xp~=nil,type(st.fixture)=="table" or rep~=nil)) then
+            -- Sem área livre, as barras nativas ficam disponíveis até que a geometria mude.
+            st.suspension=suspension(d)
+            ui.rail:Hide(); ui.root:Hide(); st.dock=nil
+            if old and addon.CornersUI then addon.CornersUI.Schedule() end
+            return false
+        end
         local capture=st.fixture and st.fixture.dock and math.ceil(d.extent+4.1*math.min(width,height*3440/1440)/100) or d.extent
-        if st.fixture and st.fixture.notice then capture=height*.6-d.bottom end
+        if st.fixture and st.fixture.notice then capture=math.max(d.extent,height*.6-d.bottom) end
+        capture=math.min(capture,height-d.bottom)
         Kit.anchor(ui.root,UIParent,d.left,height-d.bottom-capture,w,capture)
         Kit.anchor(ui.rail,ui.root,0,capture-d.extent,w,d.extent)
         Kit.anchor(ui.base,ui.rail,0,0,w,d.extent)
@@ -291,7 +374,6 @@ local function layout()
                 y=y+h+d.seam
             else bar.hover=false; bar:Hide() end
         end
-        d.top=top
         ui.rail:Show()
     else
         ui.rail:Hide()
@@ -301,9 +383,23 @@ local function layout()
             Kit.anchor(ui.root,UIParent,1.4*u,h-7*u,w-2.8*u,7*u)
         end
     end
+    st.suspension=nil
     st.dock=d
     ui.root:SetShown(d~=nil or (st.fixture and st.fixture.dock==true) or (st.fixture==nil and st.notice~=nil))
     if (old and old.top)~=(d and d.top) and addon.CornersUI then addon.CornersUI.Schedule() end
+    return true
+end
+
+-- Se o HUD mudar depois do leiaute, recolhe apenas a faixa própria. A restauração nativa é adiada em combate.
+local function ensureClearance()
+    local d=st.dock
+    if not d then return true end
+    local obstacles=UI.Obstacles(nil,nil,InCombatLockdown())
+    if #S.Intersections(d,obstacles)==0 then ui.rail:Show(); return true end
+    st.suspension=suspension(d)
+    ui.rail:Hide(); ui.root:Hide(); st.dock=nil
+    if not InCombatLockdown() and addon.CornersUI then addon.CornersUI.Schedule() end
+    return false
 end
 
 local function drawNotice(notice)
@@ -369,9 +465,24 @@ local function render()
         if not (xp or rep or sample or st.notice) then return end
         build()
     end
+    local previous=st.displayedPixels
     st.showXP,st.showRep=xp,rep
-    layout()
-    Native.Sync(type(sample)=="table" or xp~=nil,type(sample)=="table" or rep~=nil)
+    local placed=layout()
+    local ok,fault=pcall(Native.Sync,placed and (type(sample)=="table" or xp~=nil) or false,placed and (type(sample)=="table" or rep~=nil) or false)
+    if not ok then
+        ui.root:Hide(); st.dock=nil
+        if addon.CornersUI then addon.CornersUI.Schedule() end
+        error(fault,0)
+    end
+    if placed and not ensureClearance() then
+        Native.Sync(false,false); ui.root:Hide(); st.dock=nil
+        if addon.CornersUI then addon.CornersUI.Schedule() end
+    end
+    if st.suspension and sample==nil and not st.warned then
+        st.warned=true; addon.Wow.Print(st.suspension.warning)
+    end
+    st.displayedPixels=st.suspension and st.suspension.pixels
+    if previous~=st.displayedPixels and addon.ConfigurationUI and addon.ConfigurationUI.Refresh then addon.ConfigurationUI.Refresh() end
     ui.tip:Hide(); ui.xp.gain:Hide(); ui.xp.highlight:Hide()
     ui.root:SetScript("OnUpdate",nil)
     if sample then
@@ -404,6 +515,7 @@ local function refresh(level,xpChanged,repChanged)
     st.xp,st.rep=xp,rep
     -- Em combate, a geometria e a supressão estão congeladas. Só atualiza os valores dos controles próprios existentes.
     if InCombatLockdown() and st.dock and st.fixture==nil then
+        if not ensureClearance() then Native.Sync(false,false); return end
         for _,entry in ipairs({{ui.xp,xp},{ui.rep,rep}}) do
             local bar,row=entry[1],entry[2]
             if bar:IsShown() and row then
@@ -424,6 +536,16 @@ local function safe(callback,...)
             safe(render)
         end,"status_bars")
     else addon.DiagnosticAPI.Record("interface","status_bars_failed",fault,{stage="status_bars"}) end
+end
+local function schedulePlacement()
+    if not st.ready or st.placementQueued or (not st.dock and not read("statusXP") and not read("statusRep")) then return end
+    st.placementQueued=true
+    C_Timer.After(0,function()
+        st.placementQueued=false
+        if InCombatLockdown() then
+            safe(function() if not ensureClearance() then Native.Sync(false,false) end end)
+        else safe(render) end
+    end)
 end
 function UI.Initialize(settings)
     local parent=rawget(_G,"UIParent")
@@ -449,8 +571,19 @@ function UI.Initialize(settings)
         end)
     end)
     if EventRegistry and EventRegistry.RegisterCallback then
-        for _,event in ipairs({"EditMode.Enter","EditMode.Exit"}) do
-            EventRegistry:RegisterCallback(event,function() C_Timer.After(0,function() safe(render) end) end,UI)
+        for _,event in ipairs({"EditMode.Enter","EditMode.Exit","EditModeManager.UpdateBottomActionBarPositions"}) do
+            EventRegistry:RegisterCallback(event,schedulePlacement,UI)
+        end
+    end
+    -- Pós-ganchos seguros: observam apenas as mudanças nativas. O callback mexe exclusivamente na faixa própria.
+    if type(hooksecurefunc)=="function" then
+        for _,name in ipairs(HUD) do
+            local native=rawget(_G,name)
+            if native and not (type(native.IsForbidden)=="function" and native:IsForbidden()) then
+                for _,method in ipairs({"SetPoint","SetScale","SetSize","SetHeight","Show","Hide","SetShown"}) do
+                    if type(native[method])=="function" then hooksecurefunc(native,method,schedulePlacement) end
+                end
+            end
         end
     end
     settings.Subscribe(function(keys)
@@ -466,6 +599,7 @@ end
 
 -- Referência do contêiner que pousa no conjunto (cantos hoje, bloco central depois).
 function UI.Dock() return st.dock end
+function UI.Suspension() return st.suspension end
 function UI.ReferenceCorners() return type(st.fixture)=="table" and st.fixture.dock==true end
 function UI.Available() return st.ready and type(UIParent.CreateLine)=="function" end
 function UI.Surface() return {root=ui.root,rail=ui.rail,xp=ui.xp,rep=ui.rep,banner=ui.banner,dock=st.dock} end

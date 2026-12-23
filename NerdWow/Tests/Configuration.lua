@@ -203,6 +203,8 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     end
     for _,spec in ipairs(r.Options("character")) do
         if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
+        elseif spec.id=="statusSuspended" then
+            equal(spec.kind,"info"); equal(spec.field,nil); equal(spec.visibleWhen,"status.suspended"); equal(spec.valueKey,"status.suspension")
         else equal(spec.soon,false); equal(n.Settings.Describe(spec.field).profile,true) end
     end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end

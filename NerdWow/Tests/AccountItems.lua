@@ -584,6 +584,11 @@ test("janelas da conta: área livre com o minimapa e o canto do Tamanho do texto
     local area=A.Area(w,h)
     assert(math.abs(area.top-(10+320+.4*u))<1e-6,string.format("topo %.2f: não veio do minimapa planejado",area.top))
     assert(math.abs(area.bottom-(h-200-.4*u))<1e-6,string.format("base %.2f: não veio do canto planejado",area.bottom))
+    A.UseReference(true)
+    local reference=M.ReferenceRect(w,h)
+    local referenceArea=A.Area(w,h)
+    assert(math.abs(referenceArea.top-(reference.top+reference.height+.4*u))<1e-6,"o rastreador real alterou a altura de referência")
+    A.UseReference(false)
     -- Peça desligada (false): o minimapa da Blizzard e nenhum canto, como antes.
     M.PlannedRect=function() return false end
     C.PlannedRect=function() return false end

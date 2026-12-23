@@ -279,6 +279,11 @@ test("rastreador de objetivos e janelas abertas empurram a pilha e sem espaço e
     equal(s.nui.Surface().quiet,true); equal(s.cards()[1]:IsShown(),false); equal(s.nui.Surface().bell:IsShown(),true)
     local result=s.nui.Sample("level"); equal(result,"quiet"); equal(s.nui.Surface().model.Badge(),1)
     assert(s.region("1"),"contagem do sino ausente")
+    -- Um excesso anterior fica contado no sino, sem uma segunda pílula no modo discreto.
+    local model=s.nui.Surface().model
+    model.over=3; s.nui.Layout()
+    equal(s.nui.Surface().more:IsShown(),false); equal(model.Badge(),4)
+    equal(#model.cards,1); equal(model.over,3)
 end)
 
 test("amostra de notificações usa obstáculo próprio e devolve a sessão real",function()

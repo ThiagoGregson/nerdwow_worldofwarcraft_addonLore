@@ -151,9 +151,53 @@ local function targets(options)
     for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
-    if options and options.hideTracker then add("ObjectiveTrackerFrame") end
+    if options and options.hideTracker then
+        local tracker=G("ObjectiveTrackerFrame")
+        add("ObjectiveTrackerFrame",tracker)
+        -- Os botões de margem do rastreador são reutilizados pelo pool da Blizzard. O alfa do pai
+        -- sozinho pode deixar a textura normal do botão visível. Guarde também o alfa de cada região.
+        local visited={}
+        local function trackerButtons(frame)
+            if not frame or visited[frame] or type(frame.GetChildren)~="function"
+                or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
+            visited[frame]=true
+            for _,child in ipairs({frame:GetChildren()}) do
+                if child.template=="QuestObjectiveItemButtonTemplate" or child.template=="QuestObjectiveFindGroupButtonTemplate" then
+                    add("ObjectiveTracker.RightEdgeButton",child)
+                    if type(child.GetRegions)=="function" then
+                        for _,region in ipairs({child:GetRegions()}) do add("ObjectiveTracker.RightEdgeRegion",region) end
+                    end
+                end
+                trackerButtons(child)
+            end
+        end
+        trackerButtons(tracker)
+        for _,name in ipairs({"QuestObjectiveTracker","CampaignQuestObjectiveTracker","WorldQuestObjectiveTracker","BonusObjectiveTracker"}) do
+            trackerButtons(G(name))
+        end
+    end
     -- O quadro do personagem atravessa o vidro do livro em algumas posições do Modo de Edição.
     if options and options.book then add("PlayerFrame") end
+    if options and options.statusHud and addon.StatusBarsUI then
+        local visited={}
+        local function ignoresParentAlpha(object)
+            return type(object.IsIgnoringParentAlpha)=="function" and object:IsIgnoringParentAlpha()
+        end
+        local function isolateIgnored(frame,name)
+            if not frame or visited[frame] or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
+            visited[frame]=true
+            if type(frame.GetRegions)=="function" then
+                for _,region in ipairs({frame:GetRegions()}) do if ignoresParentAlpha(region) then add(name..".region",region) end end
+            end
+            if type(frame.GetChildren)=="function" then
+                for _,child in ipairs({frame:GetChildren()}) do
+                    if ignoresParentAlpha(child) then add(name..".child",child) end
+                    isolateIgnored(child,name)
+                end
+            end
+        end
+        for _,name in ipairs(addon.StatusBarsUI.HudNames()) do add(name); isolateIgnored(G(name),name) end
+    end
     if options and options.banks then
         add("NerdWowBankOrganizer")
         add("NerdWowAccountItems")

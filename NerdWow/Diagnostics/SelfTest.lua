@@ -13,7 +13,7 @@ local _, addon = ...
 -- limpeza do leitor usa (stamp, at e outcome, cerca de 90 B cada): 200 completos + 2 × 200 reduzidos ≈ 90 KB, menos que
 -- os 138 KB de 3 × 160 completos da 0.55.0.
 local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20, MAX_THEMES = 12,
-    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 248 }
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 248, MAX_PERFORMANCE = 24 }
 addon.SelfTest = SelfTest
 -- 0.53.0: "bolsa" (pergaminho) e "bolsa_vendedor" saíram; a aba Bolsas é a cena "bolsas" (quatro exibições e itens_lista).
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsas" }
@@ -300,14 +300,14 @@ local function handle(root)
         end
         function writer.Performance(scene, values)
             scene=text(scene,32)
-            if run.status~="running" or type(values)~="table" or not scene then return false end
+            if run.status~="running" or type(values)~="table" or not scene then return false,"registro de desempenho inválido" end
             run.perf=run.perf or {}
-            if #run.perf>=16 then return false end
+            if #run.perf>=SelfTest.MAX_PERFORMANCE then return false,"limite de "..SelfTest.MAX_PERFORMANCE.." medições" end
             local row={scene}
             -- FPS médio/mínimo ×100, CPU média/pico em microssegundos, quadros, regiões, animações e layouts.
             for i=1,12 do
                 local n=values[i]
-                if type(n)~="number" or n~=n or n< -1 or n>SAFE_INTEGER then return false end
+                if type(n)~="number" or n~=n or n< -1 or n>SAFE_INTEGER then return false,"campo "..i.." inválido" end
                 row[i+1]=math.floor(n+.5)
             end
             run.perf[#run.perf+1]=row

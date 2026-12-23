@@ -152,6 +152,8 @@ local function targets(options)
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
     if options and options.hideTracker then add("ObjectiveTrackerFrame") end
+    -- O quadro do personagem atravessa o vidro do livro em algumas posições do Modo de Edição.
+    if options and options.book then add("PlayerFrame") end
     if options and options.banks then
         add("NerdWowBankOrganizer")
         add("NerdWowAccountItems")

@@ -3,8 +3,8 @@ local N={}
 addon.NativeStatusBars=N
 
 local CONTAINERS={"MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer"}
-local INPUT={{"IsMouseEnabled","EnableMouse"},{"IsMouseClickEnabled","EnableMouseClick"},
-    {"IsMouseMotionEnabled","EnableMouseMotion"},{"IsMouseWheelEnabled","EnableMouseWheel"}}
+local INPUT={{"IsMouseEnabled","EnableMouse"},{"IsMouseClickEnabled","SetMouseClickEnabled"},
+    {"IsMouseMotionEnabled","SetMouseMotionEnabled"},{"IsMouseWheelEnabled","EnableMouseWheel"}}
 local XP_EVENTS={"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","CVAR_UPDATE"}
 local REP_EVENTS={"CVAR_UPDATE"}
 local REST_EVENTS={"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","UPDATE_EXHAUSTION","PLAYER_LEVEL_UP","PLAYER_UPDATE_RESTING"}
@@ -12,49 +12,92 @@ local owned,hooked={},{}
 local wantedXP,wantedRep,queued=false,false,false
 
 local function mutable(frame)
-    return frame and not (frame.IsForbidden and frame:IsForbidden()) and not (frame.IsProtected and frame:IsProtected())
+    return frame and not (type(frame.IsForbidden)=="function" and frame:IsForbidden())
+        and not (type(frame.IsProtected)=="function" and frame:IsProtected())
 end
 local function mute(plan,frame,events,container)
     if mutable(frame) then plan[frame]={events=events,container=container} end
 end
-local function apply(frame,target)
-    local saved=owned[frame]
-    if not saved then
-        saved={shown=frame:IsShown(),input={},events={},container=target.container,
-            selected=target.container and target.container:GetShownBar()}
-        owned[frame]=saved
-        for i,pair in ipairs(INPUT) do if frame[pair[1]] then saved.input[i]=frame[pair[1]](frame) end end
-        for _,event in ipairs(target.events or {}) do
-            if frame:IsEventRegistered(event) then
-                saved.events[#saved.events+1]=event
-                frame:UnregisterEvent(event)
-            end
-        end
-        for i,pair in ipairs(INPUT) do if saved.input[i]~=nil then frame[pair[2]](frame,false) end end
-    end
-    if frame:IsShown() then frame:Hide() end
+local function requireMethod(frame,name)
+    assert(type(frame[name])=="function","barra nativa: método indisponível "..name)
+    return frame[name]
 end
 
-local function restore(frame,saved)
-    owned[frame]=nil
-    for _,event in ipairs(saved.events) do frame:RegisterEvent(event) end
-    for i,pair in ipairs(INPUT) do if saved.input[i]~=nil then frame[pair[2]](frame,saved.input[i]) end end
+-- Faz toda a leitura e verifica ambos os lados do contrato antes da primeira alteração.
+local function snapshot(frame,target)
+    local saved={shown=requireMethod(frame,"IsShown")(frame),input={},events={},watchedEvents=target.watchedEvents or target.events,
+        eventStates={},container=target.container,
+        selected=target.container and requireMethod(target.container,"GetShownBar")(target.container)}
+    requireMethod(frame,"Show")
+    requireMethod(frame,"Hide")
+    for i,pair in ipairs(INPUT) do
+        if type(frame[pair[1]])=="function" then
+            requireMethod(frame,pair[2])
+            saved.input[i]=frame[pair[1]](frame)
+        end
+    end
+    for _,event in ipairs(saved.watchedEvents or {}) do
+        local registered=requireMethod(frame,"IsEventRegistered")(frame,event)
+        requireMethod(frame,"RegisterEvent")
+        requireMethod(frame,"UnregisterEvent")
+        saved.eventStates[event]=registered==true
+        if registered then saved.events[#saved.events+1]=event end
+    end
+    return saved
+end
+
+local function setState(frame,state)
+    for i,pair in ipairs(INPUT) do
+        -- EnableMouse altera as duas permissões; os setters específicos vêm depois.
+        local value=state.input[i]
+        if value~=nil and requireMethod(frame,pair[1])(frame)~=value then requireMethod(frame,pair[2])(frame,value) end
+    end
+    for event,value in pairs(state.eventStates) do
+        if (requireMethod(frame,"IsEventRegistered")(frame,event)==true)~=value then
+            requireMethod(frame,value and "RegisterEvent" or "UnregisterEvent")(frame,event)
+        end
+    end
+    if requireMethod(frame,"IsShown")(frame)~=state.shown then requireMethod(frame,state.shown and "Show" or "Hide")(frame) end
+end
+
+local function verifyState(frame,state)
+    for i,pair in ipairs(INPUT) do
+        if state.input[i]~=nil then
+            assert(requireMethod(frame,pair[1])(frame)==state.input[i],"barra nativa: entrada divergente "..pair[1])
+        end
+    end
+    for event,value in pairs(state.eventStates) do
+        assert((requireMethod(frame,"IsEventRegistered")(frame,event)==true)==value,"barra nativa: evento divergente "..event)
+    end
+    assert(requireMethod(frame,"IsShown")(frame)==state.shown,"barra nativa: visibilidade divergente")
+end
+
+local function restoredState(frame,saved)
+    local state={shown=saved.shown,input=saved.input,eventStates=saved.eventStates}
     local container=saved.container
     if container then
-        local selected=container:GetShownBar()
-        if frame==container then
-            if selected and (saved.shown or selected~=saved.selected) then frame:Show() end
-        elseif frame==selected then
-            frame:Show()
+        local selected=requireMethod(container,"GetShownBar")(container)
+        if selected~=saved.selected then
+            if frame==container then state.shown=selected~=nil
+            else state.shown=frame==selected end
         end
-    elseif saved.shown then frame:Show() end
+    end
+    return state
+end
+
+local function mutedState(saved)
+    local state={shown=false,input={},eventStates={}}
+    for index in pairs(saved.input) do state.input[index]=false end
+    for event in pairs(saved.eventStates) do state.eventStates[event]=false end
+    return state
 end
 local function schedule()
     if queued or not (wantedXP or wantedRep or next(owned)) then return end
     queued=true
     C_Timer.After(0,function()
         queued=false
-        N.Sync(wantedXP,wantedRep)
+        local ok,fault=addon.DiagnosticAPI.Try(N.Sync,wantedXP,wantedRep)
+        if not ok then addon.DiagnosticAPI.Record("interface","status_bars_failed",fault,{stage="native_status_bars"}) end
     end)
 end
 
@@ -68,12 +111,12 @@ function N.Sync(xp,rep)
     if kinds and (xp or rep) then
         for _,name in ipairs(CONTAINERS) do
             local container=rawget(_G,name)
-            if mutable(container) and container.GetShownBar and container.bars then
+            if mutable(container) and type(container.GetShownBar)=="function" and type(container.bars)=="table" then
                 if not hooked[container] then
                     hooked[container]=true
                     if hooksecurefunc then
-                        hooksecurefunc(container,"ApplyPendingBarToShow",schedule)
-                        hooksecurefunc(container,"UpdateShownState",schedule)
+                        if type(container.ApplyPendingBarToShow)=="function" then hooksecurefunc(container,"ApplyPendingBarToShow",schedule) end
+                        if type(container.UpdateShownState)=="function" then hooksecurefunc(container,"UpdateShownState",schedule) end
                     end
                 end
                 local experience=container.bars[kinds.Experience]
@@ -89,14 +132,47 @@ function N.Sync(xp,rep)
         end
     end
     -- Restaura os filhos antes de reexpor seus contêineres.
-    local containers={}
+    local changes,containers={},{}
     for frame,saved in pairs(owned) do
-        if not plan[frame] and mutable(frame) then
-            if saved.container==frame then containers[frame]=saved else restore(frame,saved) end
+        if not plan[frame] then
+            assert(mutable(frame),"barra nativa: quadro indisponível para restauração")
+            local change={frame=frame,before=snapshot(frame,saved),after=restoredState(frame,saved),saved=saved}
+            if saved.container==frame then containers[#containers+1]=change else changes[#changes+1]=change end
         end
     end
-    for frame,saved in pairs(containers) do restore(frame,saved) end
-    for frame,target in pairs(plan) do apply(frame,target) end
+    for _,change in ipairs(containers) do changes[#changes+1]=change end
+    for frame,target in pairs(plan) do
+        local before=snapshot(frame,target)
+        local saved=owned[frame] or before
+        changes[#changes+1]={frame=frame,before=before,after=mutedState(saved),saved=saved,keep=true}
+    end
+    -- Publica a posse somente quando todas as mutações foram verificadas. Uma falha recompõe os quadros já tocados.
+    local ok,fault=pcall(function()
+        for _,change in ipairs(changes) do setState(change.frame,change.after) end
+        for _,change in ipairs(changes) do verifyState(change.frame,change.after) end
+    end)
+    if not ok then
+        local rollback={}
+        for i=#changes,1,-1 do
+            local entry=changes[i]
+            local restored,why=pcall(setState,entry.frame,entry.before)
+            if not restored then
+                owned[entry.frame]=owned[entry.frame] or entry.saved
+                rollback[#rollback+1]=tostring(why)
+            end
+        end
+        -- Outra mutação pode ter alterado um filho; confira o conjunto depois da compensação.
+        for i=1,#changes do
+            local entry=changes[i]
+            local restored,why=pcall(verifyState,entry.frame,entry.before)
+            if not restored then
+                owned[entry.frame]=owned[entry.frame] or entry.saved
+                rollback[#rollback+1]=tostring(why)
+            end
+        end
+        error(tostring(fault)..(#rollback>0 and " | restauração pendente: "..table.concat(rollback,"; ") or ""),0)
+    end
+    for _,change in ipairs(changes) do owned[change.frame]=change.keep and change.saved or nil end
 end
 
 function N.Targets() return owned end

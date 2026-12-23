@@ -295,6 +295,11 @@ test("menu do jogo busca sem acento navega pelo teclado e devolve o foco ao bot�
     assert(not order:find("housing",1,true) and not order:find("shop",1,true),order)
     -- 0.58.0: Sobre o NerdWow (grupo NerdWow) é a única janela do addon nesta cena; as outras não foram carregadas.
     equal(order,"character,professions,spells,achievements,quests,about,guild,lfg,collections,journal,menu,addon")
+    s.ui.SetMenuFixtureForTest(true)
+    local full=table.concat(surface.menu.order,",")
+    assert(full:find("housing",1,true) and full:find("shop",1,true),full)
+    s.ui.SetMenuFixtureForTest(nil)
+    equal(table.concat(surface.menu.order,","),order)
     -- Busca "colecoes": só Coleções, já marcada; Enter vira atalho temporário para o botão seguro da linha.
     s.ui.Query("colecoes"); equal(table.concat(surface.menu.order,","),"collections")
     equal(s.bindings.ENTER,"NerdWowCornerRow9")
@@ -307,6 +312,32 @@ test("menu do jogo busca sem acento navega pelo teclado e devolve o foco ao bot�
     -- Cada linha segura fecha o menu depois do clique por um trecho seguro.
     local closes=0; for _,w in ipairs(s.wrapped) do if w.header==surface.menu then closes=closes+1; equal(w.post," owner:Hide() ") end end
     equal(closes,11)
+end)
+
+test("menu do jogo rola a lista completa quando ela excede a tela, sem reduzir as fontes",function()
+    local s=scene(1024,576,{chat=false})
+    s.n.QuestWindow={Toggle=function() return true end}
+    s.n.CollectionsUI={Toggle=function() return true end}
+    s.n.EconomyUI={Toggle=function() return true end}
+    s.n.BagsWindowUI={Toggle=function() return true end}
+    s.n.BankOrganizerWindow={Toggle=function() return true end}
+    s.n.NotificationsUI={ToggleHistory=function() end,Invalidate=function() end}
+    s.settings.Set("textSize",130)
+    s.ui.SetMenuFixtureForTest(true); s.ui.OpenMenu()
+    local surface=s.ui.Surface()
+    local m=surface.menu
+    equal(#m.order,#s.n.Corners.MICRO)
+    assert(m.scrollMax>0,"lista deveria rolar")
+    assert(m:GetHeight()<=576,"menu maior que a tela")
+    local font=surface.menuRows.character.label.size
+    m.scroll.scripts.OnMouseWheel(m.scroll,-2)
+    assert(m.scroll:GetVerticalScroll()>0)
+    s.ui.Key("END"); equal(s.ui.Surface().cursor,#m.order)
+    equal(m.scroll:GetVerticalScroll(),m.scrollMax)
+    equal(surface.menuRows.character.label.size,font)
+    s.ui.Key("HOME"); assert(m.scroll:GetVerticalScroll()<m.scrollMax)
+    s.ui.Query("colecoes"); equal(m.scroll:GetVerticalScroll(),0); equal(m.scrollMax,0)
+    s.ui.CloseList(false); s.ui.SetMenuFixtureForTest(nil)
 end)
 
 -- 0.58.0: cada janela do NerdWow tem entrada no Menu, que abre a janela (e a aba) certa e fecha o menu; a tecla vem de

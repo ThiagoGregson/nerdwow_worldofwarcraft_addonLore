@@ -21,6 +21,12 @@ test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
     equal(writer.Performance("inválida",{0}),false)
     local row=h.Latest().perf[1]
     equal(#row,13); equal(row[1],"base"); equal(row[2],8532); equal(row[4],-1)
+    for i=2,S.MAX_PERFORMANCE do
+        assert(writer.Performance("medição_"..i,{8532,8000,-1,-1,0,0,0,0,0,0,210,0}))
+    end
+    equal(#h.Latest().perf,S.MAX_PERFORMANCE)
+    local accepted,reason=writer.Performance("excedente",{8532,8000,-1,-1,0,0,0,0,0,0,210,0})
+    equal(accepted,false); assert(reason:find("limite",1,true))
 end)
 local function checks(failures)
     local list={}
@@ -831,7 +837,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.60.0")
+    equal(run.version,"0.60.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

@@ -293,8 +293,18 @@ local function row(parent,isSecure,index)
     if not isSecure then b:SetScript("OnClick",function(self) if self.run then safe(self.run,"corners_row")() end; UI.CloseList(true) end) end
     return b
 end
+local function menuScroll(m,value)
+    if combat() or not m.scrollMax then return end
+    local offset=math.max(0,math.min(m.scrollMax,value))
+    m.scroll:SetVerticalScroll(offset)
+    if m.scrollMax>0 then
+        local height=m.scroll:GetHeight()
+        local thumb=height*height/(height+m.scrollMax)
+        Kit.anchor(m.scrollThumb,m,m:GetWidth()-m.scrollPad*.65,m.scrollTop+(height-thumb)*offset/m.scrollMax,m.scrollPad*.3,thumb)
+    end
+end
 -- Lista aberta: { frame, rows (na ordem visível), opener, foot (FontString), kind = "menu" | "context" }.
-function UI.Mark(target)
+function UI.Mark(target,reveal)
     local list=st.list
     if not list then return end
     for index,b in ipairs(list.rows) do
@@ -306,6 +316,15 @@ function UI.Mark(target)
     if list.foot then
         if target and target.spec then list.foot:SetText("|cff"..st.theme.ink..target.spec.title.."|r — "..(target.spec.description or ""))
         else list.foot:SetText(hint()) end
+    end
+    if reveal and target and list.kind=="menu" and (list.frame.scrollMax or 0)>0 then
+        local m=list.frame
+        local offset=m.scroll:GetVerticalScroll()
+        if st.cursor==1 then menuScroll(m,0)
+        elseif target.menuTop<offset then menuScroll(m,target.menuTop)
+        elseif target.menuTop+target:GetHeight()>offset+m.scroll:GetHeight() then
+            menuScroll(m,target.menuTop+target:GetHeight()-m.scroll:GetHeight())
+        end
     end
     -- Enter aciona a linha marcada: uma tecla de verdade (atalho temporário) chega ao botão seguro sem contaminar.
     if ui.keys and not combat() then
@@ -322,7 +341,7 @@ local function move(step)
         if list.search then UI.Mark(nil); st.cursor=0; list.search:SetFocus(); return end
         index=#list.rows
     elseif index>#list.rows then index=1 end
-    UI.Mark(list.rows[index])
+    UI.Mark(list.rows[index],true)
 end
 -- Teclado (fora de combate): setas, Home/End e Esc no frame de teclas; Enter propaga ao atalho da linha segura.
 local function keys()
@@ -414,6 +433,7 @@ end
 -- Menu do jogo (.micro) -----------------------------------------------------------------------------------------------
 local function available(spec)
     if spec.keyOnly then return true end
+    if st.menuFixture and spec.target then return true end
     if spec.action=="book" then return addon.ConfigurationUI~=nil and addon.ConfigurationUI.Toggle~=nil end
     if spec.action=="qlog" then return not combat() and addon.QuestWindow~=nil end
     if spec.action=="mounts" then return not combat() and addon.CollectionsUI~=nil end
@@ -446,8 +466,13 @@ local function buildMenu()
     search:SetScript("OnArrowPressed",function(self,key) if key=="DOWN" then self:ClearFocus(); move(1) elseif key=="UP" then self:ClearFocus(); move(-math.huge) end end)
     search:SetAltArrowKeyMode(false)
     m.search=search
+    m.scroll=CreateFrame("ScrollFrame",nil,m)
+    m.content=CreateFrame("Frame",nil,m.scroll); m.scroll:SetScrollChild(m.content)
+    m.scroll:EnableMouseWheel(true)
+    m.scroll:SetScript("OnMouseWheel",function(_,delta) menuScroll(m,m.scroll:GetVerticalScroll()-delta*(m.scrollStep or 1)) end)
+    m.scrollThumb=Kit.texture(m,"ARTWORK",0)
     m.groups={}
-    m.empty=m:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.empty:SetText("Nada encontrado no menu.")
+    m.empty=m.content:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.empty:SetText("Nada encontrado no menu.")
     m.foot=m:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.foot:SetJustifyH("LEFT"); m.foot:SetWordWrap(true)
     m.footBg=Kit.roundRect(m,"BACKGROUND",1,1)
     m:SetScript("OnShow",function() if not st.list or st.list.frame~=m then UI.AttachMenu() end end)
@@ -455,7 +480,7 @@ local function buildMenu()
     ui.menu=m
     -- Uma linha por item do catálogo (segura quando abre uma janela da Blizzard), criada uma vez, fora de combate.
     for index,spec in ipairs(Corners.MICRO) do
-        local b=row(m,not spec.keyOnly and not spec.action,index)
+        local b=row(m.content,not spec.keyOnly and not spec.action,index)
         b.spec=spec
         if spec.action=="book" then
             -- 0.25.0: abre ou fecha o livro de Configurações (frame comum, a mesma regra de /nerdwow config, também em
@@ -543,7 +568,8 @@ function UI.LayoutMenu()
     Kit.anchor(m.search.icon,m.search,f*.75,(sh-f)/2,f,f); Kit.tint(m.search.icon,t.inkSoft,1)
     m.search:SetTextInsets(f*2.3,f*.75,0,0); font(m.search,"winSearch",f,t.ink)
     m.search.hint.nerdHint=true; font(m.search.hint,"winSearch",f,addon.DialogueThemes.HintInk(t),1); m.search.hint:ClearAllPoints(); m.search.hint:SetPoint("LEFT",m.search,"LEFT",f*2.3,0)
-    y=y+sh+.3*cu
+    local rowsTop=y+sh+.3*cu
+    y=0
     -- Linhas.
     local list=Corners.MenuList(st.query,available)
     local shown={}
@@ -553,16 +579,16 @@ function UI.LayoutMenu()
         if entry.kind=="group" then
             groupIndex=groupIndex+1
             local g=m.groups[groupIndex]
-            if not g then g=m:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.groups[groupIndex]=g end
+            if not g then g=m.content:CreateFontString(nil,"OVERLAY","GameFontNormal"); m.groups[groupIndex]=g end
             -- 0.55.0: grupo no degrau nota da escala (antes .72 do corpo: 12,2 px em 85%), nunca abaixo do piso.
             local gs=font(g,"winGroup",f*SMALL,t.inkSoft); g:SetWordWrap(false); g:SetText(upper(entry.title)); g:Show()
             local gh=math.ceil(gs*1.6)
-            Kit.anchor(g,m,pad+f*.8,y+f*.5,w-2*pad-f*.8,gh)
+            Kit.anchor(g,m.content,f*.8,y+f*.5,w-2*pad-f*.8,gh)
             y=y+f*.5+gh
         else
             local b=ui.menuRows[entry.spec.id]
             local rh=f*1.95
-            Kit.anchor(b,m,pad,y,w-2*pad,rh); b:Show(); shown[b]=true
+            Kit.anchor(b,m.content,0,y,w-2*pad,rh); b.menuTop=y; b:Show(); shown[b]=true
             b.hl.Place(0,0,w-2*pad,rh,f*.7); b.hl.SetShown(false)
             local art=ART[b.spec.icon]
             if art then b.icon:SetTexture(art.path); b.icon:SetTexCoord(0,art.u,0,art.v); b.icon:Show() else b.icon:Hide() end
@@ -592,9 +618,10 @@ function UI.LayoutMenu()
     for index=groupIndex+1,#m.groups do m.groups[index]:Hide() end
     for _,b in pairs(ui.menuRows) do if not shown[b] then b:Hide() end end
     m.empty:SetShown(#m.order==0)
-    if #m.order==0 then local es=font(m.empty,"winRowNote",f*SMALL,t.inkSoft); Kit.anchor(m.empty,m,pad+f*.8,y+f*.4,w-2*pad,es*1.6); y=y+f*.8+es*1.6 end
+    if #m.order==0 then local es=font(m.empty,"winRowNote",f*SMALL,t.inkSoft); Kit.anchor(m.empty,m.content,f*.8,y+f*.4,w-2*pad,es*1.6); y=y+f*.8+es*1.6 end
+    local contentHeight=y
     -- Rodapé.
-    y=y+.3*cu
+    y=rowsTop+contentHeight+.3*cu
     -- Altura do rodapé: a da maior descrição (o texto muda ao marcar uma linha), nunca menos que a dica.
     local fs=font(m.foot,"winRowNote",f*SMALL,t.inkSoft)
     local fw=w-2*pad-f*1.5
@@ -606,10 +633,20 @@ function UI.LayoutMenu()
     m.foot:SetText(hint()); tallest=math.max(tallest,m.foot:GetStringHeight() or 0)
     if tallest<=0 then tallest=3*fs*1.4 end
     local fh=math.ceil(tallest+fs*.5)+f*.9
+    -- A fonte e as linhas conservam as medidas. Se a lista não couber na tela, o corpo rola entre a busca e o rodapé.
+    local visibleHeight=math.min(contentHeight,math.max(f*1.95,height-1.2*u-rowsTop-.3*cu-fh-pad))
+    m.scrollTop,m.scrollPad,m.scrollStep=rowsTop,pad,f*1.95*3
+    m.scrollMax=math.max(0,contentHeight-visibleHeight)
+    Kit.anchor(m.scroll,m,pad,rowsTop,w-2*pad,visibleHeight)
+    m.content:SetSize(w-2*pad,contentHeight)
+    m.scroll:UpdateScrollChildRect()
+    y=rowsTop+visibleHeight+.3*cu
     m.footBg.Place(pad,y,w-2*pad,fh,f*.7,nil,m); m.footBg.Color("000000",.28)
     Kit.anchor(m.foot,m,pad+f*.75,y+f*.45,fw,fh-f*.9+fs*.35)
     y=y+fh+pad
     m:SetSize(w,y)
+    m.scrollThumb:SetShown(m.scrollMax>0); Kit.tint(m.scrollThumb,t.metal,.8)
+    menuScroll(m,0)
     paintPanel(m,w,y,.8*u)
     -- Lugar: calculado com a altura do menu inteiro (sem busca) e preso pela base; a busca encolhe o menu para baixo.
     if st.query=="" or not m.fullHeight then m.fullHeight=y end
@@ -1667,6 +1704,8 @@ function UI.Surface()
 end
 function UI.Key(key) if ui.keys and ui.keys:GetScript("OnKeyDown") then ui.keys:GetScript("OnKeyDown")(ui.keys,key) end end
 function UI.Query(text) if ui.menu then ui.menu.search:SetText(text); st.query=text; UI.LayoutMenu() end end
+-- A captura usa a lista completa; a disponibilidade nativa volta antes de qualquer ação do autoteste.
+function UI.SetMenuFixtureForTest(enabled) st.menuFixture=enabled; UI.LayoutMenu() end
 function UI.OpenMenu() if ui.menu and not combat() then ui.menu:Show() end end
 -- Menu de contexto de um botão visível (autoteste): o mesmo do clique direito, sem passar pelo OnClick seguro.
 function UI.Context(id)

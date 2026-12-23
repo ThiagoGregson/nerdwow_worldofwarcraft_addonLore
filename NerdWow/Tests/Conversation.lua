@@ -448,6 +448,7 @@ local function renderer(n,asynchronous)
         end
         function f:GetStatusBarTexture() return self.barTexture end
         function f:EnableMouseMotion(value) self.mouseMotion=value end
+        function f:SetMouseMotionEnabled(value) self.mouseMotion=value end
         function f:SetValueStep(step) assert(kind=="Slider"); self.step=step end
         function f:SetObeyStepOnDrag(value) assert(kind=="Slider"); self.obeyStep=value end
         function f:SetThumbTexture(value) assert(kind=="Slider" and value.kind=="Texture"); self.thumb=value end

@@ -303,6 +303,7 @@ end
 
 -- Dados do jogo -----------------------------------------------------------------------------------------------------
 local function zoneInfo()
+    if st.shotFixture then return {text="Distrito dos Anões",zone="Altaforja",kind="friendly"} end
     local pvp=G("C_PvP")
     local kind,_,faction
     if pvp and pvp.GetZonePVPInfo then local ok,a,b,c=pcall(pvp.GetZonePVPInfo); if ok then kind,_,faction=readable(a),b,readable(c) end end
@@ -341,6 +342,7 @@ local function coordsText()
     return MF.Coords(x,y,tenths,{tenths=global("MINIMAP_PLAYER_COORDS","%.1f, %.1f"),integer=global("MINIMAP_PLAYER_COORDS_INTEGER","%d, %d")})
 end
 local function clockText()
+    if st.shotFixture then return "12:34" end
     local mode=read("minimapClockFormat") or "game"
     if mode=="game" and G("GameTime_GetTime") then
         local ok,text=pcall(GameTime_GetTime,false)
@@ -862,6 +864,24 @@ function UI.SetMailForTest(value) st.mailTest=value; UI.Refresh() end
 -- Coordenadas fixas ({x,y} de 0 a 1), false (instância: o jogo não informa) ou nil (volta ao jogo).
 function UI.SetCoordsForTest(value) st.coordsTest=value; UI.Refresh() end
 function UI.SetNearbyForTest(list) st.nearbyTest=list end
+-- Só a captura usa um disco fictício. O teste do terreno real é executado antes desta troca.
+function UI.SetShotFixture(enabled)
+    if not ui.holder or (enabled==true)==(st.shotFixture==true) then return end
+    if enabled then
+        st.shotAlpha=ui.holder:GetAlpha()
+        if not ui.disc.fixture then
+            ui.disc.fixture=Kit.texture(ui.disc,"BACKGROUND",0,"disk")
+            ui.disc.fixture:SetAllPoints(ui.disc)
+            Kit.vertical(ui.disc.fixture,"37454c",1,"151c25",1)
+        end
+        st.shotFixture=true
+        ui.disc.fixture:Show(); ui.holder:SetAlpha(0)
+    elseif st.shotFixture then
+        ui.holder:SetAlpha(st.shotAlpha)
+        ui.disc.fixture:Hide(); st.shotAlpha=nil; st.shotFixture=nil
+    end
+    UI.Apply()
+end
 function UI.ZoomState() return zoomState() end
 function UI.CoordsText() return coordsText() end
 function UI.ClockText() return clockText() end

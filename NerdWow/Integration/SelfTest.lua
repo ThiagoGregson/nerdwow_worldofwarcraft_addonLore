@@ -657,7 +657,8 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     local notifications = scene:find("^notificacoes") ~= nil
-    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications, banks=run.deps.Banks })
+    local session, why = addon.ShotPrivacy.Hide(run.deps.Store, { keepOwn = notifications, hideTracker = notifications,
+        banks=run.deps.Banks,book=scene:find("^livro_")~=nil })
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
         return
@@ -1178,8 +1179,11 @@ local function performanceScene()
         -- 0.54.0 (Dev/Medição-de-desempenho.md, "Critério de pico"): o pico que vale é o percentil 95 dos quadros
         -- medidos; um quadro isolado (coleta de lixo, carga da máquina) aparece no detalhe, mas não reprova.
         local peak=addon.SelfTest.Percentile(cpuSamples,addon.SelfTest.PERFORMANCE.peakPercentile) or 0
-        assert(run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
-            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c}))
+        local recorded,reason=run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
+            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c})
+        if not recorded then
+            result({scene="desempenho",check=scene.."_record",passed=false,detail=reason})
+        end
         local fpsOK,cpuOK,motionOK=addon.SelfTest.PerformanceBudget(average,baseline,c>0 and cpu or nil,peak,loops)
         result({scene="desempenho",check=scene.."_fps",passed=fpsOK,
             detail=string.format("FPS médio %.2f, base %.2f, queda máxima %.0f%%",average,baseline or average,PERF.drop*100)})
@@ -1203,10 +1207,17 @@ local function performanceScene()
     local store,data=F.InventoryStore(now())
     Inv.UseStoreForTest(store,data.info)
     Org.UseSampleForTest(F.OrganizeMapSample())
-    local scope=assert(Org.Scope("warband","organize"))
+    local scope,why=Org.Scope("warband","organize")
+    if not scope then
+        result({scene="desempenho",check="organizador_scope",passed=false,detail=tostring(why or "escopo indisponível")})
+        run.perfCleanup(); return
+    end
     Org.SetPlanForTest(addon.BankOrganizer.Plan(scope),scope)
     for _,section in ipairs({"mapa","aba","categorias","previa","exec"}) do
-        assert(W.Open(section))
+        if not W.Open(section) then
+            result({scene="desempenho",check=section.."_opened",passed=false,detail="organizador não abriu"})
+            run.perfCleanup(); return
+        end
         if section=="categorias" then
             W.SetCategoryForTest("min")
             local surface=W.Surface()
@@ -1226,7 +1237,11 @@ local function performanceScene()
     settings.Set("glassFrost",addon.DialogueThemes.Resolve(nil,nil,addon.SelfTest.THEME_APPROVED).glassFrost)
     for _,entry in ipairs(windows) do
         local UI=entry[2]
-        UI.UseFixture(entry[3]()); assert(UI.Toggle(true))
+        UI.UseFixture(entry[3]())
+        if not UI.Toggle(true) then
+            result({scene="desempenho",check=entry[1].."_opened",passed=false,detail="janela não abriu"})
+            run.perfCleanup(); return
+        end
         if entry[4] then UI.SetTab(entry[4]) end
         if not measureState(entry[1],UI.Surface().root) then run.perfCleanup(); return end
         UI.Toggle(false); UI.UseFixture(nil)
@@ -1742,8 +1757,13 @@ local function bookScene(scene)
             frameCheck(size, theme)
             for _, chapter in ipairs(BOOK_CHAPTERS) do
                 UI.Select(chapter); wait(API.SETTLE * 3)
-                measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, bookWindow())
-                shot(scene.id .. "_" .. chapter, size, UI.Surface())
+                local window=bookWindow()
+                measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, window)
+                if window and window.frame then
+                    shot(scene.id .. "_" .. chapter, size, window.frame)
+                else
+                    result({scene=scene.id.."_"..chapter,textSize=size,check="screenshot",passed=false,detail="moldura indisponível"})
+                end
             end
             if size == 100 then
                 UI.SetSampleProfileForTest("Perfil de exemplo")
@@ -1932,12 +1952,23 @@ local function cornersScene(scene)
         C.SetLfgForTest(nil); wait(API.SETTLE)
         measure("cantos_direito", size, s.right, nil); chatClear("cantos_direito", size, s.right, "right"); shot("cantos_direito", size, s.right)
         -- Menu do jogo: abre, busca sem acento, setas e Esc com o foco de volta ao botão Menu.
-        C.OpenMenu(); wait(API.SETTLE)
+        C.Query(""); C.OpenMenu(); wait(API.SETTLE)
         s = C.Surface()
         local opened = s.menu and call(s.menu, "IsVisible") == true
         record("menu_jogo", size, "opened", opened, "menu não abriu")
         if opened then
+            C.SetMenuFixtureForTest(true)
+            wait(API.SETTLE)
+            local menuRect,screenRect=rectOf(s.menu),rectOf(UIParent)
+            local rowCount=#(s.menu.order or {})
+            local total=#addon.Corners.MICRO
+            record("menu_jogo",size,"menu_complete",rowCount==total,
+                string.format("%d de %d itens: %s",rowCount,total,table.concat(s.menu.order or {},",")))
+            record("menu_jogo",size,"menu_bounds",menuRect and screenRect and menuRect.bottom>=-1
+                and menuRect.bottom+menuRect.height<=screenRect.height+1,
+                "altura "..tostring(menuRect and menuRect.height).." da tela "..tostring(screenRect and screenRect.height))
             measure("menu_jogo", size, s.menu, nil); chatClear("menu_jogo", size, s.menu); shot("menu_jogo", size, s.menu)
+            C.SetMenuFixtureForTest(nil)
             C.Query("colecoes")
             local order = table.concat(C.Surface().menu.order or {}, ",")
             record("menu_jogo", size, "menu_search", order == "mounts,collections", "busca devolveu " .. order)
@@ -2210,7 +2241,16 @@ local function minimapScene(scene)
                 if call(frame, "IsVisible") == true and cross(box, rectOf(frame)) then hits[#hits + 1] = name end
             end
             record("minimapa", size, "minimap_clear", #hits == 0, "cobre " .. table.concat(hits, ", "))
-            measure("minimapa", size, s.root, nil); shot("minimapa", size, s.root)
+            measure("minimapa", size, s.root, nil)
+            local originalAlpha=call(s.holder,"GetAlpha")
+            Mm.SetShotFixture(true); wait(API.SETTLE)
+            record("minimapa",size,"minimap_fixture",call(s.holder,"GetAlpha")==0
+                and call(s.disc.fixture,"IsShown")==true and call(s.zone.label,"GetText")=="Distrito dos Anões"
+                and call(s.clock.label,"GetText")=="12:34","disco, zona ou relógio fictício ausente")
+            shot("minimapa", size, s.root)
+            Mm.SetShotFixture(false)
+            record("minimapa",size,"minimap_fixture_restored",call(s.holder,"GetAlpha")==originalAlpha
+                and call(s.disc.fixture,"IsShown")==false,"suporte ou disco fictício não voltou ao estado original")
         end
         Mm.SetMailForTest(nil)
     end
@@ -3408,7 +3448,7 @@ undo.edit = function()
 end
 undo.corners = function()
     local C = addon.CornersUI
-    attemptAll({ { C.CloseList, false }, { C.Query, "" }, { C.ToggleAbout, false }, { C.SetLfgForTest, nil } })
+    attemptAll({ { C.CloseList, false }, { C.SetMenuFixtureForTest, nil }, { C.Query, "" }, { C.ToggleAbout, false }, { C.SetLfgForTest, nil } })
 end
 undo.notify = function()
     local Nn = addon.NotificationsUI
@@ -3416,7 +3456,7 @@ undo.notify = function()
 end
 undo.minimap = function()
     local Mm = addon.MinimapFrameUI
-    attemptAll({ { Mm.SetMailForTest, nil }, { Mm.SetCoordsForTest, nil }, { Mm.Apply } })
+    attemptAll({ { Mm.SetShotFixture, false }, { Mm.SetMailForTest, nil }, { Mm.SetCoordsForTest, nil }, { Mm.Apply } })
 end
 undo.account = function()
     local UI = run.economyOpened
@@ -3450,7 +3490,7 @@ end
 -- cena. Um erro interno vira o resultado internal_error da cena, com diagnóstico; a cena é desfeita e a seguinte roda.
 local function runScene(id, kind, fn, ...)
     local baseline = { settings = run.deps.Settings.Get(), pieces = run.deps.Profiles and run.deps.Profiles.Pieces() or nil }
-    if kind=="organize" or kind=="notify" or kind=="status" then run.sceneUndo=undo[kind] end
+    if kind=="organize" or kind=="notify" or kind=="status" or kind=="corners" or kind=="minimap" then run.sceneUndo=undo[kind] end
     local co = coroutine.create(fn)
     local ok, fault = coroutine.resume(co, ...)
     while ok and coroutine.status(co) ~= "dead" do
@@ -3553,22 +3593,35 @@ local function statusScenes()
             ui.UseFixture(sample); wait(API.SETTLE)
             local s=ui.Surface()
             local function check(key,passed,detail)
-                result({scene=sample.id,textSize=size,check=key,passed=passed==true,detail=detail})
+                result({scene=sample.id,textSize=size,check=key,passed=passed==true,detail=passed~=true and detail or nil})
             end
-            check("opened",call(s.root,"IsVisible")==true)
-            check("status_rows",(call(s.xp,"IsVisible")==true)==(sample.xp~=nil)
-                and (call(s.rep,"IsVisible")==true)==(sample.rep~=nil))
-            check("status_idle",not call(s.root,"GetScript","OnUpdate"))
+            check("opened",call(s.root,"IsVisible")==true,"raiz ausente ou invisível")
+            local xpVisible,repVisible=call(s.xp,"IsVisible")==true,call(s.rep,"IsVisible")==true
+            check("status_rows",xpVisible==(sample.xp~=nil) and repVisible==(sample.rep~=nil),
+                string.format("EXP %s (esperado %s), reputação %s (esperado %s)",tostring(xpVisible),tostring(sample.xp~=nil),
+                    tostring(repVisible),tostring(sample.rep~=nil)))
+            check("status_idle",not call(s.root,"GetScript","OnUpdate"),"OnUpdate ativo na composição de repouso")
             if sample.xp then
-                check("status_rest",s.xp.tick:IsShown()==(sample.xp.forecast~=nil))
+                local shownRest,expectedRest=call(s.xp.tick,"IsShown"),sample.xp.forecast~=nil
+                check("status_rest",shownRest==expectedRest,"previsão "..tostring(shownRest).." (esperado "..tostring(expectedRest)..")")
                 local gain=sample.gain
-                check("status_gain",s.xp.gain:IsShown()==(gain~=nil and gain.to>gain.from)
-                    and s.xp.highlight:IsShown()==(gain~=nil and gain.flash==true))
-                check("status_level",s.banner:IsShown()==(sample.notice~=nil))
+                local expectedGain=gain~=nil and gain.to>gain.from
+                local expectedFlash=gain~=nil and gain.flash==true
+                local shownGain,shownFlash=s.xp.gain:IsShown(),s.xp.highlight:IsShown()
+                check("status_gain",shownGain==expectedGain and shownFlash==expectedFlash,
+                    string.format("ganho %s (esperado %s), brilho %s (esperado %s)",tostring(shownGain),tostring(expectedGain),
+                        tostring(shownFlash),tostring(expectedFlash)))
+                local shownNotice,expectedNotice=s.banner:IsShown(),sample.notice~=nil
+                check("status_level",shownNotice==expectedNotice,
+                    string.format("aviso %s (esperado %s)",tostring(shownNotice),tostring(expectedNotice)))
             end
             if sample.rep then
-                check("status_reputation",s.rep.data.id==sample.rep.id and (not sample.rep.reward or s.rep.progress:GetValue()==sample.rep.max)
-                    and (not sample.rep.account or s.rep.text:GetText():find(addon.StatusBarsUI.AccountLabel(),1,true)~=nil))
+                local id=s.rep.data and s.rep.data.id
+                local value=call(s.rep.progress,"GetValue")
+                local label=call(s.rep.text,"GetText") or ""
+                check("status_reputation",id==sample.rep.id and (not sample.rep.reward or value==sample.rep.max)
+                    and (not sample.rep.account or label:find(addon.StatusBarsUI.AccountLabel(),1,true)~=nil),
+                    string.format("facção %s/%s, valor %s/%s, texto %s",tostring(id),tostring(sample.rep.id),tostring(value),tostring(sample.rep.max),label))
             end
             if sample.dock then
                 local c=addon.CornersUI.Surface()
@@ -3578,7 +3631,8 @@ local function statusScenes()
                     local dock=s.dock
                     local foot=c[side] and c[side].footStroke and call(c[side].footStroke[1],"IsShown")==true
                     check("status_dock_"..side,rect~=nil and ((not dock and not foot)
-                        or (dock and foot and math.abs(height-rect.bottom-dock.top)<=1)))
+                        or (dock and foot and math.abs(height-rect.bottom-dock.top)<=1)),
+                        string.format("pé %s, base %s, faixa %s",tostring(foot),tostring(rect and height-rect.bottom),tostring(dock and dock.top)))
                 end
             end
             shot(sample.id,size,s.root)

@@ -110,7 +110,7 @@ end
 local function createBar(kind)
     local b=CreateFrame(kind=="xp" and "Frame" or "Button",nil,ui.rail)
     b.kind=kind
-    b:EnableMouseMotion(true)
+    b:SetMouseMotionEnabled(true)
     if kind=="rep" then
         b:EnableMouse(true)
         b:SetScript("OnClick",function()

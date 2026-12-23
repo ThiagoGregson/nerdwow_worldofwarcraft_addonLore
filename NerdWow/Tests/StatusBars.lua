@@ -35,9 +35,9 @@ test("barras de status: desliga apenas as nativas substituídas e restaura seus 
         function f:IsMouseEnabled() return self.mouse end
         function f:EnableMouse(on) self.mouse=on; self.motion=on; self.click=on end
         function f:IsMouseClickEnabled() return self.click end
-        function f:EnableMouseClick(on) self.click=on end
+        function f:SetMouseClickEnabled(on) self.click=on end
         function f:IsMouseMotionEnabled() return self.motion end
-        function f:EnableMouseMotion(on) self.motion=on end
+        function f:SetMouseMotionEnabled(on) self.motion=on end
         function f:IsMouseWheelEnabled() return self.wheel end
         function f:EnableMouseWheel(on) self.wheel=on end
         function f:IsEventRegistered(event) return self.events[event] end
@@ -67,6 +67,54 @@ test("barras de status: desliga apenas as nativas substituídas e restaura seus 
     sim.combat=false; N.Sync(false,true)
     equal(xp.events.CVAR_UPDATE,true); equal(xp.motion,true); equal(xp.click,false); equal(rep.events.CVAR_UPDATE,nil)
     N.Sync(false,false); equal(rep.events.CVAR_UPDATE,true); equal(next(N.Targets()),nil)
+    -- Método ausente é detectado antes de mudar qualquer quadro.
+    local click=xp.SetMouseClickEnabled
+    xp.SetMouseClickEnabled=nil
+    local ok=pcall(N.Sync,true,false)
+    equal(ok,false); equal(next(N.Targets()),nil); equal(xp.events.CVAR_UPDATE,true); equal(xp.wheel,true)
+    xp.SetMouseClickEnabled=click
+    -- A falha acontece depois de EnableMouse; a compensação recupera a entrada anterior.
+    local wheel=xp.EnableMouseWheel
+    xp.EnableMouseWheel=function(self,on)
+        xp.EnableMouseWheel=wheel
+        error("falha de roda")
+    end
+    ok=pcall(N.Sync,true,false)
+    equal(ok,false); equal(next(N.Targets()),nil); equal(xp.motion,true); equal(xp.click,false); equal(xp.wheel,true)
+    equal(xp.events.CVAR_UPDATE,true); equal(main.shown,true)
+    N.Sync(true,false)
+    xp.EnableMouseWheel=function(self,on)
+        xp.EnableMouseWheel=wheel
+        error("falha ao devolver roda")
+    end
+    ok=pcall(N.Sync,false,false)
+    equal(ok,false); assert(N.Targets()[xp]); equal(xp.motion,false); equal(xp.wheel,false)
+    equal(xp.events.CVAR_UPDATE,nil)
+    N.Sync(false,false)
+    equal(next(N.Targets()),nil); equal(xp.motion,true); equal(xp.wheel,true); equal(xp.events.CVAR_UPDATE,true)
+    for _,selected in ipairs({xp,rep,honor,xp,rep}) do
+        main.selected=selected
+        xp.shown=selected==xp; rep.shown=selected==rep; honor.shown=selected==honor
+        main.shown=true
+        N.Sync(true,true)
+        equal(main.shown,selected==honor); equal(honor.wheel,true)
+        N.Sync(false,false)
+        equal(main.shown,true); equal(xp.shown,selected==xp); equal(rep.shown,selected==rep)
+        equal(xp.click,false); equal(xp.motion,true); equal(rep.wheel,true)
+        equal(next(N.Targets()),nil)
+    end
+    -- Novo carregamento do módulo, com reputação no segundo contêiner e honra no primeiro.
+    main.selected=honor; main.shown=true; honor.shown=true; rep.shown=false
+    local secondRep=secondary.bars[2]
+    secondary.selected=secondRep; secondary.shown=true; secondRep.shown=true
+    function secondary:GetShownBar() return self.selected end
+    t.loadModule("Integration/NativeStatusBars.lua",n,env)
+    N=n.NativeStatusBars
+    N.Sync(true,true)
+    equal(main.shown,true); equal(secondary.shown,false); equal(secondRep.wheel,false)
+    N.Sync(false,false)
+    equal(main.shown,true); equal(secondary.shown,true); equal(secondRep.shown,true)
+    equal(secondRep.wheel,true); equal(secondRep.events.CVAR_UPDATE,true); equal(next(N.Targets()),nil)
 end)
 
 test("barras de status: APIs públicas de Renome, paragão, conta e experiência bloqueada",function()
@@ -130,6 +178,9 @@ test("barras de status: opções da página Personagem e composição nos três 
             if sample.xp then
                 equal(s.xp.progress.maximum,sample.xp.max)
                 equal(s.xp.tick:IsShown(),sample.xp.forecast~=nil)
+                equal(s.xp.gain:IsShown(),sample.gain~=nil and sample.gain.to>sample.gain.from)
+                equal(s.xp.highlight:IsShown(),sample.gain~=nil and sample.gain.flash==true)
+                equal(s.banner:IsShown(),sample.notice~=nil)
             end
             if sample.rep then equal(s.rep.progress:GetValue(),sample.rep.value) end
         end

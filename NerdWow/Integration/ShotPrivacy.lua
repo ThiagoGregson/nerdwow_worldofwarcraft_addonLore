@@ -204,7 +204,10 @@ end
 -- Print em andamento (sessão de Hide até Restore) e quadros que já têm o pós-gancho de SetAlpha.
 local active
 local guarded=setmetatable({},{__mode="k"})
-local function keepHidden(frame)
+local function keepHidden(frame,name)
+    -- O quadro de mensagens não recebe pós-gancho nem substituição de método.
+    -- Settle verifica o alfa de novo no mesmo passo da captura.
+    if name:match("^ChatFrame%d+$") or frame==G("DEFAULT_CHAT_FRAME") then return end
     if guarded[frame] then return end
     local hook=G("hooksecurefunc")
     if type(hook)~="function" then return end
@@ -243,7 +246,7 @@ function P.Hide(store,options)
         if type(alpha)=="number" then
             local item={name=entry.name,frame=entry.frame,alpha=alpha}
             s.frames[#s.frames+1]=item; s.byFrame[entry.frame]=item
-            keepHidden(entry.frame)
+            keepHidden(entry.frame,entry.name)
             pcall(entry.frame.SetAlpha,entry.frame,0)
         end
     end
@@ -271,7 +274,7 @@ function P.Settle(s)
             if type(alpha)=="number" then
                 item={name=entry.name,frame=entry.frame,alpha=alpha}
                 s.frames[#s.frames+1]=item; s.byFrame[entry.frame]=item
-                keepHidden(entry.frame)
+                keepHidden(entry.frame,entry.name)
             end
         end
         if item and call(entry.frame,"GetAlpha")~=0 then

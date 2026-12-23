@@ -85,6 +85,7 @@ local function buttonLayout(b,s,t,ts)
     end
 end
 
+V.ButtonLayout=buttonLayout
 function V.Layout(root,rows,count,settings,dock)
     local sizes=addon.FontAPI.Scale(settings.Read("textSize"))
     local ts=K.Typesetter(function() return sizes end)
@@ -93,6 +94,11 @@ function V.Layout(root,rows,count,settings,dock)
     local unit=math.min(width,height*3440/1440)/100
     local side=math.ceil(math.max(36/UIParent:GetEffectiveScale(),sizes.number*2.65,sizes.body*addon.Typography.CLICK,
         math.min(unit*2.02*settings.Read("interfaceScale")/100,width/17)))
+    local ok,fault=addon.DiagnosticAPI.Try(addon.ActionFlyouts.Refresh,root.frame,side,t,ts)
+    if not ok then
+        if fault.message=="font_pending" then error("font_pending",0) end
+        addon.DiagnosticAPI.Record("interface","action_button_failed",fault,{stage="flyout"})
+    end
     local gap,pad=side*.08,side*.07
     local tw,th=side*12+11*gap+2*pad,side+2*pad
     local step=th+side*.11

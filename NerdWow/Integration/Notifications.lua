@@ -185,7 +185,7 @@ local function pill(parent)
     return b
 end
 local function newCard()
-    local c=CreateFrame("Frame",nil,ui.list); c:EnableMouse(true)
+    local c=CreateFrame("Frame",nil,ui.list)
     c.bg=Kit.roundRect(c,"BACKGROUND",0,2); c.glow=Kit.roundRect(c,"BACKGROUND",1,2)
     c.rim=Kit.ringRect(c,"BORDER",0,"ring9_1"); c.accent=Kit.texture(c,"BORDER",1); c.sheen=Kit.texture(c,"BORDER",2)
     c.icon=c:CreateTexture(nil,"ARTWORK",nil,0); c.iconRim=Kit.ringRect(c,"ARTWORK",1,"ring9_1")
@@ -210,7 +210,7 @@ local function newCard()
     close:SetScript("OnLeave",function(self) self.hover=false; UI.PaintClose(self) end)
     c.close=close
     -- Ícone: dica nativa do item (GameTooltip:SetHyperlink) ou da conquista.
-    local hit=CreateFrame("Frame",nil,c); hit:EnableMouse(true)
+    local hit=CreateFrame("Button",nil,c)
     hit:SetScript("OnEnter",function(self)
         local n=c.notice
         if not n then return end
@@ -220,6 +220,7 @@ local function newCard()
         end
     end)
     hit:SetScript("OnLeave",function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    hit:EnableMouse(true)
     c.iconHit=hit
     -- Resposta rápida: caixa e Enviar dentro do cartão.
     local input=CreateFrame("EditBox",nil,c); input:SetAutoFocus(false); input:SetMaxLetters(255)
@@ -231,12 +232,13 @@ local function newCard()
     send:SetScript("OnClick",function() safe(function() UI.SendReply(c) end,"notifications_reply")() end)
     c.send=send
     -- Arrastar para a direita dispensa (35% da largura).
-    c:SetScript("OnMouseDown",function(self,button)
+    hit:SetScript("OnMouseDown",function(_,button)
         if button~="LeftButton" then return end
         local x=G("GetCursorPosition") and G("GetCursorPosition")() or 0
-        self.drag={x=x/UIParent:GetEffectiveScale(),dx=0}
+        c.drag={x=x/UIParent:GetEffectiveScale(),dx=0}
     end)
-    c:SetScript("OnMouseUp",function(self) UI.EndDrag(self) end)
+    hit:SetScript("OnMouseUp",function() UI.EndDrag(c) end)
+    c:EnableMouse(false)
     return c
 end
 local function card(n)
@@ -692,7 +694,7 @@ local function overlay(index)
     if b then return b end
     if combat() then return nil end
     b=CreateFrame("Button","NerdWowNotifyAction"..index,UIParent,"SecureActionButtonTemplate")
-    b:RegisterForClicks("LeftButtonUp"); b:SetFrameStrata("HIGH"); b:Hide()
+    b:RegisterForClicks("LeftButtonUp"); b:SetFrameStrata("TOOLTIP"); b:SetFrameLevel(150); b:Hide()
     b:HookScript("PostClick",function(self,mouse)
         if mouse~="LeftButton" or not self.card then return end
         sentinelAction(self.kind)
@@ -1138,7 +1140,7 @@ end
 UI.ApplyAlert=applyAlert
 
 local function build()
-    local root=CreateFrame("Frame","NerdWowNotifications",UIParent); root:Hide(); root:SetFrameStrata("HIGH")
+    local root=CreateFrame("Frame","NerdWowNotifications",UIParent); root:Hide(); root:SetFrameStrata("TOOLTIP"); root:SetFrameLevel(100)
     ui.root=root
     ui.list=CreateFrame("Frame",nil,root)
     ui.byId={}

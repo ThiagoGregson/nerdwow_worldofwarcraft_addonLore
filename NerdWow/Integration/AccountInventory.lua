@@ -292,17 +292,19 @@ end
 local function guildWindowItems()
     local tab=API.GuildWindowTab()
     if not tab then return nil end
-    local n,links,ids=0,0,{}
+    local n,links,ids,complete=0,0,{},true
     for slot=1,API.GUILD_SLOTS do
-        if call(G("GetGuildBankItemInfo"),tab,slot)~=nil then n=n+1 end
+        local icon=call(G("GetGuildBankItemInfo"),tab,slot)
+        if icon~=nil then n=n+1 end
         local link=call(G("GetGuildBankItemLink"),tab,slot)
+        if (icon~=nil)~=(type(link)=="string") then complete=false end
         if type(link)=="string" then
             links=links+1
             local id=tonumber(link:match("item:(%d+)"))
             if id then ids[#ids+1]=id end
         end
     end
-    return n,tab,links,ids
+    return n,tab,links,ids,complete
 end
 API.GuildWindowItems=guildWindowItems
 -- 0.28.0: a abertura do banco da guilda que termina sem nenhuma aba gravada vira registro no diagnóstico, com o motivo
@@ -314,7 +316,9 @@ local GUILD_REASONS={
     no_tabs="o jogo não informou nenhuma aba (GetNumGuildBankTabs = 0) nem depois de GUILDBANK_UPDATE_TABS",
     no_viewable="nenhuma aba pode ser vista por este posto (isViewable falso em todas)",
     no_slots="as abas visíveis responderam sem nenhum item",
-    no_answer="o servidor não respondeu à consulta das abas (a foto anterior ficou)",
+    select="o jogo não selecionou a aba solicitada",
+    query="não foi possível executar a consulta no cliente",
+    no_answer="a leitura não confirmou nenhuma aba (a foto anterior ficou)",
 }
 API.GUILD_REASONS=GUILD_REASONS
 local function guildEmpty(reason,detail)
@@ -368,14 +372,22 @@ function API.SelectGuildTab(tab)
 end
 -- Consulta do NerdWow: troca a aba atual (como a Blizzard) e consulta, contando.
 local function guildQuery(g,tab)
+    if not st.guildOpen or st.guild~=g or g.closed or combat() or not g.keep[tab] then return end
     local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
-    if set and currentGuildTab()~=tab then pcall(set,tab) end
+    if currentGuildTab()~=tab then
+        if not set or not safe(set,"guild_select")(tab) or currentGuildTab()~=tab then
+            guildEmpty("select","aba "..tab)
+            return false
+        end
+    end
     if g.confirmed then g.confirmed[tab]=nil end
     g.readToken=nil
-    if query then pcall(query,tab) end
+    local sent=query and safe(query,"guild_query")(tab)
+    if not sent then guildEmpty("query","aba "..tab) end
     g.queries=(g.queries or 0)+1
     st.guildQueries=(st.guildQueries or 0)+1
     st.lastGuildQuery=clock()
+    return sent==true
 end
 -- Abertura (0.28.0). No Retail 12.1.7 a janela do banco da guilda abre pelo gerenciador de interação
 -- (Blizzard_GuildBankUI_Bootstrap: RegisterPlayerInteraction(Enum.PlayerInteractionType.GuildBanker = 10), evento
@@ -388,6 +400,7 @@ API.GUILD_TABS_WAIT=3
 local function guildOpened(retry)
     if st.guild and not st.guild.closed and not retry then return end
     st.guildOpen=true
+    if st.events and G("GetMouseFoci") then st.events:RegisterEvent("GLOBAL_MOUSE_UP") end
     local opened=retry and st.guild and st.guild.started or clock()
     if combat() then guildEmpty("combat"); return end
     if not photos() or photos().ReadOnly() then guildEmpty("read_only"); return end
@@ -420,10 +433,40 @@ local function guildTabsArrived()
     local q=g and g.sweep and g.sweep.pending
     local tab=q and currentGuildTab()
     if tab and tab~=q.tab then q.otherTabs=1 end
-    if g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end
+    if g and g.waitingTabs then g.waitingTabs=false; guildOpened(true); return end
+end
+local function guildClick(button)
+    local g=st.guild
+    if not g or button~="LeftButton" or not G("GetMouseFoci") or combat() then return end
+    local focus=readable(GetMouseFoci()[1])
+    if not focus then return end
+    local selected
+    for _,id in ipairs(g.tabs) do
+        local tab=G("GuildBankTab"..id)
+        if tab and (focus==tab or focus==tab.Button) then selected=id; break end
+    end
+    if not selected then return end
+    if g.sweep and g.sweep.assist then g.sweep.finish("tab_changed") end
+    -- Uma troca manual pode atualizar a janela sem outro evento de espaços.
+    -- Não repetir a consulta da Blizzard nem confirmar abas vazias pelo cache.
+    if g.sweep or g.holdDepositPhotos or not g.keep[selected] then return end
+    local token={}
+    g.tabToken=token
+    after(API.GUILD_READ_DELAY,safe(function()
+        if st.guild~=g or g.tabToken~=token or g.sweep or g.holdDepositPhotos or combat() then return end
+        local shown,current,links,_,complete=guildWindowItems()
+        if current~=selected or not complete or shown==0 or shown~=links then return end
+        local _,written=readGuildTab(g,current)
+        if written then
+            g.confirmed=g.confirmed or {}
+            g.confirmed[current]=clock()
+            API.Invalidate()
+        end
+    end,"inventory_guild"))
 end
 local function guildClosed()
     st.guildOpen=false
+    if st.events and st.events.UnregisterEvent then st.events:UnregisterEvent("GLOBAL_MOUSE_UP") end
     if st.guild then
         local g=st.guild
         if g.sweep then g.sweep.finish("closed") end
@@ -609,6 +652,20 @@ function API.GuildSweep(onDone,options)
             sw.read[tab]=true
             return step()
         end
+        -- A janela pode ter recebido os espaços antes da inscrição do
+        -- inventário. Só aproveitar a aba aberta, com ícones e links completos.
+        if sw.assist and tab==origin and sw.index==1 then
+            local shown,current,links,_,complete=guildWindowItems()
+            if current==tab and complete and shown>0 and shown==links then
+                local _,written=readGuildTab(g,tab)
+                if written then
+                    g.confirmed=g.confirmed or {}
+                    g.confirmed[tab]=clock()
+                    sw.read[tab]=true
+                    return step()
+                end
+            end
+        end
         request(tab,tab==origin and 0 or 1,false)
     end
     step()
@@ -638,11 +695,8 @@ end
 -- seguro desde a última consulta do NerdWow.
 function API.GuildShow(tab)
     local g=st.guild
-    if g and not g.closed then guildQuery(g,tab); return end
-    local set,query=G("SetCurrentGuildBankTab"),G("QueryGuildBankTab")
-    if set then pcall(set,tab) end
-    if query then pcall(query,tab) end
-    st.lastGuildQuery=clock()
+    if not st.guildOpen or not g or g.closed or combat() or not g.keep[tab] then return false end
+    return guildQuery(g,tab)
 end
 function API.GuildQueryWait() return math.max(0,API.GUILD_QUERY_GAP*1000-(clock()-(st.lastGuildQuery or -1e9)))/1000 end
 function API.CurrentGuildTab() return currentGuildTab() end
@@ -990,6 +1044,7 @@ function API.Initialize(options)
             if event=="GUILDBANKFRAME_CLOSED" then guildClosed(); return end
             if event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and readable(a)==guildBanker then st.guildEvent="interaction_show"; guildOpened(); return end
             if event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and readable(a)==guildBanker then guildClosed(); return end
+            if event=="GLOBAL_MOUSE_UP" then guildClick(readable(a)); return end
             if event=="GUILDBANK_UPDATE_TABS" then guildTabsArrived(); return end
             if event=="GUILDBANKBAGSLOTS_CHANGED" then guildSlotsChanged(); return end
             if event=="ITEM_DATA_LOAD_RESULT" then dataLoaded(readable(a),readable(b)); return end

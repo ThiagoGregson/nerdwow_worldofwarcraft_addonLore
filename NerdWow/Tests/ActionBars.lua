@@ -1,6 +1,30 @@
 local t=...
 local equal=t.equal
 local function noop() end
+t.test("bloco central: Bandos de Guerra e menu de classe em ambiente restrito",function()
+    local n,e={},{}
+    e.GetFlyoutInfo=function(id) return id==1 and "Bandos de Guerra" or "Portais",nil,3,true end
+    e.GetFlyoutSlotInfo=function(id,i) return id*10+i,i+100,i~=3,"Opção "..i end
+    t.loadModule("Integration/ActionFlyouts.lua",n,e)
+    local F=n.ActionFlyouts
+    local click=assert(loadstring("return function(self,button,down) "..F.click.." end"))
+    local page,id=1,1
+    local menu={Hide=function(m) m.on=false end,Show=function(m) m.on=true end,IsShown=function(m) return m.on end,
+        GetAttribute=function() return true end,ClearAllPoints=noop,SetPoint=noop}
+    local key={GetParent=function() return {GetAttribute=function() return page end} end,GetID=function() return 2 end}
+    local env={control={GetAttribute=function() return true end,GetFrameRef=function(_,k) equal(k,"fly"..id); return menu end},
+        GetActionInfo=function(slot) equal(slot,12*(page-1)+2); if id then return "flyout",id end end}
+    setfenv(click,env)
+    local press=click()
+    for i=1,2 do
+        id,page=i,i
+        equal(#F.Spells(id),2); equal(F.Spells(id)[1].id,10*i+1)
+        equal(press(key,"LeftButton",true),false); assert(menu.on)
+        press(key,"LeftButton",false); assert(menu.on)
+        press(key,"LeftButton",true); assert(not menu.on)
+    end
+    id=nil; equal(press(key,"LeftButton",true),nil)
+end)
 t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",function()
     local s=t.configuration.cornersScene(1920,1080)
     local e,n=s.r.env,s.n
@@ -44,7 +68,18 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     e.UnregisterStateDriver=function() assert(not s.combat) end
     e.C_ActionBar={GetActionCooldownDuration=noop,HasAction=function() return false end}
     e.wipe=function(a) for k in pairs(a) do a[k]=nil end end
-    e.print=noop; e.GetActionInfo=noop
+    e.print=noop
+    local refs,wrapped={},{}
+    e.SecureHandlerWrapScript=function(frame,script,header,pre,post)
+        assert(not s.combat and script=="OnClick")
+        wrapped[frame]={pre=pre,post=post}
+    end
+    e.SecureHandlerSetFrameRef=function(root,key,menu) assert(not s.combat); refs[key]=menu end
+    e.GetCVarBool=function() return true end
+    e.GetActionInfo=function(slot) if slot==60 then return "flyout",31 end end
+    e.GetFlyoutInfo=function() return "Bandos de Guerra",nil,2,true end
+    e.GetFlyoutSlotInfo=function(_,i) return i,i,true,"Magia "..i end
+    e.C_Spell={GetSpellTexture=function() return 135812 end}
     e.GetBindingKey=function(command) if command=="ACTIONBUTTON1" then return "1","SHIFT-F" end return command end
     local native=true
     e.issecurevariable=function(frame,key) return key~="popup" or frame.popup==nil end
@@ -55,12 +90,28 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     n.DiagnosticAPI.Capture=function(fault) return fault end
     n.StatusBarsUI={ReferenceCorners=function() return false end,Dock=function() return {top=990,left=0,right=1920,foot=4,seam=1} end}
     n.DiagnosticAPI.Try=function(fn,...) return true,fn(...) end
-    for _,name in ipairs({"ActionView","ActionBars"}) do t.loadModule("Integration/"..name..".lua",n,e) end
+    for _,name in ipairs({"ActionView","ActionFlyouts","ActionBars"}) do t.loadModule("Integration/"..name..".lua",n,e) end
     local ui=n.ActionBarsUI
     ui.Initialize(s.settings)
     local fire=listener.scripts.OnEvent
     fire(listener,"PLAYER_ENTERING_WORLD")
     local view=assert(ui.Surface())
+    local fly={}
+    n.ActionFlyouts.Frames(fly)
+    equal(#fly,3)
+    equal(fly[1],refs.fly31)
+    assert(wrapped[view.rows[3].buttons[12].frame].pre==n.ActionFlyouts.click)
+    for i=1,2 do
+        local spell=fly[i+1]
+        equal(spell:GetAttribute("type"),"spell")
+        equal(spell:GetAttribute("spell"),i)
+        assert(wrapped[spell].post and spell.popup==nil)
+    end
+    s.combat=true
+    fire(listener,"SPELL_FLYOUT_UPDATE")
+    assert(ui.Surface().pending)
+    s.combat=false
+    fire(listener,"PLAYER_REGEN_ENABLED")
     equal(s.bindings["SHIFT-F"],"NerdWowAction1Key1")
     equal(s.bindings["MULTIACTIONBAR2BUTTON12"],"NerdWowAction3Key12")
     equal(view.rows[2].buttons[1].slot,61); equal(view.rows[3].buttons[12].slot,60)
@@ -234,7 +285,12 @@ t.test("bloco central: retira somente as três barras dos distribuidores",functi
     env.MainActionBar.actionButtons[1].registered=true
     n.NativeActions.Audit(noop,issues)
     equal(#issues,1)
+    local empty=env.MainActionBar.actionButtons[1]
+    empty.action=42
+    env.C_ActionBar.HasAction=function(slot) return slot~=42 end
+    empty.Update=function(self) env.ActionBarActionEventsFrame:UnregisterFrame(self) end
     n.NativeActions.Restore()
+    assert(not env.ActionBarActionEventsFrame.frames[empty])
     assert(not n.NativeActions.Active() and not next(removed))
     assert(env.MainActionBar.mouse and not env.MultiBarBottomRight.mouse)
     assert(env.MainActionBar:IsShown() and not env.MultiBarBottomLeft:IsShown())

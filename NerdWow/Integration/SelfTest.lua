@@ -1088,20 +1088,20 @@ local function visibleWork(root, suspended)
     local frames,regions,textures,playing,loops=0,0,0,0,0
     local function groups(part)
         for _,group in ipairs(list(part,"GetAnimationGroups")) do
-            if group:IsPlaying() then
+            if plain(group) and plain(group:IsPlaying()) then
                 playing=playing+1
-                if group:GetLooping()~="NONE" then loops=loops+1 end
+                if plain(group:GetLooping())~="NONE" then loops=loops+1 end
                 if suspended then group:Pause(); suspended[#suspended+1]=group end
             end
         end
     end
     local function walk(frame)
-        if not frame or not frame:IsVisible() or frame:GetEffectiveAlpha()==0 then return end
+        if not plain(frame) or not plain(frame:IsVisible()) or (plain(frame:GetEffectiveAlpha()) or 0)==0 then return end
         frames=frames+1; groups(frame)
         for _,part in ipairs(list(frame,"GetRegions")) do
-            if part:IsShown() and part:GetAlpha()>0 then
+            if plain(part) and plain(part:IsShown()) and (plain(part:GetAlpha()) or 0)>0 then
                 regions=regions+1; groups(part)
-                if part:IsObjectType("Texture") or part:IsObjectType("MaskTexture") then textures=textures+1 end
+                if plain(part:IsObjectType("Texture")) or plain(part:IsObjectType("MaskTexture")) then textures=textures+1 end
             end
         end
         for _,child in ipairs(list(frame,"GetChildren")) do walk(child) end
@@ -2168,6 +2168,25 @@ local function notificationsScene(scene)
             record("notificacoes", size, "notify_merge", merged == true, "saque repetido sem ×N")
             record("notificacoes", size, "notify_open_collapsed", cards[1] and cards[1].open == true and cards[2] and cards[2].open == false,
                 "o mais novo não está aberto ou o anterior não recolheu")
+            local quest,corner=addon.QuestWindow,addon.CornersUI
+            if quest and corner and global("C_QuestLog") then
+                quest.UseFixture(addon.SelfTestFixtures.AccountQuests())
+                quest.Toggle(true)
+                corner.ToggleAbout(true)
+                wait(API.SETTLE)
+                local function above(window)
+                    local layer=STRATA[call(window,"GetFrameStrata")]
+                    return call(window,"IsVisible")==true and layer and layer<STRATA.TOOLTIP
+                end
+                record("notificacoes",size,"notifications_top",
+                    call(s.root,"IsVisible")==true and call(s.root,"GetFrameStrata")=="TOOLTIP"
+                    and above(quest.Surface().frame) and above(corner.Surface().about),
+                    "confira a pilha sobre Missões e Sobre")
+                corner.ToggleAbout(false)
+                quest.Toggle(false)
+                quest.UseFixture(nil)
+                wait(API.SETTLE)
+            end
             placeChecks("notificacoes", size, s)
             measure("notificacoes", size, s.root, nil); shot("notificacoes", size, s.root)
             -- Histórico do sino.
@@ -2262,8 +2281,11 @@ local function minimapScene(scene)
             measure("minimapa", size, s.root, nil)
             local originalAlpha=call(s.holder,"GetAlpha")
             Mm.SetShotFixture(true); wait(API.SETTLE)
+            local caption=call(s.zone.label,"GetText") or ""
+            local prefix=caption:match("^(.+)…$")
+            local fits=caption=="Distrito dos Anões" or prefix and ("Distrito dos Anões"):sub(1,#prefix)==prefix
             record("minimapa",size,"minimap_fixture",call(s.holder,"GetAlpha")==0
-                and call(s.disc.fixture,"IsShown")==true and call(s.zone.label,"GetText")=="Distrito dos Anões"
+                and call(s.disc.fixture,"IsShown")==true and fits and (call(s.zone.label,"GetUnboundedStringWidth") or math.huge)<=(call(s.zone.label,"GetWidth") or 0)+.5
                 and call(s.clock.label,"GetText")=="12:34","disco, zona ou relógio fictício ausente")
             shot("minimapa", size, s.root)
             Mm.SetShotFixture(false)

@@ -1,7 +1,7 @@
 local _,addon=...
 local UI,V,A={},addon.ActionView,rawget(_G,"C_ActionBar")
 addon.ActionBarsUI=UI
-local dock,listener,entered
+local dock,listener,entered,queuedMenus
 local root,settings,fixture,timer,ready,pending,queued
 local samplePage,simulatedCombat,restoreLayer
 local rows,range,grid={}, {},0
@@ -140,6 +140,7 @@ local function button(row,n,i)
     b:SetScript("OnReceiveDrag",place)
     b:HookScript("OnEnter",enter)
     b:HookScript("OnLeave",leave)
+    addon.ActionFlyouts.Attach(root,b)
     V.Button(view)
     return view
 end
@@ -178,7 +179,7 @@ local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UPDATE_BINDINGS","
     "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","ZONE_CHANGED_NEW_AREA","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_UPDATE_STATE",
     "ACTIONBAR_UPDATE_USABLE","ACTIONBAR_UPDATE_COOLDOWN","ACTIONBAR_SHOWGRID","ACTIONBAR_HIDEGRID","SPELL_UPDATE_CHARGES",
     "ACTION_USABLE_CHANGED","PLAYER_TARGET_CHANGED","START_AUTOREPEAT_SPELL","STOP_AUTOREPEAT_SPELL","SPELL_ACTIVATION_OVERLAY_GLOW_SHOW",
-    "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE","UPDATE_MACROS","BAG_UPDATE_DELAYED","SPELL_UPDATE_ICON","PLAYER_EQUIPMENT_CHANGED",
+    "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE","SPELL_FLYOUT_UPDATE","SPELLS_CHANGED","CVAR_UPDATE","UPDATE_MACROS","BAG_UPDATE_DELAYED","SPELL_UPDATE_ICON","PLAYER_EQUIPMENT_CHANGED",
     "PLAYER_ENTER_COMBAT","PLAYER_LEAVE_COMBAT","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_PAGE_CHANGED"}
 local function disable()
     ready,pending,grid=false,false,0
@@ -187,6 +188,7 @@ local function disable()
     if not entered then listener:RegisterEvent("PLAYER_ENTERING_WORLD") end
     addon.FontAPI.Watch(nil,"action_bars")
     if root then
+        addon.ActionFlyouts.Close()
         ClearOverrideBindings(root)
         UnregisterStateDriver(rows[1].frame,"page")
         UnregisterStateDriver(dock.exit,"visibility")
@@ -244,10 +246,20 @@ local function configure()
     pending=true
     UI.Layout()
 end
-local function event(_,name)
+local function event(_,name,key)
+    if name=="CVAR_UPDATE" and key~="ActionButtonUseKeyDown" then return end
     if name=="PLAYER_ENTERING_WORLD" then entered=true end
     if name=="PLAYER_ENTERING_WORLD" or name=="EDIT_MODE_LAYOUTS_UPDATED" or name=="PLAYER_REGEN_ENABLED" and pending then
         configure()
+    elseif ready and (name=="ACTIONBAR_SLOT_CHANGED" or name=="SPELL_FLYOUT_UPDATE" or name=="SPELLS_CHANGED" or name=="CVAR_UPDATE") then
+        if InCombatLockdown() then pending=true; schedule(); return end
+        if not queuedMenus then
+            queuedMenus=true
+            C_Timer.After(0,function()
+                queuedMenus=nil
+                if ready then UI.Layout() end
+            end)
+        end
     elseif name=="UPDATE_BINDINGS" then
         if InCombatLockdown() then pending=true
         elseif ready then bind(); refresh() end
@@ -310,6 +322,7 @@ end
 function UI.SecureFields()
     if not ready then return false,"barras inativas" end
     local frames={root,dock.exit}
+    addon.ActionFlyouts.Frames(frames)
     if probe then frames[#frames+1]=probe; frames[#frames+1]=probeKey end
     for _,row in ipairs(rows) do
         frames[#frames+1]=row.frame

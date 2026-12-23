@@ -127,7 +127,19 @@ function N.Sync(xp,rep)
                 local reputation=container.bars[kinds.Reputation]
                 if xp and mutable(experience) then
                     mute(plan,experience,XP_EVENTS,container)
-                    mute(plan,experience.ExhaustionTick,REST_EVENTS)
+                    local tick=experience.ExhaustionTick
+                    mute(plan,tick,REST_EVENTS)
+                    if mutable(tick) and not hooked[tick] then
+                        local function hideTick(self)
+                            if owned[self] and wantedXP and not InCombatLockdown() and self:IsShown() then self:Hide() end
+                        end
+                        -- SetShown(true) sob um pai oculto não dispara OnShow.
+                        if hooksecurefunc and type(tick.UpdateTickPosition)=="function" then
+                            hooksecurefunc(tick,"UpdateTickPosition",hideTick)
+                        end
+                        if tick.HookScript then tick:HookScript("OnShow",hideTick) end
+                        hooked[tick]=true
+                    end
                 end
                 if rep then mute(plan,reputation,REP_EVENTS,container) end
                 local selected=container:GetShownBar()
@@ -179,4 +191,7 @@ function N.Sync(xp,rep)
     for _,change in ipairs(changes) do owned[change.frame]=change.keep and change.saved or nil end
 end
 
+function N.Reconcile()
+    if next(owned) then N.Sync(wantedXP,wantedRep) end
+end
 function N.Targets() return owned end

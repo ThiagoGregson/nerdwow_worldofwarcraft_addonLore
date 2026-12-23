@@ -587,9 +587,9 @@ local function client(saved, settings, absentSettings)
     env.C_AddOns = { GetAddOnMetadata = function(name, key)
         equal(name, "NerdWow"); return metadata[key]
     end }
-    env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, message)
+    env.print = function(message)
         state.messages[#state.messages + 1] = message
-    end }
+    end
     env.CreateFrame = function(frameType, name, parent)
         if frameType=="Frame" and parent==env.UIParent then
             local frame={shown=true}
@@ -736,9 +736,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.62.0")
+    equal(metadata.Version, "0.63.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 119) -- 0.62.0: substituição, desenho e controle das ações.
+    equal(#order, 120) -- 0.63.0: substituição, desenho e controle das ações.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -780,7 +780,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.62.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.63.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1108,6 +1108,15 @@ test("configuração ausente ou de tipo errado recebe padrões sem API do jogo",
     equal(#repaired, 0)
 end)
 
+test("voz: migra uma vez e conserva a escolha posterior",function()
+    local S=core().Settings
+    local _,root=S.Open({schemaVersion=1,statusNarrate=true,orgSpeak=true,profiles={A={values={orgSpeak=true,statusNarrate=true}}}})
+    assert(root.statusNarrate==false and root.orgSpeak==false and root.profiles.A.values.orgSpeak==false)
+    root.statusNarrate=true
+    local handle=S.Open(root)
+    assert(handle.Read("statusNarrate"))
+end)
+
 -- 0.22.0: padrão de tema Nerdistórias com automático desligado; migração themeDefaults (Configuração-e-Minimapa.md).
 test("padrão de tema: instalação nova e Restaurar padrões levam ao Nerdistórias fixo", function()
     local handle, root = core().Settings.Open(nil)
@@ -1153,7 +1162,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         bagView="bag",bagSort="pos",bagEmpty=true,
         interfaceScale=100,pieceAlpha=100,gridSnap=true,pairMove=true,detailDwell=.6,cornersEnabled=true,cornerLeft1="menu",cornerLeft2="about",cornerLeft3="none",cornerLeft4="none",cornerLeft5="none",
         cornerRight1="bags",cornerRight2="quests",cornerRight3="collections",cornerRight4="achievements",cornerRight5="none",
-        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, glassOpacity=88, glassFrost="medium",
+        taintLogAlways=false, sentinelEnabled=true, reduceMotion=false, fairyDust=true, themeDefaults=2, voiceOptIn=1, glassOpacity=88, glassFrost="medium",
         -- 0.24.0: capítulo Notificações.
         ntfEnabled=true,ntfDuration=6.5,ntfMax=4,ntfTypewriter=true,ntfCombat=false,ntfSound=false,ntfTalk=true,ntfQuest=true,ntfWhisper=true,
         ntfLoot=true,ntfLootQuality="1",ntfGroup=true,ntfProf=true,ntfExplore=true,ntfLevel=true,ntfHideAchievementAlert=false,
@@ -1461,7 +1470,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.62.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.63.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

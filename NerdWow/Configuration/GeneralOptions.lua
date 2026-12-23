@@ -87,6 +87,17 @@ addon.GeneralOptions={Register=function(r)
         end
         root.themeDefaults=2
     end)
+    s.RegisterMigration(function(root)
+        if root.voiceOptIn==1 then return end
+        local function silence(values)
+            if type(values)=="table" then values.statusNarrate=false; values.orgSpeak=false end
+        end
+        silence(root)
+        if type(root.profiles)=="table" then
+            for _,p in pairs(root.profiles) do if type(p)=="table" then silence(p.values) end end
+        end
+        root.voiceOptIn=1
+    end)
     r.RegisterAction("windows.reset",function(services) return services.ResetWindows() end)
     r.RegisterAction("windows.resetSize",function(services) return services.ResetWindowSizes() end)
     r.RegisterAction("pieces.reset",function(services) return services.ResetPieces() end)

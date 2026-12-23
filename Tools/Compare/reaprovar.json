@@ -1,8 +1,9 @@
 {
     "schemaVersion": 1,
-    "version": "0.62.0",
-    "reason": "Ações e combate ganhou a opção de voltar às barras nativas. Menu e Sobre passam a evitar o chat com o bloco visível. Mantidas as revisões pendentes da versão anterior.",
+    "version": "0.63.0",
+    "reason": "Zona longa abreviada no minimapa. Mantidas as revisões anteriores pendentes.",
     "scenes": [
+        "minimapa",
         "livro_center",
         "menu_jogo",
         "sobre",

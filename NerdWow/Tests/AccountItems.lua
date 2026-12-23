@@ -729,6 +729,33 @@ local function guildScene()
     s.inventoryEvent("GUILDBANKFRAME_OPENED")
     return s
 end
+test("banco da guilda: erro ao consultar não é falta de resposta",function()
+    local s=guildScene()
+    s.r.env.QueryGuildBankTab=function() error("falha local") end
+    equal(s.inv.GuildShow(1),false)
+    equal(s.inv.LastGuildEmpty(),"query")
+end)
+test("banco da guilda: clique com ícones e links completos sem novo evento de espaços",function()
+    local s=guildScene()
+    s.guildCur=3
+    local tab={Button={}}
+    s.r.env.GuildBankTab3=tab
+    s.r.env.GetMouseFoci=function() return {tab.Button} end
+    s.inventoryEvent("GLOBAL_MOUSE_UP","LeftButton")
+    s.r.advance(1)
+    assert(s.inv.GuildTabConfirmed(3))
+    equal(#s.queries,0)
+end)
+test("banco da guilda: a aba visível já chegou e fechar cancela consultas",function()
+    local s=guildScene()
+    assert(s.inv.GuildSweep(function() end,{assist=true}))
+    assert(s.inv.GuildTabConfirmed(1))
+    equal(s.queries[1],3)
+    s.inventoryEvent("GUILDBANKFRAME_CLOSED")
+    s.inv.GuildShow(1)
+    s.r.advance(40)
+    equal(#s.queries,1)
+end)
 test("banco da guilda: resposta vazia não apaga a foto; só a segunda leitura vazia confirmada grava a aba vazia",function()
     local s=guildScene()
     s.inventoryEvent("GUILDBANKBAGSLOTS_CHANGED")

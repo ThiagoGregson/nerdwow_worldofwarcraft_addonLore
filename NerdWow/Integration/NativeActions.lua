@@ -68,6 +68,7 @@ function N.Disable()
     for index,button in pairs(slots) do
         if owned.buttons[button] then slots[index]=nil end
     end
+    if addon.NativeStatusBars then addon.NativeStatusBars.Reconcile() end
 end
 
 local function registered(button)
@@ -89,7 +90,7 @@ local function verify(plan)
     end
     for _,b in pairs(plan.indices) do if not registered(b) then return false,"distribuidor" end end
     for b,state in pairs(plan.buttons) do
-        if state.action and not ActionBarActionEventsFrame.frames[b] then return false,"ações" end
+        if (not not state.expected)~=(ActionBarActionEventsFrame.frames[b]~=nil) then return false,"ações" end
         if state.update and not ActionBarButtonUpdateFrame.frames[b] then return false,"atualização" end
     end
     return true
@@ -122,8 +123,14 @@ function N.Restore()
     end
     for b,state in pairs(plan.buttons) do
         if state.update then ActionBarButtonUpdateFrame:RegisterFrame(b) end
-        if b.action~=b:CalculateAction() then b:UpdateAction(true) end
+        if b.action~=b:CalculateAction() then b:UpdateAction(true)
+        elseif b.Update then b:Update() end
+        state.expected=state.action
+        if C_ActionBar.HasAction then state.expected=C_ActionBar.HasAction(b:CalculateAction()) end
+        if state.expected then ActionBarActionEventsFrame:RegisterFrame(b)
+        else ActionBarActionEventsFrame:UnregisterFrame(b) end
     end
+    if addon.NativeStatusBars then addon.NativeStatusBars.Reconcile() end
     local ok,why=verify(plan)
     assert(ok,"Falha na restauração das barras: "..tostring(why))
     owned=nil

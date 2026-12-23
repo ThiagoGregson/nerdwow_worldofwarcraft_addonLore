@@ -615,7 +615,14 @@ local function refreshLive()
     -- Nome da zona, na cor do território.
     if L.head.shown and on("minimapZone") then
         local z=zoneInfo()
-        ui.zone.label:SetText(z.text or ""); Kit.ink(ui.zone.label,zoneColor(),1)
+        local label,text=ui.zone.label,z.text or ""
+        label:SetText(text)
+        local width=label:GetWidth()
+        while width>0 and #text>0 and label:GetUnboundedStringWidth()>width do
+            text=text:gsub("[%z\1-\127\194-\244][\128-\191]*$",""):gsub("%s+$","")
+            label:SetText(text.."…")
+        end
+        Kit.ink(ui.zone.label,zoneColor(),1)
     end
     -- Calendário: dia do mês e convites pendentes.
     local d=today()

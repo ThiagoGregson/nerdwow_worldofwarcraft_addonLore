@@ -591,7 +591,7 @@ end
 function API.MakePlan(kind,mode)
     if addon.BankProof and addon.BankProof.Active() then return refused("organize_plan","running") end
     if st.run and not st.run.finished then return refused("organize_plan","running") end
-    if st.preparing then return refused("organize_plan","preparing") end
+    if st.preparing then return nil,"preparing" end
     if st.guildAssist then return nil,"guild_assist" end
     if combat() then return refused("organize_plan","combat") end
     if not API.IsOpen(kind) then return refused("organize_plan","closed") end
@@ -922,9 +922,8 @@ guildCurrent=function() return call(G("GetCurrentGuildBankTab")) end
 -- 0.32.0: a consulta é a do inventário (aba atual trocada e consultada, contada para o intervalo seguro).
 guildShow=function(tab)
     local a=inv()
-    if a and a.GuildShow then a.GuildShow(tab); return end
-    local set=G("SetCurrentGuildBankTab"); if set then pcall(set,tab) end
-    local query=G("QueryGuildBankTab"); if query then pcall(query,tab) end
+    if a and a.GuildShow then return a.GuildShow(tab) end
+    return false
 end
 queryWait=function() local a=inv(); return a and a.GuildQueryWait and a.GuildQueryWait() or 0 end
 local function guildSlot(tab,slot)

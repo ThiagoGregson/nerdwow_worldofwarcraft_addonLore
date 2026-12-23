@@ -54,17 +54,29 @@ test("barras de status: desliga apenas as nativas substituídas e restaura seus 
     env.MainStatusTrackingBarContainer=main
     env.SecondaryStatusTrackingBarContainer=secondary
     env.StatusTrackingBarInfo={BarsEnum={Experience=1,Reputation=2,Honor=3}}
-    env.hooksecurefunc=false
+    local tick=native(true)
+    xp.ExhaustionTick=tick
+    function tick:UpdateTickPosition() self:Show() end
+    env.hooksecurefunc=function(frame,method,after)
+        local original=frame[method]
+        frame[method]=function(self) original(self); after(self) end
+    end
     t.loadModule("Integration/NativeStatusBars.lua",n,env)
     local N=n.NativeStatusBars
     N.Sync(true,false)
     equal(main.shown,false); equal(xp.wheel,false); equal(xp.events.CVAR_UPDATE,nil); equal(rep.wheel,true)
+    tick:UpdateTickPosition()
+    equal(tick:IsShown(),false)
+    tick:Show()
+    N.Reconcile()
+    equal(tick:IsShown(),false)
     main.selected=honor
     N.Sync(true,false)
     equal(main.shown,true); equal(honor.wheel,true); equal(xp.events.CVAR_UPDATE,nil)
     sim.combat=true
     N.Sync(false,true); equal(xp.events.CVAR_UPDATE,nil)
     sim.combat=false; N.Sync(false,true)
+    tick:UpdateTickPosition(); equal(tick:IsShown(),true)
     equal(xp.events.CVAR_UPDATE,true); equal(xp.motion,true); equal(xp.click,false); equal(rep.events.CVAR_UPDATE,nil)
     N.Sync(false,false); equal(rep.events.CVAR_UPDATE,true); equal(next(N.Targets()),nil)
     -- Método ausente é detectado antes de mudar qualquer quadro.

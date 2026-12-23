@@ -91,7 +91,7 @@ function Wow.FormatTime(timestamp)
 end
 
 function Wow.Print(message)
-    DEFAULT_CHAT_FRAME:AddMessage(addon.Text.prefix .. message)
+    print(addon.Text.prefix .. message)
 end
 
 function Wow.RegisterCommand(callback)

@@ -252,9 +252,9 @@ test("Esc dispensa o cartão sob o mouse arrastar para a direita dispensa e o hi
     equal(#s.cards(),1); equal(s.cards()[1].notice.type,"quest")
     -- Arrasto: mais de 35% da largura para a direita.
     local quest=s.cards()[1]
-    s.cursor={0,0}; quest.scripts.OnMouseDown(quest,"LeftButton")
+    s.cursor={0,0}; quest.iconHit.scripts.OnMouseDown(quest.iconHit,"LeftButton")
     s.cursor={s.nui.Surface().rect.width*.5*s.r.parent:GetEffectiveScale(),0}; s.nui.Tick(.01)
-    quest.scripts.OnMouseUp(quest,"LeftButton"); s.nui.SetHoverForTest(nil); s.nui.Tick(1)
+    quest.iconHit.scripts.OnMouseUp(quest.iconHit,"LeftButton"); s.nui.SetHoverForTest(nil); s.nui.Tick(1)
     equal(#s.cards(),0)
     -- Sino: histórico com grupos, filtro e Limpar tudo.
     s.nui.ToggleHistory(true)

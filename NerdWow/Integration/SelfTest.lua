@@ -6,7 +6,7 @@ local addonName, addon = ...
 -- nenhuma escrita no diário. Combate, conversa real ou ação do jogador interrompem e registram.
 local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, ART_WAIT = 6, PRIVACY_SETTLE = .15, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
-local HUD = { "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
+local HUD = { "NerdWowActionBars", "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
     "ChatFrame1", "BagsBar", "MicroMenuContainer" }
 local BAGS = addon.NativeBags.NAMES
 local INTERRUPTS = { PLAYER_REGEN_DISABLED = "combat", PLAYER_LEAVING_WORLD = "world", CINEMATIC_START = "cinematic",
@@ -666,7 +666,7 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     run.privacy = session
-    showBackdrop(scene:find("^status_")~=nil)
+    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil)
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -1078,6 +1078,7 @@ local function cleanup()
         if original.horizontal~=nil then call(frame,"SetHorizontalScroll",original.horizontal) end
     end
     for _,restore in ipairs(run.restoreScroll or {}) do pcall(restore) end
+    if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); pcall(addon.ActionBarsUI.UseFixture,nil) end
     if addon.StatusBarsUI then pcall(addon.StatusBarsUI.UseFixture,nil) end
     run.closing = false
 end
@@ -1200,6 +1201,14 @@ local function performanceScene()
         return true
     end
     if not measureState("base") then run.perfCleanup(); return end
+    local actions=addon.ActionBarsUI
+    if actions and actions.Surface() then
+        settings.Set("actionRows","3")
+        actions.UseFixture(F.Actions())
+        local measured=measureState("bloco_central",actions.Surface().root)
+        actions.UseFixture(nil)
+        if not measured then run.perfCleanup(); return end
+    end
     local status=addon.StatusBarsUI
     if status and status.Available() then
         local samples=F.StatusBars()
@@ -1716,7 +1725,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -3569,6 +3578,73 @@ local function referenceScale()
             S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
     end
 end
+local function actionScenes(settings,samples)
+    local ui=addon.ActionBarsUI
+    local s=ui and ui.Surface()
+    if not s then
+        result({scene="bloco_central",check="opened",passed=false,detail="Barras de ação indisponíveis"})
+        return
+    end
+    local data=addon.SelfTestFixtures.Actions()
+    local native,issues=addon.NativeActions,{}
+    local roots=0
+    native.Audit(function() roots=roots+1 end,issues)
+    result({scene="bloco_central",check="replaced_off",passed=roots==3 and #issues==0,detail=table.concat(issues,", ")})
+    local keys,wrong=0,{}
+    for _,row in ipairs(s.rows) do
+        for _,b in ipairs(row.buttons) do
+            for _,key in ipairs({GetBindingKey(b.command)}) do
+                keys=keys+1
+                if GetBindingAction(key,true)~="CLICK "..b:GetName()..":LeftButton" or b:GetAttribute("type")~="action" then
+                    wrong[#wrong+1]=b.command
+                end
+            end
+        end
+    end
+    result({scene="bloco_central",check="bindings",passed=keys>0 and #wrong==0,detail=keys.." teclas. "..table.concat(wrong,", ")})
+    result({scene="bloco_central",check="pagination",passed=ui.CheckPage()})
+    addon.StatusBarsUI.UseFixture(samples[#samples-1])
+    settings.Set("actionRows","3")
+    ui.UseFixture(data)
+    local height=s.root:GetHeight()
+    ui.TestCombat(true)
+    settings.Set("actionRows","1")
+    local deferred=ui.Surface().pending and s.root:GetHeight()==height and s.rows[3]:IsShown()
+    ui.TestCombat(false)
+    ui.Layout()
+    result({scene="bloco_central",check="combat",passed=deferred and not s.rows[2]:IsShown() and s.root:GetHeight()<height})
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
+        for _,item in ipairs({{"acoes_1",1,1},{"acoes_2",2,1},{"acoes_3",3,1},{"acoes_pagina_2",3,2}}) do
+            local scene,count,page=unpack(item)
+            settings.Set("actionRows",tostring(count))
+            ui.UseFixture(data,page)
+            wait(API.SETTLE)
+            local function check(name,ok)
+                result({scene=scene,textSize=size,check=name,passed=ok==true})
+            end
+            local rail=addon.StatusBarsUI.Surface().rail
+            check("status_overlap",rail:IsVisible() and math.abs(s.root:GetBottom()-rail:GetTop())<1)
+            local correct=true
+            for n,row in ipairs(s.rows) do
+                if (row:IsVisible() and true or false)~=(n<=count) then correct=false end
+                if n<=count then
+                    for i,b in ipairs(row.buttons) do
+                        if b.slot~=({(page-1)*12,60,48})[n]+i or b:GetScript("OnUpdate") then correct=false end
+                    end
+                end
+            end
+            check("action_rows",correct)
+            local b=s.rows[1].buttons
+            check("action_states",b[3].glow:IsShown() and b[6].glow:IsShown() and b[7].count:GetText()=="2"
+                and b[8].count:GetText()=="18" and b[9].seconds:GetText()=="7" and b[12].grid:IsShown())
+            check("action_idle",not ui.Surface().ticking and not s.root:GetScript("OnUpdate"))
+            shot(scene,size,s.root)
+        end
+    end
+    ui.UseFixture(nil)
+end
+
 local function statusScenes()
     local ui=addon.StatusBarsUI
     if not ui or not ui.Available() then
@@ -3578,7 +3654,9 @@ local function statusScenes()
     local settings=run.deps.Settings
     local samples=addon.SelfTestFixtures.StatusBars()
     local corners=addon.CornersUI
-    local cornerDefaults={cornersEnabled=true,pieceAlpha=addon.Settings.Describe("pieceAlpha").default}
+    local actions=addon.ActionBarsUI
+    local sampleActions=addon.SelfTestFixtures.Actions()
+    local cornerDefaults={actionRows="1",cornersEnabled=true,pieceAlpha=addon.Settings.Describe("pieceAlpha").default}
     for _,side in ipairs({"Left","Right"}) do
         for index=1,5 do
             local key="corner"..side..index
@@ -3595,6 +3673,7 @@ local function statusScenes()
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme(),cornersEnabled=true})
         for _,sample in ipairs(samples) do
+            if actions then actions.UseFixture(sample.dock and sampleActions or nil) end
             ui.UseFixture(sample); wait(API.SETTLE)
             local s=ui.Surface()
             local function check(key,passed,detail)
@@ -3616,6 +3695,7 @@ local function statusScenes()
                     if rect and overlaps(rail,rect) then collisions[#collisions+1]=name end
                 end
                 inspect("left",c.left); inspect("right",c.right)
+                if actions and actions.Surface() then inspect("ações",actions.Surface().root) end
                 for name,button in pairs(c.buttons or {}) do inspect(name,button) end
                 if xpVisible and repVisible and overlaps(rectOf(s.xp),rectOf(s.rep)) then
                     collisions[#collisions+1]="experiência e reputação"
@@ -3660,10 +3740,12 @@ local function statusScenes()
             shot(sample.id,size,s.root)
         end
     end
+    actionScenes(settings,samples)
     ui.UseFixture(false)
     corners.SetLfgForTest(nil)
 end
 undo.status=function()
+    if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); addon.ActionBarsUI.UseFixture(nil) end
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     if addon.CornersUI then addon.CornersUI.SetLfgForTest(nil) end
 end
@@ -3700,6 +3782,7 @@ local function body()
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
+    if addon.ActionBarsUI and addon.ActionBarsUI.Surface() then run.deps.Settings.Set("actionRows","3") end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
     referenceScale()

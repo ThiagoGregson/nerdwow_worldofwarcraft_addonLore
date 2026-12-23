@@ -1,9 +1,19 @@
 {
     "schemaVersion": 1,
-    "version": "0.60.5",
-    "reason": "Personagem recebeu a nota sobre a sobreposição temporária das barras de ação. Vendedor mantém a revisão anterior das bolsas fictícias.",
+    "version": "0.61.0",
+    "reason": "Os cantos ganham a linha de ações. Ações e combate passou a ter uma opção ativa e a nota temporária saiu de Personagem. Vendedor mantém a revisão anterior das bolsas fictícias.",
     "scenes": [
+        "status_cantos_exp",
+        "status_cantos_rep",
+        "status_cantos_duas",
+        "status_cantos_sem",
         "livro_character",
+        "livro_cards",
+        "livro_general",
+        "livro_profiles",
+        "livro_themes",
+        "livro_fosco_leve",
+        "livro_fosco_forte",
         "vendedor"
     ]
 }

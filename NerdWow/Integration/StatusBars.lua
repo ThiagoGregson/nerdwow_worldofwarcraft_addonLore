@@ -302,6 +302,7 @@ local function layout()
         end
     end
     st.dock=d
+    if (old and old.top)~=(d and d.top) and addon.ActionBarsUI then addon.ActionBarsUI.Layout() end
     ui.root:SetShown(d~=nil or (st.fixture and st.fixture.dock==true) or (st.fixture==nil and st.notice~=nil))
     if (old and old.top)~=(d and d.top) and addon.CornersUI then addon.CornersUI.Schedule() end
 end
@@ -469,7 +470,7 @@ function UI.Initialize(settings)
     end)
 end
 
--- Referência do contêiner que pousa no conjunto (cantos hoje, bloco central depois).
+-- Referência do contêiner que pousa no conjunto (cantos e bloco central).
 function UI.Dock() return st.dock end
 function UI.ReferenceCorners() return type(st.fixture)=="table" end
 function UI.Available() return st.ready and type(UIParent.CreateLine)=="function" end

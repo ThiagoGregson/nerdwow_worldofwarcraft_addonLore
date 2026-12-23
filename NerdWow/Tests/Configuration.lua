@@ -196,15 +196,15 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
     equal(chapters[12].title,"Personagem")
-    for _,id in ipairs({"cards","center","party","tooltip"}) do
+    for _,id in ipairs({"cards","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
     end
+    equal(r.Options("center")[1].field,"actionRows")
+    equal(n.Settings.Describe("actionRows").default,"3")
     for _,spec in ipairs(r.Options("character")) do
         if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
-        elseif spec.id=="statusNote" then
-            equal(spec.kind,"info"); equal(spec.field,nil); equal(spec.visibleWhen,nil); equal(spec.value,"As barras de ação do jogo ainda aparecem por cima até o NerdWow ganhar o bloco central.")
         else equal(spec.soon,false); equal(n.Settings.Describe(spec.field).profile,true) end
     end
     for _,spec in ipairs(r.Options("camera")) do equal(spec.soon,false); assert(spec.field) end
@@ -221,7 +221,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,84) -- 0.60.0: quatro opções das barras de status.
+    local fields=r.Fields(); equal(#fields,85)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

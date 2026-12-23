@@ -837,7 +837,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.60.5")
+    equal(run.version,"0.61.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1152,7 +1152,7 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
             shots[entry.scene.."/"..entry.textSize]=true
         end
     end
-    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_character"}) do
+    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_character","livro_center"}) do
         for _,size in ipairs({85,100,130}) do assert(shots[scene.."/"..size],"sem print: "..scene.." "..size) end
     end
     equal(shots["livro_fosco_leve/100"],true); equal(shots["livro_fosco_forte/100"],true)
@@ -1164,7 +1164,7 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
         if theme~="nerdistorias" then pending[#pending+1]=visit end
     end
     equal(table.concat(pending,","),"neutral/general/85,quelthalas/cards/100,alliance/themes/130,horde/profiles/85,"
-        .."druid/character/100,hunter/general/130")
+        .."druid/character/100,hunter/center/130")
     equal(state.opens,4) -- uma por tamanho no Nerdistórias e uma só para os seis temas
     local themes={}
     for _,key in ipairs(run.themes) do themes[key]=true end

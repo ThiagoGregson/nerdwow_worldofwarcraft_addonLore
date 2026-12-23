@@ -2234,21 +2234,6 @@
                        "interfaceScale":  80
                    },
                    {
-                       "scene":  "livro_character",
-                       "theme":  "nerdistorias",
-                       "textSize":  85,
-                       "version":  "0.60.2",
-                       "file":  "livro_character-nerdistorias-85-0.60.2-f22e349aaad04079b41bd03382bf5efe.jpg",
-                       "rect":  {
-                                    "left":  688,
-                                    "top":  188,
-                                    "width":  2064,
-                                    "height":  922
-                                },
-                       "uiScale":  0.64,
-                       "interfaceScale":  80
-                   },
-                   {
                        "scene":  "livro_general",
                        "theme":  "nerdistorias",
                        "textSize":  100,
@@ -2299,21 +2284,6 @@
                        "textSize":  100,
                        "version":  "0.60.2",
                        "file":  "livro_profiles-nerdistorias-100-0.60.2-2a0607e665c741859e6dce00130a742a.jpg",
-                       "rect":  {
-                                    "left":  688,
-                                    "top":  188,
-                                    "width":  2064,
-                                    "height":  922
-                                },
-                       "uiScale":  0.64,
-                       "interfaceScale":  80
-                   },
-                   {
-                       "scene":  "livro_character",
-                       "theme":  "nerdistorias",
-                       "textSize":  100,
-                       "version":  "0.60.2",
-                       "file":  "livro_character-nerdistorias-100-0.60.2-ceb63d66c9074054bb7f64ebe4253967.jpg",
                        "rect":  {
                                     "left":  688,
                                     "top":  188,
@@ -2404,21 +2374,6 @@
                        "textSize":  130,
                        "version":  "0.60.2",
                        "file":  "livro_profiles-nerdistorias-130-0.60.2-7d8c69f089ee4593b797299834ba87ff.jpg",
-                       "rect":  {
-                                    "left":  688,
-                                    "top":  188,
-                                    "width":  2064,
-                                    "height":  922
-                                },
-                       "uiScale":  0.64,
-                       "interfaceScale":  80
-                   },
-                   {
-                       "scene":  "livro_character",
-                       "theme":  "nerdistorias",
-                       "textSize":  130,
-                       "version":  "0.60.2",
-                       "file":  "livro_character-nerdistorias-130-0.60.2-708f850eee9649e8ae21b8ca22322d73.jpg",
                        "rect":  {
                                     "left":  688,
                                     "top":  188,
@@ -3069,6 +3024,51 @@
                                     "top":  1199,
                                     "width":  3344,
                                     "height":  241
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "livro_character",
+                       "theme":  "nerdistorias",
+                       "textSize":  85,
+                       "version":  "0.60.5",
+                       "file":  "livro_character-nerdistorias-85-0.60.5-36a5707bbac14c189cae231b002a7957.jpg",
+                       "rect":  {
+                                    "left":  688,
+                                    "top":  212,
+                                    "width":  2064,
+                                    "height":  922
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "livro_character",
+                       "theme":  "nerdistorias",
+                       "textSize":  100,
+                       "version":  "0.60.5",
+                       "file":  "livro_character-nerdistorias-100-0.60.5-548307ae84ab41b69e9f0c967c29a11a.jpg",
+                       "rect":  {
+                                    "left":  688,
+                                    "top":  212,
+                                    "width":  2064,
+                                    "height":  922
+                                },
+                       "uiScale":  0.64,
+                       "interfaceScale":  80
+                   },
+                   {
+                       "scene":  "livro_character",
+                       "theme":  "nerdistorias",
+                       "textSize":  130,
+                       "version":  "0.60.5",
+                       "file":  "livro_character-nerdistorias-130-0.60.5-06e0e4d5b2264b828553e88c7229304a.jpg",
+                       "rect":  {
+                                    "left":  688,
+                                    "top":  212,
+                                    "width":  2064,
+                                    "height":  922
                                 },
                        "uiScale":  0.64,
                        "interfaceScale":  80

@@ -736,9 +736,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.60.5")
+    equal(metadata.Version, "0.61.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 116) -- 0.60.0: modelo, leitura, integração nativa e vista das barras.
+    equal(#order, 119) -- 0.61.0: substituição, desenho e controle das ações.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -773,7 +773,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.60.5 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.61.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1160,7 +1160,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         orgGroups="",orgTabs="",orgCats="",orgGuildModes="",orgOrder="",orgCarry="bolsas",orgGather="",orgSpeak=false,orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
         -- 0.55.0: estado lembrado das janelas (Integration/Window.lua, Window.Keep).
         winState="",
-        statusXP=false,statusRep=false,statusXPText=false,statusNarrate=false,
+        actionRows="3",statusXP=false,statusRep=false,statusXPText=false,statusNarrate=false,
         extension = { keep = true } }
     local before = serialize(root)
     local handle, returned, repaired = core().Settings.Open(root)
@@ -1454,7 +1454,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.60.5", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.61.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1555,6 +1555,7 @@ local cornersSuite=assert(loadstring(sources["Tests/Corners.lua"],"@Tests/Corner
 cornersSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 local statusSuite=assert(loadstring(sources["Tests/StatusBars.lua"],"@Tests/StatusBars.lua"))
 statusSuite({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
+assert(loadstring(sources["Tests/ActionBars.lua"],"@Tests/ActionBars.lua"))({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule})
 local notificationsSuite=assert(loadstring(sources["Tests/Notifications.lua"],"@Tests/Notifications.lua"))
 notificationsSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize,
     cornersScene=configurationFixtures.cornersScene,client=client})
@@ -1597,8 +1598,8 @@ local sentinelCost=sentinelSuite({test=test,equal=equal,core=core,client=client,
 local geometrySuite=assert(loadstring(sources["Tests/Geometry.lua"],"@Tests/Geometry.lua"))
 local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadModule,surfaces=surfaces,
     parchment=parchmentFixtures,merchant=merchantFixtures,configuration=configurationFixtures})
+if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
 if only then
-    if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
     return string.format("Filtro \"%s\": %d cenários aprovados.\n%s",only,passed,
         organizerFixtures.orgIdleBench or organizerFixtures.orgPrepBench or organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench
         or (accountFixtures.accountPerf and string.format("Aba Itens: rolagem %.2f ms por passo (%.1f KiB alocados); abrir %.1f ms.",
@@ -1626,7 +1627,6 @@ if configurationFixtures.storyBytes then
     report=report..string.format("\nHistórias (0.59.0): missões concluídas de 60 personagens (1000 sorteios com repetição entre 3000 missões acompanhadas, por personagem) = %.1f KiB no SavedVariables (%.0f bytes por personagem).",
         configurationFixtures.storyBytes/1024,configurationFixtures.storyBytes/60)
 end
-if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
 if previewFonts then
     local preview=assert(loadstring(sources["Tests/QuestPreview.lua"],"@Tests/QuestPreview.lua"))
     report=report.."\n<!--NERDWOW_PREVIEW-->\n"..preview(parchmentFixtures,previewFonts,configurationFixtures)

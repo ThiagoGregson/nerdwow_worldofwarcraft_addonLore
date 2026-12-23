@@ -60,7 +60,7 @@ local chapters={
 }
 addon.PlannedOptions={Register=function(r)
     for _,chapter in ipairs(chapters) do
-        r.RegisterChapter({id=chapter.id,order=chapter.order,title=chapter.title,description=chapter.description,soon=true})
+        r.RegisterChapter({id=chapter.id,order=chapter.order,title=chapter.title,description=chapter.description,soon=chapter.id~="center"})
         local order=0
         for _,group in ipairs(chapter.groups) do
             for _,row in ipairs(group[2]) do
@@ -68,6 +68,13 @@ addon.PlannedOptions={Register=function(r)
                 local spec={id="planned"..order,order=order,group=group[1],kind=row[1],title=row[2],description=row[3]}
                 for key,value in pairs(row[4]) do spec[key]=value end
                 if spec.kind=="action" then spec.action="planned."..chapter.id end
+                if chapter.id=="center" then
+                    if order==1 then
+                        spec.id,spec.field,spec.value="actionRows","actionRows",nil
+                        spec.description="A primeira linha fica embaixo. Em combate, a mudança espera até você sair dele."
+                        addon.Settings.Register(spec.field,{type="string",default="3",values=spec.values,profile=true})
+                    else spec.soon=true end
+                end
                 r.RegisterOption(chapter.id,spec)
             end
         end
@@ -83,8 +90,6 @@ addon.PlannedOptions={Register=function(r)
         addon.Settings.Register(field,{type="boolean",default=false,profile=true})
         r.RegisterOption("character",{id=field,field=field,order=order,group="Barras de status",kind="switch",title=title,description=description})
     end
-    r.RegisterOption("character",{id="statusNote",order=5,group="Barras de status",kind="info",readOnly=true,fullWidth=true,
-        title="Barras de ação",value="As barras de ação do jogo ainda aparecem por cima até o NerdWow ganhar o bloco central."})
     r.RegisterOption("character",{id="name",order=6,group="Nome e título",kind="text",value="",soon=true,placeholder="Nome de RP",title="Nome de RP",
         description="Substitui o nome do personagem nas falas exibidas e no que o app exportar. O diário guarda o texto original."})
     r.RegisterOption("character",{id="title",order=7,group="Nome e título",kind="text",value="",soon=true,placeholder="Título do personagem",title="Título",

@@ -169,7 +169,7 @@ test("barras de status: opções da página Personagem e composição nos três 
     equal(sim.settings.Read("statusXP"),false); equal(sim.settings.Read("statusRep"),false); equal(ui.Surface().root,nil)
     sim.open(); sim.select("Personagem")
     assert(sim.region("Barra de experiência")); assert(sim.region("Barra de reputação"))
-    assert(sim.region("As barras de ação do jogo ainda aparecem por cima até o NerdWow ganhar o bloco central."))
+    sim.select("Ações e combate"); assert(sim.region("Linhas de ações"))
     n.ConfigurationUI.Close()
     for _,size in ipairs({85,100,130}) do
         sim.settings.Set("textSize",size)

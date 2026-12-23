@@ -93,6 +93,7 @@ function API.Audit()
     if addon.ConversationPlatform and addon.ConversationPlatform.ReplacedRoots then
         for _,frame in ipairs(addon.ConversationPlatform.ReplacedRoots()) do visit(frame,"alpha",true) end
     end
+    if addon.NativeActions then addon.NativeActions.Audit(visit,issues) end
     if addon.NativeStatusBars then
         for frame,saved in pairs(addon.NativeStatusBars.Targets()) do
             visit(frame,"hidden",true)

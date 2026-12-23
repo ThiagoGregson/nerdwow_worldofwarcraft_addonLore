@@ -8,6 +8,19 @@ addon.SelfTestFixtures = Fixtures
 local NPC = { name = "Estalajadeira Valéria Corvaprata (exemplo)", title = "Hospedagem e Mercadorias", faction = "Alliance" }
 local PLACE = { zone = "Floresta de Elwynn", subZone = "Estalagem do Leão Orgulhoso", mapID = 37 }
 
+function Fixtures.Actions()
+    local sample={}
+    local icons={135812,135846,136048,132337,132222,136116,134414,134829,135940,132347,136243,135932}
+    for n,offset in ipairs({0,12,60,48}) do
+        for i=1,11 do
+            sample[offset+i]={icon=icons[1+(i+n*3)%12],key=({"","A","S","C"})[n]..(i==11 and "-" or i%10),
+                active=i==2,proc=i==3,mana=i==4,far=i==5,auto=i==6,count=i==7 and "2" or i==8 and "18" or "",
+                seconds=i==9 and "7" or nil}
+        end
+    end
+    return sample
+end
+
 function Fixtures.StatusBars()
     local S=addon.StatusBars
     local xp=S.Experience(18420,32800,42)

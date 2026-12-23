@@ -146,7 +146,7 @@ local function occupied(height)
 end
 UI.Occupied=occupied
 -- HUD de baixo (barras da Blizzard e cantos do NerdWow): limite da altura livre da pilha.
-local HUD={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
+local HUD={"NerdWowActionBars","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","NerdWowStatusBarRail",
     "MicroButtonAndBagsBar","NerdWowCornerLeft","NerdWowCornerRight"}
 local function overlaps(a,b)

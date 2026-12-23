@@ -1,7 +1,7 @@
 local _,addon=...
 local Integration={Events={"PLAYER_LOGOUT","UNIT_ENTERED_VEHICLE","PLAYER_CONTROL_LOST","CINEMATIC_START","PLAY_MOVIE"}}
 addon.CinematicIntegration=Integration
-local hudNames={"MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarLeft","MultiBarRight",
+local hudNames={"NerdWowActionBars","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarLeft","MultiBarRight",
     "MultiBar5","MultiBar6","MultiBar7","PetActionBar","StanceBar","PossessActionBar","MicroMenu","MicroMenuContainer",
     "BagsBar","StatusTrackingBarManager","NerdWowStatusBars","MinimapCluster","ObjectiveTrackerFrame","PlayerFrame","TargetFrame",
     "FocusFrame","PetFrame","PartyFrame","CompactRaidFrameContainer","CompactRaidFrameManager","BossTargetFrameContainer",

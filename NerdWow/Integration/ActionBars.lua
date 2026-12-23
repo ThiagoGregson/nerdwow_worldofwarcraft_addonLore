@@ -1,0 +1,254 @@
+local _,addon=...
+local UI,V,A={},addon.ActionView,rawget(_G,"C_ActionBar")
+addon.ActionBarsUI=UI
+local root,settings,fixture,timer,ready,pending,queued
+local samplePage,simulatedCombat,restoreLayer
+local rows,range,grid={}, {},0
+local commands={"ACTIONBUTTON","MULTIACTIONBAR1BUTTON","MULTIACTIONBAR2BUTTON"}
+local pageRule="[vehicleui] vehicle; [overridebar] override; [possessbar] possess; [shapeshift] temp; "
+    .."[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; "
+    .."[bonusbar:1] b1; [bonusbar:2] b2; [bonusbar:3] b3; [bonusbar:4] b4; [bonusbar:5] b5; [stealth] stealth; 1"
+-- Executado no ambiente restrito, inclusive em combate. As teclas ACTIONPAGE
+-- (inclusive combinações com modificadores) continuam sendo as do jogo.
+local pageHandler=[[
+    local page=tonumber(newstate) or GetActionBarPage()
+    if HasVehicleActionBar() then page=GetVehicleBarIndex()
+    elseif HasOverrideActionBar() then page=GetOverrideBarIndex()
+    elseif HasTempShapeshiftActionBar() then page=GetTempShapeshiftBarIndex()
+    elseif page==1 and HasBonusActionBar() then page=GetBonusBarIndex() end
+    self:SetAttribute("actionpage",page>0 and page or 1)
+]]
+local function short(key)
+    if not key then return "" end
+    return (key:gsub("SHIFT%-","S"):gsub("CTRL%-","C"):gsub("ALT%-","A"):gsub("NUMPAD","N")
+        :gsub("MOUSEWHEELUP","R+"):gsub("MOUSEWHEELDOWN","R-"):gsub("BUTTON","M")
+        :gsub("BACKSPACE","Bk"):gsub("SPACE","Esp"):gsub("PAGEUP","Pg+"):gsub("PAGEDOWN","Pg-"))
+end
+local function bind()
+    ClearOverrideBindings(root)
+    for _,row in ipairs(rows) do
+        for _,b in ipairs(row.buttons) do
+            local keys={GetBindingKey(b.command)}
+            b.keyText=short(keys[1])
+            for _,key in ipairs(keys) do
+                SetOverrideBindingClick(root,false,key,b:GetName(),"LeftButton")
+            end
+        end
+    end
+end
+
+local function tint(b)
+    V.Tint(b,b.range and A.IsActionInRange(b.slot,"target")==false,b.mana,b.usable)
+end
+local function update(b,showGrid)
+    local slot=b:CalculateAction("LeftButton")
+    if fixture and b:GetParent()==rows[1] then slot=(samplePage-1)*12+b:GetID() end
+    b.slot=slot
+    local kind,id
+    if not fixture then kind,id=GetActionInfo(slot) end
+    b.Arrow:SetShown(kind=="flyout")
+    if fixture then
+        local sample=fixture[slot] or {}
+        b.cd:Clear(); b.charge:Clear()
+        V.Paint(b,sample.icon,sample.key or "",sample.count or "",sample.active,sample.proc,sample.auto,true,sample.seconds)
+        V.Tint(b,sample.far,sample.mana,true)
+        return
+    end
+    if not A.HasAction(slot) then
+        b.cd:Clear(); b.charge:Clear()
+        V.Paint(b,nil,b.keyText,"",false,false,false,showGrid)
+        return
+    end
+    local proc=(kind=="spell" or kind=="macro") and id and C_SpellActivationOverlay.IsSpellOverlayed(id)
+    -- Contagens e durações restritas vão diretamente aos widgets do cliente.
+    V.Paint(b,A.GetActionTexture(slot),b.keyText,A.GetActionDisplayCount(slot,999),A.IsCurrentAction(slot),
+        proc,A.IsAutoRepeatAction(slot) or A.IsEnabledAutoCastPetAction(slot),showGrid)
+    b.cd:SetCooldownFromDurationObject(A.GetActionCooldownDuration(slot))
+    b.charge:SetCooldownFromDurationObject(A.GetActionChargeDuration(slot))
+    b.usable,b.mana=A.IsUsableAction(slot)
+    b.range=UnitExists("target") and A.HasRangeRequirements(slot)
+    if b.range then range[#range+1]=b end
+    tint(b)
+end
+local function refresh()
+    wipe(range)
+    if root and root:IsVisible() then
+        root.page:SetText(samplePage or rows[1]:GetAttribute("actionpage") or 1)
+        for _,row in ipairs(rows) do
+            if row:IsShown() then
+                for _,b in ipairs(row.buttons) do update(b,grid>0 or row.always) end
+            end
+        end
+    end
+    if #range>0 and not timer then
+        timer=C_Timer.NewTicker(.2,function() for _,b in ipairs(range) do tint(b) end end)
+    elseif #range==0 and timer then timer:Cancel(); timer=nil end
+end
+local function schedule()
+    if queued then return end
+    queued=true
+    C_Timer.After(0,function() queued=nil; if ready then refresh() end end)
+end
+
+local function pickup(b)
+    if fixture or InCombatLockdown() or Settings.GetValue("lockActionBars") and not IsModifiedClick("PICKUPACTION") then return end
+    PickupAction(b:CalculateAction(),IsAnyIconSelectorPopupFrameShown())
+    SpellFlyout:Hide()
+end
+local function place(b)
+    if fixture or InCombatLockdown() then return end
+    local kind,_,_,spell=GetCursorInfo()
+    local slot=b:CalculateAction()
+    if kind and (kind~="spell" or A.SpellMatchesActionSpellTypeRestriction(spell,slot)) then PlaceAction(slot) end
+end
+local function leave() GameTooltip:Hide() end
+local function enter(b)
+    if fixture then return end
+    GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+    GameTooltip:SetAction(b:CalculateAction())
+end
+local function button(row,n,i)
+    local b=CreateFrame("CheckButton","NerdWowAction"..n.."Key"..i,row,"FlyoutButtonTemplate,SecureActionButtonTemplate",i)
+    b.command=commands[n]..i
+    b:SetPopupDirection("UP")
+    b:SetPopup(SpellFlyout)
+    b:SetAttribute("type","action")
+    b:SetAttribute("typerelease","actionrelease")
+    for _,attr in ipairs({"checkselfcast","checkfocuscast","checkmouseovercast","useparent-actionpage"}) do b:SetAttribute(attr,true) end
+    b:RegisterForClicks("AnyDown","AnyUp")
+    b:RegisterForDrag("LeftButton","RightButton")
+    b:SetScript("OnDragStart",pickup)
+    b:SetScript("OnReceiveDrag",place)
+    b:HookScript("OnEnter",enter)
+    b:HookScript("OnLeave",leave)
+    V.Button(b)
+    return b
+end
+local function build()
+    root=CreateFrame("Frame","NerdWowActionBars",UIParent,"SecureHandlerStateTemplate")
+    root:SetFrameStrata("LOW")
+    V.Dock(root)
+    for n,page in ipairs({1,6,5}) do
+        local row=CreateFrame("Frame",nil,root,"SecureHandlerStateTemplate")
+        rows[n]=row
+        row:SetAttribute("actionpage",page)
+        V.Tray(row)
+        row.buttons={}
+        for i=1,12 do row.buttons[i]=button(row,n,i) end
+    end
+    local first=rows[1]
+    first:SetAttribute("_onstate-page",pageHandler)
+    first:HookScript("OnAttributeChanged",function(_,name) if name=="actionpage" then schedule() end end)
+    RegisterStateDriver(first,"page",pageRule)
+    root.exit=CreateFrame("Button","NerdWowLeaveVehicle",root,"SecureActionButtonTemplate")
+    root.exit:SetNormalTexture("Interface\\Vehicles\\UI-Vehicles-Button-Exit-Up")
+    root.exit:SetPushedTexture("Interface\\Vehicles\\UI-Vehicles-Button-Exit-Down")
+    root.exit:SetAttribute("type","macro")
+    root.exit:SetAttribute("macrotext","/leavevehicle")
+    root.exit:RegisterForClicks("AnyUp","AnyDown")
+    RegisterStateDriver(root.exit,"visibility","[canexitvehicle] show; hide")
+    RegisterStateDriver(root,"visibility","[petbattle] hide; show")
+    root:SetScript("OnHide",schedule)
+    root:SetScript("OnShow",schedule)
+end
+
+local function layout()
+    local bars={MainActionBar or MainMenuBar,MultiBarBottomLeft,MultiBarBottomRight}
+    for n,row in ipairs(rows) do row.always=bars[n]:GetSettingValueBool(Enum.EditModeActionBarSetting.AlwaysShowButtons) end
+    V.Layout(root,rows,tonumber(settings.Read("actionRows")),settings,addon.StatusBarsUI.Dock())
+end
+function UI.Layout(notify)
+    if not settings then return end
+    if InCombatLockdown() or simulatedCombat then
+        pending=true
+        if notify and not simulatedCombat then addon.Wow.Print("As barras de ação serão ajustadas ao sair do combate.") end
+        return
+    end
+    if not root then return end
+    if restoreLayer then root:SetFrameStrata("LOW"); restoreLayer=nil end
+    local ok,fault=addon.DiagnosticAPI.Try(layout)
+    if not ok then
+        if fault.message=="font_pending" then
+            addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,"action_bars"); UI.Layout() end,"action_bars")
+        else addon.DiagnosticAPI.Record("interface","action_bars_failed",fault,{stage="layout"}) end
+        return
+    end
+    if not ready or pending then
+        bind()
+        addon.NativeActions.Disable()
+    end
+    ready,pending=true,false
+    refresh()
+end
+local function configure()
+    if InCombatLockdown() then pending=true; return end
+    if not root then build() end
+    pending=true
+    UI.Layout()
+end
+local function event(_,name)
+    if name=="PLAYER_ENTERING_WORLD" or name=="EDIT_MODE_LAYOUTS_UPDATED" or name=="PLAYER_REGEN_ENABLED" and pending then
+        configure()
+    elseif name=="UPDATE_BINDINGS" then
+        if InCombatLockdown() then pending=true
+        elseif ready then bind(); refresh() end
+    elseif name=="DISPLAY_SIZE_CHANGED" or name=="UI_SCALE_CHANGED" or name=="ZONE_CHANGED_NEW_AREA" then UI.Layout()
+    else
+        if name=="ACTIONBAR_SHOWGRID" then grid=grid+1
+        elseif name=="ACTIONBAR_HIDEGRID" then grid=math.max(0,grid-1) end
+        if ready and not fixture then schedule() end
+    end
+end
+function UI.Initialize(handle)
+    if not A or not A.GetActionCooldownDuration or not RegisterStateDriver then return end
+    settings=handle
+    local listener=CreateFrame("Frame")
+    listener:SetScript("OnEvent",event)
+    for _,name in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UPDATE_BINDINGS","EDIT_MODE_LAYOUTS_UPDATED",
+        "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","ZONE_CHANGED_NEW_AREA","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_UPDATE_STATE",
+        "ACTIONBAR_UPDATE_USABLE","ACTIONBAR_UPDATE_COOLDOWN","ACTIONBAR_SHOWGRID","ACTIONBAR_HIDEGRID","SPELL_UPDATE_CHARGES",
+        "ACTION_USABLE_CHANGED","PLAYER_TARGET_CHANGED","START_AUTOREPEAT_SPELL","STOP_AUTOREPEAT_SPELL","SPELL_ACTIVATION_OVERLAY_GLOW_SHOW",
+        "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE","UPDATE_MACROS","BAG_UPDATE_DELAYED","SPELL_UPDATE_ICON","PLAYER_EQUIPMENT_CHANGED",
+        "PLAYER_ENTER_COMBAT","PLAYER_LEAVE_COMBAT","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_PAGE_CHANGED"}) do listener:RegisterEvent(name) end
+    handle.Subscribe(function(keys)
+        for _,key in ipairs(keys) do
+            if key=="actionRows" or key=="textSize" or key=="interfaceScale" or key=="theme" or key=="themeAuto" or key=="profile" then
+                UI.Layout(true); return
+            end
+        end
+    end)
+end
+
+function UI.Surface() return ready and {root=root,rows=rows,pending=pending,ticking=timer~=nil} end
+function UI.UseFixture(sample,page)
+    if not ready then return end
+    if InCombatLockdown() then
+        if not sample then
+            fixture,samplePage=nil,nil
+            restoreLayer,pending=true,true
+            refresh()
+        end
+        return
+    end
+    fixture,samplePage=sample,sample and (page or 1)
+    root:SetFrameStrata(sample and "DIALOG" or "LOW")
+    refresh()
+end
+
+-- A prova usa um botão sem atalho, sem disparar ações nem suspender o driver real.
+local probe
+function UI.CheckPage()
+    if InCombatLockdown() then return false end
+    if not probe then
+        probe=CreateFrame("Frame",nil,UIParent,"SecureHandlerStateTemplate")
+        probe:Hide()
+        probe:SetAttribute("_onstate-page",pageHandler)
+        probe.key=CreateFrame("Button",nil,probe,"SecureActionButtonTemplate",12)
+        probe.key:SetAttribute("useparent-actionpage",true)
+    end
+    probe:SetAttribute("state-page","3")
+    local last=probe.key:CalculateAction()
+    probe:SetAttribute("state-page","2")
+    return last==36 and probe.key:CalculateAction()==24
+end
+function UI.TestCombat(value) simulatedCombat=value end

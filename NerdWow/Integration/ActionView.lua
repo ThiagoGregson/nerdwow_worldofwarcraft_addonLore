@@ -1,0 +1,150 @@
+local _,addon=...
+local V,K={},addon.Window.Kit
+addon.ActionView=V
+
+local function plate(frame)
+    frame.leather=K.roundRect(frame,"BACKGROUND",-4)
+    frame.edge=K.ringRect(frame,"BORDER",0,"ring9_1")
+end
+function V.Dock(frame)
+    plate(frame)
+    frame.grain=K.texture(frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
+    frame.seam=K.ringRect(frame,"BORDER",1,"ring9_1")
+    frame.gem=K.texture(frame,"OVERLAY",1)
+    frame.gem:SetRotation(math.pi/4)
+    frame.page=K.label(frame)
+end
+function V.Tray(row)
+    plate(row)
+end
+local function cooldown(parent)
+    local cd=CreateFrame("Cooldown",nil,parent,"CooldownFrameTemplate")
+    cd:SetAllPoints()
+    cd:SetDrawEdge(false)
+    cd:SetHideCountdownNumbers(false)
+    cd:EnableMouse(false)
+    return cd
+end
+function V.Button(b)
+    b.icon=K.texture(b,"ARTWORK",0)
+    b.icon:SetTexCoord(.075,.925,.075,.925)
+    b.cd=cooldown(b)
+    b.charge=cooldown(b)
+    b.charge:SetDrawSwipe(false)
+    b.charge:SetDrawEdge(true)
+    b.charge:SetHideCountdownNumbers(true)
+    local face=CreateFrame("Frame",nil,b)
+    face:SetAllPoints()
+    face:SetFrameLevel(b.charge:GetFrameLevel()+2)
+    b.edge=K.ringRect(face,"BORDER",0,"ring3_1")
+    b.glow=K.texture(face,"ARTWORK",1)
+    b.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    b.glow:SetBlendMode("ADD")
+    b.key,b.count,b.seconds=K.label(face),K.label(face),K.label(face)
+    for _,label in ipairs({b.key,b.count,b.seconds}) do
+        local shade=K.texture(face,"ARTWORK",-1)
+        shade:SetPoint("TOPLEFT",label,"TOPLEFT",-1,0)
+        shade:SetPoint("BOTTOMRIGHT",label,"BOTTOMRIGHT",1,0)
+        K.tint(shade,"090711",.92)
+    end
+    b.key:SetPoint("TOPRIGHT",-3,-1)
+    b.count:SetPoint("BOTTOMRIGHT",-3,1)
+    b.seconds:SetPoint("CENTER")
+    b.key:SetJustifyH("RIGHT")
+    b.count:SetJustifyH("RIGHT")
+    b.grid=CreateFrame("Frame",nil,b)
+    b.grid:SetAllPoints()
+    b.dashes={}
+    for i=1,16 do b.dashes[i]=K.texture(b.grid) end
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+    b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
+end
+local function font(ts,label)
+    ts.font(label,"number","ffffff")
+    label.nerdContrastBg="090711"
+    label:SetWordWrap(false)
+    label:SetShadowColor(0,0,0,1)
+    label:SetShadowOffset(1,-1)
+    local path,size=label:GetFont()
+    label:SetFont(path,size,"OUTLINE")
+end
+local function buttonLayout(b,s,t,ts)
+    b:SetSize(s,s)
+    K.anchor(b.icon,b,s*.055,s*.055,s*.89,s*.89)
+    b.edge.Place(0,0,s,s,.12*s,.048*s)
+    b.metal=t.metal
+    K.anchor(b.glow,b,-.35*s,-.35*s,1.7*s,1.7*s)
+    font(ts,b.key); font(ts,b.count); font(ts,b.seconds)
+    font(ts,b.cd:GetCountdownFontString())
+    for i,dash in ipairs(b.dashes) do
+        local x=.16+((i-1)%4)*.18
+        local y=(i-1)%8<4 and .16 or .84
+        if i<=8 then K.anchor(dash,b,x*s,y*s,.11*s,1)
+        else K.anchor(dash,b,y*s,x*s,1,.11*s) end
+        K.tint(dash,t.metalHi or t.metal,.58)
+    end
+end
+
+function V.Layout(root,rows,count,settings,dock)
+    local sizes=addon.FontAPI.Scale(settings.Read("textSize"))
+    local ts=K.Typesetter(function() return sizes end)
+    local t=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),nil,addon.DialogueThemes.Fixed(settings.Get()))
+    local width,height=UIParent:GetWidth(),UIParent:GetHeight()
+    local unit=math.min(width,height*3440/1440)/100
+    local side=math.ceil(math.max(36/UIParent:GetEffectiveScale(),sizes.number*2.65,sizes.body*addon.Typography.CLICK,
+        math.min(unit*2.02*settings.Read("interfaceScale")/100,width/17)))
+    local gap,pad=side*.08,side*.07
+    local tw,th=side*12+11*gap+2*pad,side+2*pad
+    local step=th+side*.11
+    local w,h=tw+side*1.24,th+(count-1)*step+side*.6
+    K.anchor(root,UIParent,(width-w)/2,(dock and dock.top or height-.9*unit)-h,w,h)
+    root.leather.Place(0,0,w,h,.32*side)
+    root.leather.Color(t.cover1,1,t.cover2,1)
+    K.anchor(root.grain,root,4,4,w-8,h-8)
+    root.grain:SetTexCoord(0,w/180,0,h/180)
+    root.edge.Place(0,0,w,h,.32*side,side*.056)
+    root.edge.Color(t.metal,1)
+    root.seam.Place(4,4,w-8,h-8,.24*side,1)
+    root.seam.Color(t.metalHi or t.metal,.52)
+    K.anchor(root.gem,root,w/2-.09*side,h-.24*side,.18*side,.18*side)
+    K.vertical(root.gem,t.metalHi or t.metal,1,t.accent or t.metal,1)
+    font(ts,root.page)
+    root.page:ClearAllPoints()
+    root.page:SetPoint("CENTER",root,"BOTTOMLEFT",side*.34,side*.3+th/2)
+    for n,row in ipairs(rows) do
+        row:SetShown(n<=count)
+        K.anchor(row,root,(w-tw)/2,h-.3*side-th-(n-1)*step,tw,th)
+        row.leather.Place(0,0,tw,th,.16*side)
+        row.leather.Color("090711",1,"20172b",1)
+        row.edge.Place(0,0,tw,th,.16*side,1)
+        row.edge.Color(t.metal,.55)
+        for i,b in ipairs(row.buttons) do
+            K.anchor(b,row,pad+(i-1)*(side+gap),pad,side,side)
+            buttonLayout(b,side,t,ts)
+        end
+    end
+    root.exit:SetSize(side,side)
+    root.exit:SetPoint("BOTTOMLEFT",root,"BOTTOMRIGHT",gap,0)
+end
+
+function V.Tint(b,far,mana,usable)
+    if far then b.icon:SetVertexColor(1,.32,.27)
+    elseif mana then b.icon:SetVertexColor(.35,.52,1)
+    elseif usable==false then b.icon:SetVertexColor(.48,.48,.48)
+    else b.icon:SetVertexColor(1,1,1) end
+    K.ink(b.key,far and "ff9487" or "fff8ed")
+end
+function V.Paint(b,icon,key,count,active,proc,auto,grid,seconds)
+    b.grid:SetShown(not icon and grid==true)
+    b.icon:SetShown(icon~=nil)
+    b.edge.SetShown(icon~=nil)
+    b.key:SetText((icon or grid) and key or "")
+    b.count:SetText(count)
+    b.seconds:SetText(seconds or "")
+    b.glow:SetShown(proc==true or auto==true)
+    if icon then
+        b.icon:SetTexture(icon)
+        b.edge.Color(active and "74ff98" or auto and "ff8675" or b.metal,1)
+        K.tint(b.glow,proc and "ffcf45" or "ff5346",1)
+    end
+end

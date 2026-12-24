@@ -903,7 +903,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.66.1")
+    equal(run.version,"0.67.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1617,6 +1617,28 @@ local function failed(run,check)
     for _,failure in ipairs(run.failures) do if failure.check==check then list[#list+1]=failure end end
     return list
 end
+
+test("autoteste: confirmação aos 36 s não se mistura com o pedido seguinte",function()
+    local c=privacyClient()
+    local after,shot=c.env.C_Timer.After,c.env.Screenshot
+    local elapsed,waiting=0,false
+    c.env.C_Timer.After=function(delay,fn)
+        after(delay,function()
+            if waiting and delay==.25 then
+                elapsed=elapsed+delay
+                if elapsed>=36 then waiting=false; shot() end
+            end
+            fn()
+        end)
+    end
+    c.env.Screenshot=function()
+        assert(not waiting,"segundo pedido antes da confirmação")
+        if elapsed==0 then waiting=true else shot() end
+    end
+    c.start(); c.flush(); c.command("autoteste"); c.drainSelfTest()
+    equal(elapsed,36); equal(c.root().runs[1].shots[1].outcome,"ok")
+    c.assertRestored()
+end)
 
 test("autoteste: em todo print o chat, os nomes, o grupo e o alvo jogador estão escondidos e tudo volta depois",function()
     local c=privacyClient()

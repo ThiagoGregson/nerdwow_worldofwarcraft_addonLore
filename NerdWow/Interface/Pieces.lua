@@ -8,6 +8,34 @@ local _, addon = ...
 local Pieces = { GRID = 1, LIMIT = 100, SIZE_LIMIT = 400 }
 addon.Pieces = Pieces
 
+-- Priorize a coluna da peça, alternando abaixo/acima da âncora. Em colunas
+-- lotadas, a borda de cada obstáculo oferece outra coluna possível.
+function Pieces.EditLabel(used,x,y,w,h,width,height,gap)
+    local function column(left)
+        left=math.max(0,math.min(left,width-w))
+        local start=math.max(0,math.min(y,height-h))
+        for i=0,2*math.ceil(height/(h+gap)) do
+            local top=start+(i%2==1 and 1 or -1)*math.ceil(i/2)*(h+gap)
+            if top>=0 and top+h<=height then
+                local free=true
+                for _,r in ipairs(used) do
+                    if left<r.left+r.width+gap and left+w+gap>r.left
+                        and top<r.top+r.height+gap and top+h+gap>r.top then free=false; break end
+                end
+                if free then return {left=left,top=top,width=w,height=h} end
+            end
+        end
+    end
+    local rect=column(x)
+    for _,r in ipairs(used) do
+        if rect then break end
+        rect=column(r.left+r.width+gap) or column(r.left-w-gap)
+    end
+    if not rect then error("edit_label_space") end
+    used[#used+1]=rect
+    return rect
+end
+
 local specs, order = {}, {}
 local ANCHORS = { TOPLEFT = { 0, 0 }, TOP = { .5, 0 }, TOPRIGHT = { 1, 0 }, LEFT = { 0, .5 }, CENTER = { .5, .5 },
     RIGHT = { 1, .5 }, BOTTOMLEFT = { 0, 1 }, BOTTOM = { .5, 1 }, BOTTOMRIGHT = { 1, 1 } }

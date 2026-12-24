@@ -196,6 +196,36 @@ test("modo de edição abre fora de combate, fecha o livro e mostra contornos no
     end
 end)
 
+test("modo de edição: títulos independentes e bloco protegido apenas medido",function()
+    for _,percent in ipairs({85,100,130}) do
+        local s,E=editScene({1280,720})
+        s.settings.Set("textSize",percent)
+        local block={IsVisible=function() return true end,GetRect=function() return 380,10,520,140 end,
+            GetEffectiveScale=function() return 1 end}
+        s.r.parent.GetEffectiveScale=function() return 1 end
+        s.n.ActionBarsUI={Surface=function() return {root=block} end}
+        assert(E.Open(true),t.serialize(s.records))
+        local surface=E.Surface()
+        equal(surface.stamp.shown,false)
+        equal(surface.ghosts.actionBars.name.text,"Bloco central")
+        equal(surface.ghosts.actionBars.mouse,false)
+        local used={}
+        for id,g in pairs(surface.ghosts) do
+            local tag=g.tag
+            assert(inside(tag,1280,720),id)
+            local x,y=tag.points[1][4],-tag.points[1][5]
+            for _,r in ipairs(used) do
+                assert(x>=r.right or x+tag.width<=r.left or y>=r.bottom or y+tag.height<=r.top,id)
+            end
+            used[#used+1]={left=x,top=y,right=x+tag.width,bottom=y+tag.height}
+        end
+        local tag=surface.ghosts.quest.tag
+        tag.scripts.OnMouseDown(tag,"LeftButton"); E.Move(-60,0); tag.scripts.OnMouseUp(tag)
+        assert(s.profiles.Pieces().quest)
+        E.Close()
+    end
+end)
+
 test("arrasto do modo de edição respeita limites, encaixe e par e dois cliques devolvem ao lugar",function()
     local s,E=editScene(); assert(E.Open())
     local quest=E.Surface().ghosts.quest; local area=s.n.QuestPresentation.PaperArea(W,H)

@@ -96,11 +96,13 @@ t.test("histórias: conquistas de missão e metas entram; meta sem história sai
     equal(A.questLinks[12730],1)
     assert(A.stories[2].storyMeta,"meta da história não marcada")
     -- Releitura do progresso (CRITERIA_UPDATE) mantém a meta e não traz a comum de volta.
+    criteria[2][1][3]=true
     handler(nil,"CRITERIA_UPDATE")
     while #queue>0 do table.remove(queue,1)() end
     ids={}
     for _,m in ipairs(A.stories) do ids[#ids+1]=m.achievement end
     equal(table.concat(ids,","),"1,2"); equal(heard,2)
+    equal(A.StoryProgress(A.stories[2]).values[1],1)
     -- Modelo pela conta: três capítulos (o da facção conta), dois concluídos na conta.
     local model=s.n.QuestStories.Model(s.n.QuestStories.FromAccount(A.stories,{},{},A.StoryProgress,function() end))
     local sum=s.n.QuestStories.Summary(model,model.byKey.a1)

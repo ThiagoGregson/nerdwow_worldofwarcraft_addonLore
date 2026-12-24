@@ -1,9 +1,8 @@
 {
     "schemaVersion": 1,
-    "version": "0.66.1",
-    "reason": "Fundo opaco acima do HUD e isolamento do rastreador na pilha e no histórico",
+    "version": "0.67.0",
+    "reason": "Rótulos separados, bloco central identificado e rastreador oculto na captura",
     "scenes": [
-        "notificacoes",
-        "notificacoes_historico"
+        "edicao"
     ]
 }

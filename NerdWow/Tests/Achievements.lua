@@ -45,6 +45,7 @@ t.test("conquistas: categorias dinâmicas, recompensas, evento agrupado e dois p
     for index,name in ipairs({"Montaria","Mascote","Brinquedo","Aparência","Título"}) do
         equal(A.rows[index+1].rewardKind,name)
     end
+    A.ViewActive=function() return true end
     guid="b"; handler(nil,"CRITERIA_UPDATE"); handler(nil,"CRITERIA_UPDATE"); equal(#queue,1); drain()
     local chars=db.Characters()
     local m=A.rows[1]
@@ -63,6 +64,67 @@ t.test("conquistas: categorias dinâmicas, recompensas, evento agrupado e dois p
     local opened
     e.ShowAchievementFrameForAchievement=function(id) opened=id end
     A.Open(42); equal(opened,42)
+end)
+
+t.test("conquistas: CRITERIA_UPDATE a 60 Hz não reinicia o catálogo nem acumula trabalho",function()
+    local s,e,A=service()
+    local db=s.n.AccountInventory.Open({})
+    db.SetCharacter("a",{name="Lua"},1)
+    s.n.AccountInventoryAPI.Me=function() return {guid="a"} end
+    local frame,cpu,scans,reads=0,0,0,0
+    local due,callback,handler
+    e.bit=bit; e.ACHIEVEMENT_FLAGS_ACCOUNT=131072
+    e.GetCategoryList=function() scans=scans+1; return {1} end
+    e.GetCategoryInfo=function() return "Missões",-1 end
+    e.GetCategoryNumAchievements=function() return 400 end
+    e.GetAchievementInfo=function(cat,i)
+        cpu=cpu+.01
+        local id=i or cat
+        return id,"Nome",5,false,nil,nil,nil,"",0,123,id==21 and "Título: Lua" or "",false,false
+    end
+    e.GetAchievementNumCriteria=function() return 1 end
+    e.GetAchievementCriteriaInfo=function(id)
+        reads=reads+1; cpu=cpu+.02
+        return "Objetivo",id<=20 and 27 or 0,false,0,1,nil,nil,id
+    end
+    e.C_AchievementInfo={GetRewardItemID=function() end}
+    e.InCombatLockdown=function() return frame>=600 and frame<950 end
+    e.debugprofilestop=function() cpu=cpu+.001; return cpu end
+    e.C_Timer={After=function(delay,fn)
+        assert(delay>0 and not callback)
+        due,callback=frame+math.ceil(delay*60),fn
+    end}
+    e.CreateFrame=function() return {RegisterEvent=function() end,SetScript=function(_,_,fn) handler=fn end} end
+    s.n.DiagnosticAPI.Record=function(_,_,info) error(info.message) end
+    A.Initialize(db); handler(nil,"PLAYER_ENTERING_WORLD")
+    local costs={}
+    for i=1,1800 do
+        frame=i
+        local before=cpu
+        handler(nil,"CRITERIA_UPDATE")
+        if i==949 then assert(not callback and reads==400,"deveria aguardar o fim do combate") end
+        if i==950 then handler(nil,"PLAYER_REGEN_ENABLED") end
+        if callback and due<=frame then
+            local fn=callback; callback=nil; fn()
+        end
+        costs[i]=cpu-before
+        if e.InCombatLockdown() then equal(costs[i],0) end
+    end
+    for start=1,1201,600 do
+        local window,total={},0
+        for i=start,start+599 do
+            window[#window+1]=costs[i]; total=total+costs[i]
+        end
+        table.sort(window)
+        assert(total/600<=.2 and window[570]<=2 and window[600]<=.5)
+    end
+    equal(scans,1); equal(#A.rows,21); equal(reads,440)
+    A.Track(A.rows[21],db.Characters()[1])
+    while callback do
+        frame=due
+        local fn=callback; callback=nil; fn()
+    end
+    equal(reads,461); equal(scans,1)
 end)
 
 t.test("conquistas: 60 personagens, 1000 individuais, 500 de conta, 20 rastreadas por personagem",function()

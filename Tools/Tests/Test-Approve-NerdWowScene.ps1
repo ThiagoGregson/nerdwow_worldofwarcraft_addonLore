@@ -45,6 +45,14 @@ try {
     Assert ($r.Code -ne 0) 'Sem SavedVariables, o leitor deveria falhar e o erro aparecer.'
     $passed++
 
+    Write-Report $report @((Pair 'vendedor' 'reaprovar'),(Pair 'notificacoes' 'reaprovar'),(Pair 'notificacoes_historico' 'reaprovar'))
+    $r = Invoke-Tool @('-Pendentes','-Relatorio',$report,'-RetailPath',$retail,'-Pular','vendedor, notificacoes,notificacoes_historico')
+    Assert ($r.Code -eq 0 -and $r.Text -match 'Puladas \(3\): vendedor/.+notificacoes/.+notificacoes_historico/' -and $r.Text -match 'Aprovadas \(0\)') $r.Text
+    $passed++
+    $text = (& $tool -Pendentes -Relatorio $report -RetailPath $retail -Pular @('vendedor','notificacoes','notificacoes_historico')) -join "`n"
+    Assert ($text -match 'Puladas \(3\): vendedor/.+notificacoes/.+notificacoes_historico/' -and $text -match 'Aprovadas \(0\)') $text
+    $passed++
+
     # 3. Relatório ausente: erro com a instrução.
     $r = Invoke-Tool @('-Pendentes', '-Relatorio', (Join-Path $root 'nao-existe.json'), '-RetailPath', $retail)
     Assert ($r.Code -ne 0 -and $r.Text -match 'Relatório não encontrado') "Erro do relatório ausente: $($r.Text)"

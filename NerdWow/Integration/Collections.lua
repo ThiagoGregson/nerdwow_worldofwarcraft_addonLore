@@ -491,6 +491,7 @@ function UI.SetTab(tab,target)
     st.cache={}
     st.tab,st.mode,st.page,st.selected,st.offset=tab,tab==2 and not target and not (st.fixture and st.fixture.visual) and 2 or 1,0,1,0
     st.rows,st.counts={},nil
+    if tab==3 and not st.fixture and A.RequestProgress then A.RequestProgress() end
     UI.Query("",true)
 end
 
@@ -605,6 +606,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
             st.keyboard, st.focus = false, st.tab
             ui.root:Show()
             ui.win.Show()
+            if PIECE=="mounts" and st.tab==3 and not st.fixture and A.RequestProgress then A.RequestProgress() end
             ui.root:EnableKeyboard(true)
             ui.root:SetPropagateKeyboardInput(true)
             if not safe(UI.Layout) then
@@ -625,7 +627,10 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
     function UI.Initialize(settings, options)
         -- 0.59.0: a janela é escolhida pela peça (Missões também tem abas desde as Histórias).
         local collections=PIECE=="mounts"
-        if collections and A then A.changed=function() if st.tab==3 and not st.fixture then safe(UI.Refresh,true) end end end
+        if collections and A then
+            function A.ViewActive() return st.tab==3 and not st.fixture and ui.root and ui.root:IsShown() end
+            A.changed=function() if A.ViewActive() then safe(UI.Refresh,true) end end
+        end
         st.settings, st.pieces = settings, options.Pieces
         -- 0.55.0 (Roadmap 3.12): aba, filtro, ordem, busca, item selecionado e rolagem, por perfil. Número fora do que a
         -- janela tem (UI.STATE) é ignorado; selecionado e deslocamento passam pelo limite do Refresh(true).

@@ -352,7 +352,9 @@ local function protect(fn, ...)
     return ok, value
 end
 
--- Print da cena: Screenshot() do cliente, esperando SCREENSHOT_SUCCEEDED ou SCREENSHOT_FAILED (até 5 s).
+-- No Retail houve JPEG fechado 35,655 s após o carimbo do pedido. Não sobrepor pedidos:
+-- SCREENSHOT_SUCCEEDED e SCREENSHOT_FAILED não carregam um identificador.
+local SHOT_TIMEOUT=45
 -- O arquivo fica em Screenshots com a hora local no nome; o relatório guarda essa hora (writer.Shot) e
 -- Tools\Read-NerdWowSelfTest.ps1 liga cada cena ao arquivo. Nada é apagado nem renomeado.
 -- Os eventos chegam pela composição (Bootstrap → API.Handle).
@@ -676,7 +678,7 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     local notifications = scene:find("^notificacoes") ~= nil
-    local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{keepOwn=notifications,hideTracker=notifications,
+    local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{keepOwn=notifications,hideTracker=notifications or scene=="edicao",
         banks=run.deps.Banks,book=scene:find("^livro_")~=nil})
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
@@ -729,7 +731,7 @@ capture = function(scene, size, frame, scrolls)
     if not saved then restorePrivacy(run,scene,size); return end
     run.shotPending=true
     Screenshot()
-    waitFor(function() return run.shotPending~=true end,5)
+    waitFor(function() return run.shotPending~=true end,SHOT_TIMEOUT)
     run.shotPending=nil
     restorePrivacy(run,scene,size)
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
@@ -1893,12 +1895,27 @@ local function editScene(scene)
             wait(API.SETTLE)
             local screen = rectOf(UIParent) or { left = 0, bottom = 0, width = 0, height = 0 }
             local outside, count = {}, 0
+            local labels,conflicts={},{}
             for id, ghost in pairs(E.Surface().ghosts) do
+                local label=rectOf(ghost.tag)
+                if not label or call(ghost.tag,"IsVisible")~=true or label.left<0 or label.bottom<0
+                    or label.left+label.width>screen.width+1 or label.bottom+label.height>screen.height+1
+                    or call(ghost.name,"IsTruncated")==true then
+                    conflicts[#conflicts+1]=id
+                else
+                    for other,box in pairs(labels) do
+                        if addon.LayoutCheck.Intersect(label,box) then conflicts[#conflicts+1]=id.."/"..other end
+                    end
+                    labels[id]=label
+                end
                 count = count + 1
                 local rect = rectOf(ghost)
                 if not rect or rect.left < -1 or rect.bottom < -1 or rect.left + rect.width > screen.width + 1
                     or rect.bottom + rect.height > screen.height + 1 then outside[#outside + 1] = id end
             end
+            local bars=addon.ActionBarsUI and addon.ActionBarsUI.Surface()
+            if bars and call(bars.root,"IsVisible") and not labels.actionBars then conflicts[#conflicts+1]="Bloco central" end
+            record(size,"edit_labels",count>0 and #conflicts==0,table.concat(conflicts,", "))
             result({ scene = scene.id, textSize = size, check = "edit_outlines", passed = count > 0 and #outside == 0,
                 detail = count == 0 and "nenhum contorno" or table.concat(outside, ", ") })
             -- Grade de 2u desde o canto superior esquerdo, mais o eixo central.

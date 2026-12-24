@@ -71,8 +71,11 @@ local function ghost(id)
     frame:RegisterForClicks("LeftButtonUp"); frame:EnableMouse(true)
     frame.edges = {}
     for index = 1, 4 do frame.edges[index] = texture(frame, "BORDER", 0, "dash") end
-    frame.pill = { texture(frame, "ARTWORK", 0, "disk"), texture(frame, "ARTWORK", 0), texture(frame, "ARTWORK", 0, "disk") }
-    frame.name = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local tag=CreateFrame("Button",nil,frame)
+    frame.tag=tag
+    tag:SetFrameLevel(root:GetFrameLevel()+10)
+    frame.pill = { texture(tag, "ARTWORK", 0, "disk"), texture(tag, "ARTWORK", 0), texture(tag, "ARTWORK", 0, "disk") }
+    frame.name = tag:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     frame.name:SetJustifyH("CENTER"); frame.name:SetJustifyV("MIDDLE"); frame.name:SetWordWrap(false)
     frame.id = id
     frame:SetScript("OnMouseDown", safe(function(self, button)
@@ -80,11 +83,19 @@ local function ghost(id)
     end, "edit_mode_drag"))
     frame:SetScript("OnMouseUp", safe(function() EditMode.Finish() end, "edit_mode_drag"))
     frame:SetScript("OnDoubleClick", safe(function(self) EditMode.Restore(self.id) end, "edit_mode_restore"))
+    if id=="actionBars" then
+        frame:EnableMouse(false); tag:EnableMouse(false)
+    else
+        tag.id=id
+        for _,event in ipairs({"OnMouseDown","OnMouseUp","OnDoubleClick"}) do
+            tag:SetScript(event,frame:GetScript(event))
+        end
+    end
     ghosts[id] = frame
     return frame
 end
 
-local function place(frame, rect, t, u, px, dragging)
+local function place(frame, rect, t, u, px, dragging, used, sw, sh)
     put(frame, rect.left, rect.top, rect.width, rect.height)
     -- Outline: borda interna a .35u da peça, 1px de espessura.
     local gap = .35 * u
@@ -116,17 +127,20 @@ local function place(frame, rect, t, u, px, dragging)
     local px0, py0 = rect.left + .5 * u, rect.top - .6 * u
     -- Ancorada antes de medir: sem âncora o cliente pode devolver largura 0.
     frame.name:ClearAllPoints(); frame.name:SetPoint("TOPLEFT", root, "TOPLEFT", px0, -py0); frame.name:SetSize(100000, 100)
-    frame.name:SetText(spec and spec.title or frame.id)
+    frame.name:SetText(frame.id=="actionBars" and "Bloco central" or spec and spec.title or frame.id)
     local textWidth = math.ceil(frame.name:GetUnboundedStringWidth()) + 1
     local height = math.max(1.1 * u, t.editLabel * 1.25)
-    local width = textWidth + 2 * .45 * u
+    local width = math.max(height,textWidth + 2 * .45 * u)
+    local label=addon.Pieces.EditLabel(used,px0,py0,width,height,sw,sh,math.max(2*px,.15*u))
+    px0,py0=label.left,label.top
+    put(frame.tag,px0,py0,width,height)
+    put(frame.name,px0,py0,width,height)
     local radius = height / 2
     local left, middle, right = frame.pill[1], frame.pill[2], frame.pill[3]
     put(left, px0, py0, radius, height); left:SetTexCoord(0, .5, 0, 1)
     put(middle, px0 + radius, py0, math.max(0, width - 2 * radius), height)
     put(right, px0 + math.max(radius, width - radius), py0, radius, height); right:SetTexCoord(.5, 1, 0, 1)
     for _, part in ipairs(frame.pill) do tint(part, theme.glow, 1) end
-    frame.name:SetSize(math.max(width, 2 * radius), height)
 end
 
 -- Grade (.cfg-grid): fios de 1px em branco a 6% a cada 2u, do canto superior esquerdo,
@@ -174,17 +188,31 @@ function EditMode.Refresh()
     local rects, width, height, t = EditMode.Rects(drag and drag.layout)
     local u, px = mockupUnit(width, height), pixel(height)
     drawGrid(width, height, u, px)
-    for id, frame in pairs(ghosts) do if not rects[id] then frame:Hide() end end
-    for id, rect in pairs(rects) do
-        local frame = ghost(id)
-        frame:Show(); place(frame, rect, t, u, px, drag and drag.id == id)
+    -- O bloco protegido é fixo. Apenas lemos a geometria do quadro real.
+    local bars=addon.ActionBarsUI and addon.ActionBarsUI.Surface()
+    if bars and bars.root:IsVisible() then
+        local x,y,w,h=bars.root:GetRect()
+        local scale=bars.root:GetEffectiveScale()/UIParent:GetEffectiveScale()
+        if x then rects.actionBars={left=x*scale,top=height-(y+h)*scale,width=w*scale,height=h*scale} end
     end
+    for id, frame in pairs(ghosts) do if not rects[id] then frame:Hide() end end
+    local used={}
     -- Carimbo no canto superior direito da janela de Configurações (Book.Layout = WindowLayout.Window), onde ela
     -- estava antes de o modo de edição a fechar.
     local layout = addon.ConfigurationBook.Layout(width, height)
     if layout then
-        stamp.Place(root, layout.x + layout.width - 3 * layout.uo, layout.top + 3 * layout.uo,
-            layout.scale, t.bookStamp, theme.seal, theme.onSeal)
+        local cx,cy=layout.x+layout.width-3*layout.uo,layout.top+3*layout.uo
+        stamp.Place(root,cx,cy,layout.scale,t.bookStamp,theme.seal,theme.onSeal)
+        local radius=(62+2*addon.BookArt.stampTint.pad)*layout.scale*.75
+        used[1]={left=cx-radius,top=cy-radius,width=radius*2,height=radius*2}
+    end
+    local ids={}
+    for id in pairs(rects) do ids[#ids+1]=id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do
+        local frame=ghost(id)
+        frame:Show()
+        place(frame,rects[id],t,u,px,drag and drag.id==id,used,width,height)
     end
 end
 
@@ -271,7 +299,7 @@ function EditMode.Open(quiet)
         root:Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
         EditMode.Refresh()
         -- note('Arraste as peças na tela') do mockup: aviso no carimbo, 2,2 s.
-        stamp.Show(addon.Text.editStamp, 2.2)
+        if quiet then stamp.Hide() else stamp.Show(addon.Text.editStamp, 2.2) end
     end)
     if not ok then
         open = false; if root then root:Hide() end

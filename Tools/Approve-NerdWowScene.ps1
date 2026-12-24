@@ -27,6 +27,7 @@ $PendingStates = @('aguardando aprovação', 'reaprovar')
 # Pares pendentes do relatório, lido em UTF-8 (no Windows PowerShell 5.1, Get-Content sem -Encoding troca o acento de
 # "aguardando aprovação" e nenhum par seria achado).
 function Get-PendingPairs([string]$ReportFile, [string[]]$Skip) {
+    $Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if (-not [IO.File]::Exists($ReportFile)) { throw "Relatório não encontrado: '$ReportFile'. Rode Read-NerdWowSelfTest.ps1 primeiro." }
     $report = [IO.File]::ReadAllText($ReportFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
     if (-not $report.PSObject.Properties['pairs']) { throw "Relatório sem a lista de pares: '$ReportFile'." }
@@ -93,9 +94,11 @@ function Approve-Shot($Run, [string]$Scene, [string]$Theme, [int]$Size) {
     } finally { $reservation.Dispose() }
     Write-Output "Referência registrada em $target"
     $script:approved++
+    $script:approvedNames += "$Scene/$Theme/$Size%"
 }
 
 $approved = 0
+$approvedNames = @()
 try {
     if ($Pendentes) {
         if (-not $Relatorio) { $Relatorio = Join-Path $PSScriptRoot 'Compare\ultimo-relatorio.json' }
@@ -117,6 +120,11 @@ try {
         } else { Approve-Shot $run $Cena $Tema $Texto }
     }
 } finally {
+    if ($Pendentes -and (Get-Variable list -Scope Script -ErrorAction SilentlyContinue)) {
+        $skippedNames = @($list.skipped | ForEach-Object { "$($_.scene)/$($_.theme)/$($_.textSize)%" })
+        Write-Output ("Puladas ({0}): {1}" -f $skippedNames.Count, ($skippedNames -join ', '))
+        Write-Output ("Aprovadas ({0}): {1}" -f $approvedNames.Count, ($approvedNames -join ', '))
+    }
     foreach ($name in 'entrada.json','ultimo-relatorio.md','ultimo-relatorio.json') {
         $file = Join-Path $work $name
         if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }

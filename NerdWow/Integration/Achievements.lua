@@ -34,7 +34,7 @@ end
 -- Critério concluído usa 1. Quantidade parcial usa quantidade + 1.
 function A.Encode(data,pause)
     local ids,out={},{}
-    for id in pairs(data) do ids[#ids+1]=id end
+    for id in pairs(data) do ids[#ids+1]=id; if pause then pause() end end
     table.sort(ids)
     local last=0
     for _,id in ipairs(ids) do
@@ -222,7 +222,7 @@ A.CRITERIA_QUEST,A.CRITERIA_ACHIEVEMENT=27,8
 -- 0.59.0 (Histórias): além das recompensas e da categoria Coleções, entram as conquistas de missão (algum critério do
 -- tipo 27) e as metaconquistas (tipo 8); a varredura completa só mantém a meta cujas conquistas incluem uma história.
 -- m.chapters[i] guarda, na ordem dos critérios, a missão (quest) ou a conquista (sub) de cada capítulo.
-function A.Read(id,category,path,includeAll)
+function A.Read(id,category,path,includeAll,pause)
     local _,name,points,done,_,_,_,description,flags,icon,reward,guild,personal,_,stat=GetAchievementInfo(id)
     if not name or guild or stat then return end
     local kind,item,mount=A.Reward(id,reward)
@@ -233,6 +233,7 @@ function A.Read(id,category,path,includeAll)
     local row={done=personal or (shared and done) or false,values={}}
     local text={name,m.description,path,m.reward}
     for i=1,GetAchievementNumCriteria(id) do
+        if pause then pause() end
         local title,kindID,complete,quantity,need,_,_,asset=GetAchievementCriteriaInfo(id,i)
         if kindID==A.CRITERIA_QUEST and type(asset)=="number" and asset>0 then
             m.quests=m.quests or {}
@@ -257,7 +258,69 @@ function A.Read(id,category,path,includeAll)
     return m,row
 end
 
-local function scan(pause,onlyProgress)
+-- O catálogo já contém apenas Coleções, recompensas e Histórias. Um evento de
+-- critério não precisa consultar categorias, nomes, recompensas ou montarias.
+local function progress(pause)
+    local me=addon.AccountInventoryAPI.Me()
+    local char=me and snapshot(me.guid)
+    if not char then return end
+    local own=characters[me.guid] or {}
+    local changes,tracked={},{}
+    local all=A.ViewActive and A.ViewActive()
+    if not all then
+        for _,set in pairs(tracking) do
+            for id in pairs(set) do tracked[id]=true; pause() end
+        end
+    end
+    local function read(m)
+        local id=m.achievement
+        local data=m.account and account or own
+        local old=data[id]
+        local _,name,_,done,_,_,_,_,_,_,_,_,personal=GetAchievementInfo(id)
+        if name then
+            local row={done=personal or (m.account and done) or false,values={}}
+            local changed=not old or old.done~=row.done or m.owned~=done
+            for i=1,#m.criteria do
+                pause()
+                local title,_,complete,quantity=GetAchievementCriteriaInfo(id,i)
+                if title then
+                    if complete then row.values[i]=1
+                    elseif quantity and quantity>0 then row.values[i]=math.floor(quantity)+1 end
+                end
+                if old and old.values[i]~=row.values[i] then changed=true end
+            end
+            if changed then
+                local fraction=done and 1 or A.Fraction(m.criteria,row)
+                if not m.account and not done then
+                    for guid,other in pairs(characters) do
+                        if guid~=me.guid then fraction=math.max(fraction,A.Fraction(m.criteria,other[id])) end
+                        pause()
+                    end
+                end
+                changes[#changes+1]={m=m,data=data,row=row,done=done,fraction=fraction}
+            end
+        end
+    end
+    for _,m in ipairs(A.rows) do
+        if all or m.story or tracked[m.achievement] then read(m) end
+        pause()
+    end
+    if #changes==0 then return end
+    local personal,shared=false,false
+    for _,c in ipairs(changes) do
+        c.data[c.m.achievement]=c.row
+        c.m.owned,c.m.fraction=c.done,c.fraction
+        if c.m.account then shared=true else personal=true end
+        pause()
+    end
+    characters[me.guid]=own
+    if personal then char.achievementProgress=A.Encode(own,pause) end
+    if shared then store.Root().accountAchievements=A.Encode(account,pause) end
+    if A.changed then A.changed() end
+    for _,listener in ipairs(listeners) do listener() end
+end
+
+local function scan(pause)
     local me=addon.AccountInventoryAPI.Me()
     if not me or not snapshot(me.guid) then return end
     for _,c in ipairs(store.Characters()) do
@@ -268,27 +331,23 @@ local function scan(pause,onlyProgress)
         if not tracking[c.guid] then tracking[c.guid]=A.Decode(char.achievementTracks,pause) end
     end
     local rows,categories,visited,seen,own,shared={},{},{},{},{},{}
-    local function visit(id,label,path,collection,cached)
-        local m,row=A.Read(id,label,path,collection)
+    local function visit(id,label,path,collection)
+        local m,row=A.Read(id,label,path,collection,pause)
         if m then
-            -- Releitura do progresso: a origem (Coleções) e a meta-história vêm da varredura completa.
-            if cached then m.collection,m.storyMeta=cached.collection,cached.storyMeta else m.collection=collection or nil end
+            m.collection=collection or nil
             rows[#rows+1]=m
             if m.account then shared[id]=row else own[id]=row end
             m.fraction=m.owned and 1 or A.Fraction(m.criteria,row)
             if not m.account and not m.owned then
                 for guid,data in pairs(characters) do
                     if guid~=me.guid then m.fraction=math.max(m.fraction,A.Fraction(m.criteria,data[id])) end
+                    pause()
                 end
             end
         end
         pause()
     end
-    if onlyProgress and #A.rows>0 then
-        for _,cached in ipairs(A.rows) do
-            visit(cached.achievement,cached.category,cached.path,true,cached)
-        end
-    else
+    do
         for _,cat in ipairs(GetCategoryList()) do
             local label,path,collection=A.Category(cat)
             for i=1,GetCategoryNumAchievements(cat) do
@@ -312,7 +371,7 @@ local function scan(pause,onlyProgress)
     if #rows==0 then return end
     -- Meta sem recompensa e fora de Coleções só fica quando alguma conquista dela é uma história (capítulos em conquistas).
     local byID={}
-    for _,m in ipairs(rows) do byID[m.achievement]=m end
+    for _,m in ipairs(rows) do byID[m.achievement]=m; pause() end
     local kept={}
     for _,m in ipairs(rows) do
         if m.meta and not m.story then
@@ -332,6 +391,7 @@ local function scan(pause,onlyProgress)
     rows=kept
     for _,m in ipairs(rows) do
         if not seen[m.category] then categories[#categories+1]=m.category; seen[m.category]=true end
+        pause()
     end
     -- Algumas recompensas trazem só o nome localizado da montaria.
     local missing={}
@@ -357,23 +417,24 @@ local function scan(pause,onlyProgress)
     if store.Root().accountAchievements~=b then store.Root().accountAchievements=b end
     characters[me.guid],account=own,shared
     table.sort(categories)
-    A.rows,A.categories=rows,categories
-    A.questLinks,A.questChapters,A.questAchievements={},{},{}
+    local links,chapters,achievements={},{},{}
     local stories={}
     for _,m in ipairs(rows) do
         if m.story then stories[#stories+1]=m end
         if m.quests then
             for id,chapter in pairs(m.quests) do
-                A.questLinks[id]=m.achievement
-                A.questChapters[id]=type(chapter)=="string" and chapter or nil
-                local linked=A.questAchievements[id] or {}
+                links[id]=m.achievement
+                chapters[id]=type(chapter)=="string" and chapter or nil
+                local linked=achievements[id] or {}
                 linked[#linked+1]=m
-                A.questAchievements[id]=linked
+                achievements[id]=linked
+                pause()
             end
         end
         pause()
     end
-    A.stories=stories
+    A.rows,A.categories,A.stories=rows,categories,stories
+    A.questLinks,A.questChapters,A.questAchievements=links,chapters,achievements
     if A.changed then A.changed() end
     for _,listener in ipairs(listeners) do listener() end
 end
@@ -395,34 +456,55 @@ end
 function A.Initialize(db)
     store=db
     if db.ReadOnly() or not rawget(_G,"GetCategoryList") then return end
-    local pending,running,dirty,discover
-    local function request(_,event)
-        if event and event~="CRITERIA_UPDATE" then discover=true end
-        if running then dirty=true; return end
-        if pending then return end
-        pending=true
-        addon.Performance.Timer("Achievements.After",C_Timer.After,.5,function()
-            pending,running=false,true
-            local onlyProgress=not discover
-            discover=false
-            local start
-            local job=coroutine.create(function()
-                scan(function() if debugprofilestop()-start>=1.5 then coroutine.yield() end end,onlyProgress)
-            end)
-            local function step()
-                if InCombatLockdown() then addon.Performance.Timer("Achievements.After2",C_Timer.After,.5,step); return end
-                start=debugprofilestop()
-                local ok,err=coroutine.resume(job)
-                if ok and coroutine.status(job)~="dead" then addon.Performance.Timer("Achievements.After3",C_Timer.After,0,step); return end
-                running=false
-                if not ok then addon.DiagnosticAPI.Record("interface","achievement_scan_failed",{message=tostring(err)},{stage="achievements"}) end
-                if dirty then dirty=false; request() end
-            end
-            step()
-        end)
-    end
     local events=CreateFrame("Frame")
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","CRITERIA_UPDATE","ACHIEVEMENT_EARNED","RECEIVED_ACHIEVEMENT_LIST"}) do events:RegisterEvent(event) end
+    local discovery,criteria,waiting,job,paused,entered
+    local deadline
+    local function budget()
+        if debugprofilestop()>=deadline then coroutine.yield() end
+    end
+    local function step()
+        waiting=false
+        if InCombatLockdown() then paused=true; return end
+        if not job then
+            if discovery then
+                discovery=false
+                job=coroutine.create(scan)
+            elseif criteria and #A.rows>0 then
+                criteria=false
+                job=coroutine.create(progress)
+            else return end
+        end
+        deadline=debugprofilestop()+.35
+        local ok,err=coroutine.resume(job,budget)
+        if not ok or coroutine.status(job)=="dead" then
+            job=nil
+            if not ok then addon.DiagnosticAPI.Record("interface","achievement_scan_failed",{message=tostring(err)},{stage="achievements"}) end
+        end
+        if job or discovery or (criteria and #A.rows>0) then
+            waiting=true
+            addon.Performance.Timer("Achievements.After3",C_Timer.After,job and .06 or discovery and .5 or 10,step)
+        end
+    end
+    local function request(_,event)
+        if event=="PLAYER_REGEN_ENABLED" then
+            if not paused then return end
+            paused=false
+        elseif event=="CRITERIA_UPDATE" then
+            if criteria or (#A.rows==0 and not job and not discovery) then return end
+            criteria=true
+        else
+            if event=="PLAYER_ENTERING_WORLD" then
+                if entered then return end
+                entered=true
+            end
+            discovery=true
+        end
+        if waiting or paused or (job and event~="PLAYER_REGEN_ENABLED") then return end
+        waiting=true
+        addon.Performance.Timer("Achievements.After",C_Timer.After,(job or discovery or event=="PLAYER_REGEN_ENABLED") and .5 or 10,step)
+    end
+    function A.RequestProgress() request(nil,"CRITERIA_UPDATE") end
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","CRITERIA_UPDATE","ACHIEVEMENT_EARNED","RECEIVED_ACHIEVEMENT_LIST","PLAYER_REGEN_ENABLED"}) do events:RegisterEvent(event) end
     events:SetScript("OnEvent",addon.Performance.Wrap("Achievements.OnEvent",request))
 end
 

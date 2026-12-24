@@ -100,7 +100,9 @@ local function schedule()
     queued=true
     C_Timer.After(0,function()
         queued=false
+        local start=addon.MeasureCPU and debugprofilestop()
         local ok,fault=addon.DiagnosticAPI.Try(N.Sync,wantedXP,wantedRep)
+        if start then addon.MeasureCPU("status_nativo",start) end
         if not ok then addon.DiagnosticAPI.Record("interface","status_bars_failed",fault,{stage="native_status_bars"}) end
     end)
 end

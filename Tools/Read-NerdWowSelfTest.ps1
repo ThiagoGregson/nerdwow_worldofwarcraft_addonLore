@@ -19,11 +19,11 @@ param(
 
 # Lê o resultado de /nerdwow autoteste e do sentinela passivo. O WoW grava o relatório no próximo /reload
 # ou ao sair do personagem; o leitor avisa quando há prints mais novos que a última gravação (relatório
-# ainda não gravado). Por padrão, só lê os arquivos do jogo. -LimparPrintsAntigos remove capturas históricas
+# ainda não gravado). A comparação concluída limpa capturas históricas
 # comprovadas. O arquivo de SavedVariables é interpretado como literal Lua
 # (tabelas, textos, números, booleanos); nada dele é executado.
 # Prints: cada cena da última execução é ligada ao arquivo WoWScrnShot_<MMDDYY_HHMMSS> que o cliente
-# gravou em Screenshots (o arquivo não é apagado, renomeado nem copiado). Em seguida, o Compare-NerdWowShots.ps1
+# gravou em Screenshots (a rodada atual fica disponível para aprovação). Em seguida, o Compare-NerdWowShots.ps1
 # aplica a régua das referências aprovadas e mede a distância do mockup em separado. -NoCompare permite uma
 # leitura de diagnóstico, mas impede a aprovação de uma execução com prints para comparar.
 # Saída: 0 aprovado, 1 reprovado, 2 relatório ausente, ilegível ou ainda não gravado.
@@ -222,6 +222,7 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
         version = Get-Field $Run 'version'; startedAt = Format-Time (Get-Field $Run 'startedAt');
         status = $status; reason = $Reason; checkpointFile = $checkpointPath
         progress = $(if ($checkpoint) { "$($checkpoint.stage) · $($checkpoint.scene) ($($checkpoint.index)/$($checkpoint.total)) · $($checkpoint.updatedAt) $($checkpoint.reason)" })
+        evidence = $runEvidence.ToArray()
         pairs = $pairs }
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add('# Último relatório do comparador NerdWow')
@@ -232,6 +233,8 @@ function Write-LatestComparison($Run, [int]$Code, [string]$OutputDir, [string]$R
     if ($Reason) { $lines.Add("Motivo — $Reason") }
     if ($report.progress) { $lines.Add("Etapa — $($report.progress)") }
     if ($checkpointPath) { $lines.Add("Progresso por cena — $checkpointPath") }
+    $lines.Add('')
+    foreach ($line in $runEvidence) { $lines.Add("- $line") }
     $lines.Add('')
     foreach ($pair in $pairs) {
         $lines.Add("## $($pair.label)")
@@ -278,7 +281,10 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
     $latestStart = Get-Field $Latest 'startedAt'
     if ($latestStart -isnot [double] -or $latestStart -le 0) { throw 'Horário da execução mais recente inválido para limpeza.' }
     $protected = @{}
-    foreach ($shot in @(Get-List (Get-Field $Latest 'shots'))) { $protected[[string](Get-Field $shot 'stamp')] = $true }
+    foreach ($shot in @(Get-List (Get-Field $Latest 'shots'))) {
+        $protected[[string](Get-Field $shot 'stamp')] = $true
+        $protected[[string](Get-Field $shot 'confirmed')] = $true
+    }
     $older = @{}
     foreach ($previous in $Runs) {
         $start = Get-Field $previous 'startedAt'
@@ -289,8 +295,26 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
             $at = Get-Field $shot 'at'
             if ($stamp -notmatch '^\d{6}_\d{6}$' -or $protected.ContainsKey($stamp) -or (Get-Field $shot 'outcome') -ne 'ok' -or
                 $at -isnot [double] -or $at -lt $start -or $at -gt $end) { continue }
-            $expected = [DateTimeOffset]::FromUnixTimeSeconds([int64]$at).ToLocalTime().ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture)
-            if ($stamp -eq $expected) { $older[$stamp] = $true }
+            # stamp é local, at vem de GetServerTime. A tolerância só valida o par de relógios.
+            # Só são candidatos os dois carimbos registrados pelo cliente.
+            $asked = [datetime]::MinValue
+            if ([datetime]::TryParseExact($stamp,'MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeLocal,[ref]$asked) -and
+                [Math]::Abs(([DateTimeOffset]$asked).ToUnixTimeSeconds()-$at) -le 3) {
+                $confirmed = [string](Get-Field $shot 'confirmed')
+                $keys = @($stamp)
+                if ($confirmed -and $confirmed -ne $stamp) {
+                    $done = [datetime]::MinValue
+                    if (-not [datetime]::TryParseExact($confirmed,'MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture,
+                        [Globalization.DateTimeStyles]::AssumeLocal,[ref]$done) -or
+                        ($done-$asked).TotalSeconds -notin (1..5) -or $protected.ContainsKey($confirmed)) { continue }
+                    $keys += $confirmed
+                }
+                foreach ($key in $keys) {
+                    if ($older.ContainsKey($key)) { $protected[$key] = $true }
+                    $older[$key] = $stamp
+                }
+            }
         }
     }
     $removed = 0
@@ -306,12 +330,12 @@ function Remove-OlderTestShots($Runs, $Latest, [string]$Directory) {
         $root = Get-Item -LiteralPath $Directory
         if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'A pasta de prints é um ponto de redirecionamento.' }
         $matches = Get-ChildItem -LiteralPath $root.FullName -File | Where-Object {
-            $_.Name -match '^WoWScrnShot_(\d{6}_\d{6})\.(jpg|jpeg|tga|png)$' -and $older.ContainsKey($Matches[1])
-        } | Group-Object { $_.BaseName }
+            $_.Name -match '^WoWScrnShot_(\d{6}_\d{6})\.(jpg|jpeg|tga|png)$' -and $older[$Matches[1]]
+        } | Group-Object { $older[$_.BaseName.Substring('WoWScrnShot_'.Length)] }
         foreach ($group in $matches) {
             if ($group.Count -ne 1) { continue }
             $file = $group.Group[0]
-            if ($references.ContainsKey($file.FullName)) { continue }
+            if ($references.ContainsKey($file.FullName) -or $protected.ContainsKey($file.BaseName.Substring('WoWScrnShot_'.Length))) { continue }
             if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             try { Remove-Item -LiteralPath $file.FullName -ErrorAction Stop; $removed++; $bytes += $file.Length }
             catch { $failures.Add("$($file.Name) — $($_.Exception.Message)") }
@@ -351,6 +375,7 @@ if (-not $NoCompare -and -not $SomenteCapturas) {
     Write-Output "AVISO: a comparação visual leva alguns minutos ($estimate)."
     Write-Output '       Não feche esta janela até a linha RESULTADO. Se ela for fechada, a próxima leitura retoma de onde parou.'
 }
+$runEvidence = New-Object System.Collections.Generic.List[string]
 $run = $null
 $compareCode = 2
 $comparisonDirUsed = ''
@@ -393,6 +418,20 @@ if (-not (Test-Path -LiteralPath $SavedVariablesFile -PathType Leaf)) {
 }
 $savedItem = Get-Item -LiteralPath $SavedVariablesFile
 $content = [IO.File]::ReadAllText($savedItem.FullName, (New-Object Text.UTF8Encoding($false)))
+$limits = @{ Journal=32MB; Diagnostics=1MB; SelfTest=2MB }
+$roots = [regex]::Matches($content,'(?m)^NerdWow_(\w+)\s*=')
+$sizes = foreach ($i in 0..($roots.Count - 1)) {
+    if (-not $roots.Count) { break }
+    $field = $roots[$i].Groups[1].Value
+    $end = if ($i+1 -lt $roots.Count) { $roots[$i+1].Index } else { $content.Length }
+    $bytes = [Text.Encoding]::UTF8.GetByteCount($content,$roots[$i].Index,($end-$roots[$i].Index))
+    if ($field -eq 'Journal' -and $bytes -ge 16MB) { $runEvidence.Add('Diário a partir de 16 MiB') }
+    if ($limits.ContainsKey($field) -and $bytes -gt $limits[$field]) { $problems.Add("savedvariables_size — $field excedeu $($limits[$field]) bytes") }
+    "$field=$bytes"
+}
+$sizeLine = "savedvariables_size — $($savedItem.Length) bytes no disco · $($sizes -join ' · ')"
+$runEvidence.Add($sizeLine)
+Write-Output $runEvidence.ToArray()
 Write-Output "SavedVariables: $($savedItem.FullName) (gravado em $($savedItem.LastWriteTime.ToString('dd/MM/yyyy HH:mm:ss')))"
 if (@(Get-Process -Name 'Wow', 'WowT', 'WowB' -ErrorAction SilentlyContinue).Count -gt 0) {
     Write-Output 'Aviso: o jogo está aberto. O WoW só grava SavedVariables no /reload, logout ou ao sair.'
@@ -546,6 +585,25 @@ if ($null -eq $selfTest -or (Get-Field $selfTest 'schemaVersion') -ne 1 -or $run
 
 # Autoteste ------------------------------------------------------------------------------------
 $run = $runs[0]
+# Comparar somente rodadas com amostragem, ignorando provas bancárias intermediárias.
+foreach ($sample in @($runs | Where-Object { $null -ne (Get-Field $_ 'perf') } | Select-Object -First 2)) {
+    $version = Get-Field $sample 'version'
+    $when = Format-Time (Get-Field $sample 'startedAt')
+    $modules = Get-Field $sample 'modules'
+    foreach ($record in @(Get-List (Get-Field $sample 'perf'))) {
+        $row = @(Get-List $record)
+        if ($row.Count -ne 13) { continue }
+        $values = if ($row[3] -ge 0) { '{0:N3}/{1:N3} ms' -f ($row[3]/1000),($row[4]/1000) } else { 'indisponível' }
+        $parts = foreach ($item in @(Get-List (Get-Field $modules $row[0]))) {
+            $cell = @(Get-List $item)
+            if ($cell.Count -eq 4) { '{0} {1:N3}/{2:N3} ms ({3} chamadas)' -f $cell[0],($cell[2]/1000),($cell[3]/1000),$cell[1] }
+        }
+        if (-not $parts) { $parts='sem amostras internas' }
+        $line = "$version ($when) $($row[0]) média/p95 por quadro — NerdWow $values · $($parts -join ' · ')"
+        $runEvidence.Add($line)
+        Write-Output $line
+    }
+}
 # 0.55.1: a execução lida e o relatório aparecem logo, e o relatório já passa a ser o desta execução.
 Write-Output ("Execução lida: NerdWow {0} · autoteste de {1}" -f (Get-Field $run 'version'), (Format-Time (Get-Field $run 'startedAt')))
 Write-Output ("Relatório: {0}" -f (Join-Path $CompareReportDir 'ultimo-relatorio.md'))
@@ -850,6 +908,11 @@ if ($shots.Count -gt 0) {
         $checkpoint = [IO.File]::ReadAllText($checkpointPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($compareCode -in 0,1 -and $checkpoint.stage -eq 'concluída') {
             $seconds = $clock.Elapsed.TotalSeconds
+            if (-not $LimparPrintsAntigos -and -not $unsaved -and (Get-Field $run 'status') -in 'passed','failed' -and
+                -not (Get-Field $run 'bankKind')) {
+                try { Remove-OlderTestShots $runs $run $ScreenshotsPath }
+                catch { $problems.Add("falha na limpeza de prints: $($_.Exception.Message)") }
+            }
             if (-not $resume) {
                 # Só comparação inteira entra na média (a retomada mede só uma parte).
                 $list = @(Read-CompareTimings) + @([ordered]@{ at = (Get-Date).ToString('o'); scenes = $pairsInput.Count; seconds = [Math]::Round($seconds, 1) })
@@ -999,6 +1062,11 @@ if ($dirty) {
 }
 
 $files = @()
+if (-not (Test-Path -LiteralPath $TaintLogFile -PathType Leaf)) {
+    $warning = "taint_clean — SEM EVIDÊNCIA no arquivo atual. Não existe taint.log. $passiveHint"
+    $runEvidence.Add($warning)
+    Write-Output $warning
+}
 if (Test-Path -LiteralPath $TaintLogFile -PathType Leaf) { $files += Get-Item -LiteralPath $TaintLogFile }
 if (!$PSBoundParameters.ContainsKey('TaintLogFile')) {
     foreach ($suffix in '.old', '.bak') {

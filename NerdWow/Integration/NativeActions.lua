@@ -55,21 +55,16 @@ local function detach(dispatcher,button)
 end
 local function observe(dispatcher,button)
     if restoring or not owned or not owned.buttons[button] then return end
+    local start=addon.MeasureCPU and debugprofilestop()
     local source=dispatcher==ActionBarButtonEventsFrame and "ActionBarButtonEventsFrame / OnLoad"
         or dispatcher==ActionBarActionEventsFrame and "ActionBarActionEventsFrame / Update"
         or "ActionBarButtonUpdateFrame / CheckNeedsUpdate"
-    local stack=debugstack and debugstack(2,12,0) or ""
-    local caller=""
-    for _,name in ipairs({"UpdateAction","OnShow","OnEvent","UpdateShownButtons","OnHide"}) do
-        if stack:find(name,1,true) then caller=" / "..name; break end
-    end
-    last=(button:GetName() or "Botão").." / "..source..caller
+    last=(button:GetName() or "Botão").." / "..source
     if InCombatLockdown() then
         last=last.." / combate"
         waiting=true
-        return
-    end
-    detach(dispatcher,button)
+    else detach(dispatcher,button) end
+    if start then addon.MeasureCPU("reinscricoes",start) end
 end
 function N.LastRegistration() return last end
 function N.Resume()

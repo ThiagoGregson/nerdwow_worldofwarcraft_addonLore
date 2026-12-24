@@ -164,6 +164,7 @@ try {
 
     # 1. Aprovado: autoteste passou, TOC confere, só erros antigos e sondagens, sem taint.log.
     $performance = @'
+["modules"] = { ["mapa"] = { {"acoes", 5, 21, 95}, }, },
 ["perf"] = {
     {"base", 10000, 9500, -1, -1, 0, 0, 0, 0, 0, 0, 300, 0},
     {"mapa", 9000, 8900, 125, 950, 40, 200, 180, 0, 0, 1, 270, 270},
@@ -172,7 +173,7 @@ try {
     Write-Fixture $account (Saved 'passed' '' $oldError $performance)
     $before = Snapshot $retail
     $result = Invoke-Reader @('-RetailPath', $retail)
-    Expect $result 0 @('RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
+    Expect $result 0 @('acoes 0[.,]021/0[.,]095 ms', 'savedvariables_size', 'taint_clean — SEM EVIDÊNCIA','RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
         'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: SEM EVIDÊNCIA.*taintLog não registrado',
         'Tela 3440x1440 \(21:9\)',
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
@@ -413,6 +414,19 @@ try {
     Assert (Test-Path -LiteralPath $oldFile) 'A limpeza apagou uma referência aprovada'
     Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos')) 1 @('Limpeza de prints: 1 arquivo\(s\)')
     Assert ((-not (Test-Path -LiteralPath $oldFile)) -and (Test-Path -LiteralPath $unrelated) -and (Test-Path -LiteralPath (Join-Path $screens "WoWScrnShot_$savedA.jpg"))) 'A limpeza deve preservar prints manuais e da última execução'
+    Write-Fixture $oldFile 'autoteste anterior'
+    Write-Fixture $registry '{"schemaVersion":1,"scenes":[]}'
+    $skewed = $olderRun.Replace('["at"]='+$oldAt,'["at"]='+($oldAt+2))
+    # Dois nomes presentes no intervalo do pedido até a confirmação são ambíguos.
+    $otherStamp = [IO.Path]::GetFileNameWithoutExtension($unrelated).Substring('WoWScrnShot_'.Length)
+    $ambiguous = $skewed.Replace('["outcome"]=',('["confirmed"]="'+$otherStamp+'",["outcome"]='))
+    Write-Fixture $account ((Saved 'passed' '' $oldError $oneShot).Replace('}, -- [2]', "}, -- [2]"+[Environment]::NewLine+$ambiguous))
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos')) 1 @('Limpeza de prints: 0 arquivo')
+    Assert ((Test-Path -LiteralPath $oldFile) -and (Test-Path -LiteralPath $unrelated)) 'Dois arquivos candidatos devem ficar intactos'
+    $auto = (Saved 'passed' '' $oldError $oneShot).Replace('}, -- [2]', "}, -- [2]"+[Environment]::NewLine+$skewed)
+    Write-Fixture $account $auto
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoMockupCapture','-CompareOutDir',$compareDir,'-ApprovedFile',$registry)) 0 @('savedvariables_size','Limpeza de prints: 1 arquivo')
+    Assert ((-not (Test-Path -LiteralPath $oldFile)) -and (Test-Path -LiteralPath $unrelated) -and (Test-Path -LiteralPath (Join-Path $screens "WoWScrnShot_$savedA.jpg"))) 'Limpeza automática fora da rodada anterior'
     $bankShot = ('["taintLog"] = 1, ["bankEvidence"] = {{ "movimentos confirmados: 4", "junções revertidas: 1" }}, ["shots"] = {{ {{ ["scene"] = "autoteste_bancos", ["stamp"] = "{0}", ["outcome"] = "ok" }}, }},') -f $askedA
     Write-Fixture $account (Saved 'passed' '' $oldError $bankShot)
     $bankResult = Invoke-Reader @('-RetailPath', $retail)

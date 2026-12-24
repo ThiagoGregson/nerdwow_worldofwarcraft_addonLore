@@ -64,6 +64,12 @@ end
 function F.Close()
     for _,entry in pairs(menus) do entry.frame:Hide(); entry.frame:SetAttribute("available",false) end
 end
+local flyoutSlots={}
+function F.NeedsRefresh(slot)
+    local kind,id=GetActionInfo(slot)
+    local current=kind=="flyout" and id or nil
+    return current~=flyoutSlots[slot]
+end
 function F.Refresh(root,side,theme,ts)
     if not GetFlyoutInfo or InCombatLockdown() then return end
     F.Close()
@@ -71,6 +77,7 @@ function F.Refresh(root,side,theme,ts)
     local seen={}
     for slot=1,180 do
         local kind,id=GetActionInfo(slot)
+        flyoutSlots[slot]=kind=="flyout" and id or nil
         if kind=="flyout" and id and not seen[id] then
             seen[id]=true
             local spells=F.Spells(id)

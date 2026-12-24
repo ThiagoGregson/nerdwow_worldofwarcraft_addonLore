@@ -223,7 +223,7 @@ local function compactOlderShots(runs)
         local shots=runs[index].shots
         if type(shots)=="table" then
             for position,shot in ipairs(shots) do
-                if type(shot)=="table" then shots[position]={ stamp = shot.stamp, at = shot.at, outcome = shot.outcome } end
+                if type(shot)=="table" then shots[position]={ stamp = shot.stamp, confirmed = shot.confirmed, at = shot.at, outcome = shot.outcome } end
             end
         end
     end
@@ -298,7 +298,7 @@ local function handle(root)
                 run.notificationEvidence[#run.notificationEvidence+1]=text(line,2*SelfTest.MAX_TEXT)
             end
         end
-        function writer.Performance(scene, values)
+        function writer.Performance(scene, values, modules)
             scene=text(scene,32)
             if run.status~="running" or type(values)~="table" or not scene then return false,"registro de desempenho inválido" end
             run.perf=run.perf or {}
@@ -311,6 +311,10 @@ local function handle(root)
                 row[i+1]=math.floor(n+.5)
             end
             run.perf[#run.perf+1]=row
+            if modules and #modules>0 then
+                run.modules=run.modules or {}
+                run.modules[scene]=modules
+            end
             return true
         end
         -- Verificação que não pôde ser feita neste cliente/estado: conta como ignorada, com motivo.
@@ -368,6 +372,7 @@ local function handle(root)
             if nerd and nerd == run.shotInterfaceScale then nerd = nil end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
+                confirmed = input.confirmed~=input.stamp and text(input.confirmed,16) or nil,
                 at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect), uiScale = scale,
                 interfaceScale = nerd }
             return true
@@ -423,6 +428,12 @@ local function handle(root)
                 writer.Result({passed=ok,scene="autoteste",check="shots_recorded",detail=detail})
             elseif run.shots and #run.shots > 0 then
                 writer.Result({ passed = true, scene = "autoteste", check = "shots_recorded" })
+            end
+            if addon.Schema then
+                local bytes=addon.Schema.Bytes(root.runs)
+                while bytes>addon.Schema.BUDGET.SelfTest and #root.runs>1 do
+                    bytes=bytes-addon.Schema.Bytes(table.remove(root.runs))-32
+                end
             end
             run.reason = text(reason, 48)
             run.finishedAt = count(finishedAt) and finishedAt or nil

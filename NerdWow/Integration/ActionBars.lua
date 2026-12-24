@@ -25,17 +25,29 @@ local function short(key)
         :gsub("MOUSEWHEELUP","R+"):gsub("MOUSEWHEELDOWN","R-"):gsub("BUTTON","M")
         :gsub("BACKSPACE","Bk"):gsub("SPACE","Esp"):gsub("PAGEUP","Pg+"):gsub("PAGEDOWN","Pg-"))
 end
+local function unchanged()
+    for _,row in ipairs(rows) do
+        for _,b in ipairs(row.buttons) do
+            local first,second=GetBindingKey(b.command)
+            if first~=b.first or second~=b.second then return false end
+        end
+    end
+    return true
+end
 local function bind()
+    local start=addon.MeasureCPU and debugprofilestop()
     ClearOverrideBindings(root)
     for _,row in ipairs(rows) do
         for _,b in ipairs(row.buttons) do
             local keys={GetBindingKey(b.command)}
+            b.first,b.second=keys[1],keys[2]
             b.keyText=short(keys[1])
             for _,key in ipairs(keys) do
                 SetOverrideBindingClick(root,false,key,b.frame:GetName(),"LeftButton")
             end
         end
     end
+    if start then addon.MeasureCPU("atalhos",start) end
 end
 
 local function guarded(b,stage,fn,...)
@@ -59,13 +71,21 @@ end
 local function duration(b,stage,cd,read)
     if not guarded(b,stage,applyDuration,cd,read,b.slot) then cd:Clear() end
 end
-local function tint(b)
-    V.Tint(b,b.range and A.IsActionInRange(b.slot,"target")==false,b.mana,b.usable)
+local function tint(b,force)
+    local far=b.range and A.IsActionInRange(b.slot,"target")==false or false
+    if force or b.far~=far then
+        V.Tint(b,far,b.mana,b.usable)
+        b.far=far
+    end
+end
+local function cooldown(b)
+    duration(b,"cooldown",b.cd,A.GetActionCooldownDuration)
+    duration(b,"chargeDuration",b.charge,A.GetActionChargeDuration)
 end
 local function update(b,showGrid)
     local slot=b.frame:CalculateAction("LeftButton")
     if fixture and b.frame:GetParent()==rows[1].frame then slot=(samplePage-1)*12+b.frame:GetID() end
-    b.slot=slot
+    b.slot,b.occupied=slot,false
     local kind,id
     if not fixture then kind,id=GetActionInfo(slot) end
     if fixture then
@@ -86,14 +106,31 @@ local function update(b,showGrid)
     -- Contagens e durações restritas vão diretamente aos widgets do cliente.
     V.Paint(b,A.GetActionTexture(slot),b.keyText,A.GetActionDisplayCount(slot,999),A.IsCurrentAction(slot),
         proc,A.IsAutoRepeatAction(slot) or A.IsEnabledAutoCastPetAction(slot),showGrid)
-    duration(b,"cooldown",b.cd,A.GetActionCooldownDuration)
-    duration(b,"chargeDuration",b.charge,A.GetActionChargeDuration)
+    b.occupied=true
+    cooldown(b)
     b.usable,b.mana=A.IsUsableAction(slot)
     b.range=UnitExists("target") and A.HasRangeRequirements(slot)
     if b.range then range[#range+1]=b end
-    tint(b)
+    tint(b,true)
 end
-local function refresh()
+local function pollRange()
+    local start=addon.MeasureCPU and debugprofilestop()
+    for _,b in ipairs(range) do guarded(b,"rangeCheck",tint,b) end
+    if start then addon.MeasureCPU("alcance",start) end
+end
+local function refresh(onlyCooldown)
+    local start=addon.MeasureCPU and debugprofilestop()
+    if onlyCooldown then
+        if not fixture and root and root:IsVisible() then
+            for _,row in ipairs(rows) do
+                if row.frame:IsShown() then
+                    for _,b in ipairs(row.buttons) do if b.occupied then cooldown(b) end end
+                end
+            end
+        end
+        if start then addon.MeasureCPU("recargas",start) end
+        return
+    end
     wipe(range)
     if root and root:IsVisible() then
         dock.page:SetText(samplePage or rows[1].frame:GetAttribute("actionpage") or 1)
@@ -104,13 +141,22 @@ local function refresh()
         end
     end
     if #range>0 and not timer then
-        timer=C_Timer.NewTicker(.2,function() for _,b in ipairs(range) do guarded(b,"rangeCheck",tint,b) end end)
+        timer=C_Timer.NewTicker(.2,pollRange)
     elseif #range==0 and timer then timer:Cancel(); timer=nil end
+    if start then addon.MeasureCPU("acoes",start) end
 end
-local function schedule()
-    if not ready or queued then return end
-    queued=true
-    C_Timer.After(0,function() queued=nil; if ready then refresh() end end)
+local function schedule(onlyCooldown)
+    if not ready then return end
+    if queued then
+        if onlyCooldown~=true then queued="all" end
+        return
+    end
+    queued=onlyCooldown==true and "cooldown" or "all"
+    C_Timer.After(0,function()
+        local partial=queued=="cooldown"
+        queued=nil
+        if ready then refresh(partial) end
+    end)
 end
 
 local function pickup(b)
@@ -261,22 +307,33 @@ local function event(_,name,key)
     if name=="PLAYER_ENTERING_WORLD" or name=="EDIT_MODE_LAYOUTS_UPDATED" or name=="PLAYER_REGEN_ENABLED" and pending then
         configure()
     elseif ready and (name=="ACTIONBAR_SLOT_CHANGED" or name=="SPELL_FLYOUT_UPDATE" or name=="SPELLS_CHANGED" or name=="CVAR_UPDATE") then
+        if name=="ACTIONBAR_SLOT_CHANGED" and type(key)=="number" and key>0 and not addon.ActionFlyouts.NeedsRefresh(key) then
+            if not fixture then schedule() end
+            return
+        end
         if InCombatLockdown() then pending=true; schedule(); return end
         if not queuedMenus then
             queuedMenus=true
             C_Timer.After(0,function()
                 queuedMenus=nil
-                if ready then UI.Layout() end
+                if not ready then return end
+                if InCombatLockdown() then pending=true; schedule(); return end
+                local ok,fault=addon.DiagnosticAPI.Try(V.RefreshMenus,dock)
+                if not ok then
+                    if fault.message=="font_pending" then UI.Layout(); return end
+                    addon.DiagnosticAPI.Record("interface","action_button_failed",fault,{stage="flyout"})
+                end
+                schedule()
             end)
         end
     elseif name=="UPDATE_BINDINGS" then
         if InCombatLockdown() then pending=true
-        elseif ready then bind(); refresh() end
+        elseif ready and not unchanged() then bind(); refresh() end
     elseif name=="DISPLAY_SIZE_CHANGED" or name=="UI_SCALE_CHANGED" or name=="ZONE_CHANGED_NEW_AREA" then UI.Layout()
     else
         if name=="ACTIONBAR_SHOWGRID" then grid=grid+1
         elseif name=="ACTIONBAR_HIDEGRID" then grid=math.max(0,grid-1) end
-        if ready and not fixture then schedule() end
+        if ready and not fixture then schedule(name=="ACTIONBAR_UPDATE_COOLDOWN") end
     end
 end
 function UI.Initialize(handle)

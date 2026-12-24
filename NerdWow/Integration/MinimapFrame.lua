@@ -616,11 +616,14 @@ local function refreshLive()
     if L.head.shown and on("minimapZone") then
         local z=zoneInfo()
         local label,text=ui.zone.label,z.text or ""
-        label:SetText(text)
         local width=label:GetWidth()
-        while width>0 and #text>0 and label:GetUnboundedStringWidth()>width do
-            text=text:gsub("[%z\1-\127\194-\244][\128-\191]*$",""):gsub("%s+$","")
-            label:SetText(text.."…")
+        if st.zoneText~=text or st.zoneWidth~=width then
+            st.zoneText,st.zoneWidth=text,width
+            label:SetText(text)
+            while width>0 and #text>0 and label:GetUnboundedStringWidth()>width do
+                text=text:gsub("[%z\1-\127\194-\244][\128-\191]*$",""):gsub("%s+$","")
+                label:SetText(text.."…")
+            end
         end
         Kit.ink(ui.zone.label,zoneColor(),1)
     end
@@ -765,6 +768,7 @@ function UI.Apply()
             return
         end
         st.L,st.theme=L,theme()
+        st.zoneText=nil
         local k=placed.scale
         ui.root:SetScale(k)
         ui.root:ClearAllPoints(); ui.root:SetPoint("TOPLEFT",UIParent,"TOPLEFT",placed.left/k,-placed.top/k)
@@ -854,14 +858,17 @@ function UI.Initialize(settings,options)
             refreshLive()
         end,"minimap_event")()
     end)
+    local tick=safe(refreshLive,"minimap_tick")
     events:SetScript("OnUpdate",function(_,elapsed)
         if not ui.root:IsShown() or not st.L then return end
+        local start=addon.MeasureCPU and debugprofilestop()
         st.elapsed=st.elapsed+elapsed
         -- Brilho do aro (Nerdistórias): uma volta em 9 s, parado com "Reduzir movimento".
         if st.theme and st.theme.glass and read("reduceMotion")~=true then
             st.sweep=(st.sweep+elapsed*2*math.pi/9)%(2*math.pi); ui.over.sweep:SetRotation(-st.sweep)
         end
-        if st.elapsed>=.2 then st.elapsed=0; safe(refreshLive,"minimap_tick")() end
+        if st.elapsed>=.2 then st.elapsed=0; tick() end
+        if start then addon.MeasureCPU("minimapa",start) end
     end)
     ui.events=events
     settings.Subscribe(function(keys)

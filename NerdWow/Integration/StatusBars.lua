@@ -456,7 +456,9 @@ function UI.Initialize(settings)
             local level,xpChanged,repChanged=st.level,st.xpChanged,st.repChanged
             st.queued,st.level=nil,nil
             st.xpChanged,st.repChanged=nil,nil
+            local start=addon.MeasureCPU and debugprofilestop()
             safe(refresh,level,xpChanged,repChanged)
+            if start then addon.MeasureCPU("status",start) end
         end)
     end)
     settings.Subscribe(function(keys)

@@ -17,7 +17,8 @@ test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
     equal(fps,true); equal(cpu,nil)
     local h=assert(S.Open(nil))
     local writer=assert(h.Begin({version="0.54.0"}))
-    assert(writer.Performance("base",{8532.1,8000,-1,-1,0,0,0,0,0,0,210,0}))
+    assert(writer.Performance("base",{8532.1,8000,-1,-1,0,0,0,0,0,0,210,0},{{"acoes",3,15,35}}))
+    equal(h.Latest().modules.base[1][3],15)
     equal(writer.Performance("inválida",{0}),false)
     local row=h.Latest().perf[1]
     equal(#row,13); equal(row[1],"base"); equal(row[2],8532); equal(row[4],-1)
@@ -168,7 +169,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     -- é tirado (nenhum arquivo fica sem registro) e shots_recorded reprova com a recusa; com lugar, shots_recorded aprova.
     assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
     local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
-    roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",at=1797719636,rect={left=1,top=2,width=3,height=4}})
+    roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",confirmed="121926_193357",at=1797719636,rect={left=1,top=2,width=3,height=4}})
     equal(roomy.Finish(nil,600),"passed"); equal(root.runs[1].counts.passed,1)
     local packed=store.Begin({})
     for _=1,S.MAX_SHOTS do equal(packed.ShotRoom(),true); packed.Shot({scene="conversa",outcome="ok"}) end
@@ -179,7 +180,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     -- As execuções anteriores guardam só o que a limpeza do leitor usa (stamp, at, outcome); a mais recente fica inteira.
     local fresh=store.Begin({}); fresh.Shot({scene="bolsas_por_bolsa",outcome="ok",stamp="121926_193400",rect={left=1,top=1,width=9,height=9}})
     local older=root.runs[3].shots[1]
-    equal(older.stamp,"121926_193356"); equal(older.at,1797719636); equal(older.outcome,"ok")
+    equal(older.stamp,"121926_193356"); equal(older.confirmed,"121926_193357"); equal(older.at,1797719636); equal(older.outcome,"ok")
     equal(older.scene,nil); equal(older.rect,nil); equal(root.runs[2].shots[1].scene,nil)
     equal(root.runs[1].shots[1].scene,"bolsas_por_bolsa"); equal(root.runs[1].shots[1].rect.width,9)
     fresh.Finish(nil,800)
@@ -848,7 +849,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.64.0")
+    equal(run.version,"0.65.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

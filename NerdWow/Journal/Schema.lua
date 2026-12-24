@@ -8,6 +8,25 @@ local Schema = {
     MAX_SEQUENCE = 9007199254740991,
 }
 addon.Schema = Schema
+-- Reserva conservadora de serialização UTF-8. O leitor mede os bytes reais após /reload.
+Schema.BUDGET = {Journal=32*1048576, Diagnostics=1048576, SelfTest=2*1048576}
+function Schema.Bytes(value, path)
+    if type(value)=="string" then
+        if not value:find('[%c"\\]') then return #value+2 end
+        local _,escaped=value:gsub('[%c"\\]',"")
+        return #value+2+3*escaped
+    end
+    if type(value)~="table" then return 24 end
+    path=path or {}
+    if path[value] then return 0 end
+    path[value]=true
+    local bytes=4
+    for key,item in pairs(value) do
+        bytes=bytes+8+Schema.Bytes(key,path)+Schema.Bytes(item,path)
+    end
+    path[value]=nil
+    return bytes
+end
 local Quest = addon.QuestDialogue
 local Gossip = addon.GossipDialogue
 local Merchant = addon.Merchant

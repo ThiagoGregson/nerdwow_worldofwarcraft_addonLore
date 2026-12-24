@@ -3,16 +3,15 @@ local Schema = addon.Schema
 local Journal = {}
 addon.Journal = Journal
 
-local function retain(root)
+local function retain(root, excess)
     local count = #root.events
-    local excess = count - Schema.MAX_EVENTS
     if excess <= 0 then
         return
     end
-    for index = 1, Schema.MAX_EVENTS do
+    for index = 1, count - excess do
         root.events[index] = root.events[index + excess]
     end
-    for index = Schema.MAX_EVENTS + 1, count do
+    for index = count - excess + 1, count do
         root.events[index] = nil
     end
     root.droppedEvents = math.min(Schema.MAX_SEQUENCE, root.droppedEvents + excess)
@@ -29,7 +28,24 @@ function Journal.Open(saved)
     if not valid then
         return nil, saved, code
     end
-    retain(root)
+    local used,sizes=128,{}
+    local function account(event)
+        local size=Schema.Bytes(event)+32
+        sizes[event]=size
+        used=used+size
+    end
+    local function trim()
+        local excess=0
+        while #root.events-excess>1 and (#root.events-excess>Schema.MAX_EVENTS or used>Schema.BUDGET.Journal) do
+            excess=excess+1
+            local event=root.events[excess]
+            used=used-sizes[event]
+            sizes[event]=nil
+        end
+        retain(root,excess)
+    end
+    for _,event in ipairs(root.events) do account(event) end
+    trim()
     local journal = {}
 
     function journal.FindConversation(key, input)
@@ -150,7 +166,8 @@ function Journal.Open(saved)
             type = kind, characterKey = key, payload = snapshot,
         }
         root.nextSequence = sequence + 1
-        retain(root)
+        account(root.events[#root.events])
+        trim()
         return id
     end
 

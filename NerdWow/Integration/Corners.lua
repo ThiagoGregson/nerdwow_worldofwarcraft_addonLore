@@ -1644,7 +1644,12 @@ end
 local function schedule()
     if st.queued then return end
     st.queued=true
-    C_Timer.After(0,safe(function() st.queued=false; UI.Apply() end,"corners_apply"))
+    C_Timer.After(0,safe(function()
+        st.queued=false
+        local start=addon.MeasureCPU and debugprofilestop()
+        UI.Apply()
+        if start then addon.MeasureCPU("cantos",start) end
+    end,"corners_apply"))
 end
 UI.Schedule=schedule
 

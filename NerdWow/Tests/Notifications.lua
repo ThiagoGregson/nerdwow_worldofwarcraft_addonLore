@@ -293,6 +293,24 @@ test("notificações respeitam a âncora sobre o rastreador e janelas",function(
     equal(#model.cards,1); equal(model.over,3)
 end)
 
+test("amostra de notificações ignora a barra vertical do personagem",function()
+    for _,size in ipairs({85,100,130}) do
+        local s=scene(3440,1440)
+        s.settings.Apply({textSize=size,ntfMax=4})
+        local parent=s.r.parent
+        local top=parent:GetHeight()-s.rect().top-30
+        s.r.env.MultiBarRight=rectFrame(s.r.env,parent,parent:GetWidth()-150,10,parent:GetWidth(),top)
+        s.nui.UseFixtureForTest(true)
+        s.nui.SetObstaclesForTest({},true)
+        s.nui.Layout()
+        for _,kind in ipairs({"level","rep","quest","loot","whisper"}) do s.nui.Sample(kind) end
+        s.nui.Tick(1); s.nui.Layout()
+        equal(#s.cards(),4)
+        s.nui.ToggleHistory(true)
+        assert(s.nui.Surface().historyFit.rows>0)
+    end
+end)
+
 test("amostra de notificações usa obstáculo próprio e devolve a sessão real",function()
     local s=scene(1920,1080,{tracker=true})
     s.nui.Sample("quest")

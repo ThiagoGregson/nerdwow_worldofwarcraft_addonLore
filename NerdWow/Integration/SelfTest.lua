@@ -694,6 +694,7 @@ capture = function(scene, size, frame, scrolls)
     end
     local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
     local at = now()
+    run.confirmedStamp = nil
     run.shotPending = true
     Screenshot()
     waitFor(function() return run.shotPending ~= true end, 5)
@@ -702,7 +703,7 @@ capture = function(scene, size, frame, scrolls)
     local outcome = run.shotPending == true and "timeout" or run.shotPending
     run.shotPending = nil
     if not dated then stamp = nil end
-    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, at = at, outcome = outcome,
+    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, confirmed = run.confirmedStamp, at = at, outcome = outcome,
         rect = capturedRect, uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")),
         interfaceScale = run.deps.Settings.Read("interfaceScale") })
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
@@ -1129,7 +1130,8 @@ local function performanceScene()
     performanceSampler=performanceSampler or CreateFrame("Frame",nil,UIParent)
     local sampler=performanceSampler
     sampler:Hide()
-    local function stopSampling() sampler:SetScript("OnUpdate",nil); sampler:Hide() end
+    local profile
+    local function stopSampling() addon.MeasureCPU=nil; sampler:SetScript("OnUpdate",nil); sampler:Hide() end
     local suspended={}
     local function resumeGroups()
         for _,group in ipairs(suspended) do if group:IsPaused() then group:Play() end end
@@ -1159,8 +1161,24 @@ local function performanceScene()
         local cpuReason="C_AddOnProfiler.LastTime indisponível"
         local cpuFault
         if organizer then W.BeginIdleAudit() end
+        -- LastTime mede o addon inteiro. Os trechos internos são inclusivos e nunca somados a ele.
+        profile={}
+        local ticks=0
+        if type(debugprofilestop)=="function" then
+            addon.MeasureCPU=function(name,start)
+                local elapsed=math.max(0,debugprofilestop()-start)
+                local item=profile[name] or {calls=0,total=0,frames={}}
+                profile[name]=item
+                item.calls=item.calls+1
+                item.total=item.total+elapsed
+                local index=math.max(1,ticks)
+                item.frames[index]=(item.frames[index] or 0)+elapsed
+            end
+        end
         sampler:SetScript("OnUpdate",function()
             if combat() or clock()-start>=PERF.seconds then stopSampling(); return end
+            local measured=addon.MeasureCPU and debugprofilestop()
+            ticks=ticks+1
             local f=plain(fps())
             if type(f)=="number" and f>0 then n=n+1; fpsSum=fpsSum+f; fpsMin=math.min(fpsMin,f) end
             if type(read)=="function" and metric~=nil then
@@ -1173,6 +1191,7 @@ local function performanceScene()
                 local cpu=ok and plain(value)
                 if type(cpu)=="number" and cpu>=0 then c=c+1; cpuSum=cpuSum+cpu; cpuMax=math.max(cpuMax,cpu); cpuSamples[c]=cpu end
             end
+            if measured then addon.MeasureCPU("amostrador",measured) end
         end)
         sampler:Show()
         wait(PERF.seconds)
@@ -1185,8 +1204,16 @@ local function performanceScene()
         -- 0.54.0 (Dev/Medição-de-desempenho.md, "Critério de pico"): o pico que vale é o percentil 95 dos quadros
         -- medidos; um quadro isolado (coleta de lixo, carga da máquina) aparece no detalhe, mas não reprova.
         local peak=addon.SelfTest.Percentile(cpuSamples,addon.SelfTest.PERFORMANCE.peakPercentile) or 0
+        local modules={}
+        for name,item in pairs(profile) do
+            local count=math.max(ticks,1)
+            for i=1,count do item.frames[i]=item.frames[i] or 0 end
+            modules[#modules+1]={name,item.calls,math.floor(item.total*1000/count+.5),
+                math.floor(addon.SelfTest.Percentile(item.frames,.95)*1000+.5)}
+        end
+        table.sort(modules,function(a,b) return a[1]<b[1] end)
         local recorded,reason=run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
-            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c})
+            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c},modules)
         if not recorded then
             result({scene="desempenho",check=scene.."_record",passed=false,detail=reason})
         end
@@ -1385,6 +1412,18 @@ local function finish(reason)
     if current.actionAudit then
         current.writer.Result({scene="bloco_central",check="taint_clean",passed=current.actionAudit.ok and not current.blockedAction,
             detail=current.blockedAction or current.actionAudit.detail})
+    end
+    if addon.Schema and not reason then
+        local sizes,total,ok={},0,true
+        for _,key in ipairs({"Journal","Diagnostics","SelfTest","Settings","Inventory"}) do
+            local data=global("NerdWow_"..key)
+            local bytes=data and addon.Schema.Bytes(data) or 0
+            total=total+bytes
+            sizes[#sizes+1]=key.."="..bytes
+            if addon.Schema.BUDGET[key] and bytes>addon.Schema.BUDGET[key] then ok=false end
+        end
+        current.writer.Result({scene="geral",check="savedvariables_size",passed=ok,
+            detail="Estimativa em bytes "..total.." / "..table.concat(sizes,", ")})
     end
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
@@ -1642,7 +1681,10 @@ local function viewScene(scene)
         local theme = useTheme()
         local prepared
         if scene.merchant then
-            if scene.fixtureBags then prepared = fixtureBagsBeside()
+            if scene.fixtureBags then
+                deps.Settings.Apply({textSize=size,themeAuto=false,theme=theme,bagView="bag",bagSort="pos",
+                    bagSlotSize=100,bagEmpty=true,bagItemLevel=true,bagNewItems=true,bagJunkMark=true})
+                prepared = fixtureBagsBeside()
             else
                 if anyNativeBag() then NerdWowSelfTestCloseNativeBags() end
                 prepared = NerdWowSelfTestOpenNativeBags() and waitFor(function() return #addon.NativeBags.Rects() > 0 end, 3)
@@ -2121,7 +2163,7 @@ local function notificationsScene(scene)
     if not Nn or not Nn.Surface or not Nn.Surface().root then
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "notificações indisponíveis neste cliente" }); return
     end
-    local options = { ntfEnabled=true, ntfMax=4, ntfDuration=15, ntfCombat=false, ntfSound=false }
+    local options = { ntfEnabled=true, ntfMax=4, ntfDuration=15, ntfCombat=false, ntfSound=false, ntfTypewriter=true }
     for _,kind in ipairs(NOTIFY_SAMPLES) do
         local key=addon.Notifications.TYPES[kind].option
         if key then options[key]=true end
@@ -4041,7 +4083,13 @@ function API.Handle(event,source,action)
         run.blockedAction=event.." "..tostring(plain(action) or "")
     end
     if event == "SCREENSHOT_SUCCEEDED" or event == "SCREENSHOT_FAILED" then
-        if run and run.shotPending == true then run.shotPending = event == "SCREENSHOT_SUCCEEDED" and "ok" or "failed" end
+        if run and run.shotPending == true then
+            run.shotPending = event == "SCREENSHOT_SUCCEEDED" and "ok" or "failed"
+            if run.shotPending == "ok" then
+                local ok,stamp=pcall(date,"%m%d%y_%H%M%S")
+                if ok then run.confirmedStamp=stamp end
+            end
+        end
         return
     end
     local reason = INTERRUPTS[event]

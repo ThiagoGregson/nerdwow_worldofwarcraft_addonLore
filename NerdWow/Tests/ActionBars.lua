@@ -144,7 +144,9 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     e.C_SpellActivationOverlay={IsSpellOverlayed=function() return true end}
     local before=#s.tickers
     fire(listener,"PLAYER_TARGET_CHANGED")
+    local reads=rangeReads
     fire(listener,"ACTIONBAR_UPDATE_COOLDOWN")
+    equal(rangeReads,reads)
     equal(#s.tickers,before+1)
     equal(b.cd.duration,"recarga"); equal(b.charge.duration,"carga")
     equal(b.count:GetText(),"8"); assert(b.glow:IsShown())
@@ -180,6 +182,13 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     fire(listener,"ACTIONBAR_SLOT_CHANGED")
     equal(faults[3],"action_button_failed/paint"); equal(second.icon:GetTexture(),123456)
     A.GetActionTexture=texture
+    local scans=0
+    e.GetActionInfo=function() scans=scans+1; return "spell",123 end
+    fire(listener,"ACTIONBAR_SLOT_CHANGED",1)
+    assert(scans<40,"espaço comum refez menus")
+    scans=0
+    fire(listener,"UPDATE_BINDINGS")
+    equal(scans,0)
     local picked,placed,shift
     e.Settings.GetValue=function() return true end
     e.IsModifiedClick=function() return shift end

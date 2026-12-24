@@ -134,7 +134,7 @@ function UI.Place(anchorRight,top,w,h,width,height)
         if area.left<=0 and area.top<=0 and area.width>=width and area.height>=height then quiet=true end
     end
     local limit=height
-    for _,name in ipairs(HUD) do
+    for _,name in ipairs(st.replaceObstacles and {} or HUD) do
         local frame=G(name)
         local r=visible(frame) and frameRect(frame,height)
         if r and r.left<right and r.left+r.width>right-w and r.top>top then limit=math.min(limit,r.top) end
@@ -708,10 +708,10 @@ function UI.ToggleHistory(open)
     local was=st.history
     -- 0.55.0: o filtro do histórico vem do perfil (estado lembrado) na primeira abertura; a rolagem fica onde estava
     -- nesta sessão (o histórico é da sessão) e passa pelo limite do desenho.
-    if open==true and not was then addon.Window.Recall("notifications") end
+    if open==true and not was and not st.beforeFixture then addon.Window.Recall("notifications") end
     st.history=open==true
     if st.history then st.q.Seen() end
-    if was and not st.history then addon.Window.Save("notifications") end
+    if was and not st.history and not st.beforeFixture then addon.Window.Save("notifications") end
     st.dirty=true; UI.Layout()
 end
 function UI.HistoryAct(n)
@@ -771,6 +771,7 @@ function UI.Layout()
         for _,n in ipairs(st.q.cards) do
             local c=ui.byId[n.id]
             if not c then c=card(n); ui.byId[n.id]=c end
+            c.lastX,c.lastY,c.lastAlpha=nil,nil,nil
             c.notice=n; live[c]=true; ui.order[#ui.order+1]=c
         end
         for id,c in pairs(ui.byId) do
@@ -902,7 +903,13 @@ function UI.Tick(dt)
             c.x=dx+(1-enter)*1.6*e
             c.alpha=(c.fade or 1)*enter*(c.drag and math.max(.25,1-math.max(0,c.drag.dx)/(W*.9)) or 1)
         end
-        if c.notice then Kit.anchor(c,ui.list,c.x or 0,c.y or 0); c:SetAlpha(c.alpha or 1) end
+        if c.notice then
+            if c.lastX~=c.x or c.lastY~=c.y then
+                Kit.anchor(c,ui.list,c.x or 0,c.y or 0)
+                c.lastX,c.lastY=c.x,c.y
+            end
+            if c.lastAlpha~=c.alpha then c:SetAlpha(c.alpha or 1); c.lastAlpha=c.alpha end
+        end
     end
     if changed then st.dirty=true end
 end
@@ -1146,20 +1153,27 @@ local function build()
         self:SetPropagateKeyboardInput(not handled)
     end)
     local clock=0
+    local update=safe(function(elapsed)
+        if ui.order and #ui.order>0 then UI.Tick(elapsed) end
+        clock=clock+elapsed
+        if clock>=30 then clock=0; st.dirty=true end
+        -- Teclado só com o mouse na pilha e fora de combate.
+        local want=st.paused and not combat()
+        if want~=st.keys then st.keys=want; root:EnableKeyboard(want); if want then root:SetPropagateKeyboardInput(true) end end
+        local paused=false
+        for _,c in ipairs(ui.order or {}) do if hovered(c) or c.replying or c.drag then paused=true end end
+        if hovered(ui.bell) or hovered(ui.more) or (st.history and hovered(ui.hist)) then paused=true end
+        if paused~=st.paused then st.dirty=true end
+        if st.dirty then UI.Layout() end
+    end,"notifications_tick")
+    local idle=0
     root:SetScript("OnUpdate",function(_,elapsed)
-        safe(function()
-            UI.Tick(elapsed)
-            clock=clock+elapsed
-            if clock>=30 then clock=0; st.dirty=true end
-            -- Teclado só com o mouse na pilha e fora de combate.
-            local want=st.paused and not combat()
-            if want~=st.keys then st.keys=want; root:EnableKeyboard(want); if want then root:SetPropagateKeyboardInput(true) end end
-            local paused=false
-            for _,c in ipairs(ui.order or {}) do if not c.leaving and (hovered(c) or c.replying) then paused=true end end
-            if hovered(ui.bell) or (st.history and hovered(ui.hist)) then paused=true end
-            if paused~=st.paused then st.dirty=true end
-            if st.dirty then UI.Layout() end
-        end,"notifications_tick")()
+        idle=idle+elapsed
+        if not st.dirty and not st.paused and (not ui.order or #ui.order==0) and idle<.2 then return end
+        local start=addon.MeasureCPU and debugprofilestop()
+        update(idle)
+        idle=0
+        if start then addon.MeasureCPU("notificacoes",start) end
     end)
 end
 
@@ -1236,6 +1250,7 @@ function UI.Reset()
     for _,c in ipairs(ui.order or {}) do release(c) end
     ui.order={}; ui.byId={}; st.q=N.New(); st.history=false; st.filter="all"; st.scroll=0; releaseSecure()
     st.historyFit=nil
+    st.quiet,st.paused=false,false
     st.dirty=true
 end
 -- Troca só a sessão exibida. Ao sair do autoteste, o histórico, o filtro e a rolagem reais voltam juntos.
@@ -1243,7 +1258,7 @@ function UI.UseFixtureForTest(on)
     if on and not st.beforeFixture then
         st.beforeFixture={q=st.q,history=st.history,filter=st.filter,scroll=st.scroll,ring=st.ring,hover=st.hover}
         UI.Reset()
-        st.ring,st.hover=nil,nil
+        st.ring,st.hover=nil,false
     elseif not on and st.beforeFixture then
         local saved=st.beforeFixture
         UI.Reset()

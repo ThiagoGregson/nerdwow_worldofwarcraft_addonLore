@@ -88,6 +88,12 @@ function Diagnostics.Open(saved)
             root.entries[Diagnostics.MAX_ENTRIES]=nil
         end
         root.entries[#root.entries+1]=entry
+        if addon.Schema then
+            local bytes=addon.Schema.Bytes(root.entries)
+            while bytes>addon.Schema.BUDGET.Diagnostics and #root.entries>1 do
+                bytes=bytes-addon.Schema.Bytes(table.remove(root.entries,1))-32
+            end
+        end
         return true
     end
     function handle.Recent(limit)

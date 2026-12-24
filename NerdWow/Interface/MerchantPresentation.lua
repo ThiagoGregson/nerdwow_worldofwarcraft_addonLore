@@ -198,7 +198,10 @@ function Presentation.Layout(width, height, lineWidth, typography, nativeBags, b
     -- superior esquerdo.
     local available = math.min(layout.dock.left, layout.barWidth) - 32 * s - left
     layout.textWidth = math.min(layout.textWidth, available)
-    if layout.textWidth < 160 * s then return nil end
+    -- No limite do recuo (192s - 32s), o arredondamento da subtração
+    -- pode perder uma fração de pixel e rejeitar uma coluna que cabe.
+    if layout.textWidth + .000001 < 160 * s then return nil end
+    layout.textWidth = math.max(layout.textWidth,160 * s)
     layout.textLeft = left
     layout.contentWidth = layout.textWidth + crest
     layout.hintLeft = true

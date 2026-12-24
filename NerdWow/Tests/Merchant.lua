@@ -3,6 +3,16 @@ local test,equal,core,client=t.test,t.equal,t.core,t.client
 local A,TIME=t.A,t.TIME
 local NPC={name="Brabo Trançamar",creatureID=1257,faction="Alliance",source="npc",guid="Creature-0-1-2-3-1257-000001"}
 local PLACE={mapID=84,zone="Ventobravo",subZone="Os Canais"}
+test("vendedor no recuo mínimo da bolsa com escala fracionária",function()
+    local n=core()
+    for _,height in ipairs({1199.9999,1200,1200.0001,1152}) do
+        for _,size in ipairs({85,100,130}) do
+            local typography=n.Typography.Build(1440,1440/height,size)
+            local layout=assert(n.MerchantPresentation.Layout(height*3440/1440,height,nil,typography,true,height*.65))
+            assert(layout.textWidth>=160*layout.scale)
+        end
+    end
+end)
 local function raw()
     return {npc=t.roundtrip(NPC),location=t.roundtrip(PLACE),money=1523780,
         items={

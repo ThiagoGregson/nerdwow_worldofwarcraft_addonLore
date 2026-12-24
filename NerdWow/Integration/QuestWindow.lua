@@ -271,9 +271,9 @@ end
 local function altDown() local f=rawget(_G,"IsAltKeyDown"); return f~=nil and f()==true end
 local function dwellTimer(seconds,callback)
     local timer=rawget(_G,"C_Timer")
-    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
+    if timer and timer.NewTimer then return addon.Performance.Timer("QuestWindow.NewTimer",timer.NewTimer,seconds,callback) end
     -- Sem NewTimer, After sem cancelamento: o seletor ignora o disparo de uma espera que já acabou.
-    if timer and timer.After then timer.After(seconds,callback) end
+    if timer and timer.After then addon.Performance.Timer("QuestWindow.After",timer.After,seconds,callback) end
     return {}
 end
 local function selectStory(key)
@@ -655,7 +655,7 @@ function UI.Refresh(keep)
         start=not st.fixture and debugprofilestop()
         local ok,rows,suggestions,err,stats=coroutine.resume(job)
         if not ok then st.busy=false; error(rows) end
-        if not rows then C_Timer.After(0,function() safe(step) end); return end
+        if not rows then addon.Performance.Timer("QuestWindow.After2",C_Timer.After,0,function() safe(step) end); return end
         st.stats=stats
         if tab~=1 then
             settleStories(keep)

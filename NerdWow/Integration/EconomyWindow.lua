@@ -906,7 +906,7 @@ function UI.Toggle(force)
         -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
         if not st.keepHooked then
             st.keepHooked = true
-            ui.root:HookScript("OnHide", function() addon.Window.Save(PIECE) end)
+            ui.root:HookScript("OnHide", addon.Performance.Wrap("EconomyWindow.OnHide",function() addon.Window.Save(PIECE) end))
             addon.Window.TrackScroll(ui.win.frame, "lista", function() return st.offset end, function(value)
                 st.offset = value
                 if ui.root:IsShown() and not combat() then render() end
@@ -965,7 +965,7 @@ function UI.Initialize(settings, options)
         "PLAYER_SPECIALIZATION_CHANGED", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA" }) do
         events:RegisterEvent(name)
     end
-    events:SetScript("OnEvent", function(_, name, unit)
+    events:SetScript("OnEvent", addon.Performance.Wrap("EconomyWindow.OnEvent",function(_, name, unit)
         if not ui.root or not ui.root:IsShown() then return end
         if name=="PLAYER_SPECIALIZATION_CHANGED" and unit~="player" then return end
         if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
@@ -976,7 +976,7 @@ function UI.Initialize(settings, options)
             end
             safe(UI.Layout)
         end
-    end)
+    end))
 end
 
 function UI.UseFixture(data)

@@ -7,6 +7,60 @@ local test,equal,core,client,serialize,roundtrip=t.test,t.equal,t.core,t.client,
 
 local function rect(left,bottom,width,height) return {left=left,bottom=bottom,width=width,height=height} end
 local SCREEN=rect(0,0,1280,720)
+test("desempenho: CPU isolada, temporizador, evento e dez segundos",function()
+    local n=core()
+    local cpu,now,frames,combat=0,0,0,false
+    local env=setmetatable({},{__index=_G})
+    env._G=env
+    env.debugprofilestop=function() return cpu end
+    env.GetTimePreciseSec=function() return now end
+    env.InCombatLockdown=function() return combat end
+    n.SelfTestAPI={Running=function() return false end}
+    env.Enum={AddOnProfilerMetric={LastTime=3}}
+    env.C_AddOnProfiler={GetAddOnMetric=function(name,metric)
+        equal(name,"NerdWow"); equal(metric,3)
+        frames=frames+1
+        return .15
+    end}
+    local f={Show=function() end,Hide=function() end,IsVisible=function() return true end,
+        GetScript=function(self) return self.update end,SetScript=function(self,_,cb) self.update=cb end}
+    env.CreateFrame=function() return f end
+    t.loadModule("Integration/Performance.lua",n,env)
+    local P=n.Performance
+    local cb=P.Wrap("A.OnEvent",function(_,event,v) cpu=cpu+v; return nil,event end)
+    local pending
+    P.Timer("B.After",function(_,fn) pending=fn end,.2,function() cpu=cpu+.5 end)
+    local session=P.Begin()
+    local a,b=cb(nil,"TEST",.125)
+    equal(a,nil); equal(b,"TEST")
+    cb(nil,"TEST",.375); pending()
+    local rows,active=P.Stop(session)
+    equal(#active,1); equal(#rows,2)
+    equal(rows[1][1],"A.OnEvent.TEST"); equal(rows[1][2],2)
+    equal(rows[1][3],250); equal(rows[1][4],375); equal(rows[1][5],500)
+    local messages={}
+    local function say(value) messages[#messages+1]=value end
+    P.Command(say)
+    f.update()
+    for i=1,10 do
+        assert(P.Busy())
+        now=i; cb(nil,"TEST",.01); f.update()
+    end
+    assert(not P.Busy() and not f.update)
+    equal(frames,10)
+    assert(messages[2]:find("dentro do orçamento") and messages[3]:find("A.OnEvent.TEST",1,true))
+    P.Command(say); combat=true; f.update()
+    assert(not P.Busy() and messages[#messages]:find("combate"))
+end)
+test("autoteste: reserva o carimbo antes de confirmar o print",function()
+    local h=assert(core().SelfTest.Open(nil))
+    local w=h.Begin({})
+    w.Shot({stamp="122326_225959",at=1,outcome="timeout"})
+    equal(h.Latest().shots[1].outcome,"timeout")
+    w.ConfirmShot("ok","122326_230000")
+    equal(h.Latest().shots[1].confirmed,"122326_230000")
+    equal(h.Latest().shots[1].outcome,"ok")
+end)
 test("autoteste: orçamento FPS/CPU e linha compacta de desempenho",function()
     local S=core().SelfTest
     local fps,cpu,motion=S.PerformanceBudget(85,100,.2,2,0)
@@ -849,7 +903,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.65.0")
+    equal(run.version,"0.66.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

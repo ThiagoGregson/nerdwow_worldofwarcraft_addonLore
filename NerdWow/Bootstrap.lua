@@ -268,6 +268,7 @@ Wow.RegisterCommand(function(message)
         end
         return
     end
+    if argument=="desempenho" then addon.Performance.Command(Wow.Print); return end
     if argument=="editar" then addon.EditMode.Open(); return end
     if argument=="mouse" then
         local ok,fault=addon.DiagnosticAPI.Try(addon.ReplacedFrames.Print,Wow.Print)
@@ -287,6 +288,7 @@ Wow.RegisterCommand(function(message)
         if not diagnostics then Wow.Print(string.format(Text.diagnosticsBlocked,reason(diagnosticCode))) end
         return
     end
+    if addon.Performance.Busy() and argument:find("^autoteste") then Wow.Print("Aguarde o fim da medição de CPU."); return end
     if argument == "autoteste" or argument == "autoteste limpar" or argument == "autoteste bancos" then
         if not initialized or not settings then Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return end
         if not selfTest then
@@ -340,6 +342,11 @@ Wow.RegisterCommand(function(message)
     end
     if argument == "diagnostico" then
         if not diagnostics then Wow.Print(string.format(Text.diagnosticsBlocked,reason(diagnosticCode or "not_initialized"))); return end
+        local bytes,within=addon.database.Size()
+        if bytes>addon.Schema.BUDGET.Warning then
+            Wow.Print(string.format("%s · dados salvos estimados em %.2f MiB. Orçamento total de 5 MiB.",
+                within and "Aviso" or "Limite excedido",bytes/1048576))
+        end
         local recent=diagnostics.Recent(5)
         Wow.Print(string.format(Text.diagnosticsHeader,diagnostics.GetStatus().total))
         if #recent==0 then Wow.Print(Text.diagnosticsEmpty) end

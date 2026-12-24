@@ -159,7 +159,7 @@ function M.OnEvent(name,isLogin,isReload)
         M.BeginTimeline(isLogin and "login" or isReload and "reload" or "zona")
         guarded("new_items_timeline_failed",M.Mark,"entrada")
         local timer=rawget(_G,"C_Timer")
-        if timer and timer.After then timer.After(3,function()
+        if timer and timer.After then addon.Performance.Timer("NewItems.After",timer.After,3,function()
             guarded("new_items_recheck_failed",M.Changed)
             guarded("new_items_timeline_failed",M.Mark,"3s")
             guarded("new_items_prune_failed",M.Prune)
@@ -172,5 +172,5 @@ end
 if rawget(_G,"CreateFrame") and rawget(_G,"C_Container") then
     local events=CreateFrame("Frame")
     for _,name in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED","BAG_NEW_ITEMS_UPDATED"}) do events:RegisterEvent(name) end
-    events:SetScript("OnEvent",function(_,name,a,b) M.OnEvent(name,a,b) end)
+    events:SetScript("OnEvent",addon.Performance.Wrap("NewItems.OnEvent",function(_,name,a,b) M.OnEvent(name,a,b) end))
 end

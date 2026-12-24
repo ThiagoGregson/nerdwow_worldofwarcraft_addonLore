@@ -171,7 +171,7 @@ function NativeBags.Notify()
     notifyPending = true
     local timer = global("C_Timer")
     local function run() notifyPending = false; for _, watcher in ipairs(watchers) do watcher() end end
-    if type(timer) == "table" and type(timer.After) == "function" then timer.After(0, run) else run() end
+    if type(timer) == "table" and type(timer.After) == "function" then addon.Performance.Timer("NativeBags.After",timer.After,0, run) else run() end
 end
 function NativeBags.Watch(callback)
     watchers[#watchers + 1] = callback
@@ -187,9 +187,9 @@ function NativeBags.Watch(callback)
             queued = false
             for _, watcher in ipairs(watchers) do watcher() end
         end
-        if type(timer) == "table" and type(timer.After) == "function" then timer.After(0, notify) else notify() end
+        if type(timer) == "table" and type(timer.After) == "function" then addon.Performance.Timer("NativeBags.After2",timer.After,0, notify) else notify() end
     end
     for _, event in ipairs({ "ContainerFrame.OpenBag", "ContainerFrame.CloseBag" }) do
-        registry:RegisterCallback(event, changed, owner)
+        registry:RegisterCallback(event, addon.Performance.Wrap("NativeBags."..event,changed), owner)
     end
 end

@@ -164,7 +164,9 @@ try {
 
     # 1. Aprovado: autoteste passou, TOC confere, só erros antigos e sondagens, sem taint.log.
     $performance = @'
-["modules"] = { ["mapa"] = { {"acoes", 5, 21, 95}, }, },
+["active"] = { ["mapa"] = { "MinimapFrame.OnUpdate" } },
+["work"] = { ["capturas"] = {5, 100, 50} },
+["modules"] = { ["mapa"] = { {"acoes", 5, 21, 95}, {"ActionBars.OnEvent.TEST", 2, 4, 7, 8} }, },
 ["perf"] = {
     {"base", 10000, 9500, -1, -1, 0, 0, 0, 0, 0, 0, 300, 0},
     {"mapa", 9000, 8900, 125, 950, 40, 200, 180, 0, 0, 1, 270, 270},
@@ -173,7 +175,7 @@ try {
     Write-Fixture $account (Saved 'passed' '' $oldError $performance)
     $before = Snapshot $retail
     $result = Invoke-Reader @('-RetailPath', $retail)
-    Expect $result 0 @('acoes 0[.,]021/0[.,]095 ms', 'savedvariables_size', 'taint_clean — SEM EVIDÊNCIA','RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
+    Expect $result 0 @('MinimapFrame.OnUpdate','ActionBars.OnEvent.TEST · 2 chamadas · média/máx. 4/7 µs','capturas · 5 trechos','acoes 0[.,]021/0[.,]095 ms', 'savedvariables_size', 'taint_clean — SEM EVIDÊNCIA','RESULTADO: APROVADO', 'Interface: TOC instalado 120107; cliente 120107 → confere',
         'Diagnóstico: 0 erros desde o autoteste; 1 anteriores; 1 sondagens de fonte', 'Taint: SEM EVIDÊNCIA.*taintLog não registrado',
         'Tela 3440x1440 \(21:9\)',
         'UIParent 2048\.5x857\.25, escala 0\.71', 'ignorado: bolsa · bags_hidden · bolsas da Blizzard fechadas no início',
@@ -186,6 +188,9 @@ try {
     Assert ($firstReport.version -eq '0.15.0' -and $firstReport.reason -match 'não tem prints') 'Execução sem prints não atualizou o relatório'
     $passed++
 
+    $large = (Saved 'passed' '' $oldError '["taintLog"] = 1, ["taintLogAtExit"] = 1,') + "`nNerdWow_Inventory = { `"" + ('a' * 5MB) + "`" }"
+    Write-Fixture $account $large
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('acima de 2 MiB','arquivo acima de 5 MiB','taint_clean — registro ligado')
     $trimNotice = @"
 { ["category"] = "interface", ["code"] = "self_test_runs_trimmed", ["message"] = "Execuções antigas aparadas do relatório do autoteste: 2.", ["count"] = 1, ["lastTimestamp"] = $started, },
 "@
@@ -407,7 +412,7 @@ try {
     $olderRun = ('{{["startedAt"]={0},["finishedAt"]={1},["shots"]={{{{["stamp"]="{2}",["at"]={3},["outcome"]="ok"}},}},}},' -f ($oldAt-10),($oldAt+10),$oldStamp,$oldAt)
     $cleanupRun = (Saved 'passed' '' $oldError $shotsField).Replace('}, -- [2]', "}, -- [2]"+[Environment]::NewLine+$olderRun)
     Write-Fixture $account $cleanupRun
-    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare')) 1 @('Último relatório:')
+    Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-ListarPrintsSemCarimbo')) 1 @('Último relatório:','Print antigo sem carimbo comprovado')
     Assert (Test-Path -LiteralPath $oldFile) 'Print histórico removido sem a opção'
     Write-Fixture $registry ('{{"schemaVersion":1,"scenes":[{{"file":"WoWScrnShot_{0}.jpg"}}]}}' -f $oldStamp)
     Expect (Invoke-Reader @('-RetailPath',$retail,'-NoCompare','-LimparPrintsAntigos','-ApprovedFile',$registry,'-ReferenceDir',$screens)) 1 @('Limpeza de prints: 0 arquivo\(s\)')

@@ -9,7 +9,7 @@ local Schema = {
 }
 addon.Schema = Schema
 -- Reserva conservadora de serialização UTF-8. O leitor mede os bytes reais após /reload.
-Schema.BUDGET = {Journal=32*1048576, Diagnostics=1048576, SelfTest=2*1048576}
+Schema.BUDGET = {Journal=4*1048576, Diagnostics=1048576, SelfTest=2*1048576, Total=5*1048576, Warning=2*1048576}
 function Schema.Bytes(value, path)
     if type(value)=="string" then
         if not value:find('[%c"\\]') then return #value+2 end

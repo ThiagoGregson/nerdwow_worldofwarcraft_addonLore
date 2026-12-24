@@ -490,9 +490,9 @@ local function qualityColor(q) return addon.ItemQuality.Color(q or 1,"ffffff") e
 -- sobre a casa: sair o cancela. A dica do jogo continua imediata (é do template ou do OnEnter da casa).
 local function dwellTimer(seconds,callback)
     local timer=G("C_Timer")
-    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
+    if timer and timer.NewTimer then return addon.Performance.Timer("BagsWindow.NewTimer",timer.NewTimer,seconds,callback) end
     -- Sem NewTimer, After sem cancelamento: o seletor ignora o disparo de uma espera que já acabou.
-    if timer and timer.After then timer.After(seconds,callback) end
+    if timer and timer.After then addon.Performance.Timer("BagsWindow.After",timer.After,seconds,callback) end
     return {}
 end
 local PINNED
@@ -1683,15 +1683,15 @@ local function buildExtras()
     stick:Hide()
     ui.stick=stick
     ui.notice=Kit.label(ui.win.body,"OVERLAY"); ui.notice:SetWordWrap(false); ui.notice:Hide()
-    ui.root:HookScript("OnShow",function() if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end end)
-    ui.root:HookScript("OnHide",function()
+    ui.root:HookScript("OnShow",addon.Performance.Wrap("BagsWindow.OnShow",function() if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end end))
+    ui.root:HookScript("OnHide",addon.Performance.Wrap("BagsWindow.OnHide",function()
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
         if addon.NativeBags and addon.NativeBags.Notify then addon.NativeBags.Notify() end
         -- Itens novos vistos nesta abertura deixam de ser novos, como ao fechar a bolsa da Blizzard (BagButtons.Closed).
         BB.Closed()
         if UI.OnClose then UI.OnClose() end
         addon.Window.Save(PIECE)
-    end)
+    end))
     UI.Prime()
 end
 -- Casas seguras: só com a API de contêineres e fora de combate.
@@ -1847,7 +1847,7 @@ function UI.Initialize(settings,options)
         if force then forced=true end
         if queued or st.fontWait then return end
         queued=true
-        C_Timer.After(math.max(0,last+UI.EVENT_GAP-now()),function()
+        addon.Performance.Timer("BagsWindow.After2",C_Timer.After,math.max(0,last+UI.EVENT_GAP-now()),function()
             queued=false; last=now()
             local must=forced; forced=false
             if not (ui.root and ui.root:IsShown()) then return end
@@ -1857,10 +1857,10 @@ function UI.Initialize(settings,options)
         end)
     end
     local CONTENT={BAG_UPDATE_DELAYED=true,ITEM_LOCK_CHANGED=true,BAG_NEW_ITEMS_UPDATED=true,BAG_CONTAINER_UPDATE=true}
-    events:SetScript("OnEvent",function(_,name,a,b)
+    events:SetScript("OnEvent",addon.Performance.Wrap("BagsWindow.OnEvent",function(_,name,a,b)
         if name=="PLAYER_LOGOUT" then UI.LoggingOut(); return end
         if name=="PLAYER_ENTERING_WORLD" then
-            C_Timer.After(1,function() if not combat() then safe(UI.Prelayout) end end)
+            addon.Performance.Timer("BagsWindow.After3",C_Timer.After,1,function() if not combat() then safe(UI.Prelayout) end end)
             return
         end
         if name=="PLAYER_REGEN_DISABLED" then if ui.root then ui.root:EnableKeyboard(false) end; return end
@@ -1890,7 +1890,7 @@ function UI.Initialize(settings,options)
             if CONTENT[name] and st.tab~="bags" then return end
             schedule(not CONTENT[name])
         else st.dirty=true end
-    end)
+    end))
 end
 
 -- Autoteste e testes -------------------------------------------------------------------------------------------------

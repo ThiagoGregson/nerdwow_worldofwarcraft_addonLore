@@ -138,9 +138,9 @@ end
 function Wow.Listen(callback, dialogueEvents)
     -- Frame sem nome e sem elementos visuais; usado apenas como receptor de eventos.
     local frame = CreateFrame("Frame")
-    frame:SetScript("OnEvent", function(_, event, ...)
+    frame:SetScript("OnEvent", addon.Performance.Wrap("Wow.OnEvent",function(_, event, ...)
         callback(event, ...)
-    end)
+    end))
     for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD",
         "PLAYER_LEAVING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
         "ZONE_CHANGED_NEW_AREA" }) do

@@ -16,7 +16,7 @@ local function mutable(frame)
 end
 function Platform.Defer(callback,delay)
     if type(C_Timer)~="table" or type(C_Timer.After)~="function" then return false end
-    C_Timer.After(delay or 0,callback)
+    addon.Performance.Timer("Conversation.After",C_Timer.After,delay or 0,callback)
     return true
 end
 function Platform.InCombat() return plain(InCombatLockdown())==true end
@@ -151,14 +151,14 @@ function Platform.TakeNative(moment,onShow,retainedCombat)
     root:SetAlpha(0)
     if not hooked[root] then
         mutable(root)
-        root:HookScript("OnShow",function()
+        root:HookScript("OnShow",addon.Performance.Wrap("Conversation.OnShow",function()
             local watch=notifications[root]
             if not watch or not watch.callback then return end
             -- Keep presentation suppressed in this event; child refresh is deferred.
             local api=addon.DiagnosticAPI
             local ok,fault=(api and api.Try or pcall)(function() mutable(root); root:SetAlpha(0) end)
             watch.callback(not ok and fault or nil,watch.moment)
-        end)
+        end))
         hooked[root]=true
     end
     for _,watch in pairs(notifications) do watch.callback=onShow end

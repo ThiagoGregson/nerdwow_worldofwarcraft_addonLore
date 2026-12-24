@@ -55,7 +55,7 @@ local function detach(dispatcher,button)
 end
 local function observe(dispatcher,button)
     if restoring or not owned or not owned.buttons[button] then return end
-    local start=addon.MeasureCPU and debugprofilestop()
+
     local source=dispatcher==ActionBarButtonEventsFrame and "ActionBarButtonEventsFrame / OnLoad"
         or dispatcher==ActionBarActionEventsFrame and "ActionBarActionEventsFrame / Update"
         or "ActionBarButtonUpdateFrame / CheckNeedsUpdate"
@@ -64,7 +64,6 @@ local function observe(dispatcher,button)
         last=last.." / combate"
         waiting=true
     else detach(dispatcher,button) end
-    if start then addon.MeasureCPU("reinscricoes",start) end
 end
 function N.LastRegistration() return last end
 function N.Resume()
@@ -76,8 +75,8 @@ function N.Disable()
     if InCombatLockdown() then return end
     if not hidden then hidden=CreateFrame("Frame",nil,UIParent); hidden:Hide() end
     if not watching and hooksecurefunc then
-        for _,d in ipairs({ActionBarButtonEventsFrame,ActionBarActionEventsFrame,ActionBarButtonUpdateFrame}) do
-            hooksecurefunc(d,"RegisterFrame",observe)
+        for i,d in ipairs({ActionBarButtonEventsFrame,ActionBarActionEventsFrame,ActionBarButtonUpdateFrame}) do
+            hooksecurefunc(d,"RegisterFrame",addon.Performance.Wrap("NativeActions.hook.RegisterFrame"..i,observe))
         end
         watching=true
     end

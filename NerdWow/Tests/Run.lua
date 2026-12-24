@@ -34,6 +34,9 @@ local function equal(actual, expected)
     assert(actual == expected, "esperado " .. tostring(expected) .. ", obtido " .. tostring(actual))
 end
 local function loadModule(path, namespace, environment)
+    if path:match("^Integration/") and not namespace.Performance and path~="Integration/Performance.lua" then
+        loadModule("Integration/Performance.lua",namespace,_G)
+    end
     local chunk = assert(loadstring(assert(sources[path], path), "@" .. path))
     setfenv(chunk, environment)
     chunk("NerdWow", namespace)
@@ -747,15 +750,24 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.65.0")
+    equal(metadata.Version, "0.66.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 120) -- 0.63.0: substituição, desenho e controle das ações.
+    equal(#order, 121) -- Perfil de callbacks.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
     equal(c.saved(), nil)
     equal(c.registered.QUEST_DETAIL, true)
     equal(c.registered.COMBAT_LOG_EVENT_UNFILTERED, nil)
+end)
+
+test("desempenho: comando sem API não tenta medir o jogo",function()
+    local c=client()
+    c.start()
+    c.command("desempenho")
+    assert(c.messages[#c.messages]:find("CPU indisponível"))
+    local limits=core().Schema.BUDGET
+    equal(limits.Total,5*1048576); equal(limits.Journal,4*1048576); equal(limits.Warning,2*1048576)
 end)
 
 test("bloco central: comando de emergência persiste a escolha",function()
@@ -791,7 +803,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.65.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.66.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1481,7 +1493,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.65.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.66.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

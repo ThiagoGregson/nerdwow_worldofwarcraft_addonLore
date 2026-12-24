@@ -118,13 +118,13 @@ end
 
 function API.ObserveSelection(callback)
     if type(hooksecurefunc) ~= "function" or type(GetQuestReward) ~= "function" then return false end
-    local ok = pcall(hooksecurefunc, "GetQuestReward", function(index)
+    local ok = pcall(hooksecurefunc, "GetQuestReward", addon.Performance.Wrap("Quests.hook.GetQuestReward",function(index)
         local r = reader()
         index = r.Number(index, 1, addon.QuestDialogue.MAX_ENTRIES)
         local questID = r.Number(r.Call(GetQuestID), 1)
         -- Uma tentativa restrita/ambígua também invalida a escolha observada antes.
         callback(questID, index)
-    end)
+    end))
     if not ok then return nil, "api_error" end
     return true
 end

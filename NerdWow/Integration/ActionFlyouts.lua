@@ -52,11 +52,11 @@ local function create(menu,root)
     b:SetAttribute("useOnKeyDown",false)
     b:RegisterForClicks("AnyUp")
     SecureHandlerWrapScript(b,"OnClick",root,[[return button,true]],[[self:GetParent():Hide(); opened,owner=nil,nil]])
-    b:HookScript("OnEnter",function(self)
+    b:HookScript("OnEnter",addon.Performance.Wrap("ActionFlyouts.OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
         GameTooltip:SetSpellByID(self:GetAttribute("spell"))
-    end)
-    b:HookScript("OnLeave",function() GameTooltip:Hide() end)
+    end))
+    b:HookScript("OnLeave",addon.Performance.Wrap("ActionFlyouts.OnLeave",function() GameTooltip:Hide() end))
     local view={frame=b}
     addon.ActionView.Button(view)
     return view
@@ -87,15 +87,15 @@ function F.Refresh(root,side,theme,ts)
                 menu:SetFrameStrata("DIALOG")
                 -- A âncora é definida pelo pré-clique seguro. Os ganchos só
                 -- atualizam texturas próprias, sem escrever no botão seguro.
-                menu:HookScript("OnShow",function(self)
+                menu:HookScript("OnShow",addon.Performance.Wrap("ActionFlyouts.OnShow",function(self)
                     local _,anchor=self:GetPoint(1)
                     active=views[anchor]
                     if active then addon.ActionView.Arrow(active,true,true) end
-                end)
-                menu:HookScript("OnHide",function()
+                end))
+                menu:HookScript("OnHide",addon.Performance.Wrap("ActionFlyouts.OnHide",function()
                     if active then addon.ActionView.Arrow(active,active.arrow:IsShown(),false) end
                     active=nil
-                end)
+                end))
                 SecureHandlerSetFrameRef(root,"fly"..id,menu)
                 menus[id]={frame=menu,buttons={}}
             end

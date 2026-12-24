@@ -158,7 +158,7 @@ local function requestPlayed()
         end
     end
     if not pcall(RequestTimePlayed) then restorePlayed() end
-    C_Timer.After(PLAYED_TIMEOUT, restorePlayed)
+    addon.Performance.Timer("Economy.After",C_Timer.After,PLAYED_TIMEOUT, restorePlayed)
 end
 
 local function played()
@@ -212,7 +212,7 @@ end
 local function queue()
     if st.queued then return end
     st.queued = true
-    C_Timer.After(DELAY, function()
+    addon.Performance.Timer("Economy.After2",C_Timer.After,DELAY, function()
         st.queued = false
         flush()
     end)
@@ -222,7 +222,7 @@ local function scheduleDay()
     local at = number(call(GetServerTime))
     if not at then return end
     local nextDay = (Economy.Day(at) + 1) * Economy.DAY
-    C_Timer.After(math.max(1, nextDay - at), function()
+    addon.Performance.Timer("Economy.After3",C_Timer.After,math.max(1, nextDay - at), function()
         if not st.entered then return end
         st.dirty.gold = true
         queue()
@@ -247,7 +247,7 @@ local function event(_, name, first, second)
         st.entered = false
         restorePlayed()
     elseif name == PLAYED_EVENT then
-        if st.muted then C_Timer.After(0, restorePlayed) end
+        if st.muted then addon.Performance.Timer("Economy.After4",C_Timer.After,0, restorePlayed) end
         if not number(first) or not number(second) then return end
         local tick = GetTime()
         st.played = { total = first, level = second, at = tick, levelAt = tick }
@@ -275,7 +275,7 @@ function API.Initialize(store)
     for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "PLAYER_REGEN_ENABLED", PLAYED_EVENT }) do
         frame:RegisterEvent(name)
     end
-    frame:SetScript("OnEvent", event)
+    frame:SetScript("OnEvent", addon.Performance.Wrap("Economy.OnEvent",event))
 end
 
 function API.Listen(fn) st.listener = fn end

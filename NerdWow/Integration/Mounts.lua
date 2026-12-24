@@ -35,7 +35,7 @@ local function handle(frame,event,boss,encounterName,difficultyID,groupSize,succ
     if event:find("^TRANSMOG") then
         if not API.pending then
             API.pending=true
-            C_Timer.After(.3,function() API.pending=false; addon.CollectionsUI.Reload() end)
+            addon.Performance.Timer("Mounts.After",C_Timer.After,.3,function() API.pending=false; addon.CollectionsUI.Reload() end)
         end
         return
     end
@@ -65,10 +65,10 @@ function API.Initialize(inventory)
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","UPDATE_INSTANCE_INFO","BOSS_KILL","ENCOUNTER_END","NEW_MOUNT_ADDED","TRANSMOG_COLLECTION_UPDATED","TRANSMOG_COLLECTION_SOURCE_ADDED","TRANSMOG_COLLECTION_SOURCE_REMOVED"}) do
         f:RegisterEvent(event)
     end
-    f:SetScript("OnEvent",function(...)
+    f:SetScript("OnEvent",addon.Performance.Wrap("Mounts.OnEvent",function(...)
         local ok,err=addon.DiagnosticAPI.Try(handle,...)
         if not ok then addon.DiagnosticAPI.Record("interface","mount_data_failed",err,{stage="mounts"}) end
-    end)
+    end))
 end
 
 function API.Fixture()

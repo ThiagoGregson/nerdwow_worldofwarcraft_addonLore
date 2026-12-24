@@ -142,7 +142,7 @@ local function combatStarted()
     local dialog = deps.Dialog()
     if dialog then
         local state = { mark = combat.mark, faults = faults, scene = dialog }
-        after(API.SETTLE, function() if enabled() then evaluateCombatDialog(state) end end)
+        addon.Performance.Timer("Sentinel.After",after,API.SETTLE, function() if enabled() then evaluateCombatDialog(state) end end)
     end
 end
 
@@ -164,7 +164,7 @@ local function combatEnded()
     if syncRefusals > 0 then
         local refused = syncRefusals
         -- Dois segundos depois do combate a sessão continua: nada recarregou sozinho.
-        after(2, function()
+        addon.Performance.Timer("Sentinel.After2",after,2, function()
             if enabled() then
                 record("sync_combat", true, "sincronizar", { string.format("%d recusa(s) em combate", refused),
                     "a sessão continuou depois do combate: nada recarregou sozinho" })
@@ -243,7 +243,7 @@ function API.Handle(event, a, b)
         if sortWindow then sortWindow.updates = sortWindow.updates + 1 end
     elseif OPENINGS[event] and inCombat() then
         local mark, faultMark, scene = #blocked, faults, OPENINGS[event]
-        after(API.SETTLE, function() if enabled() then evaluateNativeOpening(event, scene, mark, faultMark) end end)
+        addon.Performance.Timer("Sentinel.After3",after,API.SETTLE, function() if enabled() then evaluateNativeOpening(event, scene, mark, faultMark) end end)
     elseif event == "PLAYER_LOGOUT" then
         local store = deps.Store()
         if store and perf.events > 0 then store.Perf(deps.Version(), perf.events, perf.total, perf.max) end
@@ -303,7 +303,7 @@ function API.Sorted(stage)
     if stage ~= "start" or sortWindow then return end
     local window = { mark = #blocked, faults = faults, updates = 0 }
     sortWindow = window
-    after(API.SORT_WINDOW, function()
+    addon.Performance.Timer("Sentinel.After4",after,API.SORT_WINDOW, function()
         sortWindow = nil
         if not enabled() then return end
         local errors = blockedSince(window.mark)
@@ -327,7 +327,7 @@ function API.CornerOpened(target)
     if not enabled() or type(target) ~= "string" or not CORNER_FRAMES[target] then return end
     local id = inCombat() and "corner_combat" or "corner_window"
     local mark, faultMark = #blocked, faults
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After5",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -345,7 +345,7 @@ local LFG_ACTIONS = { LFGTeleport = true, LeaveLFG = true, ConfirmOrLeaveParty =
 function API.LfgAction(action)
     if not enabled() or not LFG_ACTIONS[action] then return end
     local mark, faultMark = #blocked, faults
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After6",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -371,7 +371,7 @@ function API.NotifyShown(kind, result)
     local previous = store.Cases()[id]
     if previous and previous.last and previous.last.version == deps.Version() then return end
     local mark, faultMark = #blocked, faults
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After7",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -393,7 +393,7 @@ function API.InventoryPhoto(place, slots, ms)
     if previous and previous.last and previous.last.version == deps.Version() then return end
     local mark, faultMark = #blocked, faults
     local fought = inCombat()
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After8",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -493,7 +493,7 @@ function API.OrganizeRun(place, summary)
     local id = "org_" .. place
     local mark, faultMark = #blocked, faults
     local function n(value) return type(value) == "number" and value or 0 end
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After9",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -532,7 +532,7 @@ function API.TabLookApplied(kind, count)
     if not store then return end
     local place = kind == "guild" and "guild" or "bank"
     local mark, faultMark = #blocked, faults
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After10",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark
@@ -555,7 +555,7 @@ function API.NotifyAction(kind)
     if not enabled() or not NTF_ACTIONS[kind] then return end
     local mark, faultMark = #blocked, faults
     local fought = inCombat()
-    after(API.SETTLE, function()
+    addon.Performance.Timer("Sentinel.After11",after,API.SETTLE, function()
         if not enabled() then return end
         local errors = blockedSince(mark)
         local newFaults = faults - faultMark

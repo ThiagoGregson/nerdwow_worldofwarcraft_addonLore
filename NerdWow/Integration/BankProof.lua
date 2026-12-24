@@ -415,7 +415,7 @@ local function start(guild,tab,account)
     for _,event in ipairs({"BAG_UPDATE","BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","PLAYERBANKSLOTS_CHANGED",
         "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","GUILDBANKBAGSLOTS_CHANGED",
         "BANKFRAME_CLOSED","GUILDBANKFRAME_CLOSED","ADDON_ACTION_FORBIDDEN","ADDON_ACTION_BLOCKED"}) do pcall(events.RegisterEvent,events,event) end
-    events:SetScript("OnEvent",function(_,event,owner)
+    events:SetScript("OnEvent",addon.Performance.Wrap("BankProof.OnEvent",function(_,event,owner)
         if (event=="BANKFRAME_CLOSED" and not guild) or (event=="GUILDBANKFRAME_CLOSED" and guild) then s.stop="banco fechado"
         elseif event=="ADDON_ACTION_FORBIDDEN" or event=="ADDON_ACTION_BLOCKED" then
             if owner=="NerdWow" then s.stop="jogo bloqueou a ação" end
@@ -427,7 +427,7 @@ local function start(guild,tab,account)
                 s.signal=s.signal+1
             end
         end
-    end)
+    end))
     return s
 end
 
@@ -512,7 +512,7 @@ local function recover(data)
     end)
     local function resume()
         local ok,value=coroutine.resume(thread)
-        if ok and coroutine.status(thread)~="dead" then C_Timer.After(value,resume); return end
+        if ok and coroutine.status(thread)~="dead" then addon.Performance.Timer("BankProof.After",C_Timer.After,value,resume); return end
         local why=not ok and "erro interno" or value
         Proof.Stop(why)
         if why then

@@ -211,11 +211,11 @@ local function applyNatives(active)
                 end
                 -- Preserve também o estado pedido pela Blizzard enquanto o botão está oculto.
                 if G("hooksecurefunc") then
-                    hooksecurefunc(frame,"Show",function() requested(true) end)
-                    hooksecurefunc(frame,"Hide",function() requested(false) end)
-                    hooksecurefunc(frame,"SetShown",function(_,shown) requested(shown==true) end)
+                    hooksecurefunc(frame,"Show",addon.Performance.Wrap("MinimapFrame.hook.Show",function() requested(true) end))
+                    hooksecurefunc(frame,"Hide",addon.Performance.Wrap("MinimapFrame.hook.Hide",function() requested(false) end))
+                    hooksecurefunc(frame,"SetShown",addon.Performance.Wrap("MinimapFrame.hook.SetShown",function(_,shown) requested(shown==true) end))
                 elseif frame.HookScript then
-                    frame:HookScript("OnShow",function() requested(true) end)
+                    frame:HookScript("OnShow",addon.Performance.Wrap("MinimapFrame.OnShow",function() requested(true) end))
                 end
                 watched[frame]=true
             end
@@ -609,6 +609,22 @@ local function paintSkin(L,t,scale)
         end
     end})
 end
+local function refreshCoords()
+    local L=st.L
+    if not L or not ui.root:IsShown() then return end
+    local text=coordsText()
+    if st.coordsText==text then return end
+    st.coordsText=text
+    ui.over.coords:SetText(text)
+    ui.over.coords:SetShown(on("minimapCoords")); ui.over.coordsBg.SetShown(on("minimapCoords"))
+    if on("minimapCoords") then
+        local size=st.coordsFont or L.fonts.coords
+        local w=(ui.over.coords:GetUnboundedStringWidth() or 0)+1.1*size
+        local h=size*1.45
+        ui.over.coordsBg.Place((L.d-w)/2,L.d*.92-h,w,h,h/2); ui.over.coordsBg.Color("000000",.55)
+        Kit.anchor(ui.over.coords,ui.over,(L.d-w)/2,L.d*.92-h,w,h)
+    end
+end
 local function refreshLive()
     local L,t=st.L,st.theme
     if not L or not t or not ui.root:IsShown() then return end
@@ -641,17 +657,9 @@ local function refreshLive()
     ui.compartment:SetShown(on("minimapCompartment") and count>0)
     ui.compartment.count:SetText(tostring(count))
     -- Coordenadas e relógio.
-    local text=coordsText()
-    ui.over.coords:SetText(text)
-    ui.over.coords:SetShown(on("minimapCoords")); ui.over.coordsBg.SetShown(on("minimapCoords"))
-    if on("minimapCoords") then
-        local size=st.coordsFont or L.fonts.coords
-        local w=(ui.over.coords:GetUnboundedStringWidth() or 0)+1.1*size
-        local h=size*1.45
-        ui.over.coordsBg.Place((L.d-w)/2,L.d*.92-h,w,h,h/2); ui.over.coordsBg.Color("000000",.55)
-        Kit.anchor(ui.over.coords,ui.over,(L.d-w)/2,L.d*.92-h,w,h)
-    end
-    if L.clock.shown then ui.clock.label:SetText(clockText()) end
+    local clock=L.clock.shown and clockText()
+    if clock and clock~=st.clockText then ui.clock.label:SetText(clock); st.clockText=clock end
+    refreshCoords()
 end
 local function draw(L,t,alpha)
     local u,w=L.u,L.width
@@ -768,7 +776,7 @@ function UI.Apply()
             return
         end
         st.L,st.theme=L,theme()
-        st.zoneText=nil
+        st.zoneText,st.coordsText,st.clockText=nil,nil,nil
         local k=placed.scale
         ui.root:SetScale(k)
         ui.root:ClearAllPoints(); ui.root:SetPoint("TOPLEFT",UIParent,"TOPLEFT",placed.left/k,-placed.top/k)
@@ -808,7 +816,7 @@ end
 local function schedule()
     if st.queued then return end
     st.queued=true
-    C_Timer.After(0,safe(function() st.queued=false; UI.Apply() end,"minimap_schedule"))
+    addon.Performance.Timer("MinimapFrame.After",C_Timer.After,0,safe(function() st.queued=false; UI.Apply() end,"minimap_schedule"))
 end
 UI.Schedule=schedule
 local function enterZoom()
@@ -842,12 +850,13 @@ function UI.Initialize(settings,options)
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","ZONE_CHANGED","ZONE_CHANGED_INDOORS",
         "ZONE_CHANGED_NEW_AREA","UPDATE_PENDING_MAIL","CALENDAR_UPDATE_PENDING_INVITES","MINIMAP_UPDATE_ZOOM","DISPLAY_SIZE_CHANGED",
-        "UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE","VIGNETTE_MINIMAP_UPDATED"}) do pcall(events.RegisterEvent,events,event) end
+        "UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
     -- MINIMAP_PING não é registrado: na 12.1.7 ele é CallbackEvent com HasRestrictions e SecretPayloads
     -- (MinimapDocumentation); o RegisterEventCallback dele por addon dá ADDON_ACTION_FORBIDDEN (taint.log da 0.26.0,
     -- MinimapFrame.lua:712). O sinal fica só o nativo do Minimap.
-    events:SetScript("OnEvent",function(_,event,...)
+    events:SetScript("OnEvent",addon.Performance.Wrap("MinimapFrame.OnEvent",function(_,event,...)
         local a=...
+        if event=="CVAR_UPDATE" and a~="coordsByTenths" and a~="timeMgrUseMilitaryTime" and a~="timeMgrUseLocalTime" then return end
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then st.ready=true; enterZoom(); UI.Apply(); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
@@ -857,19 +866,22 @@ function UI.Initialize(settings,options)
             if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then schedule(); return end
             refreshLive()
         end,"minimap_event")()
-    end)
+    end))
     local tick=safe(refreshLive,"minimap_tick")
-    events:SetScript("OnUpdate",function(_,elapsed)
+    local coords=safe(refreshCoords,"minimap_coords")
+    local seconds=0
+    events:SetScript("OnUpdate",addon.Performance.Wrap("MinimapFrame.OnUpdate",function(_,elapsed)
         if not ui.root:IsShown() or not st.L then return end
-        local start=addon.MeasureCPU and debugprofilestop()
+
         st.elapsed=st.elapsed+elapsed
         -- Brilho do aro (Nerdistórias): uma volta em 9 s, parado com "Reduzir movimento".
         if st.theme and st.theme.glass and read("reduceMotion")~=true then
             st.sweep=(st.sweep+elapsed*2*math.pi/9)%(2*math.pi); ui.over.sweep:SetRotation(-st.sweep)
         end
-        if st.elapsed>=.2 then st.elapsed=0; tick() end
-        if start then addon.MeasureCPU("minimapa",start) end
-    end)
+        seconds=seconds+elapsed
+        if seconds>=1 then seconds=0; st.elapsed=0; tick()
+        elseif st.elapsed>=.2 then st.elapsed=0; if on("minimapCoords") then coords() end end
+    end,events))
     ui.events=events
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do

@@ -14,6 +14,7 @@ param(
     [string]$ApprovedFile,
     [string]$ReferenceDir,
     [switch]$SomenteCapturas,
+    [switch]$ListarPrintsSemCarimbo,
     [switch]$LimparPrintsAntigos
 )
 
@@ -418,14 +419,15 @@ if (-not (Test-Path -LiteralPath $SavedVariablesFile -PathType Leaf)) {
 }
 $savedItem = Get-Item -LiteralPath $SavedVariablesFile
 $content = [IO.File]::ReadAllText($savedItem.FullName, (New-Object Text.UTF8Encoding($false)))
-$limits = @{ Journal=32MB; Diagnostics=1MB; SelfTest=2MB }
+$limits = @{ Journal=4MB; Diagnostics=1MB; SelfTest=2MB }
+if ($savedItem.Length -gt 2MB) { $runEvidence.Add('AVISO — dados salvos acima de 2 MiB') }
+if ($savedItem.Length -gt 5MB) { $problems.Add('savedvariables_size — arquivo acima de 5 MiB') }
 $roots = [regex]::Matches($content,'(?m)^NerdWow_(\w+)\s*=')
 $sizes = foreach ($i in 0..($roots.Count - 1)) {
     if (-not $roots.Count) { break }
     $field = $roots[$i].Groups[1].Value
     $end = if ($i+1 -lt $roots.Count) { $roots[$i+1].Index } else { $content.Length }
     $bytes = [Text.Encoding]::UTF8.GetByteCount($content,$roots[$i].Index,($end-$roots[$i].Index))
-    if ($field -eq 'Journal' -and $bytes -ge 16MB) { $runEvidence.Add('Diário a partir de 16 MiB') }
     if ($limits.ContainsKey($field) -and $bytes -gt $limits[$field]) { $problems.Add("savedvariables_size — $field excedeu $($limits[$field]) bytes") }
     "$field=$bytes"
 }
@@ -590,12 +592,30 @@ foreach ($sample in @($runs | Where-Object { $null -ne (Get-Field $_ 'perf') } |
     $version = Get-Field $sample 'version'
     $when = Format-Time (Get-Field $sample 'startedAt')
     $modules = Get-Field $sample 'modules'
+    $work = Get-Field $sample 'work'
+    foreach ($phase in 'preparo','capturas') {
+        $cost = @(Get-List (Get-Field $work $phase))
+        if ($cost.Count -eq 3 -and $cost[0]) {
+            $line = '{0} autoteste · {1} · {2} trechos · média/máximo {3:N1}/{4} µs · soma {5} µs' -f $version,$phase,$cost[0],($cost[1]/$cost[0]),$cost[2],$cost[1]
+            $runEvidence.Add($line)
+            Write-Output $line
+        }
+    }
     foreach ($record in @(Get-List (Get-Field $sample 'perf'))) {
         $row = @(Get-List $record)
         if ($row.Count -ne 13) { continue }
         $values = if ($row[3] -ge 0) { '{0:N3}/{1:N3} ms' -f ($row[3]/1000),($row[4]/1000) } else { 'indisponível' }
+        $active = @(Get-List (Get-Field (Get-Field $sample 'active') $row[0]))
+        if ($active.Count) {
+            $inventory = "$version $($row[0]) · OnUpdate e temporizadores no início — $($active -join ', ')"
+            $runEvidence.Add($inventory)
+            Write-Output $inventory
+        }
         $parts = foreach ($item in @(Get-List (Get-Field $modules $row[0]))) {
             $cell = @(Get-List $item)
+            if ($cell.Count -eq 5) {
+                '{0} · {1} chamadas · média/máx. {2}/{3} µs por chamada · soma {4} µs' -f $cell[0],$cell[1],$cell[2],$cell[3],$cell[4]
+            }
             if ($cell.Count -eq 4) { '{0} {1:N3}/{2:N3} ms ({3} chamadas)' -f $cell[0],($cell[2]/1000),($cell[3]/1000),$cell[1] }
         }
         if (-not $parts) { $parts='sem amostras internas' }
@@ -766,6 +786,21 @@ if ($shots.Count -gt 0) {
                 [pscustomobject]@{ File = $_; Time = $when }
             }
         })
+    }
+    if ($ListarPrintsSemCarimbo -and $started -is [double]) {
+        $known = @{}
+        foreach ($previous in $runs) {
+            foreach ($shot in @(Get-List (Get-Field $previous 'shots'))) {
+                foreach ($key in 'stamp','confirmed') { $known[[string](Get-Field $shot $key)] = $true }
+            }
+        }
+        $cutoff = [DateTimeOffset]::FromUnixTimeSeconds([int64]$started).ToLocalTime().DateTime
+        foreach ($item in $shotFiles) {
+            $key = $item.Time.ToString('MMddyy_HHmmss',[Globalization.CultureInfo]::InvariantCulture)
+            if ($item.Time -lt $cutoff -and -not $known.ContainsKey($key)) {
+                Write-Output "Print antigo sem carimbo comprovado, pode ser pessoal — $($item.File.Name)"
+            }
+        }
     }
     # Uma captura atrasada nunca pode tomar o arquivo exato da cena seguinte.
     $reserved = @{}
@@ -1063,7 +1098,9 @@ if ($dirty) {
 
 $files = @()
 if (-not (Test-Path -LiteralPath $TaintLogFile -PathType Leaf)) {
-    $warning = "taint_clean — SEM EVIDÊNCIA no arquivo atual. Não existe taint.log. $passiveHint"
+    $warning = if ($effective -is [double] -and $effective -gt 0 -and $exitSetting -is [double] -and $exitSetting -gt 0) {
+        "taint_clean — registro ligado durante a rodada. Arquivo ausente. O nível 1 registra bloqueios e o jogo grava periodicamente e ao sair. Sem confirmação externa de limpeza."
+    } else { "taint_clean — SEM EVIDÊNCIA no arquivo atual. Não existe taint.log. $passiveHint" }
     $runEvidence.Add($warning)
     Write-Output $warning
 }

@@ -209,7 +209,7 @@ watchGuids=function()
     local timer=G("C_Timer")
     if not timer or not timer.After then return end
     st.watching=true
-    timer.After(B.GUID_GAP,function()
+    addon.Performance.Timer("BagButtons.After",timer.After,B.GUID_GAP,function()
         st.watching=false
         st.guidTries=(st.guidTries or 0)+1
         B.Recheck()
@@ -337,25 +337,25 @@ function B.Prime(parent,hooks)
             -- 0.57.1: o template nasce com BattlepayItemTexture visível; nada de brilho sem a regra autorizar, também
             -- quando a casa aparece (abrir a janela, rolar) sem ser repintada.
             light(button,false)
-            button:HookScript("OnShow",function(self)
+            button:HookScript("OnShow",addon.Performance.Wrap("BagButtons.OnShow",function(self)
                 quiet(self)
                 if not st.lit[self] then light(self,false) end
-            end)
-            button:HookScript("OnEnter",function(self)
+            end))
+            button:HookScript("OnEnter",addon.Performance.Wrap("BagButtons.OnEnter",function(self)
                 local w=st.where[self]
                 if w then B.Seen(w.bag,w.slot) end
                 if st.hooks and st.hooks.enter and w then st.hooks.enter(w.bag,w.slot,self) end
-            end)
-            button:HookScript("OnLeave",function(self)
+            end))
+            button:HookScript("OnLeave",addon.Performance.Wrap("BagButtons.OnLeave",function(self)
                 local w=st.where[self]
                 if st.hooks and st.hooks.leave and w then st.hooks.leave(w.bag,w.slot,self) end
-            end)
+            end))
             -- 0.58.0: depois do clique do template (usar, equipar, vender, arrastar), o gancho da janela vê o botão do mouse
             -- (Alt+clique fixa o item no painel de detalhe). Pós-gancho: nada do template muda, sem taint.
-            button:HookScript("OnClick",function(self,mouse)
+            button:HookScript("OnClick",addon.Performance.Wrap("BagButtons.OnClick",function(self,mouse)
                 local w=st.where[self]
                 if st.hooks and st.hooks.click and w then st.hooks.click(w.bag,w.slot,mouse,self) end
-            end)
+            end))
             pool[slot]=button
             st.count=st.count+1
         end

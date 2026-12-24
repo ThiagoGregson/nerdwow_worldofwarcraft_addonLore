@@ -279,7 +279,8 @@ function J.Start(db)
         if notify and addon.NotificationsUI then
             local title=("Coleções: Diário de Aventuras lido, %d montarias e %d aparências ligadas a chefes"):format(p.mounts,p.appearances)
             if p.failed>0 then title=title..(" · %d instâncias sem resposta"):format(p.failed) end
-            addon.NotificationsUI.Notify({type="system",title=title})
+            local send=addon.NotificationsUI.Real or addon.NotificationsUI.Notify
+            send({type="system",title=title})
         end
     end
     local function resumePage()
@@ -288,6 +289,8 @@ function J.Start(db)
             EJ_SelectInstance(page.id)
             if page.diff then EJ_SetDifficulty(page.diff) end
         end
+        -- Reabrir a instância pode custar mais que a fatia inteira. Garanta trabalho útil.
+        deadline=clock()+.65
         local ok,err=coroutine.resume(job,phase=="discover" and queue or page)
         if not ok then error(err) end
     end
@@ -312,16 +315,15 @@ function J.Start(db)
         if current~=dbmap then return end
         if InCombatLockdown() or (EncounterJournal and EncounterJournal:IsShown()) then
             if not p.paused then p.paused=true; addon.CollectionsUI.UpdateProgress() end
-            last=nil; C_Timer.After(.5,step); return
+            last=nil; addon.Performance.Timer("JournalLoot.After",C_Timer.After,.5,step); return
         end
         p.paused=false
         local now=clock()
         if last then p.elapsed=p.elapsed+(now-last)/1000 end
         last=now
-        deadline=now+2.5
         if phase=="discover" and (EJ_GetNumTiers() or 0)==0 then
             retries=retries+1
-            if retries<12 then C_Timer.After(.5,step); return end
+            if retries<12 then addon.Performance.Timer("JournalLoot.After2",C_Timer.After,.5,step); return end
             current.failed=current.failed+1; finish(); return
         end
         local ok,err=pcall(advance)
@@ -351,9 +353,13 @@ function J.Start(db)
                 if current.cursor%12==0 and addon.CollectionsUI.Partial then addon.CollectionsUI.Partial() end
             end
         end
-        C_Timer.After(0,step)
+        -- Inclui seleção e restauração no intervalo. Limita a média a cerca de 70 µs/quadro.
+        local cost=math.max(0,clock()-now)
+        local fps=math.max(1,GetFramerate and GetFramerate() or 30)
+        local frames=math.max(cost/.07,cost>=1 and 26 or 1)
+        addon.Performance.Timer("JournalLoot.AfterScan",C_Timer.After,frames/fps,step)
     end
-    C_Timer.After(2,step)
+    addon.Performance.Timer("JournalLoot.After4",C_Timer.After,2,step)
 end
 
 function J.Open(m)

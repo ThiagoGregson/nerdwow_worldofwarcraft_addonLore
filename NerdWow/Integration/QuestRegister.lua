@@ -352,13 +352,13 @@ function Q.Initialize(inventory)
     local function notify()
         if refresh then return end
         refresh=true
-        C_Timer.After(.25,function() refresh=false; addon.QuestWindow.Reload() end)
+        addon.Performance.Timer("QuestRegister.After",C_Timer.After,.25,function() refresh=false; addon.QuestWindow.Reload() end)
     end
     local function request()
         dirty=true
         if scheduled or running then return end
         scheduled=true
-        C_Timer.After(.25,function()
+        addon.Performance.Timer("QuestRegister.After2",C_Timer.After,.25,function()
             scheduled=false
             if InCombatLockdown() then return end
             local me=addon.AccountInventoryAPI.Me()
@@ -377,7 +377,7 @@ function Q.Initialize(inventory)
                         rows[#rows+1]=Q.Read(info)
                     end
                     index=index+1
-                    if debugprofilestop()-start>=2 then C_Timer.After(0,step); return end
+                    if debugprofilestop()-start>=2 then addon.Performance.Timer("QuestRegister.After3",C_Timer.After,0,step); return end
                 end
                 running=false
                 if count~=L.GetNumQuestLogEntries() then request(); return end
@@ -399,13 +399,13 @@ function Q.Initialize(inventory)
     local frame=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","QUEST_WATCH_LIST_CHANGED",
         "QUEST_DATA_LOAD_RESULT","ITEM_DATA_LOAD_RESULT","PLAYER_REGEN_ENABLED"}) do frame:RegisterEvent(event) end
-    frame:SetScript("OnEvent",function(_,event,id)
+    frame:SetScript("OnEvent",addon.Performance.Wrap("QuestRegister.OnEvent",function(_,event,id)
         if event=="ITEM_DATA_LOAD_RESULT" then
             if items[id] then items[id]=false; notify() end
         elseif event=="QUEST_DATA_LOAD_RESULT" then
             if pending[id] then cache[id]=nil; pending[id]=false; notify() end
         elseif event~="PLAYER_REGEN_ENABLED" or dirty then request() end
-    end)
+    end))
 end
 
 function Q.Fixture()

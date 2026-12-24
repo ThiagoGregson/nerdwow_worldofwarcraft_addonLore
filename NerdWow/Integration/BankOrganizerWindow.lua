@@ -67,8 +67,8 @@ end
 -- detailDwell o escolhe; Alt+clique fixa (o detalhe mantém o fixado). Temporizador só com o mouse sobre a casa.
 local function dwellTimer(seconds,callback)
     local timer=G("C_Timer")
-    if timer and timer.NewTimer then return timer.NewTimer(seconds,callback) end
-    if timer and timer.After then timer.After(seconds,callback) end
+    if timer and timer.NewTimer then return addon.Performance.Timer("BankOrganizerWindow.NewTimer",timer.NewTimer,seconds,callback) end
+    if timer and timer.After then addon.Performance.Timer("BankOrganizerWindow.After",timer.After,seconds,callback) end
     return {}
 end
 st.dwell=addon.Dwell.New({timer=dwellTimer,delay=function() return read("detailDwell") end,
@@ -85,7 +85,7 @@ function W.RelayoutSoon(dataOnly)
     local token={}
     st.soon=token
     st.soonData=dataOnly==true
-    timer.After(0,function()
+    addon.Performance.Timer("BankOrganizerWindow.After2",timer.After,0,function()
         if st.soon~=token then return end
         local run=org().Current()
         local clock=G("debugprofilestop")
@@ -1009,7 +1009,7 @@ local function categorySearch(value)
     local function current() return st.itemSearch==job and org().Sample()==sample end
     local function repaint() if current() and W.Shown() and st.section=="categorias" then W.RelayoutSoon(true) end end
     local function resume()
-        timer.After(0,safe(function() step(); repaint() end,"category_search"))
+        addon.Performance.Timer("BankOrganizerWindow.After3",timer.After,0,safe(function() step(); repaint() end,"category_search"))
     end
     step=function()
         if not current() then return end
@@ -1044,7 +1044,7 @@ local function categorySearch(value)
         end
         wave.sent=true
         if wave.waiting>0 then
-            timer.After(3,safe(function()
+            addon.Performance.Timer("BankOrganizerWindow.After4",timer.After,3,safe(function()
                 if not wave.open then return end
                 wave.open=false
                 for _,cancel in ipairs(wave.cancels) do cancel() end
@@ -1069,7 +1069,7 @@ function W.CheckSampleSearch(wait)
         ["900002"]={itemID=900002,name="Barra de Elemêntio",icon=134580}},
         learned={min={900003}}}
     sample.loadSearchItem=function(id,loaded)
-        C_Timer.After(0,function() sample.info[tostring(id)]={itemID=id,name="Minério de teste fora do cache"}; loaded() end)
+        addon.Performance.Timer("BankOrganizerWindow.After5",C_Timer.After,0,function() sample.info[tostring(id)]={itemID=id,name="Minério de teste fora do cache"}; loaded() end)
     end
     api.UseSampleForTest(sample)
     local function query(value)
@@ -2028,7 +2028,7 @@ function W.PickGridItem(cell)
     st.selItem=cell.itemID
     ui.gridGhost.icon:SetTexture(cell.itemIcon)
     moveGridIcon()
-    ui.gridGhost:SetScript("OnUpdate",function() moveGridIcon() end)
+    ui.gridGhost:SetScript("OnUpdate",addon.Performance.Wrap("BankOrganizerWindow.OnUpdate",function() moveGridIcon() end,ui.gridGhost))
     ui.gridGhost:Show()
     return true
 end
@@ -2911,7 +2911,7 @@ function W.Toggle(force)
     if open then
         W.Listen(); W.Events()
         -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
-        if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",function() st.dwell.Clear(); addon.Window.Save("bankOrganizer") end) end
+        if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",addon.Performance.Wrap("BankOrganizerWindow.OnHide",function() st.dwell.Clear(); addon.Window.Save("bankOrganizer") end)) end
         if not combat() then addon.Window.Recall("bankOrganizer") end
         ui.root:Show(); ui.win.Show()
         if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
@@ -2996,19 +2996,19 @@ end
 function W.Events()
     if ui.events or not rawget(_G,"CreateFrame") then return end
     local hook,chat=G("hooksecurefunc"),G("ChatFrameUtil")
-    if hook and chat and chat.InsertLink then hook(chat,"InsertLink",safe(categoryLink,"category_link")) end
+    if hook and chat and chat.InsertLink then hook(chat,"InsertLink",addon.Performance.Wrap("BankOrganizerWindow.hook.InsertLink",safe(categoryLink,"category_link"))) end
     local tip,tooltip=G("ItemRefTooltip"),G("TooltipUtil")
     if tip and tip.HookScript and tooltip and tooltip.GetDisplayedItem then
-        tip:HookScript("OnMouseUp",safe(function(self,button)
+        tip:HookScript("OnMouseUp",addon.Performance.Wrap("BankOrganizerWindow.OnMouseUp",safe(function(self,button)
             if button~="LeftButton" or not categoryOpen() then return end
             local _,link=tooltip.GetDisplayedItem(self)
             categoryLink(link)
-        end,"category_tip"))
+        end,"category_tip")))
     end
     do
         local events=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","GLOBAL_MOUSE_UP"}) do pcall(events.RegisterEvent,events,event) end
-        events:SetScript("OnEvent",function(_,event,button)
+        events:SetScript("OnEvent",addon.Performance.Wrap("BankOrganizerWindow.OnEvent",function(_,event,button)
             if event=="GLOBAL_MOUSE_UP" then
                 if st.gridDrag and (button=="RightButton" or (button=="LeftButton" and not W.CellUnderMouse())) then W.CancelGridDrag() end
                 return
@@ -3016,7 +3016,7 @@ function W.Events()
             if event=="PLAYER_REGEN_DISABLED" then W.CancelGridDrag(); if ui.root then ui.root:EnableKeyboard(false) end; return end
             if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true); relayout() end; return end
             relayout()
-        end)
+        end))
         ui.events=events
     end
 end

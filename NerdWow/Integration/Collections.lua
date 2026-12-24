@@ -430,7 +430,7 @@ function UI.Refresh(keep)
             local ok,result=coroutine.resume(fragments)
             if not ok then error(result) end
             if result then frags,fragments=result,nil
-            elseif debugprofilestop()-start>=3 then C_Timer.After(0,function() safe(step) end); return end
+            elseif debugprofilestop()-start>=3 then addon.Performance.Timer("Collections.After",C_Timer.After,0,function() safe(step) end); return end
         end
         while index<=total do
             local id=ids[index] or J.questKeys[index-#ids]
@@ -460,7 +460,7 @@ function UI.Refresh(keep)
                     rows[#rows+1]=m
                 end
             end
-            if (start and debugprofilestop()-start>=3) or (not start and not fixture and index%60==0) then C_Timer.After(0,function() safe(step) end); return end
+            if (start and debugprofilestop()-start>=3) or (not start and not fixture and index%60==0) then addon.Performance.Timer("Collections.After2",C_Timer.After,0,function() safe(step) end); return end
         end
         if #rows>1 then
             sorted=sorted or coroutine.create(sortRows)
@@ -468,7 +468,7 @@ function UI.Refresh(keep)
                 local ok,value=coroutine.resume(sorted,rows)
                 if not ok then error(value) end
                 if value then rows=value; break end
-                if start and debugprofilestop()-start>=3 then C_Timer.After(0,function() safe(step) end); return end
+                if start and debugprofilestop()-start>=3 then addon.Performance.Timer("Collections.After3",C_Timer.After,0,function() safe(step) end); return end
             end
         end
         st.rows,st.counts,st.busy=rows,counts,false
@@ -476,7 +476,7 @@ function UI.Refresh(keep)
         st.offset=keep and math.min(st.offset,st.selected-1) or 0
         render()
     end
-    if not fixture and C_Timer then C_Timer.After(0,function() safe(step) end) else step() end
+    if not fixture and C_Timer then addon.Performance.Timer("Collections.After4",C_Timer.After,0,function() safe(step) end) else step() end
 end
 
 function UI.Partial()
@@ -592,7 +592,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
             -- 0.55.0: guarda o estado ao fechar (também pelo Esc) e relê o do perfil na primeira abertura.
             if not st.keepHooked then
                 st.keepHooked=true
-                ui.root:HookScript("OnHide",function() addon.Window.Save(PIECE) end)
+                ui.root:HookScript("OnHide",addon.Performance.Wrap("Collections.OnHide",function() addon.Window.Save(PIECE) end))
                 addon.Window.TrackScroll(ui.win.frame,"lista",function() return st.offset end,function(offset)
                     st.offset=offset
                     if ui.root:IsShown() and not combat() then render() end
@@ -667,7 +667,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
             events:RegisterEvent(name)
         end
-        events:SetScript("OnEvent", function(_, name)
+        events:SetScript("OnEvent", addon.Performance.Wrap("Collections.OnEvent",function(_, name)
             if not ui.root or not ui.root:IsShown() then return end
             if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
             else
@@ -677,7 +677,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
                 end
                 safe(UI.Layout)
             end
-        end)
+        end))
     end
 
 

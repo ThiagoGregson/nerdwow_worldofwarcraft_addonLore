@@ -211,7 +211,7 @@ local function keepHidden(frame,name)
     if guarded[frame] then return end
     local hook=G("hooksecurefunc")
     if type(hook)~="function" then return end
-    local ok=pcall(hook,frame,"SetAlpha",function(self,value)
+    local ok=pcall(hook,frame,"SetAlpha",addon.Performance.Wrap("ShotPrivacy.hook.SetAlpha",function(self,value)
         local s=active
         local entry=s and s.byFrame[self]
         if not entry or entry.forcing then return end
@@ -223,7 +223,7 @@ local function keepHidden(frame,name)
             entry.forcing=false
             s.reapplied=(s.reapplied or 0)+1
         end
-    end)
+    end))
     if ok then guarded[frame]=true end
 end
 

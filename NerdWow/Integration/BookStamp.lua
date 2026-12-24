@@ -58,13 +58,13 @@ function Stamp.New(parent,level)
     function s.Show(text,hold)
         s.label:SetText(text or addon.Text.configStamp); s.label:SetHeight(200*(s.k or 1))
         f.age=0; f.hold=hold or 1.4; f:Show()
-        f:SetScript("OnUpdate",function(self,delta)
+        f:SetScript("OnUpdate",addon.Performance.Wrap("BookStamp.OnUpdate",function(self,delta)
             self.age=self.age+delta
             local fadeIn=math.min(1,self.age/.25)
             local out=self.age>self.hold and math.min(1,(self.age-self.hold)/.25) or 0
             self:SetAlpha(fadeIn*(1-out)); s.Scale(1.5-.5*Stamp.Ease(math.min(1,self.age/.3)))
             if out>=1 then self:SetScript("OnUpdate",nil); self:SetAlpha(0); self:Hide() end
-        end)
+        end,f))
     end
     function s.Hide() f:SetScript("OnUpdate",nil); f:SetAlpha(0); f:Hide() end
     return s

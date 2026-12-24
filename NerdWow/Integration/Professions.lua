@@ -75,7 +75,7 @@ local function finishBuild(thread,revision)
     end
     if coroutine.status(thread)=="dead" then
         st.building=nil; st.model=value; notify("model")
-    else after(0,function() finishBuild(thread,revision) end) end
+    else addon.Performance.Timer("Professions.After",after,0,function() finishBuild(thread,revision) end) end
 end
 function API.Model()
     if st.model then return st.model end
@@ -96,7 +96,7 @@ function API.Model()
         return P.Build(data,holdings,itemInfo,recipeInfo,skillInfo,yield)
     end)
     st.building=true
-    after(0,function() finishBuild(thread,revision) end)
+    addon.Performance.Timer("Professions.After2",after,0,function() finishBuild(thread,revision) end)
     return st.model
 end
 local GATHERING={[182]=true,[186]=true,[393]=true}
@@ -210,7 +210,7 @@ local function collect()
             end
         end
         index=index+API.BATCH
-        if index<=#ids then after(0,function()
+        if index<=#ids then addon.Performance.Timer("Professions.After3",after,0,function()
             if st.scan~=token then return end
             local ok,fault=addon.DiagnosticAPI.Try(step)
             if not ok then st.scan=nil; addon.DiagnosticAPI.Record("interface","professions_failed",fault,{stage="scan_batch"}) end
@@ -244,7 +244,7 @@ end
 local function queue()
     if st.queued then return end
     st.queued=true
-    after(.25,function() st.queued=nil; safe(collect,"recipe_list") end)
+    addon.Performance.Timer("Professions.After4",after,.25,function() st.queued=nil; safe(collect,"recipe_list") end)
 end
 function API.Track(row)
     local T=G("C_TradeSkillUI")
@@ -299,7 +299,7 @@ function API.Initialize(store)
         "TRADE_SKILL_LIST_UPDATE","NEW_RECIPE_LEARNED","TRACKED_RECIPE_UPDATE","PLAYER_REGEN_ENABLED"}) do
         safe(function() f:RegisterEvent(event) end,"register_"..event)
     end
-    f:SetScript("OnEvent",function(_,event)
+    f:SetScript("OnEvent",addon.Performance.Wrap("Professions.OnEvent",function(_,event)
         if event=="PLAYER_ENTERING_WORLD" or event=="SKILL_LINES_CHANGED" then
             safe(captureMetadata,"skills"); safe(captureTracked,"tracked")
         elseif event=="TRACKED_RECIPE_UPDATE" then safe(captureTracked,"tracked")
@@ -308,6 +308,6 @@ function API.Initialize(store)
             st.open=true; st.scanned={}; safe(captureMetadata,"skills"); queue()
         elseif event=="NEW_RECIPE_LEARNED" then st.scanned={}; st.scan=nil; queue()
         elseif st.open then queue() end
-    end)
+    end))
 end
 

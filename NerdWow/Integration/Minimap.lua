@@ -92,7 +92,7 @@ function MinimapUI.Create(options)
         if mouseButton ~= "LeftButton" then return end
         gesture.Press(cursor())
         pressed(true)
-        button:SetScript("OnUpdate", move)
+        button:SetScript("OnUpdate", addon.Performance.Wrap("Minimap.OnUpdate",move,button))
     end)
     button:SetScript("OnMouseUp", function(_, mouseButton, inside)
         if mouseButton=="RightButton" then
@@ -112,7 +112,7 @@ function MinimapUI.Create(options)
     end)
     button:SetScript("OnLeave", hideTooltip)
     button:SetScript("OnHide", function() stop(); hideTooltip() end)
-    Minimap:HookScript("OnSizeChanged", position)
+    Minimap:HookScript("OnSizeChanged", addon.Performance.Wrap("Minimap.OnSizeChanged",position))
     local handle = {}
     function handle.Surface() return button end
     function handle.Skin(value)

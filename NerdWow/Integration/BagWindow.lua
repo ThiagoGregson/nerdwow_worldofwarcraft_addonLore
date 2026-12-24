@@ -201,13 +201,13 @@ local function hook()
         end
     end
     for _, name in ipairs(OPENERS) do
-        if type(G(name)) == "function" then hooksecurefunc(name, safe(function(frame) opened(type(frame) == "table" and frame or nil) end, "bag_open")) end
+        if type(G(name)) == "function" then hooksecurefunc(name, addon.Performance.Wrap("BagWindow.hook."..name,safe(function(frame) opened(type(frame) == "table" and frame or nil) end, "bag_open"))) end
     end
     for _, name in ipairs(CLOSERS) do
-        if type(G(name)) == "function" then hooksecurefunc(name, safe(function(frame) closed(type(frame) == "table" and frame or nil) end, "bag_close")) end
+        if type(G(name)) == "function" then hooksecurefunc(name, addon.Performance.Wrap("BagWindow.hook."..name,safe(function(frame) closed(type(frame) == "table" and frame or nil) end, "bag_close"))) end
     end
     for _, name in ipairs(TOGGLES) do
-        if type(G(name)) == "function" then hooksecurefunc(name, safe(toggled, "bag_toggle")) end
+        if type(G(name)) == "function" then hooksecurefunc(name, addon.Performance.Wrap("BagWindow.hook."..name,safe(toggled, "bag_toggle"))) end
     end
 end
 
@@ -223,12 +223,12 @@ function Window.Initialize(settings, options)
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_BINDINGS", "PLAYER_REGEN_ENABLED", "TRADE_SHOW", "TRADE_CLOSED" }) do
         pcall(events.RegisterEvent, events, event)
     end
-    events:SetScript("OnEvent", function(_, event)
+    events:SetScript("OnEvent", addon.Performance.Wrap("BagWindow.OnEvent",function(_, event)
         if event == "TRADE_SHOW" then if Window.Enabled() then Window.Open("trade") end; return end
         if event == "TRADE_CLOSED" then if Window.Enabled() then Window.Close("trade") end; return end
         if event == "PLAYER_REGEN_ENABLED" and not st.dirty and not st.pendingRestore then return end
         apply()
-    end)
+    end))
     settings.Subscribe(function(keys)
         for _, key in ipairs(keys) do if key == "bagEnabled" then apply(); return end end
     end)

@@ -125,7 +125,7 @@ function View.New(callbacks)
     local function pulse(note,hold)
         st.pulse=st.motion and 0 or 1
         if note then st.note=note; st.noteLeft=hold or 2.2; if st.layout and st.t then safe(function() v.PaintSaved() end,"configuration_saved")() end end
-        if st.motion or note then root:SetScript("OnUpdate",safe(v.Update)) end
+        if st.motion or note then root:SetScript("OnUpdate",addon.Performance.Wrap("ConfigurationView.OnUpdate",safe(v.Update),root)) end
     end
     v.Stamp=function(text,hold) pulse(text,hold) end
     local function note(spec)
@@ -1345,7 +1345,7 @@ function View.New(callbacks)
         end
         if st.layout then
             placeOpening()
-            if animating() then root:SetScript("OnUpdate",safe(v.Update)) end
+            if animating() then root:SetScript("OnUpdate",addon.Performance.Wrap("ConfigurationView.OnUpdate2",safe(v.Update),root)) end
         end
         return not st.pending
     end

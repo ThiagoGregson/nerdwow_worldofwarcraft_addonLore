@@ -280,9 +280,9 @@ local function secure(button,target)
     -- Depois do clique seguro (gancho inseguro, sem tocar na ação): o sentinela observa a abertura.
     if not button.watched then
         button.watched=true
-        button:HookScript("PostClick",function(self,mouse)
+        button:HookScript("PostClick",addon.Performance.Wrap("Corners.PostClick",function(self,mouse)
             if mouse=="LeftButton" and self.target and addon.SentinelAPI and addon.SentinelAPI.CornerOpened then addon.SentinelAPI.CornerOpened(self.target) end
-        end)
+        end))
     end
     return frame~=nil
 end
@@ -1062,7 +1062,7 @@ local function buildAbout()
         hit:SetScript("OnLeave",function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
         a.statHits[item.key]=hit
     end
-    root:HookScript("OnHide",function() UI.StopAboutStats() end)
+    root:HookScript("OnHide",addon.Performance.Wrap("Corners.OnHide",function() UI.StopAboutStats() end))
     a.crest=Kit.texture(body,"ARTWORK",0)
     a.avatar=Kit.texture(body,"ARTWORK",0,"avatarGregson")
     a.cards={addon=card(body),who=card(body),cta=card(body)}
@@ -1088,7 +1088,7 @@ local function buildAbout()
     copy.bg=Kit.roundRect(copy,"BACKGROUND",0,1); copy.icon=Kit.texture(copy,"ARTWORK",0,"icon_i_ch_copy"); copy.ok=Kit.texture(copy,"ARTWORK",0,"icon_i_ab_ok")
     copy:SetScript("OnClick",function(self)
         selectUrl(a,ABOUT.site); self.done=true; self.icon:Hide(); self.ok:Show()
-        C_Timer.After(1.4,function() self.done=false; self.ok:Hide(); self.icon:Show() end)
+        addon.Performance.Timer("Corners.After",C_Timer.After,1.4,function() self.done=false; self.ok:Hide(); self.icon:Show() end)
     end)
     copy:SetScript("OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:SetText("Copiar o endereço",1,.82,0)
@@ -1385,11 +1385,11 @@ function UI.Preload(extra)
         end
     end
     f.started=GetTime(); f:Show()
-    f:SetScript("OnUpdate",function(self)
+    f:SetScript("OnUpdate",addon.Performance.Wrap("Corners.OnUpdate",function(self)
         local done=true
         for _,tex in pairs(self.textures) do if tex.IsObjectLoaded and not tex:IsObjectLoaded() then done=false end end
         if done or GetTime()-self.started>15 then self:SetScript("OnUpdate",nil); self:Hide() end
-    end)
+    end,f))
     return f
 end
 -- Leitura do desempenho com a janela aberta: só troca o texto dos três valores (a largura já está reservada).
@@ -1414,7 +1414,7 @@ function UI.StartAboutStats()
     local a=ui.about
     if not a or not a.root:IsShown() then return false end
     if not guardedStats() then return false end
-    if not a.ticker then a.ticker=C_Timer.NewTicker(ABOUT_STATS.interval,guardedStats) end
+    if not a.ticker then a.ticker=addon.Performance.Timer("Corners.NewTicker",C_Timer.NewTicker,ABOUT_STATS.interval,guardedStats) end
     return true
 end
 function UI.StopAboutStats()
@@ -1451,7 +1451,7 @@ function UI.ToggleAbout(force,returnFocus)
             if type(fault)=="table" and fault.message=="font_pending" or fault=="font_pending" then
                 if (st.aboutRetry or 0)<5 then
                     st.aboutRetry=(st.aboutRetry or 0)+1
-                    C_Timer.After(.2,function() UI.ToggleAbout(true,returnFocus) end)
+                    addon.Performance.Timer("Corners.After2",C_Timer.After,.2,function() UI.ToggleAbout(true,returnFocus) end)
                 else
                     st.aboutRetry=0
                     addon.FontAPI.Watch(function()
@@ -1495,11 +1495,11 @@ local function cornerButton(side,id)
     if spec.kind=="click" then
         secure(b,spec.target)
         if id=="quests" then
-            b:HookScript("OnClick",function(_,button) if button=="LeftButton" and not combat() then addon.QuestWindow.Toggle() end end)
+            b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick",function(_,button) if button=="LeftButton" and not combat() then addon.QuestWindow.Toggle() end end))
         elseif id=="collections" then
-            b:HookScript("OnClick",function(_,button) if button=="LeftButton" and not combat() then addon.CollectionsUI.Toggle() end end)
+            b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick2",function(_,button) if button=="LeftButton" and not combat() then addon.CollectionsUI.Toggle() end end))
         else
-            b:HookScript("OnClick",function(self,button) if button=="RightButton" then UI.OpenContext(self,CONTEXT[id]) end end)
+            b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick3",function(self,button) if button=="RightButton" then UI.OpenContext(self,CONTEXT[id]) end end))
         end
     elseif spec.kind=="menu" then
         local m=buildMenu()
@@ -1507,10 +1507,10 @@ local function cornerButton(side,id)
         -- Clique esquerdo ou direito: abre e fecha o menu, também em combate (trecho seguro).
         b:SetAttribute("_onclick",[[ local m=self:GetFrameRef("menu"); if m:IsShown() then m:Hide() else m:Show() end ]])
     elseif spec.kind=="bags" then
-        b:HookScript("OnClick",function(self,button)
-            if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) else UI.Bags() end end)
+        b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick4",function(self,button)
+            if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) else UI.Bags() end end))
     elseif spec.kind=="about" then
-        b:HookScript("OnClick",function() UI.ToggleAbout(nil,false) end)
+        b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick5",function() UI.ToggleAbout(nil,false) end))
     elseif spec.kind=="economy" then
         b:SetScript("OnClick",function(_,button)
             if button=="LeftButton" and not combat() then addon.EconomyUI.Toggle() end
@@ -1534,14 +1534,14 @@ local function eye()
     b:SetScript("OnEnter",function(self) self.hover=true; UI.Tip(self) end)
     b:SetScript("OnLeave",function(self) self.hover=false; if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
     b:SetScript("OnClick",function(self) UI.OpenEye(self) end)
-    b:SetScript("OnUpdate",function(self,elapsed)
+    b:SetScript("OnUpdate",addon.Performance.Wrap("Corners.OnUpdate2",function(self,elapsed)
         self.clock=(self.clock or 0)+elapsed
         if st.lfg=="queue" and st.settings.Read("animations")~=false then
             local k=.5+.5*math.sin(self.clock*2.4); self.halo:SetAlpha(.35+.4*k)
             local dx=math.sin(self.clock*1.3)*self.size*.07
             Kit.anchor(self.pupil,self,self.size*.39+dx,self.size*.39,self.size*.22,self.size*.22)
         else self.halo:SetAlpha(.45) end
-    end)
+    end,b))
     ui.eye=b
     return b
 end
@@ -1644,11 +1644,10 @@ end
 local function schedule()
     if st.queued then return end
     st.queued=true
-    C_Timer.After(0,safe(function()
+    addon.Performance.Timer("Corners.After3",C_Timer.After,0,safe(function()
         st.queued=false
-        local start=addon.MeasureCPU and debugprofilestop()
+
         UI.Apply()
-        if start then addon.MeasureCPU("cantos",start) end
     end,"corners_apply"))
 end
 UI.Schedule=schedule
@@ -1671,7 +1670,7 @@ function UI.Initialize(settings,options)
         "ZONE_CHANGED_NEW_AREA","STORE_STATUS_CHANGED"}) do events:RegisterEvent(event) end
     -- Filas fora do Localizador (0.24.3): o olho também aparece para elas. pcall: evento ausente no cliente não quebra.
     for _,event in ipairs({"UPDATE_BATTLEFIELD_STATUS","PET_BATTLE_QUEUE_STATUS"}) do pcall(events.RegisterEvent,events,event) end
-    events:SetScript("OnEvent",function(_,event)
+    events:SetScript("OnEvent",addon.Performance.Wrap("Corners.OnEvent",function(_,event)
         if event=="PLAYER_ENTERING_WORLD" then st.ready=true; if not st.preloaded then st.preloaded=true; UI.Preload() end end
         if event=="PLAYER_REGEN_DISABLED" then
             st.combat=true
@@ -1693,12 +1692,12 @@ function UI.Initialize(settings,options)
             if state==st.lfg and event~="GROUP_ROSTER_UPDATE" then return end
         end
         schedule()
-    end)
+    end))
     -- Foco visível que volta ao botão: some sozinho depois de 3 s ou ao passar o mouse em outro lugar.
-    events:SetScript("OnUpdate",function()
+    events:SetScript("OnUpdate",addon.Performance.Wrap("Corners.OnUpdate3",function()
         UI.RefreshLive()
         if st.focus and st.focusAt and GetTime()-st.focusAt>3 then local f=st.focus; st.focus=nil; if f.size then if f.eye then paintEye(f,f.size) else UI.Paint(f) end end end
-    end)
+    end,events))
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do
             if key:match("^corner") or key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha"

@@ -154,12 +154,12 @@ function API.Hook(handlers)
     local hook = global("hooksecurefunc")
     if type(hook) ~= "function" then return false end
     for name, handler in pairs({ BuyMerchantItem = handlers.Buy, BuybackItem = handlers.Buyback, RepairAllItems = handlers.Repair }) do
-        if type(global(name)) == "function" then hook(name, handler) end
+        if type(global(name)) == "function" then hook(name, addon.Performance.Wrap("Merchant.hook."..name,handler)) end
     end
     for _, entry in ipairs({ { "C_Container", "UseContainerItem", handlers.Sell },
         { "C_MerchantFrame", "SellAllJunkItems", handlers.SellJunk } }) do
         local space = global(entry[1])
-        if entry[3] and type(space) == "table" and type(space[entry[2]]) == "function" then hook(space, entry[2], entry[3]) end
+        if entry[3] and type(space) == "table" and type(space[entry[2]]) == "function" then hook(space, entry[2], addon.Performance.Wrap("Merchant.hook."..entry[2],entry[3])) end
     end
     hooked = true
     return true

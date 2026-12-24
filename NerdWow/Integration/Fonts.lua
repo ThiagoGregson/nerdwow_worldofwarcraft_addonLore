@@ -155,13 +155,13 @@ local function request(object,path,size,flags,metrics,onChange,onDone,trusted)
         job.value,job.ready=value,ready
         if update and onChange then onChange(job) end
         if not metrics and ready then job.done=true; return end
-        if job.ticks<CHECKS then after(INTERVAL,check)
+        if job.ticks<CHECKS then addon.Performance.Timer("Fonts.After",after,INTERVAL,check)
         else
             job.done=true
             if onDone then onDone(job) end
         end
     end
-    if after then after(0,check)
+    if after then addon.Performance.Timer("Fonts.After2",after,0,check)
     else
         job.done=true; job.ready=job.value.applied
         if onDone then onDone(job) end
@@ -204,7 +204,7 @@ local function later(state,callback)
     if state.ticket or state.attempts>=#RETRIES or type(C_Timer)~="table" or type(C_Timer.After)~="function" then return end
     state.attempts=state.attempts+1
     local ticket={}; state.ticket=ticket
-    C_Timer.After(RETRIES[state.attempts],function()
+    addon.Performance.Timer("Fonts.After3",C_Timer.After,RETRIES[state.attempts],function()
         if state.ticket~=ticket then return end
         state.ticket=nil; callback()
     end)

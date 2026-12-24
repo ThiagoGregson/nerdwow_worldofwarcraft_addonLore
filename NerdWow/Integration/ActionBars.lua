@@ -35,7 +35,7 @@ local function unchanged()
     return true
 end
 local function bind()
-    local start=addon.MeasureCPU and debugprofilestop()
+
     ClearOverrideBindings(root)
     for _,row in ipairs(rows) do
         for _,b in ipairs(row.buttons) do
@@ -47,7 +47,6 @@ local function bind()
             end
         end
     end
-    if start then addon.MeasureCPU("atalhos",start) end
 end
 
 local function guarded(b,stage,fn,...)
@@ -82,10 +81,11 @@ local function cooldown(b)
     duration(b,"cooldown",b.cd,A.GetActionCooldownDuration)
     duration(b,"chargeDuration",b.charge,A.GetActionChargeDuration)
 end
+local occupied={}
 local function update(b,showGrid)
     local slot=b.frame:CalculateAction("LeftButton")
     if fixture and b.frame:GetParent()==rows[1].frame then slot=(samplePage-1)*12+b.frame:GetID() end
-    b.slot,b.occupied=slot,false
+    b.slot=slot
     local kind,id
     if not fixture then kind,id=GetActionInfo(slot) end
     if fixture then
@@ -106,7 +106,7 @@ local function update(b,showGrid)
     -- Contagens e durações restritas vão diretamente aos widgets do cliente.
     V.Paint(b,A.GetActionTexture(slot),b.keyText,A.GetActionDisplayCount(slot,999),A.IsCurrentAction(slot),
         proc,A.IsAutoRepeatAction(slot) or A.IsEnabledAutoCastPetAction(slot),showGrid)
-    b.occupied=true
+    occupied[#occupied+1]=b
     cooldown(b)
     b.usable,b.mana=A.IsUsableAction(slot)
     b.range=UnitExists("target") and A.HasRangeRequirements(slot)
@@ -114,24 +114,16 @@ local function update(b,showGrid)
     tint(b,true)
 end
 local function pollRange()
-    local start=addon.MeasureCPU and debugprofilestop()
     for _,b in ipairs(range) do guarded(b,"rangeCheck",tint,b) end
-    if start then addon.MeasureCPU("alcance",start) end
 end
 local function refresh(onlyCooldown)
-    local start=addon.MeasureCPU and debugprofilestop()
     if onlyCooldown then
         if not fixture and root and root:IsVisible() then
-            for _,row in ipairs(rows) do
-                if row.frame:IsShown() then
-                    for _,b in ipairs(row.buttons) do if b.occupied then cooldown(b) end end
-                end
-            end
+            for _,b in ipairs(occupied) do cooldown(b) end
         end
-        if start then addon.MeasureCPU("recargas",start) end
         return
     end
-    wipe(range)
+    wipe(range); wipe(occupied)
     if root and root:IsVisible() then
         dock.page:SetText(samplePage or rows[1].frame:GetAttribute("actionpage") or 1)
         for _,row in ipairs(rows) do
@@ -141,9 +133,13 @@ local function refresh(onlyCooldown)
         end
     end
     if #range>0 and not timer then
-        timer=C_Timer.NewTicker(.2,pollRange)
+        timer=addon.Performance.Timer("ActionBars.NewTicker",C_Timer.NewTicker,.2,pollRange)
     elseif #range==0 and timer then timer:Cancel(); timer=nil end
-    if start then addon.MeasureCPU("acoes",start) end
+end
+local function flush()
+    local partial=queued=="cooldown"
+    queued=nil
+    if ready then refresh(partial) end
 end
 local function schedule(onlyCooldown)
     if not ready then return end
@@ -152,11 +148,7 @@ local function schedule(onlyCooldown)
         return
     end
     queued=onlyCooldown==true and "cooldown" or "all"
-    C_Timer.After(0,function()
-        local partial=queued=="cooldown"
-        queued=nil
-        if ready then refresh(partial) end
-    end)
+    addon.Performance.Timer("ActionBars.After",C_Timer.After,0,flush)
 end
 
 local function pickup(b)
@@ -192,8 +184,8 @@ local function button(row,n,i)
     b:RegisterForDrag("LeftButton","RightButton")
     b:SetScript("OnDragStart",pickup)
     b:SetScript("OnReceiveDrag",place)
-    b:HookScript("OnEnter",enter)
-    b:HookScript("OnLeave",leave)
+    b:HookScript("OnEnter",addon.Performance.Wrap("ActionBars.OnEnter",enter))
+    b:HookScript("OnLeave",addon.Performance.Wrap("ActionBars.OnLeave",leave))
     addon.ActionFlyouts.Attach(root,view)
     V.Button(view)
     return view
@@ -213,7 +205,7 @@ local function build()
     end
     local first=rows[1].frame
     first:SetAttribute("_onstate-page",pageHandler)
-    first:HookScript("OnAttributeChanged",function(_,name) if name=="actionpage" then schedule() end end)
+    first:HookScript("OnAttributeChanged",addon.Performance.Wrap("ActionBars.OnAttributeChanged",function(_,name) if name=="actionpage" then schedule() end end))
     dock.exit=CreateFrame("Button","NerdWowLeaveVehicle",root,"SecureActionButtonTemplate")
     dock.exit:SetNormalTexture("Interface\\Vehicles\\UI-Vehicles-Button-Exit-Up")
     dock.exit:SetPushedTexture("Interface\\Vehicles\\UI-Vehicles-Button-Exit-Down")
@@ -249,7 +241,7 @@ local function disable()
         UnregisterStateDriver(root,"visibility")
         root:Hide()
         root:SetFrameStrata("LOW")
-        wipe(range)
+        wipe(range); wipe(occupied)
         if timer then timer:Cancel(); timer=nil end
         addon.NativeActions.Restore()
     end
@@ -314,7 +306,7 @@ local function event(_,name,key)
         if InCombatLockdown() then pending=true; schedule(); return end
         if not queuedMenus then
             queuedMenus=true
-            C_Timer.After(0,function()
+            addon.Performance.Timer("ActionBars.After2",C_Timer.After,0,function()
                 queuedMenus=nil
                 if not ready then return end
                 if InCombatLockdown() then pending=true; schedule(); return end
@@ -340,7 +332,7 @@ function UI.Initialize(handle)
     if not A or not A.GetActionCooldownDuration or not RegisterStateDriver then return end
     settings=handle
     listener=CreateFrame("Frame")
-    listener:SetScript("OnEvent",event)
+    listener:SetScript("OnEvent",addon.Performance.Wrap("ActionBars.OnEvent",event))
     listener:RegisterEvent("PLAYER_ENTERING_WORLD")
     handle.Subscribe(function(keys)
         for _,key in ipairs(keys) do

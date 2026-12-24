@@ -351,10 +351,10 @@ function H.Initialize(inventory)
             end)
         end)
         local function step()
-            if InCombatLockdown() then C_Timer.After(.5,step); return end
+            if InCombatLockdown() then addon.Performance.Timer("QuestStories.After",C_Timer.After,.5,step); return end
             start=debugprofilestop()
             local ok,fault=coroutine.resume(job)
-            if ok and coroutine.status(job)~="dead" then C_Timer.After(0,step); return end
+            if ok and coroutine.status(job)~="dead" then addon.Performance.Timer("QuestStories.After2",C_Timer.After,0,step); return end
             running=false
             if not ok then addon.DiagnosticAPI.Record("interface","story_read_failed",{message=tostring(fault)},{stage="qlog"})
             else notify() end
@@ -370,12 +370,12 @@ function H.Initialize(inventory)
     end)
     local frame=CreateFrame("Frame")
     frame:RegisterEvent("QUEST_TURNED_IN")
-    frame:SetScript("OnEvent",function(_,_,id)
+    frame:SetScript("OnEvent",addon.Performance.Wrap("QuestStories.OnEvent",function(_,_,id)
         local me=addon.AccountInventoryAPI.Me()
         if not me or type(id)~="number" or not (A.questLinks and A.questLinks[id]) or state.guid~=me.guid then return end
         state.done[id]=true
         local char=db.Root().chars[me.guid]
         if char then char.storyDone=H.EncodeIDs(state.done) end
         notify()
-    end)
+    end))
 end

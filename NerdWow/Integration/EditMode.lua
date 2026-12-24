@@ -209,7 +209,7 @@ function EditMode.Begin(id, simulated)
     if not placed then return end
     local x, y = cursor()
     drag = { id = id, startX = x, startY = y, fromX = placed.x, fromY = placed.y, layout = layout }
-    if not simulated then root:SetScript("OnUpdate", safe(function() EditMode.Move() end, "edit_mode_drag")) end
+    if not simulated then root:SetScript("OnUpdate", addon.Performance.Wrap("EditMode.OnUpdate",safe(function() EditMode.Move() end, "edit_mode_drag"),root)) end
 end
 -- Move pelo cursor (ou por um deslocamento dado, usado pelo autoteste) sem gravar ainda.
 function EditMode.Move(dx, dy)

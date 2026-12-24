@@ -328,7 +328,7 @@ local function checkTheme(scene, size, applied)
 end
 local function wait(seconds)
     local token = run.token
-    C_Timer.After(seconds, function() API.Resume(token) end)
+    addon.Performance.Timer("SelfTest.After",C_Timer.After,seconds, function() API.Resume(token) end)
     coroutine.yield()
 end
 local function waitFor(predicate, limit)
@@ -580,7 +580,21 @@ local function startScroll(frame, targets)
 end
 
 local capture
-local function shot(scene, size, frame, scrollTargets)
+-- Conta apenas o tempo em execução da corrotina. Esperas entre quadros ficam fora.
+local function phase(label)
+    if not run or not run.work then return end
+    local clock=debugprofilestop()
+    if run.workStart then
+        local name=run.phase or "preparo"
+        local row=run.work[name] or {0,0,0}
+        local us=math.max(0,math.floor((clock-run.workStart)*1000+.5))
+        row[1],row[2],row[3]=row[1]+1,row[2]+us,math.max(row[3],us)
+        run.work[name]=row
+    end
+    run.phase=label
+    run.workStart=clock
+end
+local function takeShot(scene, size, frame, scrollTargets)
     if not run then return end
     run.writer.ExpectShot()
     if type(global("Screenshot")) ~= "function" then
@@ -692,22 +706,32 @@ capture = function(scene, size, frame, scrolls)
         end
         result({scene=scene,textSize=size,check="scroll_start",passed=#wrong==0,detail=table.concat(wrong,"; ")})
     end
-    local dated, stamp = pcall(date, "%m%d%y_%H%M%S")
-    local at = now()
-    run.confirmedStamp = nil
-    run.shotPending = true
+    local dated,stamp=pcall(date,"%m%d%y_%H%M%S")
+    local at=now()
+    if not dated or type(stamp)~="string" or not stamp:match("^%d%d%d%d%d%d_%d%d%d%d%d%d$") or not at then
+        result({scene=scene,textSize=size,check="shot_stamp",passed=false,detail="Captura recusada por falta de carimbo local ou horário do servidor"})
+        restorePrivacy(run,scene,size)
+        return
+    end
+    -- Reservar antes de pedir ao cliente. A confirmação atualiza a mesma entrada,
+    -- inclusive se a execução for interrompida durante a espera.
+    local saved=run.writer.Shot({scene=scene,textSize=size,theme=run.theme,variant=run.variant,
+        stamp=stamp,at=at,outcome="timeout",rect=pixelRect(frame),
+        uiScale=addon.SelfTest.Scale(call(UIParent,"GetEffectiveScale")),
+        interfaceScale=run.deps.Settings.Read("interfaceScale")})
+    if not saved then restorePrivacy(run,scene,size); return end
+    run.shotPending=true
     Screenshot()
-    waitFor(function() return run.shotPending ~= true end, 5)
-    local capturedRect=pixelRect(frame)
-    restorePrivacy(run, scene, size)
-    local outcome = run.shotPending == true and "timeout" or run.shotPending
-    run.shotPending = nil
-    if not dated then stamp = nil end
-    run.writer.Shot({ scene = scene, textSize = size, theme = run.theme, variant = run.variant, stamp = stamp, confirmed = run.confirmedStamp, at = at, outcome = outcome,
-        rect = capturedRect, uiScale = addon.SelfTest.Scale(call(UIParent, "GetEffectiveScale")),
-        interfaceScale = run.deps.Settings.Read("interfaceScale") })
+    waitFor(function() return run.shotPending~=true end,5)
+    run.shotPending=nil
+    restorePrivacy(run,scene,size)
     -- Mantém a cena estável e evita dois pedidos no mesmo segundo do nome do arquivo.
     wait(.85)
+end
+local function shot(...)
+    phase("capturas")
+    takeShot(...)
+    phase("preparo")
 end
 
 -- Proteção contra ação acidental: as telas de exemplo reaproveitam os renderizadores reais, cujos
@@ -845,7 +869,7 @@ local function showBankGuard(guild)
         bankNotice:SetSize(660,40)
         bankNotice.text=bankNotice:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
         bankNotice.text:SetPoint("CENTER")
-        bankNotice:SetScript("OnUpdate",function(_,elapsed)
+        bankNotice:SetScript("OnUpdate",addon.Performance.Wrap("SelfTest.OnUpdate",function(_,elapsed)
             local watch=bankWatch
             if not watch then return end
             watch.elapsed=watch.elapsed+elapsed
@@ -853,8 +877,8 @@ local function showBankGuard(guild)
                 watch.nextUpdate=watch.elapsed+.1
                 updateBankGuard(watch.elapsed)
             end
-        end)
-        bankNotice:SetScript("OnEvent",function(_,event,region)
+        end,bankNotice))
+        bankNotice:SetScript("OnEvent",addon.Performance.Wrap("SelfTest.OnEvent",function(_,event,region)
             local watch=bankWatch
             if not watch then return end
             if event=="GLOBAL_REGION_MOUSE_DOWN" then
@@ -867,7 +891,7 @@ local function showBankGuard(guild)
             elseif (event=="GUILDBANKFRAME_CLOSED" and watch.guild) or (event=="BANKFRAME_CLOSED" and not watch.guild) then
                 API.Abort("bank_closed")
             end
-        end)
+        end))
     end
     bankNotice:RegisterEvent("GLOBAL_REGION_MOUSE_DOWN")
     bankNotice:RegisterEvent("BANKFRAME_CLOSED")
@@ -976,7 +1000,7 @@ function API.ReloadPending() return reloadPending == true end
 function API.InterfaceClosed()
     if not reloadPending or reminderQueued then return end
     reminderQueued = true
-    C_Timer.After(0, function()
+    addon.Performance.Timer("SelfTest.After2",C_Timer.After,0, function()
         reminderQueued = false
         showReload()
     end)
@@ -1131,7 +1155,7 @@ local function performanceScene()
     local sampler=performanceSampler
     sampler:Hide()
     local profile
-    local function stopSampling() addon.MeasureCPU=nil; sampler:SetScript("OnUpdate",nil); sampler:Hide() end
+    local function stopSampling() addon.Performance.Pause(profile); sampler:SetScript("OnUpdate",nil); sampler:Hide() end
     local suspended={}
     local function resumeGroups()
         for _,group in ipairs(suspended) do if group:IsPaused() then group:Play() end end
@@ -1162,23 +1186,9 @@ local function performanceScene()
         local cpuFault
         if organizer then W.BeginIdleAudit() end
         -- LastTime mede o addon inteiro. Os trechos internos são inclusivos e nunca somados a ele.
-        profile={}
-        local ticks=0
-        if type(debugprofilestop)=="function" then
-            addon.MeasureCPU=function(name,start)
-                local elapsed=math.max(0,debugprofilestop()-start)
-                local item=profile[name] or {calls=0,total=0,frames={}}
-                profile[name]=item
-                item.calls=item.calls+1
-                item.total=item.total+elapsed
-                local index=math.max(1,ticks)
-                item.frames[index]=(item.frames[index] or 0)+elapsed
-            end
-        end
-        sampler:SetScript("OnUpdate",function()
+        profile=addon.Performance.Begin()
+        sampler:SetScript("OnUpdate",addon.Performance.Wrap("SelfTest.OnUpdateAmostrador",function()
             if combat() or clock()-start>=PERF.seconds then stopSampling(); return end
-            local measured=addon.MeasureCPU and debugprofilestop()
-            ticks=ticks+1
             local f=plain(fps())
             if type(f)=="number" and f>0 then n=n+1; fpsSum=fpsSum+f; fpsMin=math.min(fpsMin,f) end
             if type(read)=="function" and metric~=nil then
@@ -1191,8 +1201,7 @@ local function performanceScene()
                 local cpu=ok and plain(value)
                 if type(cpu)=="number" and cpu>=0 then c=c+1; cpuSum=cpuSum+cpu; cpuMax=math.max(cpuMax,cpu); cpuSamples[c]=cpu end
             end
-            if measured then addon.MeasureCPU("amostrador",measured) end
-        end)
+        end,sampler))
         sampler:Show()
         wait(PERF.seconds)
         stopSampling()
@@ -1204,16 +1213,10 @@ local function performanceScene()
         -- 0.54.0 (Dev/Medição-de-desempenho.md, "Critério de pico"): o pico que vale é o percentil 95 dos quadros
         -- medidos; um quadro isolado (coleta de lixo, carga da máquina) aparece no detalhe, mas não reprova.
         local peak=addon.SelfTest.Percentile(cpuSamples,addon.SelfTest.PERFORMANCE.peakPercentile) or 0
-        local modules={}
-        for name,item in pairs(profile) do
-            local count=math.max(ticks,1)
-            for i=1,count do item.frames[i]=item.frames[i] or 0 end
-            modules[#modules+1]={name,item.calls,math.floor(item.total*1000/count+.5),
-                math.floor(addon.SelfTest.Percentile(item.frames,.95)*1000+.5)}
-        end
-        table.sort(modules,function(a,b) return a[1]<b[1] end)
+        local modules,active=addon.Performance.Stop(profile)
+        profile=nil
         local recorded,reason=run.writer.Performance(scene,{average*100,n>0 and fpsMin*100 or 0,c>0 and cpu*1000 or -1,
-            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c},modules)
+            c>0 and peak*1000 or -1,frames,regions,textures,playing,loops,audit and audit.layouts or 0,n,c},modules,active)
         if not recorded then
             result({scene="desempenho",check=scene.."_record",passed=false,detail=reason})
         end
@@ -1414,16 +1417,10 @@ local function finish(reason)
             detail=current.blockedAction or current.actionAudit.detail})
     end
     if addon.Schema and not reason then
-        local sizes,total,ok={},0,true
-        for _,key in ipairs({"Journal","Diagnostics","SelfTest","Settings","Inventory"}) do
-            local data=global("NerdWow_"..key)
-            local bytes=data and addon.Schema.Bytes(data) or 0
-            total=total+bytes
-            sizes[#sizes+1]=key.."="..bytes
-            if addon.Schema.BUDGET[key] and bytes>addon.Schema.BUDGET[key] then ok=false end
-        end
+        if current.work then current.writer.Work(current.work) end
+        local total,ok,sizes=addon.database.Size()
         current.writer.Result({scene="geral",check="savedvariables_size",passed=ok,
-            detail="Estimativa em bytes "..total.." / "..table.concat(sizes,", ")})
+            detail="Estimativa em bytes "..total.." / "..sizes})
     end
     local status = current.writer.Finish(reason, now())
     local summary = current.writer.Summary()
@@ -1449,7 +1446,9 @@ end
 function API.Resume(token)
     if not run or run.token ~= token or run.done then return end
     inStep = true
+    if run.work then run.workStart=debugprofilestop() end
     local ok, fault = coroutine.resume(run.co)
+    if run and run.work then phase(run.phase); run.workStart=nil end
     inStep = false
     if not run or run.token ~= token then return end
     if not ok then
@@ -4063,6 +4062,7 @@ function API.Start(deps)
         end
         run = { deps = deps, writer = writer, token = {}, settings = deps.Settings.Get(), blockedWrites = 0,
             pieces = deps.Profiles and deps.Profiles.Pieces() or nil, info=info,bankKinds=bankKinds,bankKind=info.bankKind }
+        if global("debugprofilestop") and not deps.Banks then run.work={} end
         run.co = coroutine.create(deps.Banks and banksBody or body)
         if deps.Banks then showBankGuard(bankKinds[1]=="guilda") end
     end)
@@ -4085,10 +4085,8 @@ function API.Handle(event,source,action)
     if event == "SCREENSHOT_SUCCEEDED" or event == "SCREENSHOT_FAILED" then
         if run and run.shotPending == true then
             run.shotPending = event == "SCREENSHOT_SUCCEEDED" and "ok" or "failed"
-            if run.shotPending == "ok" then
-                local ok,stamp=pcall(date,"%m%d%y_%H%M%S")
-                if ok then run.confirmedStamp=stamp end
-            end
+            local ok,stamp=pcall(date,"%m%d%y_%H%M%S")
+            run.writer.ConfirmShot(run.shotPending,ok and stamp or nil)
         end
         return
     end

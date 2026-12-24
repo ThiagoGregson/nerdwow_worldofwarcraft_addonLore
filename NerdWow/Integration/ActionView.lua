@@ -107,9 +107,8 @@ end
 
 V.ButtonLayout=buttonLayout
 function V.RefreshMenus(root)
-    local start=addon.MeasureCPU and debugprofilestop()
+
     addon.ActionFlyouts.Refresh(root.frame,root.side,root.theme,root.typesetter)
-    if start then addon.MeasureCPU("menus",start) end
 end
 function V.Layout(root,rows,count,settings,dock)
     local sizes=addon.FontAPI.Scale(settings.Read("textSize"))

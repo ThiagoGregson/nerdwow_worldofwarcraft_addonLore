@@ -3,6 +3,18 @@ local _, addon = ...
 -- Infraestrutura compartilhada (MOD-04). O jogo é responsável pelo flush em disco.
 -- Somente a composição usa Read/Bind; o contrato e a raiz pertencem ao diário.
 addon.database = {
+    Size = function()
+        local total,sizes,ok=0,{},true
+        local limits=addon.Schema.BUDGET
+        for _,key in ipairs({"Journal","Diagnostics","SelfTest","Settings","Inventory"}) do
+            local root=rawget(_G,"NerdWow_"..key)
+            local bytes=root and addon.Schema.Bytes(root) or 0
+            total=total+bytes
+            sizes[#sizes+1]=key.."="..bytes
+            if limits[key] and bytes>limits[key] then ok=false end
+        end
+        return total,ok and total<=limits.Total,table.concat(sizes,", ")
+    end,
     Read = function()
         return NerdWow_Journal
     end,

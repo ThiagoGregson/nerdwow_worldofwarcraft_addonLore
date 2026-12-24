@@ -189,13 +189,18 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     e.GetBuildInfo=function() return "12.1.7",build end
     e.InCombatLockdown=function() return combat end
     e.EncounterJournal={IsShown=function() return false end}
-    e.debugprofilestop=function() clock=clock+1; return clock end
-    e.C_Timer={After=function(_,fn) queue[#queue+1]=fn end}
+    local openings,backoff=0,false
+    e.GetFramerate=function() return 60 end
+    e.debugprofilestop=function() clock=clock+.01; return clock end
+    e.C_Timer={After=function(delay,fn)
+        if openings>0 and delay>=1 then backoff=true end
+        queue[#queue+1]=fn
+    end}
     e.EJ_GetNumTiers=function() return 1 end
     e.EJ_GetCurrentTier=e.EJ_GetNumTiers
     e.EJ_SelectTier=function() end
     e.EJ_GetInstanceByIndex=function(i,raid) if i==1 and raid then return 44,"Raide" end end
-    e.EJ_SelectInstance=function() end
+    e.EJ_SelectInstance=function() openings=openings+1; clock=clock+5 end
     e.EJ_GetEncounterInfoByIndex=function(i) if i==1 then return "Chefe",nil,33,nil,nil,44,55,66 end end
     e.EJ_GetDifficulty=function() return diff end
     e.EJ_SetDifficulty=function(d) diff=d end
@@ -208,7 +213,7 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     e.EJ_GetInstanceInfo=function() return "Raide" end
     e.C_TransmogCollection={GetItemInfo=function(link) if link=="item:2" then return 77,88 end end,
         GetAppearanceSourceInfo=function(id) assert(id==88); return {itemLink="item:2"} end}
-    e.EJ_GetNumLoot=function() return 3 end
+    e.EJ_GetNumLoot=function() return 20 end
     e.EJ_GetNumEncountersForLootByIndex=function() return 1 end
     e.C_EncounterJournal={GetSlotFilter=function() return 0 end,ResetSlotFilter=function() end,
         SetSlotFilter=function() end,GetLootInfoByIndex=function(i)
@@ -229,6 +234,7 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
         equal(diff,1)
     end
     assert(frames>2)
+    assert(openings<=2 and backoff,"seleção lenta deve permitir vários itens e espaçar a próxima fatia")
     local cache=db.Root().journalLoot
     local keys,items=J.List()
     local routes=items[keys[1]]

@@ -204,7 +204,7 @@ local function mark(place)
     st.dirty[place]=true
     if st.queued then return end
     st.queued=true
-    after(API.SETTLE,safe(flush,"inventory_flush"))
+    addon.Performance.Timer("AccountInventory.After",after,API.SETTLE,safe(flush,"inventory_flush"))
 end
 API.Mark=mark
 function API.Hold(place,on)
@@ -342,7 +342,7 @@ API.LastGuildEmpty=function() return st.lastGuildEmpty end
 --     a janela uma vez (GuildBankFrame:Update, a mesma de API.SelectGuildTab); só então grava, com o que a janela mostra.
 API.GUILD_REDRAW_WAIT=1
 local function guildWindowCheck(g,tab,read,source,redrawn)
-    after(redrawn and API.GUILD_REDRAW_WAIT or API.GUILD_CHECK_DELAY,safe(function()
+    addon.Performance.Timer("AccountInventory.After2",after,redrawn and API.GUILD_REDRAW_WAIT or API.GUILD_CHECK_DELAY,safe(function()
         if st.guild~=g or g.closed then return end
         local shown,current,links,ids=guildWindowItems()
         if shown==nil or current~=tab or links==0 then return end
@@ -416,7 +416,7 @@ local function guildOpened(retry)
         if not retry then
             local g={key=me.guild,tabs={},keep={},read={},started=opened,waitingTabs=true}
             st.guild=g
-            after(API.GUILD_TABS_WAIT,safe(function() if st.guild==g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end end,"inventory_guild"))
+            addon.Performance.Timer("AccountInventory.After3",after,API.GUILD_TABS_WAIT,safe(function() if st.guild==g and g.waitingTabs then g.waitingTabs=false; guildOpened(true) end end,"inventory_guild"))
             return
         end
         st.guild={key=me.guild,tabs={},keep={},read={},started=opened,done=true}
@@ -452,7 +452,7 @@ local function guildClick(button)
     if g.sweep or g.holdDepositPhotos or not g.keep[selected] then return end
     local token={}
     g.tabToken=token
-    after(API.GUILD_READ_DELAY,safe(function()
+    addon.Performance.Timer("AccountInventory.After4",after,API.GUILD_READ_DELAY,safe(function()
         if st.guild~=g or g.tabToken~=token or g.sweep or g.holdDepositPhotos or combat() then return end
         local shown,current,links,_,complete=guildWindowItems()
         if current~=selected or not complete or shown==0 or shown~=links then return end
@@ -500,7 +500,7 @@ function API.HoldGuildDepositPhotos(on)
     local received=g.depositPhoto and g.depositPhoto[tab]
     g.depositPhoto=nil
     if received then
-        after(API.GUILD_READ_DELAY,safe(function()
+        addon.Performance.Timer("AccountInventory.After5",after,API.GUILD_READ_DELAY,safe(function()
             if st.guild==g and not g.holdDepositPhotos and not g.sweep then guildPassive(g,tab,received) end
         end,"inventory_guild"))
     end
@@ -526,7 +526,7 @@ local function guildSlotsChanged()
         g.depositPhoto[tab]=received
         return
     end
-    after(API.GUILD_READ_DELAY,safe(function()
+    addon.Performance.Timer("AccountInventory.After6",after,API.GUILD_READ_DELAY,safe(function()
         if st.guild~=g or g.readToken~=token then return end
         if g.sweep and g.sweep.pending and g.sweep.pending.attempt==0 and g.sweep.pending.tab==tab then
             g.sweep.answer()
@@ -549,7 +549,7 @@ function API.GuildSweep(onDone,options)
     local function alive() return st.guild==g and g.sweep==sw end
     local step
     local function defer(delay,callback)
-        after(delay,safe(function() if alive() then callback() end end,"inventory_guild"))
+        addon.Performance.Timer("AccountInventory.After7",after,delay,safe(function() if alive() then callback() end end,"inventory_guild"))
     end
     local function guard()
         if combat() then return "combat" end
@@ -712,7 +712,7 @@ function API.PrepareGuildDeposit(tabs,canContinue,onDone)
         if origin and st.guild==visit and not visit.closed and currentGuildTab()~=origin then
             local set=G("SetCurrentGuildBankTab")
             if set then pcall(set,origin) end
-            after(API.GuildQueryWait(),function()
+            addon.Performance.Timer("AccountInventory.After8",after,API.GuildQueryWait(),function()
                 if st.guild==visit and not combat() and not visit.sweep and currentGuildTab()==origin then guildQuery(visit,origin) end
             end)
         end
@@ -734,7 +734,7 @@ function API.PrepareGuildDeposit(tabs,canContinue,onDone)
             local current=currentGuildTab()
             if not (current and visit.keep[current]) then
                 if clock()-began>=API.GUILD_SWEEP_WAIT*1000 then return finish(false,"no_answer") end
-                return after(.1,step)
+                return addon.Performance.Timer("AccountInventory.After9",after,.1,step)
             end
             origin,tab=current,current
             for id in pairs(tabs or {}) do
@@ -751,14 +751,14 @@ function API.PrepareGuildDeposit(tabs,canContinue,onDone)
                 tab,tries,sent=queue[index],0,nil
             else
                 local since=sent or (index==0 and began)
-                if since and time-since<API.GUILD_SWEEP_WAIT*1000 then return after(.1,step) end
+                if since and time-since<API.GUILD_SWEEP_WAIT*1000 then return addon.Performance.Timer("AccountInventory.After10",after,.1,step) end
                 if tries>=(index==0 and 1 or 2) then return finish(false,"no_answer") end
                 local wait=API.GuildQueryWait()
-                if wait>0 then return after(math.max(.05,wait),step) end
+                if wait>0 then return addon.Performance.Timer("AccountInventory.After11",after,math.max(.05,wait),step) end
                 if index==0 and not active then return finish(false,"no_answer") end
                 tries,sent=tries+1,time
                 guildQuery(visit,tab)
-                return after(.1,step)
+                return addon.Performance.Timer("AccountInventory.After12",after,.1,step)
             end
         end
         finish(true)
@@ -859,7 +859,7 @@ end
 local function noticeSoon()
     if st.loadQueued then return end
     st.loadQueued=true
-    after(.25,function() st.loadQueued=false; st.notices=st.notices+1; notify() end)
+    addon.Performance.Timer("AccountInventory.After13",after,.25,function() st.loadQueued=false; st.notices=st.notices+1; notify() end)
 end
 -- Coleção mudou de verdade (fonte ganha ou perdida, coleção refeita): todas as aparências guardadas caem.
 -- TRANSMOG_COLLECTION_ITEM_UPDATE só avisa que chegaram dados de transmog de algum item: refaz apenas as aparências
@@ -1029,7 +1029,7 @@ function API.Initialize(options)
         "GUILDBANK_UPDATE_TABS","TRANSMOG_COLLECTION_SOURCE_ADDED","TRANSMOG_COLLECTION_SOURCE_REMOVED","TRANSMOG_COLLECTION_UPDATED",
         "TRANSMOG_COLLECTION_ITEM_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
-    events:SetScript("OnEvent",function(_,event,a,b)
+    events:SetScript("OnEvent",addon.Performance.Wrap("AccountInventory.OnEvent",function(_,event,a,b)
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then local me=API.Me(); st.me=me and me.guid; st.forceNotify=true; mark("bags"); mark("equip"); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
@@ -1051,7 +1051,7 @@ function API.Initialize(options)
             if event:find("^TRANSMOG_COLLECTION_") then appearanceChanged(event); return end
             if event=="PLAYER_LEVEL_UP" or event=="PLAYER_GUILD_UPDATE" then st.forceNotify=true; mark("equip") end
         end,"inventory_event")()
-    end)
+    end))
     st.events=events
     -- Dica: pós-chamada do processador de dados da dica (não toca em frame seguro; vale para a bolsa da Blizzard, a do
     -- NerdWow, os bancos e os links do chat).

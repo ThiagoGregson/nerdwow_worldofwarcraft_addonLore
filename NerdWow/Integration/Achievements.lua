@@ -401,7 +401,7 @@ function A.Initialize(db)
         if running then dirty=true; return end
         if pending then return end
         pending=true
-        C_Timer.After(.5,function()
+        addon.Performance.Timer("Achievements.After",C_Timer.After,.5,function()
             pending,running=false,true
             local onlyProgress=not discover
             discover=false
@@ -410,10 +410,10 @@ function A.Initialize(db)
                 scan(function() if debugprofilestop()-start>=1.5 then coroutine.yield() end end,onlyProgress)
             end)
             local function step()
-                if InCombatLockdown() then C_Timer.After(.5,step); return end
+                if InCombatLockdown() then addon.Performance.Timer("Achievements.After2",C_Timer.After,.5,step); return end
                 start=debugprofilestop()
                 local ok,err=coroutine.resume(job)
-                if ok and coroutine.status(job)~="dead" then C_Timer.After(0,step); return end
+                if ok and coroutine.status(job)~="dead" then addon.Performance.Timer("Achievements.After3",C_Timer.After,0,step); return end
                 running=false
                 if not ok then addon.DiagnosticAPI.Record("interface","achievement_scan_failed",{message=tostring(err)},{stage="achievements"}) end
                 if dirty then dirty=false; request() end
@@ -423,7 +423,7 @@ function A.Initialize(db)
     end
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","CRITERIA_UPDATE","ACHIEVEMENT_EARNED","RECEIVED_ACHIEVEMENT_LIST"}) do events:RegisterEvent(event) end
-    events:SetScript("OnEvent",request)
+    events:SetScript("OnEvent",addon.Performance.Wrap("Achievements.OnEvent",request))
 end
 
 function A.RewardRow(item)

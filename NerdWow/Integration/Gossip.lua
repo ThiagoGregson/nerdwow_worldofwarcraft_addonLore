@@ -108,7 +108,7 @@ function API.ObserveSelection(callback)
     end
     for _, spec in ipairs({ { "SelectOption", "ID" }, { "SelectOptionByIndex", "INDEX" } }) do
         if type(C_GossipInfo[spec[1]]) == "function" then
-            if not pcall(hooksecurefunc, C_GossipInfo, spec[1], observe(spec[2])) then return nil, "api_error" end
+            if not pcall(hooksecurefunc, C_GossipInfo, spec[1], addon.Performance.Wrap("Gossip.hook."..spec[1],observe(spec[2]))) then return nil, "api_error" end
             installed = true
         end
     end

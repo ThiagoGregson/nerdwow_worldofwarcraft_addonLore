@@ -95,14 +95,17 @@ local function mutedState(saved)
     for event in pairs(saved.eventStates) do state.eventStates[event]=false end
     return state
 end
-local function schedule()
+local selectedBars={}
+local function schedule(container)
     if queued or not (wantedXP or wantedRep or next(owned)) then return end
+    -- UpdateShownState também roda quando nada mudou no contêiner.
+    if container and selectedBars[container]==container:GetShownBar() and not container:IsShown()
+        and owned[container] then return end
     queued=true
-    C_Timer.After(0,function()
+    addon.Performance.Timer("NativeStatusBars.After",C_Timer.After,0,function()
         queued=false
-        local start=addon.MeasureCPU and debugprofilestop()
+
         local ok,fault=addon.DiagnosticAPI.Try(N.Sync,wantedXP,wantedRep)
-        if start then addon.MeasureCPU("status_nativo",start) end
         if not ok then addon.DiagnosticAPI.Record("interface","status_bars_failed",fault,{stage="native_status_bars"}) end
     end)
 end
@@ -121,8 +124,8 @@ function N.Sync(xp,rep)
                 if not hooked[container] then
                     hooked[container]=true
                     if hooksecurefunc then
-                        if type(container.ApplyPendingBarToShow)=="function" then hooksecurefunc(container,"ApplyPendingBarToShow",schedule) end
-                        if type(container.UpdateShownState)=="function" then hooksecurefunc(container,"UpdateShownState",schedule) end
+                        if type(container.ApplyPendingBarToShow)=="function" then hooksecurefunc(container,"ApplyPendingBarToShow",addon.Performance.Wrap("NativeStatusBars.hook.ApplyPendingBarToShow",schedule)) end
+                        if type(container.UpdateShownState)=="function" then hooksecurefunc(container,"UpdateShownState",addon.Performance.Wrap("NativeStatusBars.hook.UpdateShownState",schedule)) end
                     end
                 end
                 local experience=container.bars[kinds.Experience]
@@ -137,14 +140,15 @@ function N.Sync(xp,rep)
                         end
                         -- SetShown(true) sob um pai oculto não dispara OnShow.
                         if hooksecurefunc and type(tick.UpdateTickPosition)=="function" then
-                            hooksecurefunc(tick,"UpdateTickPosition",hideTick)
+                            hooksecurefunc(tick,"UpdateTickPosition",addon.Performance.Wrap("NativeStatusBars.hook.UpdateTickPosition",hideTick))
                         end
-                        if tick.HookScript then tick:HookScript("OnShow",hideTick) end
+                        if tick.HookScript then tick:HookScript("OnShow",addon.Performance.Wrap("NativeStatusBars.OnShow",hideTick)) end
                         hooked[tick]=true
                     end
                 end
                 if rep then mute(plan,reputation,REP_EVENTS,container) end
                 local selected=container:GetShownBar()
+                selectedBars[container]=selected
                 if selected and plan[selected] then mute(plan,container,nil,container) end
             end
         end

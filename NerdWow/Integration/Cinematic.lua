@@ -38,11 +38,11 @@ local function consent()
     if not warningHooked then
         local hook=global("hooksecurefunc")
         if type(hook)~="function" or type(global("StaticPopup_Show"))~="function" then return end
-        hook("StaticPopup_Show",function(which)
+        hook("StaticPopup_Show",addon.Performance.Wrap("Cinematic.hook.StaticPopup_Show",function(which)
             local api=addon.DiagnosticAPI
             local ok,fault=(api and api.Try or pcall)(closeOwnWarning,which)
             if not ok and api then api.Record("interface","camera_warning_failed",fault,{stage="camera_warning"}) end
-        end)
+        end))
         warningHooked=true
     end
     consentUntil=now+CONSENT_WINDOW
@@ -263,7 +263,7 @@ function Integration.New(options)
         if not d.IsUpdating() then if update then update:SetScript("OnUpdate",nil) end; return end
         if not update then update=CreateFrame("Frame",nil,UIParent) end
         local accumulated=0
-        update:SetScript("OnUpdate",function(_,delta)
+        update:SetScript("OnUpdate",addon.Performance.Wrap("Cinematic.OnUpdate",function(_,delta)
             accumulated=accumulated+delta
             if accumulated<1/30 then return end
             local elapsed=accumulated; accumulated=0
@@ -274,7 +274,7 @@ function Integration.New(options)
                 if not restored then diagnose("cinematic_restore_failed",restoreFault) end
             end
             if not d.IsUpdating() then update:SetScript("OnUpdate",nil); if actor then actor:ClearModel() end end
-        end)
+        end,update))
     end
     local function safe(fn,...)
         local ok,fault=addon.DiagnosticAPI.Try(fn,...)

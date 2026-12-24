@@ -79,7 +79,7 @@ local function notify(kind)
     if st.uiPending[key] then return end
     st.uiPending[key]=true
     local timer=G("C_Timer")
-    if timer and timer.After then timer.After(gap/1000,function()
+    if timer and timer.After then addon.Performance.Timer("BankOrganizer.AfterGap",timer.After,gap/1000,function()
         st.uiPending[key]=nil
         local f2=G("debugprofilestop"); st.uiLast[key]=f2 and f2() or 0
         notifyNow(kind)
@@ -554,7 +554,7 @@ local function planJob(work,onDone,onSlice,budget)
             return
         end
         if co.status(thread)=="dead" then if type(result)=="table" then result.slices=slices; result.maxSliceMs=maxSlice; result.sliceList=sliceList end; onDone(result); return end
-        after(0,slice)
+        addon.Performance.Timer("BankOrganizer.After",after,0,slice)
     end
     slice()
 end
@@ -615,7 +615,7 @@ function API.MakePlan(kind,mode)
                 st.planError=why
                 refused("organize_plan",st.planError); notifyNow(); return
             end
-            after(0,function()
+            addon.Performance.Timer("BankOrganizer.After2",after,0,function()
                 if st.preparing~=job then return end
                 st.preparing=nil
                 st.guildAssist={visit=visit,mode=mode,guildMode=modeAtStart,failed=scan.failed}
@@ -666,7 +666,7 @@ startPlan=function(kind,mode,guildTabs)
         st.lastResult=nil
         ready=plan
         -- Plano preparado em vários quadros: o redesenho fica para o quadro seguinte (não soma com a última fatia).
-        if plan.slices and plan.slices>1 then after(0,function() notifyNow() end) else notifyNow() end
+        if plan.slices and plan.slices>1 then addon.Performance.Timer("BankOrganizer.After3",after,0,function() notifyNow() end) else notifyNow() end
     end)
     if ready then return ready end
     if failure and not st.preparing then return nil,failure end
@@ -828,7 +828,7 @@ local function finish(run,reason)
         local origin=run.g.origin
         run.restore=origin
         a.SelectGuildTab(origin)
-        after(queryWait(),function()
+        addon.Performance.Timer("BankOrganizer.After4",after,queryWait(),function()
             if not API.IsOpen("guild") or not API.GuildOn() or guildCurrent()~=origin then return end
             if not a.GuildSweeping() then guildShow(origin) end
             run.restored=origin
@@ -866,10 +866,10 @@ local function finish(run,reason)
         end,function(result)
             run.verifying=false
             run.wrong=result and result.wrong or nil
-            after(0,function() report(); notifyNow() end)
+            addon.Performance.Timer("BankOrganizer.After5",after,0,function() report(); notifyNow() end)
         end,function(ms) API.FrameNote(run,ms,"conferência final") end,API.RUN_BUDGET_MS)
         end
-        if run.depositTabs then after(0,verify) else verify() end
+        if run.depositTabs then addon.Performance.Timer("BankOrganizer.After6",after,0,verify) else verify() end
     else run.wrong=nil; report() end
     notifyNow()
 end
@@ -1064,7 +1064,7 @@ local function schedule(run,delay)
     local token=run.token
     local own={}
     run.tickToken=own
-    after(delay or API.TICK,function()
+    addon.Performance.Timer("BankOrganizer.After7",after,delay or API.TICK,function()
         if st.run==run and run.token==token and run.tickToken==own then
             local t0=clock()
             run.parts={}
@@ -1472,7 +1472,7 @@ function API.Run(options)
     st.run=run
     st.lastResult=nil
     if run.depositTabs then
-        after(0,function()
+        addon.Performance.Timer("BankOrganizer.After8",after,0,function()
             if st.run~=run or run.finished then return end
             local started=clock()
             notifyNow()
@@ -1587,7 +1587,7 @@ local function transport(mode,options)
                     if st.preparing~=job then return end
                     if not ok then return guildPreparationFailed(why) end
                     job.restore=restore
-                    after(0,function()
+                    addon.Performance.Timer("BankOrganizer.After9",after,0,function()
                         if st.preparing~=job then return end
                         local failed=valid()
                         if failed then return guildPreparationFailed(failed) end
@@ -1938,7 +1938,7 @@ function API.Initialize(options)
         local job=st.guildAssist
         if job and not job.refreshPending then
             job.refreshPending=true
-            after(0,function()
+            addon.Performance.Timer("BankOrganizer.After10",after,0,function()
                 if st.guildAssist~=job then return end
                 job.refreshPending=false
                 refreshGuildAssist()
@@ -1956,7 +1956,7 @@ function API.Initialize(options)
     pcall(events.RegisterEvent,events,"LOOT_OPENED")
     if not pcall(events.RegisterUnitEvent,events,"UNIT_SPELLCAST_SUCCEEDED","player") then pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED") end
     local guildBanker=enum("PlayerInteractionType","GuildBanker",10)
-    events:SetScript("OnEvent",function(_,event,a1,a2,a3)
+    events:SetScript("OnEvent",addon.Performance.Wrap("BankOrganizer.OnEvent",function(_,event,a1,a2,a3)
         local active=st.run and not st.run.finished and not st.run.paused
         if (event=="BAG_UPDATE" or event=="ITEM_LOCK_CHANGED" or event=="GUILDBANK_ITEM_LOCK_CHANGED") and not active then return end
         safe(function()
@@ -1969,9 +1969,9 @@ function API.Initialize(options)
                 return
             end
             if event=="PLAYER_REGEN_ENABLED" then st.combat=false; refreshGuildAssist(); offerDeposit(); return end
-            if event=="BANKFRAME_OPENED" then buildButton(); after(0,function() API.ShowButton("bank") end); notify(); return end
+            if event=="BANKFRAME_OPENED" then buildButton(); addon.Performance.Timer("BankOrganizer.After11",after,0,function() API.ShowButton("bank") end); notify(); return end
             if event=="GUILDBANKFRAME_OPENED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and plain(a1)==guildBanker) then
-                buildButton(); after(0,function() API.ShowButton("guild"); offerDeposit() end); notify(); return end
+                buildButton(); addon.Performance.Timer("BankOrganizer.After12",after,0,function() API.ShowButton("guild"); offerDeposit() end); notify(); return end
             if event=="BANKFRAME_CLOSED" then
                 API.HideButton(); if run and not run.finished and run.kind~="guild" then stop(run,"closed") end; notify(); return end
             if event=="GUILDBANKFRAME_CLOSED" or (event=="PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and plain(a1)==guildBanker) then
@@ -1993,7 +1993,7 @@ function API.Initialize(options)
             -- 0.34.0: marcas "a caminho da guilda" conferidas com as bolsas quando nada está em execução.
             if event=="BAG_UPDATE_DELAYED" and not (run and not run.finished) and not st.carryQueued then
                 st.carryQueued=true
-                after(.1,safe(function()
+                addon.Performance.Timer("BankOrganizer.After13",after,.1,safe(function()
                     st.carryQueued=nil
                     if st.run and not st.run.finished then return end
                     local _,changed=API.CarryMarks()
@@ -2008,7 +2008,7 @@ function API.Initialize(options)
                 elseif run.b and run.b.phase=="confirm" then schedule(run,.05) end
             end
         end,"organize_event")()
-    end)
+    end))
     st.events=events
 end
 

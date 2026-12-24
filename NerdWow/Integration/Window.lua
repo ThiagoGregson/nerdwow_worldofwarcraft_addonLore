@@ -349,13 +349,13 @@ function Kit.tab(win,x,y,w,h,t,motion,index)
         a:SetScript("OnUpdate",nil); a.pos=x; Kit.anchor(a,win.body,x,y,w,h); return
     end
     local elapsed=0
-    a:SetScript("OnUpdate",function(_,dt)
+    a:SetScript("OnUpdate",addon.Performance.Wrap("Window.OnUpdate",function(_,dt)
         elapsed=elapsed+dt
         local p=math.min(1,elapsed/.18)
         a.pos=from+(x-from)*(1-(1-p)^3)
         Kit.anchor(a,win.body,a.pos,y,w,h)
         if p>=1 then a:SetScript("OnUpdate",nil) end
-    end)
+    end,a))
     Kit.anchor(a,win.body,from,y,w,h)
 end
 
@@ -1357,7 +1357,7 @@ function Window.Handle(w,head,parent,id)
         local vw,vh=UIParent:GetWidth()*root/scale,UIParent:GetHeight()*root/scale
         drag={cx=cx,cy=cy,left=w.frame:GetLeft(),top=vh-w.frame:GetTop(),scale=scale,
             w=w.frame:GetWidth(),h=w.frame:GetHeight(),vw=vw,vh=vh,profile=Window.profiles.Active()}
-        head:SetScript("OnUpdate",move)
+        head:SetScript("OnUpdate",addon.Performance.Wrap("Window.OnUpdate2",move,head))
     end)
     head:SetScript("OnMouseUp",function()
         if not drag then return end
@@ -1480,11 +1480,11 @@ function Window.Grips(w,frame,options)
             if not w.ResizeBegin(self.edges) then return end
             local scale=UIParent:GetEffectiveScale()
             local cx,cy=GetCursorPosition()
-            self:SetScript("OnUpdate",function()
+            self:SetScript("OnUpdate",addon.Performance.Wrap("Window.OnUpdate3",function()
                 if inCombat() then self:SetScript("OnUpdate",nil); self.hl:Hide(); w.ResizeEnd(true); return end
                 local x,y=GetCursorPosition()
                 w.ResizeMove((x-cx)/scale,-(y-cy)/scale)
-            end)
+            end,self))
         end)
         g:SetScript("OnMouseUp",function(self)
             self:SetScript("OnUpdate",nil)
@@ -1591,14 +1591,14 @@ function Window.New(parent,options)
         frame:SetScript("OnMouseDown",function() front(parent) end)
         if frame.RegisterEvent and GetMouseFoci then
             frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
-            frame:SetScript("OnEvent",function()
+            frame:SetScript("OnEvent",addon.Performance.Wrap("Window.OnEvent",function()
                 if not frame:IsVisible() or inCombat() then return end
                 local f=GetMouseFoci()[1]
                 while f do
                     if f==parent then front(parent); break end
                     f=f.GetParent and f:GetParent()
                 end
-            end)
+            end))
         end
     end
     local function safe(fn,stage)
@@ -1755,7 +1755,7 @@ function Window.New(parent,options)
         if st.dustOn then stepDust(delta) end
     end
     local function run()
-        if animated() and frame:IsShown() and st.layout then frame:SetScript("OnUpdate",safe(update,"window_effects"))
+        if animated() and frame:IsShown() and st.layout then frame:SetScript("OnUpdate",addon.Performance.Wrap("Window.OnUpdate4",safe(update,"window_effects"),frame))
         else frame:SetScript("OnUpdate",nil) end
     end
     local settings,unsubscribe=options.Settings,nil

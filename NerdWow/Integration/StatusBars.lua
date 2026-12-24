@@ -390,7 +390,7 @@ local function render()
         if sample.gain then paintGain(sample.gain.from,sample.gain.to,sample.gain.elapsed,sample.gain.flash) end
     elseif sample==nil then
         drawNotice(st.notice)
-        if st.gain or st.notice then ui.root:SetScript("OnUpdate",animate); animate() end
+        if st.gain or st.notice then ui.root:SetScript("OnUpdate",addon.Performance.Wrap("StatusBars.OnUpdate",animate,ui.root)); animate() end
     else drawNotice(nil) end
 end
 
@@ -442,7 +442,7 @@ function UI.Initialize(settings)
     if not frame.RegisterEvent then return end
     st.settings,st.session=settings,S.Session(now())
     for _,event in ipairs(EVENTS) do frame:RegisterEvent(event) end
-    frame:SetScript("OnEvent",function(_,event,value)
+    frame:SetScript("OnEvent",addon.Performance.Wrap("StatusBars.OnEvent",function(_,event,value)
         value=plain(value)
         if event=="PLAYER_XP_UPDATE" and value~="player" then return end
         if event=="CVAR_UPDATE" and value~="xpBarText" then return end
@@ -452,15 +452,14 @@ function UI.Initialize(settings)
         if event=="PLAYER_LEVEL_UP" and type(value)=="number" and not (issecretvalue and issecretvalue(value)) then st.level=value end
         if st.queued then return end
         st.queued=true
-        C_Timer.After(0,function()
+        addon.Performance.Timer("StatusBars.After",C_Timer.After,0,function()
             local level,xpChanged,repChanged=st.level,st.xpChanged,st.repChanged
             st.queued,st.level=nil,nil
             st.xpChanged,st.repChanged=nil,nil
-            local start=addon.MeasureCPU and debugprofilestop()
+
             safe(refresh,level,xpChanged,repChanged)
-            if start then addon.MeasureCPU("status",start) end
         end)
-    end)
+    end))
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do
             if key:match("^status") or key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="profile" or key=="reduceMotion" then

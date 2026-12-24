@@ -298,7 +298,10 @@ local function handle(root)
                 run.notificationEvidence[#run.notificationEvidence+1]=text(line,2*SelfTest.MAX_TEXT)
             end
         end
-        function writer.Performance(scene, values, modules)
+        function writer.Work(work)
+            run.work=copy(work)
+        end
+        function writer.Performance(scene, values, modules, active)
             scene=text(scene,32)
             if run.status~="running" or type(values)~="table" or not scene then return false,"registro de desempenho inválido" end
             run.perf=run.perf or {}
@@ -311,6 +314,10 @@ local function handle(root)
                 row[i+1]=math.floor(n+.5)
             end
             run.perf[#run.perf+1]=row
+            if active then
+                run.active=run.active or {}
+                run.active[scene]=active
+            end
             if modules and #modules>0 then
                 run.modules=run.modules or {}
                 run.modules[scene]=modules
@@ -356,6 +363,13 @@ local function handle(root)
             run.shotsRefused = math.min(SAFE_INTEGER, (run.shotsRefused or 0) + 1)
             return false
         end
+        function writer.ConfirmShot(outcome,stamp)
+            local shot=run.shots and run.shots[#run.shots]
+            if not shot or shot.outcome~="timeout" or run.status~="running" then return end
+            shot.confirmed=text(stamp,16)
+            if outcome=="ok" and shot.confirmed then shot.outcome="ok"
+            elseif outcome=="failed" then shot.outcome="failed" end
+        end
         function writer.Shot(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.shots = run.shots or {}
@@ -372,7 +386,7 @@ local function handle(root)
             if nerd and nerd == run.shotInterfaceScale then nerd = nil end
             run.shots[#run.shots + 1] = { scene = text(input.scene, 32), textSize = count(input.textSize) and input.textSize or nil,
                 theme = text(input.theme, 16), variant = text(input.variant, 16), stamp = text(input.stamp, 16),
-                confirmed = input.confirmed~=input.stamp and text(input.confirmed,16) or nil,
+                confirmed = text(input.confirmed,16),
                 at = count(input.at) and input.at or nil, outcome = outcome, rect = pixels(input.rect), uiScale = scale,
                 interfaceScale = nerd }
             return true

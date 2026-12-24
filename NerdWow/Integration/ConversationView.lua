@@ -60,7 +60,7 @@ function M.draw()
 end
 function M.alpha(alpha) for _,object in ipairs(M.content) do object:SetAlpha(alpha) end end
 function M.animate()
-    if shown and M.update and not root:GetScript("OnUpdate") then root:SetScript("OnUpdate",M.update) end
+    if shown and M.update and not root:GetScript("OnUpdate") then root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate",M.update,root)) end
 end
 local function safe(fn,stage)
     return function(...)
@@ -460,7 +460,7 @@ function View.New(newCallbacks)
             local ready,code=arrange()
             if ready==false and code~="font_pending" then error("layout_unavailable") end
             M.keyboard(true)
-            if entrance<.9 or not speech.IsComplete() or paperAnimating() or M.barFrom or M.fading then root:SetScript("OnUpdate",M.update) end
+            if entrance<.9 or not speech.IsComplete() or paperAnimating() or M.barFrom or M.fading then root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate2",M.update,root)) end
         end
     end,"OnShow"))
     root:SetScript("OnHide",safe(function()
@@ -492,7 +492,7 @@ function View.New(newCallbacks)
         end
         bars(nil,0)
         root:SetAlpha(1); root:Show(); M.keyboard(true)
-        if entrance<.9 then root:SetScript("OnUpdate",safe(bars,"transition")) end
+        if entrance<.9 then root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate3",safe(bars,"transition"),root)) end
     end
     function handle.Show(input,retryFonts)
         local retained=transitioning
@@ -546,7 +546,7 @@ function View.New(newCallbacks)
         M.alpha(M.fading and 0 or 1-(1-math.min(1,entrance/.9))^3)
         if faulted or not shown then return false,"view_failed",dimensions() end
         M.keyboard(true); root:SetAlpha(1)
-        root:SetScript("OnUpdate",M.update)
+        root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate4",M.update,root))
         return true,nil,dimensions()
     end
     function handle.Hide()
@@ -596,7 +596,7 @@ function View.New(newCallbacks)
         refreshPending=ready==false and code=="font_pending"
         if ready==false and code~="font_pending" then error("layout_unavailable") end
         if (not speech.IsComplete() or entrance<.9 or paperAnimating() or M.barFrom or M.fading) and not root:GetScript("OnUpdate") then
-            root:SetScript("OnUpdate",M.update)
+            root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate5",M.update,root))
         end
         return ready,code
     end

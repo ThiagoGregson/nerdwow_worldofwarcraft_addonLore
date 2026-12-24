@@ -265,6 +265,8 @@ local function paintCard(c,w,h,open)
     -- Barra de tempo: 2 px na base, degradê da cor do tipo (o restante encolhe no OnUpdate).
     Kit.anchor(c.barBg,c,r*.4,h-2*M.px,w-r*.8,2*M.px); Kit.tint(c.barBg,"ffffff",.06)
     c.barWidth=w-r*.8
+    c.lastBarWidth=nil
+    Kit.horizontal(c.bar,tc,.6,tc,1)
 end
 
 -- Texto em até `lines` linhas (o -webkit-line-clamp do mockup): o que não cabe vira reticências no próprio texto, então
@@ -660,15 +662,15 @@ local function overlay(index)
     if combat() then return nil end
     b=CreateFrame("Button","NerdWowNotifyAction"..index,UIParent,"SecureActionButtonTemplate")
     b:RegisterForClicks("LeftButtonUp"); b:SetFrameStrata("TOOLTIP"); b:SetFrameLevel(150); b:Hide()
-    b:HookScript("PostClick",function(self,mouse)
+    b:HookScript("PostClick",addon.Performance.Wrap("Notifications.PostClick",function(self,mouse)
         if mouse~="LeftButton" or not self.card then return end
         sentinelAction(self.kind)
         if addon.SentinelAPI and addon.SentinelAPI.CornerOpened and UI.SECURE_TARGETS[self.kind] then addon.SentinelAPI.CornerOpened(UI.SECURE_TARGETS[self.kind]) end
         local c=self.card
         UI.Dismiss(c,"act")
-    end)
-    b:HookScript("OnEnter",function(self) if self.owner then self.owner.hover=true; UI.PaintButton(self.card,self.owner) end end)
-    b:HookScript("OnLeave",function(self) if self.owner then self.owner.hover=false; UI.PaintButton(self.card,self.owner) end end)
+    end))
+    b:HookScript("OnEnter",addon.Performance.Wrap("Notifications.OnEnter",function(self) if self.owner then self.owner.hover=true; UI.PaintButton(self.card,self.owner) end end))
+    b:HookScript("OnLeave",addon.Performance.Wrap("Notifications.OnLeave",function(self) if self.owner then self.owner.hover=false; UI.PaintButton(self.card,self.owner) end end))
     ui.secure[index]=b
     return b
 end
@@ -873,13 +875,18 @@ function UI.Tick(dt)
             end
             if c.barWidth and n.total then
                 local w=math.max(0,c.barWidth*(n.remaining or n.total)/n.total)
-                local r=.8*e
-                Kit.anchor(c.bar,c,r*.4,c.h-2*st.M.px,w,2*st.M.px)
-                if w>0 then c.bar:Show(); Kit.horizontal(c.bar,tint(n),.6,tint(n),1) else c.bar:Hide() end
+                if c.lastBarWidth~=w then
+                    if not c.lastBarWidth or c.lastBarWidth==0 then
+                        Kit.anchor(c.bar,c,.32*e,c.h-2*st.M.px,w,2*st.M.px)
+                    else c.bar:SetWidth(w) end
+                    c.bar:SetShown(w>0)
+                    c.lastBarWidth=w
+                end
             end
             -- Letra a letra: 26 ms por letra (2 por vez nas falas longas).
             if n.say and c.typed and read("ntfTypewriter")~=false and anim then
-                local total=#letters(n.say)
+                if c.lastSpeech~=n.say then c.lastSpeech=n.say; c.speechLength=#letters(n.say) end
+                local total=c.speechLength
                 if c.typed<total then
                     c.typeClock=(c.typeClock or 0)+dt
                     local step=N.TYPEWRITER
@@ -958,6 +965,7 @@ local function real(n)
     end
     UI.Notify(n)
 end
+UI.Real=real
 function UI.ReleaseHeld()
     local list=held
     held={}
@@ -1060,7 +1068,7 @@ H.PARTY_INVITE_REQUEST=function(who,_,_,_,_,_,_,questSession)
         real(N.Build.Invite(G,who,mode))
     end
     local timer=G("C_Timer")
-    if timer then timer.After(0,safe(build,"notifications_invite")) else build() end
+    if timer then addon.Performance.Timer("Notifications.After",timer.After,0,safe(build,"notifications_invite")) else build() end
 end
 local function inviteGone()
     local c
@@ -1156,7 +1164,7 @@ local function build()
     local update=safe(function(elapsed)
         if ui.order and #ui.order>0 then UI.Tick(elapsed) end
         clock=clock+elapsed
-        if clock>=30 then clock=0; st.dirty=true end
+        if clock>=30 then clock=0; if st.history or #ui.order>0 then st.dirty=true end end
         -- Teclado só com o mouse na pilha e fora de combate.
         local want=st.paused and not combat()
         if want~=st.keys then st.keys=want; root:EnableKeyboard(want); if want then root:SetPropagateKeyboardInput(true) end end
@@ -1167,14 +1175,12 @@ local function build()
         if st.dirty then UI.Layout() end
     end,"notifications_tick")
     local idle=0
-    root:SetScript("OnUpdate",function(_,elapsed)
+    root:SetScript("OnUpdate",addon.Performance.Wrap("Notifications.OnUpdate",function(_,elapsed)
         idle=idle+elapsed
-        if not st.dirty and not st.paused and (not ui.order or #ui.order==0) and idle<.2 then return end
-        local start=addon.MeasureCPU and debugprofilestop()
+        if not st.dirty and not st.paused and (not ui.order or #ui.order==0) and not st.history and not st.keys then idle=0; return end
         update(idle)
         idle=0
-        if start then addon.MeasureCPU("notificacoes",start) end
-    end)
+    end,root))
 end
 
 -- options: { Pieces = função da camada de posições do perfil }
@@ -1193,7 +1199,7 @@ function UI.Initialize(settings,options)
     build()
     local events=CreateFrame("Frame")
     for _,event in ipairs(UI.EVENTS) do pcall(events.RegisterEvent,events,event) end
-    events:SetScript("OnEvent",function(_,event,...)
+    events:SetScript("OnEvent",addon.Performance.Wrap("Notifications.OnEvent",function(_,event,...)
         local args={...}
         safe(function()
             if event=="PLAYER_ENTERING_WORLD" then
@@ -1218,7 +1224,7 @@ function UI.Initialize(settings,options)
             local handler=H[event]
             if handler then handler(unpack(args)) end
         end,"notifications_event")()
-    end)
+    end))
     ui.events=events
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do

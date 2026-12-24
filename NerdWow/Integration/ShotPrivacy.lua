@@ -152,6 +152,8 @@ local function targets(options)
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
     if options and options.hideTracker then
+        -- A barra vertical do jogo também pode desenhar doze casas vazias nesta margem.
+        for _,name in ipairs({"MultiBarRight","MultiBarLeft","MultiBar5","MultiBar6","MultiBar7"}) do add(name) end
         local tracker=G("ObjectiveTrackerFrame")
         add("ObjectiveTrackerFrame",tracker)
         -- Os botões de margem do rastreador são reutilizados pelo pool da Blizzard. O alfa do pai
@@ -162,7 +164,9 @@ local function targets(options)
                 or (type(frame.IsForbidden)=="function" and frame:IsForbidden()) then return end
             visited[frame]=true
             for _,child in ipairs({frame:GetChildren()}) do
-                if child.template=="QuestObjectiveItemButtonTemplate" or child.template=="QuestObjectiveFindGroupButtonTemplate" then
+                -- O nome do template XML nem sempre é exposto no objeto reciclado.
+                if call(child,"IsForbidden")~=true and (call(child,"IsObjectType","Button")==true
+                    or child.template=="QuestObjectiveItemButtonTemplate" or child.template=="QuestObjectiveFindGroupButtonTemplate") then
                     add("ObjectiveTracker.RightEdgeButton",child)
                     if type(child.GetRegions)=="function" then
                         for _,region in ipairs({child:GetRegions()}) do add("ObjectiveTracker.RightEdgeRegion",region) end
@@ -173,6 +177,7 @@ local function targets(options)
         end
         trackerButtons(tracker)
         for _,name in ipairs({"QuestObjectiveTracker","CampaignQuestObjectiveTracker","WorldQuestObjectiveTracker","BonusObjectiveTracker"}) do
+            add(name)
             trackerButtons(G(name))
         end
     end
@@ -309,6 +314,71 @@ function P.Check(s)
     end
     if s.own and call(s.own,"GetAlpha")~=0 then visible[#visible+1]=P.OWN end
     return #visible==0,visible
+end
+
+-- A pilha começa em TOOLTIP 100. O fundo opaco elimina todos os estratos inferiores.
+-- Inspecione também filhos com estrato próprio e regiões que ultrapassam o pai.
+function P.CheckScene(root,cover)
+    local function box(object,owner)
+        local ok,x,y,w,h=pcall(object.GetRect,object)
+        if not ok or not plain(x) or not plain(y) or not plain(w) or not plain(h) then return end
+        local k=call(owner,"GetEffectiveScale") or 1
+        return {left=x*k,bottom=y*k,width=w*k,height=h*k}
+    end
+    local crop=box(root,root)
+    local level=call(cover,"GetFrameLevel")
+    if not crop or crop.width<=0 or crop.height<=0 or call(root,"IsVisible")~=true then return false,"pilha sem recorte" end
+    if not level or call(cover,"GetFrameStrata")~="TOOLTIP" or call(cover,"IsVisible")~=true
+        or call(cover,"GetEffectiveAlpha")~=1 or call(root,"GetFrameStrata")~="TOOLTIP"
+        or (call(root,"GetFrameLevel") or 0)<=level then return false,"fundo ou pilha fora de posição" end
+    local fill=cover.fill
+    local area=fill and box(fill,cover)
+    if not area or call(fill,"IsVisible")~=true or call(fill,"GetAlpha")~=1
+        or area.left>crop.left or area.bottom>crop.bottom
+        or area.left+area.width<crop.left+crop.width or area.bottom+area.height<crop.bottom+crop.height then
+        return false,"fundo não cobre o recorte"
+    end
+    local enumerate=G("EnumerateFrames")
+    local function visit(frame)
+        if frame==root or frame==cover or call(frame,"IsForbidden")==true or call(frame,"IsVisible")~=true then return end
+        local strata=call(frame,"GetFrameStrata")
+        if (strata=="TOOLTIP" and (call(frame,"GetFrameLevel") or 0)>=level or strata=="CURSOR")
+            and (call(frame,"GetEffectiveAlpha") or 1)>0 then
+            if enumerate then
+                local parent=call(frame,"GetParent")
+                while parent do
+                    if parent==root then return end
+                    parent=call(parent,"GetParent")
+                end
+            end
+            local kind=call(frame,"GetObjectType")
+            if (kind=="PlayerModel" or kind=="ModelScene" or kind=="Cooldown" or kind=="EditBox")
+                and addon.LayoutCheck.Intersect(crop,box(frame,frame)) then return call(frame,"GetName") or kind end
+            for _,region in ipairs({frame:GetRegions()}) do
+                if call(region,"IsVisible")==true and (call(region,"GetAlpha") or 1)>0
+                    and addon.LayoutCheck.Intersect(crop,box(region,frame)) then
+                    return call(frame,"GetName") or "região externa"
+                end
+            end
+        end
+        if enumerate then return end
+        for _,child in ipairs({frame:GetChildren()}) do
+            local hit=visit(child)
+            if hit then return hit end
+        end
+    end
+    -- Inclui quadros sem pai ou fora da árvore de UIParent.
+    if enumerate then
+        local frame=enumerate()
+        while frame do
+            local hit=visit(frame)
+            if hit then return false,hit end
+            frame=enumerate(frame)
+        end
+        return true
+    end
+    local hit=visit(UIParent)
+    return not hit,hit
 end
 
 -- Devolve tudo como estava e confere. A CVar devolvida sai da guarda; a recusada fica guardada para o login seguinte

@@ -903,7 +903,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.66.0")
+    equal(run.version,"0.66.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1823,7 +1823,7 @@ test("autoteste: botao de margem do rastreador e sua textura ficam invisiveis e 
         return f
     end
     local tracker,button,texture=frame(.8),frame(.6),frame(.5)
-    button.template="QuestObjectiveItemButtonTemplate"
+    function button:IsObjectType(kind) return kind=="Button" end
     function tracker:GetChildren() return button end
     function button:GetRegions() return texture end
     c.env.ObjectiveTrackerFrame=tracker
@@ -1832,6 +1832,38 @@ test("autoteste: botao de margem do rastreador e sua textura ficam invisiveis e 
     equal(tracker.alpha,0); equal(button.alpha,0); equal(texture.alpha,0)
     assert(P.Check(session)); assert(P.Restore(session))
     equal(tracker.alpha,.8); equal(button.alpha,.6); equal(texture.alpha,.5)
+end)
+
+test("notificações: região externa sobre o fundo reprova só quando invade o recorte",function()
+    local c=privacyClient()
+    local function frame(level)
+        return {GetFrameLevel=function() return level end,GetFrameStrata=function() return "TOOLTIP" end,
+            GetEffectiveAlpha=function() return 1 end,IsVisible=function() return true end,
+            GetChildren=function() end,GetRegions=function() end,GetRect=function() return 10,10,50,50 end}
+    end
+    local root,cover,foreign,region=frame(100),frame(90),frame(101),frame(0)
+    cover.fill=frame(90)
+    function cover.fill:GetAlpha() return 1 end
+    c.env.UIParent=frame(0)
+    function c.env.UIParent:GetChildren() return root,cover,foreign end
+    function foreign:GetRegions() return region end
+    local check=c.namespace.ShotPrivacy.CheckScene
+    equal(check(root,cover),false)
+    function region:GetRect() return 60,10,10,10 end
+    assert(check(root,cover))
+    function foreign:GetEffectiveScale() return .9 end
+    equal(check(root,cover),false)
+    function foreign:GetFrameLevel() return 89 end
+    assert(check(root,cover))
+    local detached=frame(105)
+    function detached:GetRegions() return region end
+    function region:GetRect() return 12,12,2,2 end
+    function c.env.EnumerateFrames(previous) if not previous then return detached end end
+    equal(check(root,cover),false)
+    function detached:GetParent() return root end
+    assert(check(root,cover))
+    function cover.fill:GetRect() return 10,10,49,50 end
+    equal(check(root,cover),false)
 end)
 
 test("autoteste: dica aberta pelo mouse depois de esconder fica fora do print e volta como estava",function()

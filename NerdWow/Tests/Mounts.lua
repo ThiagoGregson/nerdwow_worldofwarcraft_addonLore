@@ -2,7 +2,7 @@ local t=...
 local equal=t.equal
 local function scene(w,h)
     local s=t.configuration.accountFixtureScene(w,h)
-    s.r.env.coroutine=coroutine; s.r.env.next=next
+    s.r.env.coroutine=coroutine; s.r.env.next=next; s.r.env.bit=bit
     for _,path in ipairs({"Inventory/Mounts","Integration/JournalLoot","Integration/Mounts","Integration/Achievements","Integration/Collections"}) do
         t.loadModule(path..".lua",s.n,s.r.env)
     end
@@ -230,11 +230,13 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     local frames=0
     while #queue>0 do
         frames=frames+1; assert(frames<100)
+        local before,prior=clock,openings
         table.remove(queue,1)()
+        assert(clock-before-(openings-prior)*5<1,"fatia excedeu 1 ms além da seleção indivisível")
         equal(diff,1)
     end
     assert(frames>2)
-    assert(openings<=2 and backoff,"seleção lenta deve permitir vários itens e espaçar a próxima fatia")
+    assert(openings==1 and backoff and clock<11.16,"retomar sem reabrir ou aumentar o custo da leitura lenta")
     local cache=db.Root().journalLoot
     local keys,items=J.List()
     local routes=items[keys[1]]
@@ -244,6 +246,8 @@ t.test("transmog: mapa por versão, leitura fatiada, pausa, montaria e duas difi
     for id,value in pairs(cache.items) do
         equal(type(id),"number"); assert(not value:find(":",1,true))
     end
+    local bytes=cache.bytes
+    J.Put(cache,1,33,44,1999,2^12+2^13); equal(cache.bytes,bytes)
     equal(J.Status().done,true); equal(notices,1)
     J.Start(db); equal(#queue,0)
     local m={id="t:2",routes=routes,drop=routes[1]}

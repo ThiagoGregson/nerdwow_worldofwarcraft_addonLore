@@ -408,7 +408,7 @@ local function rectText(r) return r and string.format("%d,%d %d×%d", r.left, r.
 -- Mostrado depois do ShotPrivacy.Hide e escondido junto com ele (restorePrivacy cobre fim, interrupção e falha).
 local backdrop
 local SHOT_BACKDROP = { .07, .07, .08 }
-local function showBackdrop(status)
+local function showBackdrop(status,notifications)
     if not backdrop then
         backdrop = CreateFrame("Frame", nil, UIParent)
         backdrop:SetFrameStrata("BACKGROUND")
@@ -421,7 +421,8 @@ local function showBackdrop(status)
         backdrop.fill = fill
     end
     -- Nas cenas das barras o fundo fica entre o HUD do jogo e as amostras próprias.
-    backdrop:SetFrameStrata(status and "HIGH" or "BACKGROUND")
+    backdrop:SetFrameStrata(notifications and "TOOLTIP" or status and "HIGH" or "BACKGROUND")
+    backdrop:SetFrameLevel(notifications and 90 or 0)
     backdrop:Show()
 end
 local function hideBackdrop() if backdrop then backdrop:Hide() end end
@@ -682,7 +683,7 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     run.privacy = session
-    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil)
+    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil,notifications)
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -691,6 +692,12 @@ capture = function(scene, size, frame, scrolls)
     result({ scene = scene, textSize = size, check = "shot_private", passed = private,
         detail = not private and ("visível: " .. table.concat(visible, ", ")) or nil })
     if not private then restorePrivacy(run, scene, size); return end
+    if notifications then
+        local ok,clean,detail=pcall(addon.ShotPrivacy.CheckScene,frame,backdrop)
+        result({scene=scene,textSize=size,check="notification_isolation",passed=ok and clean==true,
+            detail=ok and detail or (not ok and tostring(clean) or nil)})
+        if not ok or not clean then restorePrivacy(run,scene,size); return end
+    end
     if addon.Window and addon.Window.Alone and not addon.Window.Alone(frame, run.shotPart) then
         result({scene=scene,textSize=size,check="window_isolation",passed=false,detail="Outra janela visível"})
         restorePrivacy(run,scene,size)

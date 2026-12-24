@@ -50,18 +50,18 @@ end
 local function entryBytes(id,value)
     return #tostring(id)+#value+10 -- [id] = "valor", CRLF
 end
-function J.Put(db,id,enc,instance,variant,bit)
+function J.Put(db,id,enc,instance,variant,mask)
     local old=db.items[id]
     local updated,hit="",false
     local function append(e,i,v,m)
         if enc==e and instance==i and variant==v then
-            if math.floor(m/bit)%2==0 then m=m+bit end
+            m=bit.bor(m,mask)
             hit=true
         end
         updated=updated..pack(e)..pack(i)..pack(v)..pack(m)
     end
     if old then decode(old,append) end
-    if not hit then append(enc,instance,variant,bit) end
+    if not hit then append(enc,instance,variant,mask) end
     db.items[id]=updated
     db.bytes=db.bytes+entryBytes(id,updated)-(old and entryBytes(id,old) or 0)
 end
@@ -99,11 +99,14 @@ local function indexRoute(id,enc,instance,v,mask)
             if math.floor(mask/bit)%2==1 then mask=mask-bit end
         end
     end
+    local flag=1
     for k,diff in ipairs(difficulties) do
-        if math.floor(mask/2^(k-1))%2==1 then
-            routes[#routes+1]={encounter=enc,instance=instance,difficulty=diff,bit=2^(k-1),tier=tier,
+        if mask<flag then break end
+        if mask%(flag*2)>=flag then
+            routes[#routes+1]={encounter=enc,instance=instance,difficulty=diff,bit=flag,tier=tier,
                 exp=expansions[tier],index=index,boss=boss,map=map}
         end
+        flag=flag*2
     end
 end
 
@@ -142,6 +145,13 @@ end
 
 local function clock() return debugprofilestop() end
 local deadline
+local selection,watching
+local function watchSelection()
+    if not watching and hooksecurefunc then
+        hooksecurefunc("EJ_SelectInstance",function() selection=nil end)
+        watching=true
+    end
+end
 local function budget()
     if clock()>=deadline then coroutine.yield() end
 end
@@ -160,8 +170,10 @@ local function instanceJob(page)
     for pos,diff in ipairs(difficulties) do
         if EJ_IsValidInstanceDifficulty(diff) and (diff<64 or C_EncounterJournal.InstanceHasDifficultyID(diff)) then
             page.diff=diff
-            EJ_SetDifficulty(diff)
+            if EJ_GetDifficulty()~=diff then EJ_SetDifficulty(diff) end
+            budget()
             local count=EJ_GetNumLoot()
+            budget()
             if count and count>0 then answered=true elseif not count then page.failed=true end
             for i=1,count or 0 do
                 local n=EJ_GetNumEncountersForLootByIndex(i)
@@ -186,12 +198,13 @@ local function instanceJob(page)
                     end
                     budget()
                 end
-                budget()
             end
         end
         budget()
     end
     if not answered then page.failed=true end
+    page.publishing=true
+    coroutine.yield()
     for _,row in pairs(found) do
         local enc=row.enc
         if not current.bosses[enc] then
@@ -199,10 +212,7 @@ local function instanceJob(page)
             current.bytes=current.bytes+entryBytes(enc,bosses[enc])
         end
         local mask=row.mask
-        for i=1,#difficulties do
-            local bit=2^(i-1)
-            if math.floor(mask/bit)%2==1 then J.Put(current,row.id,enc,page.id,row.v,bit) end
-        end
+        J.Put(current,row.id,enc,page.id,row.v,mask)
         indexRoute(row.id,enc,page.id,row.v,mask)
         budget()
     end
@@ -210,8 +220,10 @@ end
 
 local function restore()
     for id,s in pairs(current.items) do
-        decode(s,function(...) indexRoute(id,...) end)
-        budget()
+        decode(s,function(...)
+            indexRoute(id,...)
+            budget()
+        end)
     end
 end
 
@@ -220,9 +232,9 @@ local function discover(queue)
     for t=1,EJ_GetNumTiers() do
         for _,raid in ipairs({false,true}) do
             for n=1,300 do
-                EJ_SelectTier(t)
+                if EJ_GetCurrentTier()~=t then EJ_SelectTier(t) end
                 local id,name,_,_,_,_,_,_,_,_,map=EJ_GetInstanceByIndex(n,raid)
-                if not id or id<=0 then break end
+                if not id or id<=0 then budget(); break end
                 if not seen[id] then
                     queue[#queue+1]={id=id,name=name,tier=t,map=map}
                     seen[id]=true
@@ -272,6 +284,7 @@ function J.Start(db)
     local queue,phase,job,page={}, "restore",coroutine.create(restore)
     local retries,initial=0,current.cursor
     local function finish()
+        selection=nil
         local notify=not current.done
         current.done,p.done,p.percent,J.scanning=true,true,100,false
         p.failed=current.failed
@@ -284,36 +297,45 @@ function J.Start(db)
         end
     end
     local function resumePage()
-        if page then
-            EJ_SelectTier(page.tier)
-            EJ_SelectInstance(page.id)
-            if page.diff then EJ_SetDifficulty(page.diff) end
+        if page and not page.publishing then
+            if EJ_GetCurrentTier()~=page.tier then EJ_SelectTier(page.tier) end
+            if selection~=page then
+                EJ_SelectInstance(page.id)
+                selection=page
+                -- A seleção é indivisível. Se consumiu a fatia, retome já na leitura.
+                if clock()>=deadline then return end
+            end
+            if page.diff and EJ_GetDifficulty()~=page.diff then EJ_SetDifficulty(page.diff) end
         end
-        -- Reabrir a instância pode custar mais que a fatia inteira. Garanta trabalho útil.
-        deadline=clock()+.65
         local ok,err=coroutine.resume(job,phase=="discover" and queue or page)
         if not ok then error(err) end
     end
     local function advance()
-        if phase=="restore" then resumePage(); return end
+        if phase=="restore" or (page and page.publishing) then resumePage(); return end
         local tier,diff=EJ_GetCurrentTier(),EJ_GetDifficulty()
         local class,spec=EJ_GetLootFilter()
         local slot=C_EncounterJournal.GetSlotFilter()
         local ok,err=pcall(function()
-            EJ_SetLootFilter(0,0)
-            C_EncounterJournal.ResetSlotFilter()
+            if page then
+                watchSelection()
+                if class~=0 or spec~=0 then EJ_SetLootFilter(0,0) end
+                C_EncounterJournal.ResetSlotFilter()
+            end
             resumePage()
         end)
-        if tier and tier>0 then EJ_SelectTier(tier) end
-        if diff and diff>0 then EJ_SetDifficulty(diff) end
-        EJ_SetLootFilter(class,spec)
-        C_EncounterJournal.SetSlotFilter(slot)
+        if tier and tier>0 and tier~=EJ_GetCurrentTier() then EJ_SelectTier(tier) end
+        if diff and diff>0 and diff~=EJ_GetDifficulty() then EJ_SetDifficulty(diff) end
+        if page then
+            if class~=0 or spec~=0 then EJ_SetLootFilter(class,spec) end
+            C_EncounterJournal.SetSlotFilter(slot)
+        end
         if not ok then error(err) end
     end
     local last
     local function step()
         if current~=dbmap then return end
         if InCombatLockdown() or (EncounterJournal and EncounterJournal:IsShown()) then
+            selection=nil
             if not p.paused then p.paused=true; addon.CollectionsUI.UpdateProgress() end
             last=nil; addon.Performance.Timer("JournalLoot.After",C_Timer.After,.5,step); return
         end
@@ -326,6 +348,8 @@ function J.Start(db)
             if retries<12 then addon.Performance.Timer("JournalLoot.After2",C_Timer.After,.5,step); return end
             current.failed=current.failed+1; finish(); return
         end
+        -- Inclui preparação no prazo e reserva margem para restaurar filtros e reagendar.
+        deadline=now+.45
         local ok,err=pcall(advance)
         if not ok then
             addon.DiagnosticAPI.Record("interface","journal_scan_failed",{message=tostring(err)},{stage="loot"})

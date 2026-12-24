@@ -190,6 +190,40 @@ local function scene(width,height,options)
 end
 t.configuration.minimapScene=scene
 
+test("minimapa: sem OnUpdate, posição só em movimento e relógio independente",function()
+    local s=scene()
+    equal(s.events.scripts.OnUpdate,nil)
+    local rotation={}
+    function rotation:CreateAnimation(kind) equal(kind,"Rotation"); return self end
+    function rotation:SetDuration(value) self.duration=value end
+    function rotation:SetDegrees(value) self.degrees=value end
+    function rotation:SetLooping(value) self.loop=value end
+    function rotation:IsPlaying() return self.playing end
+    function rotation:Play() self.playing=true end
+    function rotation:Stop() self.playing=false end
+    s.mm.Surface().sweep.CreateAnimationGroup=function() return rotation end
+    s.settings.Set("themeAuto",false); s.settings.Set("theme","nerdistorias")
+    s.settings.Set("reduceMotion",false); s.mm.Apply()
+    assert(rotation.playing); equal(rotation.duration,9); equal(rotation.degrees,-360); equal(rotation.loop,"REPEAT")
+    s.settings.Set("reduceMotion",true); s.mm.Apply(); equal(rotation.playing,false)
+    local reads=0
+    local map=s.r.env.C_Map
+    local read=map.GetPlayerMapPosition
+    map.GetPlayerMapPosition=function(...) reads=reads+1; return read(...) end
+    s.time="22:14"; s.tick()
+    equal(reads,0); equal(s.mm.Surface().clock.label.text,"22:14")
+    s.fire("PLAYER_STARTED_MOVING"); s.fire("PLAYER_STARTED_MOVING")
+    local before=reads
+    s.tick(); equal(reads,before+1)
+    local timer=s.tickers[#s.tickers]
+    equal(timer.seconds,.2)
+    s.fire("PLAYER_STOPPED_MOVING"); assert(timer.cancelled)
+    before=reads; s.tick(); equal(reads,before)
+    s.fire("PLAYER_STARTED_MOVING")
+    s.settings.Set("minimapEnabled",false); s.mm.Apply()
+    for _,item in ipairs(s.tickers) do assert(item.cancelled) end
+end)
+
 test("minimapa adota o Minimap da Blizzard no disco e esconde só os nativos trocados",function()
     local s=scene()
     local surface=s.mm.Surface()
@@ -302,13 +336,13 @@ test("personagem andando com um sinal antigo: nada do NerdWow pisca nem anima po
         return table.concat(list,";"),#list
     end
     -- Uma passagem do relógio antes: coordenadas e relógio entram na primeira (dados vivos, não o sinal).
-    s.now=100; s.events.scripts.OnUpdate(s.events,.3)
+    s.now=100; s.tick()
     local before,count=snapshot()
     assert(count>0,"nenhuma região por cima do mapa")
     for step=1,30 do
         -- Cada passo muda a posição relativa do sinal antigo.
         s.ping={.3-step*.01,.1+step*.005}; s.now=s.now+.3
-        s.events.scripts.OnUpdate(s.events,.3)
+        s.tick()
     end
     equal(s.pingReads,0)
     equal((snapshot()),before)

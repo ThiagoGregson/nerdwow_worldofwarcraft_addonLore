@@ -308,7 +308,7 @@ local function minimapOpen(width,height,percent,theme)
     assert(s.settings.Set("themeAuto",false)); assert(s.settings.Set("theme",theme))
     s.ui.Apply(); s.mm.Apply(); s.mail=true; s.mm.SetNearbyForTest({"Raro da Fissura"})
     for _,kind in ipairs({"quest","loot","whisper"}) do s.nui.Sample(kind) end
-    s.now=100; s.fire("MINIMAP_PING","party1",-.1,.2); s.events.scripts.OnUpdate(s.events,.3)
+    s.now=100; s.fire("MINIMAP_PING","party1",-.1,.2); s.tick()
     s.mm.Refresh(); s.nui.Layout()
     return s,s.mm.Surface().root,nil,s.mm.Surface().theme
 end

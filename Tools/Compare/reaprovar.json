@@ -1,26 +1,9 @@
 {
     "schemaVersion": 1,
-    "version": "0.65.0",
-    "reason": "Cenários fictícios do vendedor e das notificações. Mantidas as revisões anteriores pendentes.",
+    "version": "0.66.1",
+    "reason": "Fundo opaco acima do HUD e isolamento do rastreador na pilha e no histórico",
     "scenes": [
-        "acoes_flyout",
         "notificacoes",
-        "notificacoes_historico",
-        "minimapa",
-        "livro_center",
-        "menu_jogo",
-        "sobre",
-        "status_cantos_exp",
-        "status_cantos_rep",
-        "status_cantos_duas",
-        "status_cantos_sem",
-        "livro_character",
-        "livro_cards",
-        "livro_general",
-        "livro_profiles",
-        "livro_themes",
-        "livro_fosco_leve",
-        "livro_fosco_forte",
-        "vendedor"
+        "notificacoes_historico"
     ]
 }

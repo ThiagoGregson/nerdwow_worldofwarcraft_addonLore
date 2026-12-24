@@ -27,7 +27,7 @@ local UI={}
 addon.MinimapFrameUI=UI
 local MF,Kit=addon.MinimapFrame,addon.Window.Kit
 local ART=addon.BookArt
-local st={ready=false,pending=false,adopted=false,native=nil,hidden={},elapsed=0,sweep=0,clockAt=0,rect=nil,
+local st={ready=false,pending=false,adopted=false,native=nil,hidden={},rect=nil,
     mailTest=nil,coordsTest=nil,combat=false,renderScale=nil,renders=0}
 local ui={}
 local minimapButton
@@ -625,6 +625,17 @@ local function refreshCoords()
         Kit.anchor(ui.over.coords,ui.over,(L.d-w)/2,L.d*.92-h,w,h)
     end
 end
+-- O relógio e o calendário mudam sem evento. O aro gira no motor, sem callback Lua.
+local function periodic()
+    if st.L.clock.shown then
+        local value=clockText()
+        if value and value~=st.clockText then ui.clock.label:SetText(value); st.clockText=value end
+    end
+    if on("minimapCalendar") then ui.calendar.day:SetText(tostring(MF.Day(today()) or "")) end
+    local count=on("minimapCompartment") and compartmentCount() or 0
+    ui.compartment:SetShown(count>0)
+    ui.compartment.count:SetText(tostring(count))
+end
 local function refreshLive()
     local L,t=st.L,st.theme
     if not L or not t or not ui.root:IsShown() then return end
@@ -644,21 +655,13 @@ local function refreshLive()
         Kit.ink(ui.zone.label,zoneColor(),1)
     end
     -- Calendário: dia do mês e convites pendentes.
-    local d=today()
-    ui.calendar.day:SetText(tostring(MF.Day(d) or ""))
+    periodic()
     ui.calendar.badge:SetShown(on("minimapCalendar") and pendingInvites()>0)
     -- Zoom: botões apagados nos limites.
     local level,levels=zoomState()
     ui.zoomIn:SetAlpha(level>=levels-1 and .45 or 1); ui.zoomOut:SetAlpha(level<=0 and .45 or 1)
     -- Correio.
     ui.mail:SetShown(on("minimapMail") and hasMail())
-    -- Compartimento.
-    local count=compartmentCount()
-    ui.compartment:SetShown(on("minimapCompartment") and count>0)
-    ui.compartment.count:SetText(tostring(count))
-    -- Coordenadas e relógio.
-    local clock=L.clock.shown and clockText()
-    if clock and clock~=st.clockText then ui.clock.label:SetText(clock); st.clockText=clock end
     refreshCoords()
 end
 local function draw(L,t,alpha)
@@ -763,6 +766,25 @@ local function plan(width,height)
     if not enabled or not placed or placed.shown==false then return nil end
     return placed,MF.Layout(units(width,height),read("minimapSize"),shows(),textScale())
 end
+local function syncTimers()
+    local active=st.L and ui.root:IsVisible()
+    local function ticker(key,needed,delay,fn)
+        if needed and not st[key] then
+            st[key]=addon.Performance.Timer("MinimapFrame.NewTicker."..key,C_Timer.NewTicker,delay,safe(fn,"minimap_"..key))
+        elseif not needed and st[key] then st[key]:Cancel(); st[key]=nil end
+    end
+    ticker("clock",active and (st.L.clock.shown or on("minimapCalendar") or on("minimapCompartment")),1,periodic)
+    ticker("coords",active and st.moving and on("minimapCoords"),.2,refreshCoords)
+    if active and st.theme.glass and not read("reduceMotion") and ui.over.sweep.CreateAnimationGroup then
+        if not st.rotation then
+            st.rotation=ui.over.sweep:CreateAnimationGroup()
+            local turn=st.rotation:CreateAnimation("Rotation")
+            turn:SetDegrees(-360); turn:SetDuration(9)
+            st.rotation:SetLooping("REPEAT")
+        end
+        if not st.rotation:IsPlaying() then st.rotation:Play() end
+    elseif st.rotation then st.rotation:Stop() end
+end
 function UI.Apply()
     if not st.ready or not ui.root then return end
     if combat() then st.pending=true; return end
@@ -771,7 +793,7 @@ function UI.Apply()
         local width,height=viewport()
         local placed,L=plan(width,height)
         if not placed then
-            release(); ui.root:Hide(); st.rect=nil; st.L=nil
+            release(); ui.root:Hide(); st.rect=nil; st.L=nil; syncTimers()
             if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
             return
         end
@@ -785,7 +807,10 @@ function UI.Apply()
         draw(L,st.theme,placed.alpha or 1)
         applyNatives(true)
         st.rect={left=placed.left,top=placed.top,width=L.width*k,height=L.height*k,scale=k}
+        local speed=G("GetUnitSpeed") and plain(GetUnitSpeed("player"))
+        if speed then st.moving=speed>0 end
         refreshLive()
+        syncTimers()
         if addon.NotificationsUI and addon.NotificationsUI.Invalidate then addon.NotificationsUI.Invalidate() end
     end)
     if not ok then addon.DiagnosticAPI.Record("interface","minimap_failed",fault,{stage="minimap_apply"}) end
@@ -850,7 +875,7 @@ function UI.Initialize(settings,options)
     local events=CreateFrame("Frame")
     for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","ZONE_CHANGED","ZONE_CHANGED_INDOORS",
         "ZONE_CHANGED_NEW_AREA","UPDATE_PENDING_MAIL","CALENDAR_UPDATE_PENDING_INVITES","MINIMAP_UPDATE_ZOOM","DISPLAY_SIZE_CHANGED",
-        "UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
+        "PLAYER_STARTED_MOVING","PLAYER_STOPPED_MOVING","UI_SCALE_CHANGED","ADDON_LOADED","CVAR_UPDATE"}) do pcall(events.RegisterEvent,events,event) end
     -- MINIMAP_PING não é registrado: na 12.1.7 ele é CallbackEvent com HasRestrictions e SecretPayloads
     -- (MinimapDocumentation); o RegisterEventCallback dele por addon dá ADDON_ACTION_FORBIDDEN (taint.log da 0.26.0,
     -- MinimapFrame.lua:712). O sinal fica só o nativo do Minimap.
@@ -858,6 +883,12 @@ function UI.Initialize(settings,options)
         local a=...
         if event=="CVAR_UPDATE" and a~="coordsByTenths" and a~="timeMgrUseMilitaryTime" and a~="timeMgrUseLocalTime" then return end
         safe(function()
+            if event=="PLAYER_STARTED_MOVING" or event=="PLAYER_STOPPED_MOVING" then
+                st.moving=event=="PLAYER_STARTED_MOVING"
+                syncTimers()
+                if on("minimapCoords") then refreshCoords() end
+                return
+            end
             if event=="PLAYER_ENTERING_WORLD" then st.ready=true; enterZoom(); UI.Apply(); return end
             if event=="PLAYER_REGEN_DISABLED" then st.combat=true; return end
             if event=="PLAYER_REGEN_ENABLED" then st.combat=false; if st.pending then UI.Apply() end; return end
@@ -867,25 +898,12 @@ function UI.Initialize(settings,options)
             refreshLive()
         end,"minimap_event")()
     end))
-    local tick=safe(refreshLive,"minimap_tick")
-    local coords=safe(refreshCoords,"minimap_coords")
-    local seconds=0
-    events:SetScript("OnUpdate",addon.Performance.Wrap("MinimapFrame.OnUpdate",function(_,elapsed)
-        if not ui.root:IsShown() or not st.L then return end
-
-        st.elapsed=st.elapsed+elapsed
-        -- Brilho do aro (Nerdistórias): uma volta em 9 s, parado com "Reduzir movimento".
-        if st.theme and st.theme.glass and read("reduceMotion")~=true then
-            st.sweep=(st.sweep+elapsed*2*math.pi/9)%(2*math.pi); ui.over.sweep:SetRotation(-st.sweep)
-        end
-        seconds=seconds+elapsed
-        if seconds>=1 then seconds=0; st.elapsed=0; tick()
-        elseif st.elapsed>=.2 then st.elapsed=0; if on("minimapCoords") then coords() end end
-    end,events))
+    ui.root:SetScript("OnHide",syncTimers)
+    ui.root:SetScript("OnShow",syncTimers)
     ui.events=events
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do
-            if key:match("^minimap") or key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha"
+            if key:match("^minimap") or key=="reduceMotion" or key=="theme" or key=="themeAuto" or key=="textSize" or key=="interfaceScale" or key=="pieceAlpha"
                 or key=="pieces" or key=="profile" then schedule(); return end
         end
     end)

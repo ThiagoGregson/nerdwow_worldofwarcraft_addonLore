@@ -24,14 +24,27 @@ function Complete-Case {
     [IO.File]::AppendAllText($script:nw.Log,"APROVADO $script:passed" + [Environment]::NewLine)
 }
 
+function Find-NwRecord([string]$Config) {
+    # A documentação fica fora do repositório. A raiz dela vem de documentationPath em Scripts\local.json,
+    # arquivo desta máquina. Um clone sem esse arquivo não tem histórico e segue com FULL obrigatório.
+    if (-not [IO.File]::Exists($Config)) { return }
+    try {
+        $local = [IO.File]::ReadAllText($Config) | ConvertFrom-Json
+        if (-not $local.PSObject.Properties['documentationPath'] -or -not $local.documentationPath) { throw 'campo ausente' }
+        $file = "$($local.documentationPath)\Dev\Regressoes.json"
+        if (-not [IO.File]::Exists($file)) { throw "arquivo inexistente em $file" }
+        return $file
+    } catch { Write-Warning "Histórico de entregas não localizado por documentationPath em ${Config}: $_" }
+}
+
 function Show-NwImpact($Suite) {
     $toc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\NerdWow.toc'))
     $version = if ($toc -match '(?m)^## Version:\s*(\S+)') { $Matches[1] } else { 'desconhecida' }
     $level = 'classificação não registrada'
     $areas = 'não registradas'
     $state = 'sem base confirmada, FULL obrigatório'
-    $file = Join-Path $env:USERPROFILE 'OneDrive\Documentações\Nerdistórias\Addon_WorldOfWarcraft\Dev\Regressoes.json'
-    if ([IO.File]::Exists($file)) {
+    $file = Find-NwRecord ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\Scripts\local.json')))
+    if ($file) {
         try {
             $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json
             $count = @(@($record.entregas) + $version | Sort-Object -Unique).Count

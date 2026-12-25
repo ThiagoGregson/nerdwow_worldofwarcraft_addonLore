@@ -37,6 +37,22 @@ function Find-NwRecord([string]$Config) {
     } catch { Write-Warning "Histórico de entregas não localizado por documentationPath em ${Config}: $_" }
 }
 
+function Resolve-NwLuaDll([string]$LuaDll,[string]$Config) {
+    # DLL Lua 5.1 de 64 bits: -LuaDll vence, depois luaDllPath em Scripts\local.json. Sem caminho fixo no repositório.
+    $help = "Informe -LuaDll 'X:\...\lua51.dll' (DLL Lua 5.1 de 64 bits, como a do OBS Studio) ou o campo luaDllPath em '$Config'."
+    $origin = 'parâmetro -LuaDll'
+    if (-not $LuaDll) {
+        $origin = 'luaDllPath'
+        if (-not [IO.File]::Exists($Config)) { throw "Runtime Lua não configurado: Scripts\local.json não existe. $help" }
+        try { $local = [IO.File]::ReadAllText($Config) | ConvertFrom-Json }
+        catch { throw "Runtime Lua não configurado: Scripts\local.json ilegível. $help $_" }
+        if ($local -and $local.PSObject.Properties['luaDllPath']) { $LuaDll = $local.luaDllPath }
+        if (-not $LuaDll) { throw "Runtime Lua não configurado: Scripts\local.json sem o campo luaDllPath. $help" }
+    }
+    if (-not (Test-Path -LiteralPath $LuaDll -PathType Leaf)) { throw "Runtime Lua não encontrado em '$LuaDll' ($origin). $help" }
+    return (Resolve-Path -LiteralPath $LuaDll).ProviderPath
+}
+
 function Show-NwImpact($Suite) {
     $toc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\NerdWow.toc'))
     $version = if ($toc -match '(?m)^## Version:\s*(\S+)') { $Matches[1] } else { 'desconhecida' }

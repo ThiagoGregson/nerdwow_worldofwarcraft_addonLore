@@ -1,11 +1,13 @@
 ﻿param(
-    [string]$LuaDll = 'C:\Program Files\obs-studio\bin\64bit\lua51.dll',
+    # Vazio: usa luaDllPath de Scripts\local.json, arquivo desta máquina.
+    [string]$LuaDll,
     [string]$PreviewPath,
     [string]$Only
 )
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Validation.ps1"
+$LuaDll = Resolve-NwLuaDll $LuaDll ([IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\Scripts\local.json"))
 $nw = Start-NwRun 'Lua, fontes, sintaxe e geometria'
 try {
 if ($PreviewPath) { $PreviewPath = Join-Path $nw.Build 'preview.html' }
@@ -121,9 +123,6 @@ foreach ($point in ($textPoints.Keys | Sort-Object)) {
 }
 if ($missing.Count -gt 0) { throw ("Texto do addon com caractere ausente nas fontes embutidas:`n  " + ($missing -join "`n  ")) }
 Write-Output ('Fontes: {0} caracteres distintos do texto fixo do addon (strings Lua fora de Tests) confirmados nas cinco fontes.' -f $textPoints.Count)
-if (-not (Test-Path -LiteralPath $LuaDll -PathType Leaf)) {
-    throw 'Runtime não encontrado. Informe -LuaDll com uma DLL Lua 5.1 de 64 bits instalada.'
-}
 if (-not [Environment]::Is64BitProcess) {
     throw 'Execute com PowerShell de 64 bits e uma DLL Lua 5.1 de 64 bits.'
 }

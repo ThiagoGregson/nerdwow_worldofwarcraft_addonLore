@@ -49,6 +49,11 @@ test("desempenho: CPU isolada, temporizador, evento e dez segundos",function()
     assert(not P.Busy() and not f.update)
     equal(frames,10)
     assert(messages[2]:find("dentro do orçamento") and messages[3]:find("A.OnEvent.TEST",1,true))
+    assert(messages[1]:find("ANÁLISE DE IMPACTO") and messages[2]:find("observado") and table.concat(messages,"\n"):find("Instrumentação"))
+    env.C_AddOnProfiler.GetAddOnMetric=function() return .546 end
+    messages={}
+    P.Command(say); f.update(); now=now+10; f.update()
+    assert(messages[2]:find("0.546",1,true) and messages[2]:find("REPROVADO") and not P.Busy())
     P.Command(say); combat=true; f.update()
     assert(not P.Busy() and messages[#messages]:find("combate"))
 end)
@@ -903,7 +908,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.67.0")
+    equal(run.version,"0.68.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

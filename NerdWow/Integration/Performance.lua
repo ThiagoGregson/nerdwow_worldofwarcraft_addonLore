@@ -106,7 +106,7 @@ function P.Command(printLine)
     end
     local clock=rawget(_G,"GetTimePreciseSec") or GetTime
     local samples,sum,maximum={},0,0
-    printLine("Medindo o NerdWow por 10 s. Fique parado e fora de combate.")
+    printLine("ANÁLISE DE IMPACTO DA ENTREGA | desempenho local, sem controle do computador. Medindo o NerdWow por 10 s. Fique parado e fora de combate.")
     local f=P.frame or CreateFrame("Frame")
     P.frame=f
     f:Show()
@@ -121,9 +121,15 @@ function P.Command(printLine)
         if why or #samples==0 then printLine(why or "Sem amostras de CPU."); return end
         local mean,peak=sum/#samples,addon.SelfTest.Percentile(samples,.95)
         local b=addon.SelfTest.PERFORMANCE
-        printLine(string.format("NerdWow · %d quadros · média %.3f ms · pico p95 %.3f ms · máximo %.3f ms · %s",
-            #samples,mean,peak,maximum,mean<=b.average and peak<=b.peak and "dentro do orçamento" or "acima do orçamento"))
+        local ok=mean<=b.average and peak<=b.peak
+        printLine(string.format("Repouso · 10 s, %d quadros · CPU média/p95 (ms) · esperado <= %.1f/%.1f · observado %.3f/%.3f · máximo %.3f · %s",
+            #samples,b.average,b.peak,mean,peak,maximum,ok and "APROVADO dentro do orçamento" or "REPROVADO acima do orçamento"))
         top(rows,printLine)
+        for _,r in ipairs(rows) do
+            if r[1]=="Performance.OnUpdate" then
+                printLine(string.format("Instrumentação · %d chamadas concluídas · CPU total (µs) · esperado sem referência · observado %d · informativo",r[2],r[5]))
+            end
+        end
         for _,name in ipairs(active) do printLine("Ativo no início · "..name) end
     end
     local warmed=false

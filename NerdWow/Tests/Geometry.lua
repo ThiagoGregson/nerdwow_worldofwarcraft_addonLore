@@ -692,6 +692,7 @@ for _,scene in ipairs(scenes) do
             for _,percent in ipairs(PERCENTS) do
               turn=turn+1
               for _,theme in ipairs({APPROVED,PENDING[(turn-1)%#PENDING+1]}) do
+                nwProgress(string.format("Geometria | %s %dx%d %d%% %s",scene.id,screen[1],screen[2],percent,theme))
                 local s,root,paper,applied,window=scene.open(screen[1],screen[2],percent,theme)
                 if scene.id:match("^missoes_") or scene.id:match("^colecoes_") or scene.id:match("^economia_")
                     or scene.id:match("^bolsas_") or scene.id=="itens_lista" or scene.id=="profissoes_lista" or scene.id:match("^organizador_") then
@@ -763,6 +764,7 @@ for _,scene in ipairs(scenes) do
                     end
                 end
                 combinations=combinations+1
+                nwProgress(#found==0 and "APROVADA" or "DIVERGÊNCIA")
                 for _,failure in ipairs(found) do
                     local key=scene.id.."|"..failure.check.."|"..failure.region
                     local line=string.format("%s · %dx%d (%s) · texto %d%% · tema %s · %s · %s · %s",scene.id,screen[1],screen[2],

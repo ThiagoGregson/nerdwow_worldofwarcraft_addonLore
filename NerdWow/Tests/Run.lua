@@ -2,21 +2,13 @@
 local sources, toc, previewFonts = ...
 assert(_VERSION == "Lua 5.1", "Os testes exigem runtime compatível com Lua 5.1")
 local passed = 0
--- 0.34.0: só os cenários cujo nome contém o texto de %TEMP%\nerdwow_only.txt (o harness roda o Lua dentro do processo do
--- PowerShell, e o getenv do Lua não vê variáveis criadas depois do início do processo); sem o arquivo = todos.
-local only
-do
-    local dir = os and os.getenv and os.getenv("TEMP")
-    local f = dir and io and io.open and io.open(dir .. "\\nerdwow_only.txt", "r")
-    local keepGoing
-    if f then only = f:read("*l"); keepGoing = f:read("*l"); f:close() end
-    if only == "" then only = nil end
-    -- Segunda linha "todos": não para na primeira falha; a lista sai no fim.
-    if keepGoing == "todos" then _G.NERDWOW_FAILURES = {} end
-end
+local only = select(4,...)
+if only == "" then only = nil end
 local function test(name, callback)
     if only and not name:find(only, 1, true) then return end
+    nwProgress("Lua | em andamento: "..name)
     local ok, failure = xpcall(callback,debug.traceback)
+    nwProgress((ok and "APROVADO " or "REPROVADO ")..name)
     if not ok and _G.NERDWOW_FAILURES then table.insert(_G.NERDWOW_FAILURES, name .. ": " .. tostring(failure):sub(1, 600)); return end
     assert(ok, name .. ": " .. tostring(failure))
     passed = passed + 1
@@ -750,7 +742,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.67.0")
+    equal(metadata.Version, "0.68.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 121) -- Perfil de callbacks.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -803,7 +795,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.67.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.68.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1493,7 +1485,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.67.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.68.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1639,6 +1631,7 @@ local geometry=geometrySuite({test=test,equal=equal,core=core,loadModule=loadMod
     parchment=parchmentFixtures,merchant=merchantFixtures,configuration=configurationFixtures})
 if _G.NERDWOW_FAILURES and #_G.NERDWOW_FAILURES>0 then error(#_G.NERDWOW_FAILURES.." falhas:\n"..table.concat(_G.NERDWOW_FAILURES,"\n----\n")) end
 if only then
+    assert(passed>0,"Filtro sem casos")
     return string.format("Filtro \"%s\": %d cenários aprovados.\n%s",only,passed,
         organizerFixtures.orgIdleBench or organizerFixtures.orgPrepBench or organizerFixtures.orgDepositBench or organizerFixtures.orgWindowBench
         or (accountFixtures.accountPerf and string.format("Aba Itens: rolagem %.2f ms por passo (%.1f KiB alocados); abrir %.1f ms.",

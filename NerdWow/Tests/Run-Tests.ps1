@@ -1,9 +1,14 @@
 ﻿param(
     [string]$LuaDll = 'C:\Program Files\obs-studio\bin\64bit\lua51.dll',
-    [string]$PreviewPath
+    [string]$PreviewPath,
+    [string]$Only
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Validation.ps1"
+$nw = Start-NwRun 'Lua, fontes, sintaxe e geometria'
+try {
+if ($PreviewPath) { $PreviewPath = Join-Path $nw.Build 'preview.html' }
 $addonRoot = Split-Path -Parent $PSScriptRoot
 # Verifica cmap Unicode nos TTF reais: a simulação de FontString não renderiza glifos.
 function Read-U16([byte[]]$Bytes, [int]$Offset) {
@@ -129,6 +134,21 @@ if (-not ('NerdWowLuaHost' -as [type])) {
 using System;
 using System.Runtime.InteropServices;
 public static class NerdWowLuaHost {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate int Progress(IntPtr state);
+    public static readonly Progress Callback = PrintCase;
+    static int PrintCase(IntPtr state) {
+        UIntPtr size;
+        IntPtr p = lua_tolstring(state,1,out size);
+        byte[] bytes = new byte[(int)size.ToUInt32()];
+        Marshal.Copy(p,bytes,0,bytes.Length);
+        Console.WriteLine(System.Text.Encoding.UTF8.GetString(bytes));
+        return 0;
+    }
+    [DllImport("lua51.dll", CallingConvention=CallingConvention.Cdecl)]
+    public static extern void lua_pushcclosure(IntPtr state,Progress callback,int upvalues);
+    [DllImport("lua51.dll", CallingConvention=CallingConvention.Cdecl)]
+    public static extern void lua_setfield(IntPtr state,int index,string key);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     public static extern IntPtr LoadLibraryW(string path);
     [DllImport("kernel32.dll")]
@@ -173,6 +193,8 @@ try {
     $state = [NerdWowLuaHost]::luaL_newstate()
     if ($state -eq [IntPtr]::Zero) { throw 'Falha ao criar o estado Lua.' }
     [NerdWowLuaHost]::luaL_openlibs($state)
+    [NerdWowLuaHost]::lua_pushcclosure($state,[NerdWowLuaHost]::Callback,0)
+    [NerdWowLuaHost]::lua_setfield($state,-10002,'nwProgress')
     $script = New-Object Text.StringBuilder
     [void]$script.AppendLine('local sources = {}')
     $files = @(Get-ChildItem -LiteralPath $addonRoot -Filter '*.lua' -Recurse -File | Sort-Object FullName)
@@ -196,7 +218,7 @@ try {
     $toc = [IO.File]::ReadAllText((Join-Path $addonRoot 'NerdWow.toc'), [Text.Encoding]::UTF8)
     [void]$script.AppendLine(('local toc = ' + (Get-LuaString $toc)))
     $previewFonts = if ($PreviewPath) { Get-LuaString ((Join-Path $addonRoot 'Fonts').Replace('\','/')) } else { 'nil' }
-    [void]$script.AppendLine(('return assert(loadstring(sources["Tests/Run.lua"], "Tests/Run.lua"))(sources, toc, '+$previewFonts+')'))
+    [void]$script.AppendLine(('return assert(loadstring(sources["Tests/Run.lua"], "Tests/Run.lua"))(sources, toc, '+$previewFonts+', '+(Get-LuaString $Only)+')'))
     $suite = [Text.Encoding]::UTF8.GetBytes($script.ToString())
     $result = [NerdWowLuaHost]::luaL_loadbuffer($state, $suite, [UIntPtr]::new([uint64]$suite.Length), 'NerdWow tests')
     if ($result -eq 0) { $result = [NerdWowLuaHost]::lua_pcall($state, 0, 1, 0) }
@@ -209,8 +231,10 @@ try {
         [IO.File]::WriteAllText([IO.Path]::GetFullPath($PreviewPath),$message.Substring($split+$marker.Length),[Text.UTF8Encoding]::new($false))
         $message=$message.Substring(0,$split)
     }
+    [IO.File]::AppendAllText($nw.Log,$message)
     Write-Output $message
 } finally {
     if ($state -ne [IntPtr]::Zero) { [NerdWowLuaHost]::lua_close($state) }
     [void][NerdWowLuaHost]::FreeLibrary($library)
 }
+} finally { Stop-NwRun $nw -Retain:([bool]$PreviewPath) }

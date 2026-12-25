@@ -307,6 +307,7 @@ Wow.RegisterCommand(function(message)
             if argument=="autoteste bancos" then addon.SelfTestAPI.BankRefused(selfTest,"self_test_world") end
             Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons.self_test_world)); return
         end
+        Wow.Print("ANÁLISE DE IMPACTO DA ENTREGA | "..argument.." · ação do usuário. Sessão do Retail ocupada, interface e capturas até o fim. Duração variável, sem controle externo de teclado ou mouse.")
         local started,code=addon.SelfTestAPI.Start({Settings=settings,Store=selfTest,Profiles=profiles,Banks=argument=="autoteste bancos",
             MinimapSurface=function() return minimap and minimap.Surface() end,
             Effects={Enter=function(model) if effects then effects.Enter(model) end end,

@@ -1,6 +1,5 @@
 # NerdWow — arquivos que nunca devem ir para o repositório público.
-# O código do addon (NerdWow/), as ferramentas (Tools/), as fontes OFL e as
-# artes do addon (.tga/.blp dentro de NerdWow/) continuam versionados.
+# Código, testes, fontes e arte do addon ficam em Source.
 
 # ---------------------------------------------------------------------------
 # Dados do jogo e do personagem (pessoais)
@@ -39,8 +38,7 @@ credentials*.json
 # ---------------------------------------------------------------------------
 # Ambiente local de desenvolvimento
 # Workspaces do VS Code costumam conter caminhos absolutos da máquina.
-# Caminho do jogo desta máquina (Tools\GamePath.ps1): cada máquina cria o seu.
-/Tools/local.json
+/local.json
 # ---------------------------------------------------------------------------
 .vscode/
 *.code-workspace
@@ -62,23 +60,14 @@ $RECYCLE.BIN/
 *.temp
 *.bak
 TestResults/
-/Tools/Compare/ultimo-relatorio.md
-/Tools/Compare/ultimo-relatorio.json
-# Tempos das comparações desta máquina (Read-NerdWowSelfTest.ps1, 0.59.1).
-/Tools/Compare/tempos-comparacao.json
-/Tools/Compare/Referencias/
 dist/
 build/
 *.zip
 
 # ---------------------------------------------------------------------------
-# App Nerd-Wow portátil (App/)
-# O portátil é distribuído só pelas Releases do GitHub, para o repositório não
-# acumular binários no histórico. Na pasta App/ só o README.md é versionado.
-# ---------------------------------------------------------------------------
-App/*
-!App/README.md
-# Artefatos de compilação que não fazem parte do portátil
+# Saídas locais e arquivos de compilação
+/Validations/
+/Temp/
 *.pdb
 *.ilk
 *.obj

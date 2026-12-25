@@ -1,8 +1,0 @@
-{
-    "schemaVersion": 1,
-    "version": "0.67.0",
-    "reason": "Rótulos separados, bloco central identificado e rastreador oculto na captura",
-    "scenes": [
-        "edicao"
-    ]
-}

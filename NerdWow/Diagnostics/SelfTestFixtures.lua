@@ -47,9 +47,14 @@ function Fixtures.Target()
         return s
     end
     return {
-        sample("alvo_hostil",3,"Arcturis","Fera · Raro elite","81","hostile","ENERGY",{62,"2,4 mi"},{55,"55"},{auras=effects,mark=8,pair=true}),
-        sample("alvo_uma_linha",1,"Lunaris","Druida","80","friendly","MANA",{94,"184,2 mil"},{78,"39 mil"},{auras={effects[3]}}),
-        sample("alvo_morto",2,"Ossário errante","Morto-vivo · Chefe","??","dead","MANA",{0,"0"},{0,"0"},{quest=true}),
+        sample("alvo_hostil",3,"Arcturis","Fera · Raro elite","81","hostile","ENERGY",{62,"2,4 mi"},{55,"55"},{auras=effects,mark=8,pair=true,rank="rareelite",kind="Beast"}),
+        sample("alvo_uma_linha",1,"Lunaris","Druida","80","friendly","MANA",{94,"184,2 mil"},{78,"39 mil"},{auras={effects[3]},kind="Humanoid",pvp="Alliance"}),
+        sample("alvo_morto",2,"Ossário errante","Morto-vivo · Chefe","??","dead","MANA",{0,"0"},{0,"0"},{quest=true,rank="worldboss",kind="Undead"}),
+        -- Sem retrato do jogo, com a silhueta do tipo.
+        sample("alvo_estandarte",3,"Carrasco vil","Demônio · Elite","81","hostile","ENERGY",{62,"2,4 mi"},{55,"55"},
+            {auras=effects,rank="elite",kind="Demon",pvp="Horde",hot=true,portrait=false}),
+        sample("alvo_raro",2,"Viajante","Humanoide · Raro","80","hostile","MANA",{62,"2,4 mi"},{55,"55"},
+            {rank="rare",kind="Humanoid",pvp="FFA",hot=true}),
         {id="alvo_vazio",rows=3,empty=true},
     }
 end

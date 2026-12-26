@@ -71,7 +71,11 @@ local function targetScene(width,height,options)
     e.UnitIsPlayer=function() return T.player==true end
     e.UnitIsTapDenied=function() return T.tapped==true end
     e.UnitCanAttack=function() return T.attack end
-    e.UnitCreatureType=function() return T.kind end
+    e.UnitCreatureType=function() return T.kind,T.id end
+    e.UnitIsGameObject=function() return T.object==true end
+    e.UnitIsPVP=function() return T.pvp end
+    e.UnitIsPVPFreeForAll=function() return T.ffa==true end
+    e.UnitFactionGroup=function(unit) if unit=="player" then return s.faction or "Alliance" end; return T.faction end
     e.UnitClassification=function() return T.class end
     e.UnitIsCorpse=function() return T.corpse==true end
     e.UnitIsWildBattlePet=function() return false end
@@ -254,6 +258,164 @@ t.test("janela do alvo: exemplo do autoteste não toca no alvo real, com e sem a
     s.alvo.UseFixture({empty=true}); assert(v.empty.shown and not v.front.shown)
     s.alvo.UseFixture(nil); s.clean()
     assert(s.container.shown and not v.samples[1].frame.shown and v.name.text=="Arcturis"); equal(v.root.strata,"LOW")
+end)
+
+-- Molduras, caveira, estandarte, medalhão e silhueta à vista, pelo nome do arquivo.
+local function pieces(v)
+    local function name(o) return o.shown and tostring(o.texture):match("target(%w+)$") or nil end
+    return {frame=name(v.frame),flag=name(v.flag),medal=name(v.medal),figure=name(v.figure),
+        crest=v.crest.shown and v.crest.texture or nil,boss=v.boss.shown==true}
+end
+-- Retângulo na tela, seguindo as âncoras até a raiz. O s.box do cenário só lê quadros presos ao UIParent.
+local function area(s,v,o)
+    if o==v.root then return s.box(o) end
+    if o==v.front then return s.box(v.root) end
+    local point,target,relative,x,y=unpack((assert(o.points and o.points[1],"região sem ponto")))
+    assert(relative=="TOPLEFT" and (point=="TOPLEFT" or point=="TOPRIGHT"),"âncora inesperada")
+    local base=area(s,v,target)
+    return {left=base.left+x-(point=="TOPRIGHT" and o.width or 0),top=base.top-y,width=o.width,height=o.height}
+end
+
+t.test("janela do alvo: moldura de cada classificação, caveira no chefe e troca em combate sem mover o quadro",function()
+    local s=targetScene(1920,1080)
+    s.clean()
+    local v=s.alvo.Surface().view
+    local root,T=v.root,s.target
+    local before=s.box(root)
+    local bar=area(s,v,v.health.frame)
+    s.combat=true
+    T.id=1
+    for _,case in ipairs({{"normal"},{"trivial"},{"minus"},{"elite","FrameElite"},{"rare","FrameRare"},{"rareelite","FrameRareElite"},
+        {"worldboss","FrameBoss"},{"normal"}}) do
+        T.class=case[1]; s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+        local p=pieces(v)
+        equal(p.frame,case[2]); equal(p.boss,case[1]=="worldboss"); equal(v.level.shown,not p.boss); equal(v.badge[1].shown,not p.boss)
+        -- O aro comum sai com a moldura, e só o retrato sobe.
+        equal(v.collar.c[1].shown,case[2]==nil); equal(v.beads[1].shown,case[2]==nil)
+        local lift=case[2] and 1.3*v.g.q or 0
+        assert(math.abs(area(s,v,v.art).top-before.top+lift)<.1 and math.abs(area(s,v,v.pins).top-before.top+lift)<.1,case[1])
+        for box,old in pairs({[s.box(root)]=before,[area(s,v,v.health.frame)]=bar}) do
+            for _,key in ipairs({"left","top","width","height"}) do equal(box[key],old[key]) end
+        end
+    end
+    -- O nível real continua no selo, inclusive o desconhecido de um chefe de masmorra.
+    T.class="elite"; s.unit.target.level=-1; s.aim("PLAYER_TARGET_CHANGED"); equal(v.level.text,"??"); assert(v.level.shown)
+    T.class="rare"; s.aim("UNIT_CLASSIFICATION_CHANGED","target"); equal(pieces(v).frame,"FrameRare")
+    -- Marcador de raide e aviso de chefe de missão ficam acima da moldura e do estandarte.
+    T.mark,T.quest=8,true; T.faction,T.pvp="Horde",true; s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+    assert(v.mark.shown and v.quest.shown and v.mark.parent==v.pins and v.quest.parent==v.pins)
+    equal(v.pins.mouse or false,false); equal(v.pins.scripts.OnUpdate,nil)
+    s.there=false; s.aim("PLAYER_TARGET_CHANGED"); assert(not v.art.shown and not v.front.shown)
+end)
+
+t.test("janela do alvo: estandarte da própria facção, da outra e de livre para todos, por evento",function()
+    local s=targetScene(1920,1080)
+    local v,T=s.alvo.Surface().view,s.target
+    s.combat=true
+    local ink=s.n.DialogueThemes.Resolve(nil,nil,"nerdistorias").ink
+    local shade
+    local kit=s.n.Window.Kit
+    local paint=kit.ink
+    kit.ink=function(object,hex,alpha) if object==v.name then shade=hex end; return paint(object,hex,alpha) end
+    local function check(flag,crest,hot,event,unit)
+        s.aim(event or "UNIT_FACTION",unit or "target"); s.clean()
+        local p=pieces(v)
+        equal(p.flag,flag); equal(p.crest,crest); equal(shade,hot and "ff6a50" or ink)
+    end
+    T.faction,T.pvp="Alliance",false; check(nil,nil,false)
+    T.pvp=true; check("PvpAlliance",516949,false)
+    T.faction="Horde"; check("PvpHorde",516953,true)
+    -- Mudou a facção do jogador, não a do alvo.
+    s.faction="Horde"; check("PvpHorde",516953,false,"UNIT_FACTION","player")
+    T.ffa=true; check("PvpFFA",nil,true)
+    T.ffa,T.faction=false,"Neutral"; check(nil,nil,false)
+    T.faction=nil; check(nil,nil,false,"PLAYER_TARGET_CHANGED")
+    -- Regra de jogo que desliga o PvP nos quadros.
+    T.faction="Horde"; check("PvpHorde",516953,false)
+    s.r.env.Enum.GameRule={UnitFramePvPContextualDisabled=7}
+    s.r.env.C_GameRules={IsGameRuleActive=function(rule) return rule==7 end}
+    check(nil,nil,false)
+    kit.ink=paint
+end)
+
+t.test("janela do alvo: medalhão dos dez tipos pelo identificador e silhueta só sem retrato",function()
+    local s=targetScene(1920,1080)
+    local v,T=s.alvo.Surface().view,s.target
+    s.combat=true
+    -- O texto é sempre o mesmo: quem decide é o identificador.
+    T.kind,T.class="Texto traduzido","normal"
+    for id,name in pairs({[1]="Beast",[2]="Dragonkin",[3]="Demon",[4]="Elemental",[6]="Undead",[7]="Humanoid",[8]="Critter",[9]="Mech",[12]="Pet",[14]="Pet"}) do
+        T.id=id; s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+        local p=pieces(v)
+        equal(p.medal,"Type"..name); equal(p.figure,name~="Humanoid" and "Kind"..name or nil)
+        local medal,label=area(s,v,v.medal),area(s,v,v.name)
+        assert(label.left+label.width<=medal.left+.35*v.g.q+.1,"nome sob o medalhão")
+    end
+    T.object,T.id=true,nil; s.aim("PLAYER_TARGET_CHANGED"); equal(pieces(v).medal,"TypeObject"); T.object=nil
+    for _,id in ipairs({5,10,11,13,15}) do
+        T.id=id; s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+        assert(not v.medal.shown and not v.figure.shown); equal(v.g.medal,0)
+    end
+    -- A silhueta fica atrás do retrato. Na troca, a imagem do alvo anterior sai antes de pedir a nova.
+    T.id=3; v.portrait.texture="anterior"
+    local seen="não pedido"
+    s.r.env.SetPortraitTexture=function(texture) seen=texture.texture end
+    s.aim("PLAYER_TARGET_CHANGED"); equal(seen,nil); assert(v.figure.shown)
+    equal(v.figure.layer or "BACKGROUND","BACKGROUND")
+    -- Outros eventos não apagam o retrato, para ele não piscar.
+    v.portrait.texture="atual"; s.aim("UNIT_FLAGS","target"); equal(seen,"atual")
+end)
+
+t.test("janela do alvo: tipo e PvP protegidos somem sem levar as outras peças",function()
+    local s=targetScene(1920,1080)
+    local v,T=s.alvo.Surface().view,s.target
+    s.combat=true
+    T.class,T.id,T.faction,T.pvp="elite",3,"Horde",true
+    s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+    equal(pieces(v).flag,"PvpHorde"); equal(pieces(v).medal,"TypeDemon")
+    T.kind,T.id,T.pvp,s.unit.target.name=secret(),secret(),secret(),secret()
+    s.aim("PLAYER_TARGET_CHANGED"); s.clean()
+    local p=pieces(v)
+    equal(p.frame,"FrameElite"); equal(p.flag,nil); equal(p.crest,nil); equal(p.medal,nil); equal(p.figure,nil)
+    assert(isSecret[v.name.text]); equal(v.tag.text,"Elite")
+    -- Livre para todos é público, mesmo com a identidade protegida.
+    T.ffa=true; s.aim("UNIT_FACTION","target"); s.clean(); equal(pieces(v).flag,"PvpFFA")
+    -- Se uma leitura falhar, nada do alvo anterior fica, e nome e vida continuam.
+    s.unit.target.name="Bronn"; T.id=3
+    s.r.env.UnitClassification=function() if not s.once then s.once=true; error("recusado") end; return "elite" end
+    s.aim("PLAYER_TARGET_CHANGED")
+    p=pieces(v); equal(p.frame,nil); equal(p.flag,nil); equal(p.medal,nil)
+    equal(v.name.text,"Bronn"); assert(isSecret[v.health.status.value]); assert(s.faults[1]:find("target_frame_failed/insignia"))
+end)
+
+t.test("janela do alvo: outros temas ficam sem as peças, e a moldura cabe na tela",function()
+    local s=targetScene(1920,1080)
+    local T=s.target
+    T.class,T.id,T.faction,T.pvp="worldboss",3,"Horde",true
+    s.settings.Set("themeAuto",false)
+    for _,theme in ipairs({"neutral","quelthalas","alliance","horde","druid","hunter"}) do
+        s.settings.Set("theme",theme); s.clean()
+        local v=s.alvo.Surface().view
+        local p=pieces(v)
+        assert(not (p.frame or p.flag or p.medal or p.figure or p.crest or p.boss) and v.level.shown and v.badge[1].shown,theme)
+        equal(v.g.space,.5*v.g.q); equal(v.g.reach,nil); equal(area(s,v,v.art).top,s.box(v.root).top); assert(not v.collar.c[1].shown)
+    end
+    for _,screen in ipairs({{3440,1440},{1920,1080},{1280,720}}) do
+        local z=targetScene(screen[1],screen[2])
+        z.target.class="worldboss"
+        for _,size in ipairs({85,100,130}) do
+            z.settings.Set("textSize",size); z.clean()
+            local v=z.alvo.Surface().view
+            local where=screen[1].."x"..screen[2].." "..size.."%"
+            local frame,bounds,p=area(z,v,v.frame),z.alvo.Bounds(),v.g.portrait
+            equal(pieces(v).frame,"FrameBoss")
+            assert(math.abs(frame.width-2.44*p)<.1,where)
+            local right=frame.left+.9941*frame.width
+            assert(right<=screen[1]+.5,where.." moldura fora da tela "..right)
+            assert(frame.top+.9492*frame.height<=screen[2],where.." pingente fora da tela")
+            assert(right<=bounds.left+bounds.width+1 and frame.top+.041*frame.height>=bounds.top-1,where.." moldura fora da área reservada")
+        end
+    end
 end)
 
 local function targetTree(s)

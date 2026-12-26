@@ -36,7 +36,8 @@ function U.Bar(parent)
     return b
 end
 -- Couro próprio, retrato, selo e barras. Cada janela acrescenta o que é só dela.
-function U.Create(root)
+-- pins: quadro do selo de nível. Na janela do alvo ele acompanha o retrato, que muda de altura com a moldura.
+function U.Create(root,pinned)
     local v={root=root}
     v.leather=K.roundRect(root,"BACKGROUND",-4)
     v.grain=K.texture(root,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
@@ -44,14 +45,16 @@ function U.Create(root)
     v.seam=K.ringRect(root,"BORDER",1,"ring9_1")
     v.art,v.front=CreateFrame("Frame",nil,root),CreateFrame("Frame",nil,root)
     v.art:SetAllPoints(); v.front:SetAllPoints()
+    v.pins=v.front
+    if pinned then v.pins=CreateFrame("Frame",nil,v.front); v.pins:SetAllPoints() end
     v.ring=K.texture(v.art,"BACKGROUND",0,"disk")
     v.ringSeam=K.texture(v.art,"BACKGROUND",1,"disk")
     v.back=K.texture(v.art,"BACKGROUND",2,"disk")
     v.portrait=v.art:CreateTexture(nil,"ARTWORK",nil,0)
     v.shade=K.texture(v.art,"ARTWORK",1,"playerShade")
     v.badge={}
-    for i=1,4 do v.badge[i]=K.texture(v.front,"ARTWORK",i-1,"disk") end
-    v.level=K.label(v.front); v.level:SetJustifyH("CENTER"); v.level:SetJustifyV("MIDDLE")
+    for i=1,4 do v.badge[i]=K.texture(v.pins,"ARTWORK",i-1,"disk") end
+    v.level=K.label(v.pins); v.level:SetJustifyH("CENTER"); v.level:SetJustifyV("MIDDLE")
     v.name=K.label(v.front)
     v.health,v.power=U.Bar(v.front),U.Bar(v.front)
     v.probe=K.label(v.front); v.probe:Hide()
@@ -128,13 +131,13 @@ function U.Badge(v,sx,sy,q,t,ts)
     local rings={{.23,t.seam},{.17,t.metal},{.07,t.seam}}
     for i,ring in ipairs(rings) do
         local grow=ring[1]*q
-        K.anchor(v.badge[i],v.front,sx-grow,sy-grow,s+2*grow,s+2*grow); K.tint(v.badge[i],ring[2],1)
+        K.anchor(v.badge[i],v.pins,sx-grow,sy-grow,s+2*grow,s+2*grow); K.tint(v.badge[i],ring[2],1)
     end
-    K.anchor(v.badge[4],v.front,sx,sy,s,s)
+    K.anchor(v.badge[4],v.pins,sx,sy,s,s)
     K.vertical(v.badge[4],K.mix(t.seal,.78,"ffffff"),1,K.mix(t.seal,.62,"000000"),1)
     U.Outlined(ts,v.level,"name","fff6dc")
     v.level.nerdContrastBg=K.mix(t.seal,.62,"000000")
-    K.anchor(v.level,v.front,sx-.2*q,sy,s+.4*q,s)
+    K.anchor(v.level,v.pins,sx-.2*q,sy,s+.4*q,s)
 end
 -- Nome e texto de apoio (classe ou classificação), por cima do couro.
 function U.Head(ts,name,note,t)

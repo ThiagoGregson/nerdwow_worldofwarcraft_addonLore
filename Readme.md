@@ -7,6 +7,7 @@
 ## Créditos
 
 - Fonte **Noto Sans** (regular, itálico, seminegrito e negrito), do Google e dos autores do projeto Noto, distribuída sob a SIL Open Font License, incluída na pasta `NerdWow/Fonts`.
+- Ícones de tipo de criatura, espadas cruzadas e caveira coroada da janela do alvo, de Lorc e Delapouite em [game-icons.net](https://game-icons.net), sob a licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), com cores e relevo adaptados.
 - Inspirado na experiência do addon DialogueUI, de Peterodox. Nenhum código ou arte dele foi usado.
 
 **Direitos e atribuição**

@@ -110,3 +110,30 @@ playerShade.tga 128x128 - sombra interna e brilho por cima do retrato. Origem: n
 fillet.tga 64x64 - canto côncavo da silhueta (branco: o jogo pinta com o couro do tema). Origem: nerdwow.js, contorno do bloco central
 pipOff.tga 64x64 - ponto de combo apagado (estrela engastada em ouro rosé). Origem: nerdwow.css [data-theme="nerdistorias"] .unit .pip
 pipOn.tga 64x64 - ponto de combo aceso (estrela engastada em ouro rosé). Origem: nerdwow.css [data-theme="nerdistorias"] .unit .pip
+targetFrameElite.tga 512x512 - moldura de elite do retrato do alvo, na tinta do Nerdistórias (arte própria da marca). Origem: molduras/elite.webp (.rframe)
+targetFrameRare.tga 512x512 - moldura de raro do retrato do alvo, na tinta do Nerdistórias (arte própria da marca). Origem: molduras/rare.webp (.rframe)
+targetFrameRareElite.tga 512x512 - moldura de raro elite do retrato do alvo, na tinta do Nerdistórias (arte própria da marca). Origem: molduras/rareelite.webp (.rframe)
+targetFrameBoss.tga 512x512 - moldura de chefe do retrato do alvo, na tinta do Nerdistórias (arte própria da marca). Origem: molduras/worldboss.webp (.rframe)
+targetBoss.tga 128x128 - selo de chefe, no lugar do nível (3u de lado). Origem: tela-1-jogo.html #t-boss, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css [data-rank=boss] .level
+targetPvpAlliance.tga 128x128 - estandarte de PvP da Aliança (2,8u de lado). Origem: nerdwow.js #pvp-flag
+targetPvpHorde.tga 128x128 - estandarte de PvP da Horda (2,8u de lado). Origem: nerdwow.js #pvp-flag
+targetPvpFFA.tga 128x128 - estandarte de PvP de livre para todos (2,8u de lado). Origem: nerdwow.js #pvp-flag e tela-1-jogo.html #t-ffa, game-icons.net (Lorc e Delapouite, CC BY 3.0)
+targetTypeHumanoid.tga 64x64 - medalhão do tipo humanoide (1,6u de lado). Origem: tela-1-jogo.html #t-humanoid, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeBeast.tga 64x64 - medalhão do tipo fera (1,6u de lado). Origem: tela-1-jogo.html #t-beast, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypePet.tga 64x64 - medalhão do tipo mascote (1,6u de lado). Origem: tela-1-jogo.html #t-pet, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeCritter.tga 64x64 - medalhão do tipo bicho (1,6u de lado). Origem: tela-1-jogo.html #t-critter, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeDragonkin.tga 64x64 - medalhão do tipo dracônico (1,6u de lado). Origem: tela-1-jogo.html #t-dragonkin, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeDemon.tga 64x64 - medalhão do tipo demônio (1,6u de lado). Origem: tela-1-jogo.html #t-demon, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeUndead.tga 64x64 - medalhão do tipo morto-vivo (1,6u de lado). Origem: tela-1-jogo.html #t-undead, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeElemental.tga 64x64 - medalhão do tipo elemental (1,6u de lado). Origem: tela-1-jogo.html #t-elemental, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeMech.tga 64x64 - medalhão do tipo mecânico (1,6u de lado). Origem: tela-1-jogo.html #t-mech, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetTypeObject.tga 64x64 - medalhão do tipo objeto (1,6u de lado). Origem: tela-1-jogo.html #t-object, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .ctype
+targetKindBeast.tga 128x128 - silhueta do tipo fera, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-beast, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindPet.tga 128x128 - silhueta do tipo mascote, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-pet, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindCritter.tga 128x128 - silhueta do tipo bicho, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-critter, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindDragonkin.tga 128x128 - silhueta do tipo dracônico, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-dragonkin, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindDemon.tga 128x128 - silhueta do tipo demônio, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-demon, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindUndead.tga 128x128 - silhueta do tipo morto-vivo, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-undead, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindElemental.tga 128x128 - silhueta do tipo elemental, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-elemental, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindMech.tga 128x128 - silhueta do tipo mecânico, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-mech, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindObject.tga 128x128 - silhueta do tipo objeto, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-object, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx

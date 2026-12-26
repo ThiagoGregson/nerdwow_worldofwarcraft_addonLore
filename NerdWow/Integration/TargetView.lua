@@ -5,6 +5,20 @@ addon.TargetView=V
 -- Janela do alvo da Tela 1 (.unit--target): a do jogador espelhada, com o corpo junto das barras e o retrato à direita.
 local DEBUFF="e0475a"
 local BEADS=48
+-- Moldura de classificação (.rframe): lado e recuo em partes do retrato, subida do retrato em q e o quanto o desenho
+-- passa do retrato à direita e acima.
+local FRAME,INSET,LIFT=2.44,.72,1.3
+local RIGHT,ABOVE=.7056,.62
+local FRAMES={elite="targetFrameElite",rare="targetFrameRare",rareelite="targetFrameRareElite",worldboss="targetFrameBoss"}
+-- Emblemas das facções do próprio jogo (interface/timer), os mesmos dos temas Aliança e Horda.
+local CRESTS={Alliance=516949,Horde=516953}
+local HOT="ff6a50"
+local MEDAL=.9
+local function art(texture,name)
+    local a=addon.BookArt[name]
+    texture:SetTexture(a.path,"CLAMP","CLAMP","LINEAR")
+    return a
+end
 
 -- Anel comum do tema Nerdistórias: aro escuro com contas e um fio claro. Os outros temas usam o disco de metal deles.
 local function collar(v)
@@ -66,14 +80,21 @@ local function groups(v)
 end
 
 function V.Create(root)
-    local v=U.Create(root)
+    local v=U.Create(root,true)
     collar(v)
+    -- Silhueta do tipo, atrás do retrato: só aparece quando o jogo não fornece imagem.
+    v.figure=K.texture(v.art,"BACKGROUND",3); v.figure:Hide()
+    v.frame=K.texture(v.art,"OVERLAY",3); v.frame:Hide()
+    v.boss=K.texture(v.pins,"ARTWORK",4,"targetBoss"); v.boss:Hide()
+    v.flag=K.texture(v.pins,"ARTWORK",5); v.flag:Hide()
+    v.crest=K.texture(v.pins,"ARTWORK",6); v.crest:Hide()
+    v.medal=K.texture(v.front,"ARTWORK",0); v.medal:Hide()
     v.name:SetJustifyH("RIGHT")
     v.tag=K.label(v.front); v.tag:SetJustifyH("RIGHT")
     -- Marcador de raide e aviso de chefe de missão: a arte do jogo, no lugar em que ele os põe sobre o retrato.
-    v.mark=v.front:CreateTexture(nil,"OVERLAY",nil,2)
+    v.mark=v.pins:CreateTexture(nil,"OVERLAY",nil,2)
     v.mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons"); v.mark:Hide()
-    v.quest=v.front:CreateTexture(nil,"OVERLAY",nil,2); v.quest:Hide()
+    v.quest=v.pins:CreateTexture(nil,"OVERLAY",nil,2); v.quest:Hide()
     -- Uma linha de efeitos. O que não couber fica recortado.
     v.strip=CreateFrame("Frame",nil,v.front)
     v.strip:SetClipsChildren(true)
@@ -93,11 +114,14 @@ function V.Create(root)
 end
 
 -- Medidas à direita do bloco. A largura não depende do alvo, porque não pode mudar em combate.
-function V.Measure(v,block,sizes)
+function V.Measure(v,block,sizes,theme)
     local ts=K.Typesetter(function() return sizes end)
     local g=U.Metrics(v,ts,block,sizes)
     local q,pad,gap=g.q,g.pad,g.gap
-    g.space=.5*q
+    -- No Nerdistórias a janela reserva sempre a moldura e o medalhão, com ou sem eles no alvo da vez.
+    local glass=theme.glass==true
+    g.space=(glass and 1.7 or .5)*q
+    if glass then g.head=math.max(g.head,MEDAL*q) end
     -- O tempo sai abaixo do ícone, em parte dentro da margem. O ícone cresce com o texto, para os tempos não se tocarem.
     g.icon=math.max(.74*q,U.Natural(v,ts,"90 m","number")-.1*q)
     g.time=sizes.number*K.NORMAL
@@ -105,9 +129,11 @@ function V.Measure(v,block,sizes)
     g.body=g.head+gap+g.health+gap+g.power+gap+g.foot
     local want=math.max(9.2*q,g.least)
     local room=UIParent:GetWidth()-block.left-block.width-.49*q-pad-.2*q
-    if g.portrait+g.space+want>room then
-        want=math.max(g.least,room-g.portrait-g.space)
-        g.portrait=math.max(3*q,math.min(g.portrait,room-g.space-want))
+    local function wing(p) return glass and math.max(0,RIGHT*p-pad) or 0 end
+    if g.portrait+wing(g.portrait)+g.space+want>room then
+        want=math.max(g.least,room-g.portrait-wing(g.portrait)-g.space)
+        local free=room-g.space-want
+        g.portrait=math.max(3*q,math.min(g.portrait,glass and math.min(free,(free+pad)/(1+RIGHT)) or free))
     end
     g.bodyWidth=want
     g.columns=math.max(1,math.floor((want+gap)/(g.icon+gap)))
@@ -116,6 +142,9 @@ function V.Measure(v,block,sizes)
     g.height=inner+2*pad
     g.left=block.left+block.width
     g.top=block.bottom-g.height
+    if glass then
+        g.reach={right=wing(g.portrait),top=math.max(0,ABOVE*g.portrait+LIFT*q-pad-(inner-g.portrait)/2)}
+    end
     return g,ts
 end
 
@@ -126,20 +155,28 @@ function V.Layout(v,g,ts,t,joined)
     local inner=g.height-2*g.pad
     local x,y=g.width-g.pad-p,g.pad+(inner-p)/2
     U.Portrait(v,x,y,p,q,t)
-    local glass=t.glass==true
-    v.collar.SetShown(glass); v.thread.SetShown(glass)
+    for _,texture in ipairs({v.figure,v.frame}) do
+        local grow=texture==v.frame and INSET*p or 0
+        K.anchor(texture,v.art,x-grow,y-grow,texture==v.frame and FRAME*p or p,texture==v.frame and FRAME*p or p)
+    end
     v.collar.Place(x-.02*q,y-.02*q,p+.04*q,p+.04*q,p/2+.02*q,.25*q); v.collar.Color("0a0910",1)
     v.thread.Place(x+.07*q,y+.07*q,p-.14*q,p-.14*q,p/2-.07*q,.17*q); v.thread.Color("8f8a9c",.35)
     local bead=.2*q
     for i,b in ipairs(v.beads) do
         local angle=2*math.pi*i/BEADS
         K.anchor(b,v.art,x+p/2+math.cos(angle)*p/2-bead/2,y+p/2+math.sin(angle)*p/2-bead/2,bead,bead)
-        K.tint(b,"0a0910",1); b:SetShown(glass)
+        K.tint(b,"0a0910",1)
     end
     U.Badge(v,x+p+.3*q-1.72*q,y+p+.22*q-1.72*q,q,t,ts)
+    local function centered(texture,parent,cx,cy,size) K.anchor(texture,parent,cx-size/2,cy-size/2,size,size) end
+    centered(v.boss,v.pins,x+p-.56*q,y+p-.64*q,addon.BookArt.targetBoss.box*q)
+    -- Estandarte de 1,62 × 2,19 q, no canto de baixo do retrato, do lado das barras.
+    local fx,fy=x+.31*q,y+p-.475*q
+    centered(v.flag,v.pins,fx,fy,addon.BookArt.targetPvpAlliance.box*q)
+    centered(v.crest,v.pins,fx,fy-.153*q,1.55*q)
     local m=1.6*q
-    K.anchor(v.mark,v.front,x+(p-m)/2,math.max(0,y-m*.4),m,m)
-    K.anchor(v.quest,v.front,x+(p-m)/2,y+p-m*.8,m,m)
+    K.anchor(v.mark,v.pins,x+(p-m)/2,math.max(0,y-m*.4),m,m)
+    K.anchor(v.quest,v.pins,x+(p-m)/2,y+p-m*.8,m,m)
     v.quest:SetAtlas("UI-HUD-UnitFrame-Target-PortraitOn-Boss-Quest",false)
     -- Nome à direita, classificação à esquerda dele, barras e efeitos.
     local bx,by=.49*q,g.pad+(inner-g.body)/2
@@ -147,7 +184,8 @@ function V.Layout(v,g,ts,t,joined)
     g.headTop=by
     v.tag:SetHeight(select(2,v.tag:GetFont())*K.NORMAL)
     v.name:SetHeight(g.head)
-    v.name:ClearAllPoints(); v.name:SetPoint("TOPRIGHT",v.front,"TOPLEFT",bx+bw,-by)
+    g.nameRight=bx+bw
+    centered(v.medal,v.front,bx+bw-MEDAL*q/2,by+g.head/2,addon.BookArt.targetTypeHumanoid.box*q)
     v.tag:ClearAllPoints(); v.tag:SetPoint("BOTTOMRIGHT",v.name,"BOTTOMLEFT",-.35*q,g.head*.09)
     by=by+g.head+g.gap
     U.BarLayout(v.health,bx,by,bw,g.health,q,t,ts,.07*q)
@@ -175,6 +213,40 @@ function V.Layout(v,g,ts,t,joined)
     v.none:ClearAllPoints(); v.none:SetPoint("LEFT",v.empty,"TOPLEFT",ex+s+.4*q,-(ey+s/2))
     v.none:SetSize(text,g.head)
     v.colors=nil
+    V.Insignia(v,{})
+end
+-- Classificação, PvP e tipo: data.rank, data.pvp ("Alliance", "Horde" ou "FFA"), data.hot (nome em vermelho) e data.kind.
+-- Só o Nerdistórias tem estas peças aprovadas. Tudo aqui é região própria, por isso muda também em combate.
+function V.Insignia(v,data)
+    local g,t=v.g,v.theme
+    local glass=t.glass==true
+    if not glass then data={} end
+    local frame=FRAMES[data.rank or ""]
+    if frame then art(v.frame,frame) end
+    v.frame:SetShown(frame~=nil)
+    -- O retrato emoldurado sobe, para o pingente não passar da borda da tela. O couro não muda.
+    local up=frame and LIFT*g.q or 0
+    K.anchor(v.art,v.root,0,-up,g.width,g.height); K.anchor(v.pins,v.root,0,-up,g.width,g.height)
+    local plain=glass and not frame
+    v.collar.SetShown(plain); v.thread.SetShown(plain)
+    for _,b in ipairs(v.beads) do b:SetShown(plain) end
+    local boss=data.rank=="worldboss"
+    v.boss:SetShown(boss); v.level:SetShown(not boss)
+    for _,b in ipairs(v.badge) do b:SetShown(not boss) end
+    if data.pvp then art(v.flag,"targetPvp"..data.pvp) end
+    v.flag:SetShown(data.pvp~=nil)
+    local crest=CRESTS[data.pvp or ""]
+    if crest then v.crest:SetTexture(crest) end
+    v.crest:SetShown(crest~=nil)
+    K.ink(v.name,data.hot and HOT or t.ink)
+    if data.kind then art(v.medal,"targetType"..data.kind) end
+    v.medal:SetShown(data.kind~=nil)
+    g.medal=data.kind and (MEDAL+.35)*g.q or 0
+    v.name:ClearAllPoints(); v.name:SetPoint("TOPRIGHT",v.front,"TOPLEFT",g.nameRight-g.medal,-g.headTop)
+    -- O mockup não dá silhueta ao humanoide.
+    local figure=data.kind and data.kind~="Humanoid"
+    if figure then art(v.figure,"targetKind"..data.kind) end
+    v.figure:SetShown(figure==true)
 end
 -- Medidas novas nos efeitos já criados. Com efeitos protegidos o cliente recusa o acesso aos botões: a chave fica velha
 -- e a próxima atualização de lugar tenta de novo.
@@ -228,14 +300,14 @@ end
 -- O nome pode ser um valor protegido: nesse caso não há medida, e ele ocupa o que a classificação deixar.
 function V.Head(v,name,tag)
     local g=v.g
-    local gap=.35*g.q
+    local gap,full=.35*g.q,v.g.bodyWidth-v.g.medal
     v.tag:SetWidth(0); v.tag:SetText(tag)
     local note=tag~="" and math.ceil(v.tag:GetUnboundedStringWidth())+1 or 0
     v.name:SetWidth(0); v.name:SetText(name)
     local width=not U.Secret(name) and v.name:GetUnboundedStringWidth() or nil
-    if width==nil or U.Secret(width) then width=g.bodyWidth-(note>0 and math.min(note,g.bodyWidth*.4)+gap or 0)
-    else width=math.min(math.ceil(width)+1,g.bodyWidth) end
-    local room=g.bodyWidth-width-gap
+    if width==nil or U.Secret(width) then width=full-(note>0 and math.min(note,full*.4)+gap or 0)
+    else width=math.min(math.ceil(width)+1,full) end
+    local room=full-width-gap
     v.name:SetWidth(width)
     v.tag:SetShown(note>0 and room>=math.min(note,2*g.q))
     v.tag:SetWidth(math.max(1,math.min(note,room)))

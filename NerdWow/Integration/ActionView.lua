@@ -305,10 +305,11 @@ function V.Layout(root,rows,count,settings,dock,player,target)
     root.exit:SetSize(side,side)
     -- A saída do veículo fica ao lado do bloco. Com o alvo ligado, depois da janela dele ou, sem espaço, acima dela.
     root.exit:ClearAllPoints()
+    local right,over=other and other.reach and other.reach.right or 0,other and other.reach and other.reach.top or 0
     if not other then root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",gap,0)
-    elseif other.left+other.width+gap+side<=UIParent:GetWidth() then
-        root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",other.width+gap,0)
-    else root.exit:SetPoint("BOTTOMRIGHT",root.frame,"BOTTOMRIGHT",other.width,math.max(other.height,h)+gap) end
+    elseif other.left+other.width+right+gap+side<=UIParent:GetWidth() then
+        root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",other.width+right+gap,0)
+    else root.exit:SetPoint("BOTTOMRIGHT",root.frame,"BOTTOMRIGHT",other.width,math.max(other.height+over,h)+gap) end
 end
 
 function V.Tint(b,far,mana,usable)

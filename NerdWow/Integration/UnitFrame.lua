@@ -181,7 +181,13 @@ function F.New(spec)
         return ready and {root=c.root,view=c.view,geometry=c.geometry,pending=pending,unit=c.unit,fixture=c.fixture} or nil
     end
     -- Área ocupada, em unidades do UIParent com origem no alto à esquerda.
-    function UI.Bounds() return ready and c.geometry or nil end
+    -- reach: o que o desenho avança além do couro (moldura de classificação do alvo).
+    function UI.Bounds()
+        local g=ready and c.geometry or nil
+        local reach=g and g.reach
+        if not reach then return g end
+        return {left=g.left,top=g.top-reach.top,width=g.width+reach.right,height=g.height+reach.top}
+    end
     function UI.UseFixture(value)
         if not ready then return end
         if InCombatLockdown() then

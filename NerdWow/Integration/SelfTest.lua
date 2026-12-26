@@ -3896,11 +3896,19 @@ local function targetScenes(settings,bars)
                 and rect.left+rect.width<=screen.width+1 and math.abs(rect.bottom-block.bottom)<=1,"fora do lugar ao lado das barras")
             local texts=sample.empty and {vazio=v.none} or {nome=v.name,["nível"]=v.level,vida=v.health.value,["vida %"]=v.health.percent,
                 recurso=v.power.value,["recurso %"]=v.power.percent}
+            local glass=s.view.theme.glass==true
+            -- No chefe, a caveira ocupa o lugar do nível.
+            if glass and sample.rank=="worldboss" then texts["nível"]=nil end
             local cut={}
             for name,label in pairs(texts) do
                 if call(label,"IsVisible")~=true or call(label,"IsTruncated")==true then cut[#cut+1]=name end
             end
             table.sort(cut)
+            if not sample.empty then
+                check("target_insignia",v.frame:IsShown()==(glass and sample.rank~=nil) and v.flag:IsShown()==(glass and sample.pvp~=nil)
+                    and v.medal:IsShown()==(glass and sample.kind~=nil) and v.boss:IsShown()==(glass and sample.rank=="worldboss"),
+                    "moldura, estandarte ou medalhão trocado")
+            end
             check("target_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
             check("target_empty",v.empty:IsShown()==(sample.empty==true) and v.front:IsShown()~=v.empty:IsShown(),"emblema e conteúdo trocados")
             check("target_idle",not s.root:GetScript("OnUpdate") and not v.health.status:GetScript("OnUpdate")

@@ -243,10 +243,8 @@ function V.Insignia(v,data)
     v.medal:SetShown(data.kind~=nil)
     g.medal=data.kind and (MEDAL+.35)*g.q or 0
     v.name:ClearAllPoints(); v.name:SetPoint("TOPRIGHT",v.front,"TOPLEFT",g.nameRight-g.medal,-g.headTop)
-    -- O mockup não dá silhueta ao humanoide.
-    local figure=data.kind and data.kind~="Humanoid"
-    if figure then art(v.figure,"targetKind"..data.kind) end
-    v.figure:SetShown(figure==true)
+    if data.kind then art(v.figure,"targetKind"..data.kind) end
+    v.figure:SetShown(data.kind~=nil)
 end
 -- Medidas novas nos efeitos já criados. Com efeitos protegidos o cliente recusa o acesso aos botões: a chave fica velha
 -- e a próxima atualização de lugar tenta de novo.

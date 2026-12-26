@@ -1,5 +1,71 @@
 local t=...
 local test,equal,core,client=t.test,t.equal,t.core,t.client
+test("sonda da conjuração só observa sob comando e conta aceitações e recusas sem guardar dados do alvo",function()
+    local reports,reads,writes,creations={},0,0,0
+    local protected=setmetatable({},{
+        __index=function() error("duration inspected") end,
+        __tostring=function() error("duration converted") end,
+    })
+    local combat,decline=false,false
+    local zero,resets={},0
+    local frame={events={}}
+    function frame:Hide() self.hidden=true end
+    function frame:RegisterUnitEvent(event,unit) equal(unit,"target"); self.events[event]=true end
+    function frame:UnregisterAllEvents() self.events={} end
+    function frame:SetScript(kind,callback) equal(kind,"OnEvent"); self.handler=callback end
+    function frame:SetTimerDuration(duration,method,direction)
+        if rawequal(duration,zero) then resets=resets+1; return end
+        assert(rawequal(duration,protected)); equal(method,0)
+        equal(direction,combat and 1 or 0)
+        writes=writes+1
+        if decline then error("exemplo não pode aparecer no diagnóstico") end
+    end
+    local function duration(unit) equal(unit,"target"); reads=reads+1; return protected end
+    local e=setmetatable({CreateFrame=function(kind) equal(kind,"StatusBar"); creations=creations+1; return frame end,
+        UnitCastingDuration=duration,UnitChannelDuration=duration,
+        InCombatLockdown=function() return combat end,
+        C_DurationUtil={CreateDuration=function() return zero end},
+        issecretvalue=function(value) return rawequal(value,protected) end,
+        Enum={StatusBarInterpolation={Immediate=0},StatusBarTimerDirection={ElapsedTime=0,RemainingTime=1}}},{__index=_G})
+    e._G=e
+    local n={}
+    t.loadModule("Locales/ptBR.lua",n,e)
+    t.loadModule("Integration/CastDurationProbe.lua",n,e)
+    local probe=n.CastDurationProbe
+    local function output() probe.Report(function(line) reports[#reports+1]=line end,n.Text) end
+    output(); equal(#reports,0); equal(creations,0); equal(reads,0)
+    probe.SetEnabled(false); equal(creations,0); assert(next(frame.events)==nil)
+    assert(probe.SetEnabled(true)); equal(creations,1); assert(frame.hidden and frame.handler)
+    assert(frame.events.UNIT_SPELLCAST_START and frame.events.UNIT_SPELLCAST_CHANNEL_START)
+    frame:handler("UNIT_SPELLCAST_START","target",protected)
+    combat,decline=true,true
+    frame:handler("UNIT_SPELLCAST_CHANNEL_START","target",protected)
+    local previous=frame.handler
+    probe.SetEnabled(false); assert(next(frame.events)==nil and frame.handler==nil)
+    previous(frame,"UNIT_SPELLCAST_CHANNEL_START"); equal(writes,2); equal(reads,2); equal(resets,1)
+    output()
+    local printed=table.concat(reports,"\n")
+    assert(printed:find("desligada",1,true) and printed:find("aceitas 1, recusadas 0",1,true)
+        and printed:find("aceitas 0, recusadas 1",1,true) and printed:find("barra recusou 1",1,true)
+        and printed:find("1 aceitas, 0 recusadas",1,true) and printed:find("0 aceitas, 1 recusadas",1,true))
+    assert(not printed:find("exemplo",1,true) and not printed:find("target",1,true))
+    local reload={}
+    t.loadModule("Integration/CastDurationProbe.lua",reload,e)
+    reload.CastDurationProbe.Report(function() error("sonda retomada no reload") end,n.Text)
+    equal(creations,1)
+
+    local c=client(); c.start()
+    local toggled,reported={},0
+    c.namespace.CastDurationProbe={
+        SetEnabled=function(want) toggled[#toggled+1]=want; return true end,
+        Report=function() reported=reported+1 end,
+    }
+    c.command("sonda conjuracao"); equal(#toggled,0)
+    c.command("sonda conjuracao ligar"); equal(toggled[1],true)
+    c.command("diagnostico"); equal(reported,1); equal(#toggled,1)
+    c.command("sonda conjuracao desligar"); equal(toggled[2],false)
+end)
+
 local function entry(code)
     return {category="interface",code=code or "interface_error",message="original failure",stack="original stack",
         timestamp=1795101185,version="0.6.2",context={gameEvent="GOSSIP_SHOW",moment="GOSSIP",creatureID=197,stage="show"}}
@@ -62,7 +128,7 @@ test("barreira preserva mensagem textual e stack antes de desenrolar a pilha",fu
     c.namespace.DiagnosticAPI.Record("interface","interface_error",fault,{gameEvent="GOSSIP_SHOW",stage="show"},
         {moment="GOSSIP",npc={creatureID=197}})
     local saved=recent(c)
-    equal(saved.message,fault.message); equal(saved.stack,fault.stack); equal(saved.version,"0.71.0")
+    equal(saved.message,fault.message); equal(saved.stack,fault.stack); equal(saved.version,"0.72.0")
     equal(saved.context.gameEvent,"GOSSIP_SHOW"); equal(saved.context.moment,"GOSSIP"); equal(saved.context.creatureID,197)
     equal(saved.timestamp,c.time)
 end)
@@ -292,7 +358,7 @@ test("comando fontes cobre vinte e uma combinações e persiste resultados sem m
         local slot=(index-6)%3
         local key=call.path..":"..slot; assert(not combinations[key]); combinations[key]=true; paths[call.path]=true
         local entry=c.diagnostics().entries[index-5]
-        equal(entry.code,"font_test"); equal(entry.category,"interface"); equal(entry.version,"0.71.0")
+        equal(entry.code,"font_test"); equal(entry.category,"interface"); equal(entry.version,"0.72.0")
         equal(entry.context.gameEvent,"COMMAND_FONTES"); equal(entry.context.stage,"font_probe")
         equal(call.flags,slot==2 and "OUTLINE" or "")
         assert(entry.message:find("font="..call.path.."; flags="..flags.."; size=21; success=true",1,true))

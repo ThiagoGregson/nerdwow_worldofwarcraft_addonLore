@@ -347,10 +347,16 @@ t.test("janela do alvo: medalhão dos dez tipos pelo identificador e silhueta s�
     for id,name in pairs({[1]="Beast",[2]="Dragonkin",[3]="Demon",[4]="Elemental",[6]="Undead",[7]="Humanoid",[8]="Critter",[9]="Mech",[12]="Pet",[14]="Pet"}) do
         T.id=id; s.aim("PLAYER_TARGET_CHANGED"); s.clean()
         local p=pieces(v)
-        equal(p.medal,"Type"..name); equal(p.figure,name~="Humanoid" and "Kind"..name or nil)
+        equal(p.medal,"Type"..name); equal(p.figure,"Kind"..name)
         local medal,label=area(s,v,v.medal),area(s,v,v.name)
         assert(label.left+label.width<=medal.left+.35*v.g.q+.1,"nome sob o medalhão")
     end
+    T.id,T.kind=7,"Texto traduzido"
+    s.aim("UNIT_MODEL_CHANGED","target")
+    equal(pieces(v).figure,"KindHumanoid"); equal(v.figure.parent,v.portrait.parent)
+    T.id=secret()
+    s.aim("UNIT_MODEL_CHANGED","target"); s.clean()
+    equal(pieces(v).figure,nil); assert(v.back.shown)
     T.object,T.id=true,nil; s.aim("PLAYER_TARGET_CHANGED"); equal(pieces(v).medal,"TypeObject"); T.object=nil
     for _,id in ipairs({5,10,11,13,15}) do
         T.id=id; s.aim("PLAYER_TARGET_CHANGED"); s.clean()

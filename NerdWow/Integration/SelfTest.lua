@@ -3839,6 +3839,14 @@ local function playerScenes(settings,bars)
             local shown=0
             for i,pip in ipairs(v.pips) do if pip.off:IsShown() and (pip.on:GetAlpha()==1)==(i<=sample.points) then shown=shown+1 end end
             check("player_points",shown==(sample.max or 0),shown.." pontos corretos")
+            if sample.charged then
+                local correct=true
+                for i,pip in ipairs(v.pips) do
+                    local marked=i<=sample.max and sample.charged[i]==true
+                    if pip.charge:IsShown()~=marked then correct=false end
+                end
+                check("charged_points",correct,"losango ausente ou em ponto incorreto")
+            end
             check("player_idle",not s.root:GetScript("OnUpdate") and not v.health.status:GetScript("OnUpdate")
                 and not v.power.status:GetScript("OnUpdate"),"OnUpdate ativo em repouso")
             shot(sample.id,size,s.root)
@@ -3908,6 +3916,9 @@ local function targetScenes(settings,bars)
                 check("target_insignia",v.frame:IsShown()==(glass and sample.rank~=nil) and v.flag:IsShown()==(glass and sample.pvp~=nil)
                     and v.medal:IsShown()==(glass and sample.kind~=nil) and v.boss:IsShown()==(glass and sample.rank=="worldboss"),
                     "moldura, estandarte ou medalhão trocado")
+                if sample.id=="alvo_humanoide_silhueta" then
+                    check("humanoid_fallback",glass and v.figure:IsShown() and not v.portrait:GetTexture(),"busto ausente ou retrato por cima")
+                end
             end
             check("target_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
             check("target_empty",v.empty:IsShown()==(sample.empty==true) and v.front:IsShown()~=v.empty:IsShown(),"emblema e conteúdo trocados")

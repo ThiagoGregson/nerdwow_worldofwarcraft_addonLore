@@ -341,7 +341,15 @@ Wow.RegisterCommand(function(message)
         else Wow.Print(string.format(Text.selfTestRefused,Text.selfTestReasons[code] or code)) end
         return
     end
+    if argument=="sonda conjuracao ligar" or argument=="sonda conjuracao desligar" or argument=="sonda conjuracao" then
+        local want=argument=="sonda conjuracao ligar"
+        if argument=="sonda conjuracao" then Wow.Print(Text.castProbeUsage)
+        elseif addon.CastDurationProbe.SetEnabled(want) then Wow.Print(want and Text.castProbeOn or Text.castProbeOff)
+        else Wow.Print(Text.castProbeUnavailable) end
+        return
+    end
     if argument == "diagnostico" then
+        addon.CastDurationProbe.Report(Wow.Print,Text)
         if not diagnostics then Wow.Print(string.format(Text.diagnosticsBlocked,reason(diagnosticCode or "not_initialized"))); return end
         local bytes,within=addon.database.Size()
         if bytes>addon.Schema.BUDGET.Warning then

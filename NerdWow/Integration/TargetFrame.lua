@@ -99,7 +99,7 @@ local function who(c) c.Guard("insignia",insignia); c.Guard("person",person); c.
 local function side(c) who(c); c.Guard("auras",auras) end
 local handlers={UNIT_HEALTH=life,UNIT_MAXHEALTH=life,UNIT_POWER_UPDATE=function(c) c.Guard("power",power) end,
     UNIT_POWER_FREQUENT=function(c) c.Guard("power",power) end,UNIT_NAME_UPDATE=who,UNIT_PORTRAIT_UPDATE=who,PORTRAITS_UPDATED=who,
-    UNIT_LEVEL=who,UNIT_CLASSIFICATION_CHANGED=who,UNIT_FACTION=side,RAID_TARGET_UPDATE=function(c) c.Guard("mark",mark) end,
+    UNIT_MODEL_CHANGED=who,UNIT_LEVEL=who,UNIT_CLASSIFICATION_CHANGED=who,UNIT_FACTION=side,RAID_TARGET_UPDATE=function(c) c.Guard("mark",mark) end,
     -- Sem apagar o retrato anterior, ele cobriria a silhueta de um alvo sem imagem.
     PLAYER_TARGET_CHANGED=function(c) c.view.portrait:SetTexture(nil); all(c) end}
 addon.TargetFrameUI=F.New({
@@ -111,7 +111,7 @@ addon.TargetFrameUI=F.New({
     layout=function(c,...) V.Layout(c.view,...); c.Guard("auras_layout",function() V.AuraLayout(c.view) end) end,
     events={"PLAYER_TARGET_CHANGED","RAID_TARGET_UPDATE","PORTRAITS_UPDATED"},
     unitEvents={{units={"target"},events={"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_POWER_UPDATE","UNIT_POWER_FREQUENT","UNIT_MAXPOWER",
-        "UNIT_DISPLAYPOWER","UNIT_NAME_UPDATE","UNIT_PORTRAIT_UPDATE","UNIT_LEVEL","UNIT_CLASSIFICATION_CHANGED","UNIT_CONNECTION",
+        "UNIT_DISPLAYPOWER","UNIT_NAME_UPDATE","UNIT_PORTRAIT_UPDATE","UNIT_MODEL_CHANGED","UNIT_LEVEL","UNIT_CLASSIFICATION_CHANGED","UNIT_CONNECTION",
         "UNIT_FLAGS","UNIT_TARGETABLE_CHANGED"}},{units={"target","player"},events={"UNIT_FACTION"}}},
     refresh=all,
     sample=sample,

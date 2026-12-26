@@ -349,4 +349,49 @@ t.test("janela do jogador: desliga o quadro nativo, preserva as peças de classe
     end
 end)
 
+t.test("janela do jogador: quatro estados dos pontos carregados com cinco a sete pontos e lista protegida",function()
+    local s=playerScene(1920,1080)
+    local ui,e=s.player,s.r.env
+    s.class={"Ladino","ROGUE"}
+    local charged={2,4}
+    local power=e.UnitPowerPercent
+    e.GetUnitChargedPowerPoints=function(unit) equal(unit,"player"); return charged end
+    e.UnitPowerPercent=function(unit,kind,raw,curve)
+        if kind==4 then return curve.points[3][1]<=3/s.unit.player.points and 1 or 0 end
+        return power(unit,kind,raw,curve)
+    end
+    ui.Layout()
+    local v=ui.Surface().view
+    local count=ui.Surface().root:GetWidth()
+    s.combat=true
+    for max=5,7 do
+        s.unit.player.points=max
+        s.event("UNIT_MAXPOWER","player")
+        s.event("UNIT_POWER_POINT_CHARGE","player")
+        s.clean()
+        for i,pip in ipairs(v.pips) do
+            equal(pip.off.shown,i<=max)
+            equal(pip.charge.shown,i==2 or i==4)
+            if i<=max then equal(pip.on.alpha,i<=3 and 1 or 0) end
+        end
+        equal(ui.Surface().root:GetWidth(),count)
+    end
+    for _,list in ipairs({secret(),{2,secret()},false}) do
+        charged=list or nil
+        s.event("UNIT_POWER_POINT_CHARGE","player")
+        s.clean()
+        for i,pip in ipairs(v.pips) do
+            equal(pip.charge.shown,false)
+            equal(pip.off.shown,true)
+            equal(pip.on.alpha,i<=3 and 1 or 0)
+        end
+    end
+    s.combat=false
+    charged={2,4}
+    for _,theme in ipairs({"neutral","quelthalas","alliance","horde","druid","hunter"}) do
+        s.settings.Apply({themeAuto=false,theme=theme})
+        for _,pip in ipairs(v.pips) do assert(not pip.charge.shown) end
+    end
+end)
+
 t.unit={scene=playerScene,native=nativeScene,secret=secret,isSecret=isSecret,noop=noop}

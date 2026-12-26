@@ -136,4 +136,6 @@ addon.BookArt = {
     targetKindElemental = { path = "Interface\\AddOns\\NerdWow\\Art\\targetKindElemental", w = 128, h = 128, u = 1.000000, v = 1.000000 },
     targetKindMech = { path = "Interface\\AddOns\\NerdWow\\Art\\targetKindMech", w = 128, h = 128, u = 1.000000, v = 1.000000 },
     targetKindObject = { path = "Interface\\AddOns\\NerdWow\\Art\\targetKindObject", w = 128, h = 128, u = 1.000000, v = 1.000000 },
+    targetKindHumanoid = { path = "Interface\\AddOns\\NerdWow\\Art\\targetKindHumanoid", w = 128, h = 128, u = 1.000000, v = 1.000000 },
+    pipCharged = { path = "Interface\\AddOns\\NerdWow\\Art\\pipCharged", w = 64, h = 64, u = 1.000000, v = 1.000000 },
 }

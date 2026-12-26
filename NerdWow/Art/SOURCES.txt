@@ -137,3 +137,5 @@ targetKindUndead.tga 128x128 - silhueta do tipo morto-vivo, no lugar do retrato 
 targetKindElemental.tga 128x128 - silhueta do tipo elemental, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-elemental, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
 targetKindMech.tga 128x128 - silhueta do tipo mecânico, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-mech, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
 targetKindObject.tga 128x128 - silhueta do tipo objeto, no lugar do retrato que o jogo não fornece. Origem: tela-1-jogo.html #t-object, game-icons.net (Lorc e Delapouite, CC BY 3.0), e nerdwow.css .kind-fx
+targetKindHumanoid.tga 128x128 - busto dentro do retrato, abaixo da imagem do cliente. Origem: Identidade/01_BlocoCentral-v1/bloco-central.html #t-humanoid e _Assets-v1/Componentes/bloco-central.css .bc-humanoid (arte própria)
+pipCharged.tga 64x64 - losango vazado sob a estrela de combo carregada. Origem: Identidade/_Assets-v1/Componentes/bloco-central.css .bc-pip-slot.is-charged (mockup 01_BlocoCentral-v1, arte própria)

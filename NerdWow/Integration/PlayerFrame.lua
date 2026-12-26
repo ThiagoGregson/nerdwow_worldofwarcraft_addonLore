@@ -22,6 +22,22 @@ local function hasPoints(unit,powerType)
     return token=="ROGUE" or token=="DRUID" and powerType==Enum.PowerType.Energy
 end
 
+-- A lista é lida só para o Ladino do tema aprovado. Um índice secreto invalida o destaque inteiro.
+local function chargedPoints(c,unit,max)
+    if max==0 or unit~="player" or not c.view.chargedStyle or class()~="ROGUE" or not GetUnitChargedPowerPoints then return end
+    local ok,indices=pcall(GetUnitChargedPowerPoints,unit)
+    if not ok or U.Secret(indices) or type(indices)~="table" or canaccesstable and not canaccesstable(indices) then return end
+    local charged={}
+    for i=1,V.MAX_POINTS do
+        local index=rawget(indices,i)
+        if U.Secret(index) then return end
+        if index==nil then break end
+        if type(index)~="number" then return end
+        charged[index]=true
+    end
+    return charged
+end
+
 local function points(c)
     local unit,kind=c.unit,Enum.PowerType.ComboPoints
     local powerType=UnitPowerType(unit)
@@ -29,7 +45,7 @@ local function points(c)
     -- O total pode vir protegido, conforme a restrição da unidade. Nesse caso vale o total comum.
     if U.Secret(max) then max=5 end
     max=math.min(max,V.MAX_POINTS)
-    V.Points(c.view,max,function(i) return UnitPowerPercent(unit,kind,false,shape(i,max)) end)
+    V.Points(c.view,max,function(i) return UnitPowerPercent(unit,kind,false,shape(i,max)) end,chargedPoints(c,unit,max))
 end
 local function health(c) U.Health(c.view,c.unit) end
 local function power(c) U.Power(c.view,c.unit) end
@@ -57,11 +73,11 @@ local function sample(c)
     view.portrait:SetTexture(s.portrait)
     U.Sample(view,s)
     tint(view,s.dead==true,s.token)
-    V.Points(view,s.max or 0,function(i) return i<=s.points and 1 or 0 end)
+    V.Points(view,s.max or 0,function(i) return i<=s.points and 1 or 0 end,s.charged)
 end
 
 local handlers={UNIT_HEALTH={"health",health},UNIT_MAXHEALTH={"health",health},UNIT_POWER_UPDATE={"power",power},
-    UNIT_POWER_FREQUENT={"power",power},UNIT_NAME_UPDATE={"person",person},UNIT_PORTRAIT_UPDATE={"person",person},
+    UNIT_POWER_FREQUENT={"power",power},UNIT_POWER_POINT_CHARGE={"points",points},UNIT_NAME_UPDATE={"person",person},UNIT_PORTRAIT_UPDATE={"person",person},
     PORTRAITS_UPDATED={"person",person},PLAYER_LEVEL_UP={"person",person},PLAYER_LEVEL_CHANGED={"person",person}}
 addon.PlayerFrameUI=F.New({
     name="NerdWowPlayerFrame",replaces="PlayerFrame",label="PlayerFrame",code="player",title="janela do jogador",
@@ -70,12 +86,13 @@ addon.PlayerFrameUI=F.New({
     create=function(root) return V.Create(root) end,
     measure=function(c,b,sizes,theme)
         local s=c.fixture
-        return V.Measure(c.view,b,sizes,theme,identity(c),s and s.max~=nil or not s and mayHavePoints())
+        local chargeSlots=s and s.charged~=nil or not s and class()=="ROGUE"
+        return V.Measure(c.view,b,sizes,theme,identity(c),s and s.max~=nil or not s and mayHavePoints(),chargeSlots)
     end,
     layout=function(c,...) V.Layout(c.view,...) end,
     events={"PLAYER_LEVEL_UP","PLAYER_LEVEL_CHANGED","UPDATE_SHAPESHIFT_FORM","PORTRAITS_UPDATED","PLAYER_DEAD","PLAYER_ALIVE",
         "PLAYER_UNGHOST","PLAYER_GAINS_VEHICLE_DATA","PLAYER_LOSES_VEHICLE_DATA"},
-    unitEvents={{units={"player","vehicle"},events={"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_POWER_UPDATE","UNIT_POWER_FREQUENT",
+    unitEvents={{units={"player","vehicle"},events={"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_POWER_UPDATE","UNIT_POWER_FREQUENT","UNIT_POWER_POINT_CHARGE",
         "UNIT_MAXPOWER","UNIT_DISPLAYPOWER","UNIT_NAME_UPDATE","UNIT_PORTRAIT_UPDATE","UNIT_ENTERED_VEHICLE","UNIT_EXITED_VEHICLE",
         "PLAYER_SPECIALIZATION_CHANGED"}}},
     refresh=function(c)

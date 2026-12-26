@@ -33,6 +33,12 @@ function Fixtures.Player()
         sample("jogador_druida",3,"Lunaris","Druida","MANA",{94,"184,2 mil"},{78,"39 mil"},{points=3,max=5}),
         sample("jogador_uma_linha",1,"Lunaris","Druida","MANA",{94,"184,2 mil"},{78,"39 mil"},{points=3,max=5}),
         sample("jogador_ladino",2,"Umbrarrisa","Ladino","ENERGY",{41,"88,7 mil"},{100,"120"},{points=7,max=7}),
+        sample("ladino_carregados_5",1,"Lunaris","Ladino","ENERGY",{94,"184,2 mil"},{61,"61"},
+            {points=3,max=5,charged={[2]=true,[4]=true}}),
+        sample("ladino_carregados_6",2,"Lunaris","Ladino","ENERGY",{94,"184,2 mil"},{61,"61"},
+            {points=3,max=6,charged={[2]=true,[4]=true}}),
+        sample("ladino_carregados_7",3,"Lunaris","Ladino","ENERGY",{94,"184,2 mil"},{61,"61"},
+            {points=3,max=7,charged={[2]=true,[4]=true}}),
         sample("jogador_morto",3,"Brisalva","Caçador de Demônios","FURY",{0,"0"},{0,"0"},{dead=true}),
     }
 end
@@ -55,6 +61,8 @@ function Fixtures.Target()
             {auras=effects,rank="elite",kind="Demon",pvp="Horde",hot=true,portrait=false}),
         sample("alvo_raro",2,"Viajante","Humanoide · Raro","80","hostile","MANA",{62,"2,4 mi"},{55,"55"},
             {rank="rare",kind="Humanoid",pvp="FFA",hot=true}),
+        sample("alvo_humanoide_silhueta",2,"Viajante","Humanoide · Elite","81","hostile","ENERGY",{62,"2,4 mi"},{55,"55"},
+            {auras=effects,rank="elite",kind="Humanoid",pvp="Horde",hot=true,portrait=false}),
         {id="alvo_vazio",rows=3,empty=true},
     }
 end

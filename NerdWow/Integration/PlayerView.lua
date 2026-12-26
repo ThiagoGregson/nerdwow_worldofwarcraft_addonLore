@@ -11,18 +11,21 @@ function V.Create(root)
     v.class=K.label(v.front)
     v.pips={}
     for i=1,V.MAX_POINTS do
-        v.pips[i]={off=K.texture(v.front,"ARTWORK",0,"pipOff"),on=K.texture(v.front,"ARTWORK",1,"pipOn")}
+        v.pips[i]={off=K.texture(v.front,"ARTWORK",0,"pipOff"),on=K.texture(v.front,"ARTWORK",1,"pipOn"),
+            charge=K.texture(v.front,"ARTWORK",-1,"pipCharged")}
+        v.pips[i].charge:Hide()
     end
     return v
 end
 
 -- Medidas da janela à esquerda do bloco. O texto manda: barras, selo e largura crescem com ele, até a borda da tela.
-function V.Measure(v,block,sizes,theme,identity,points)
+function V.Measure(v,block,sizes,theme,identity,points,chargeSlots)
     local ts=K.Typesetter(function() return sizes end)
     local g=U.Metrics(v,ts,block,sizes)
     local q,pad,gap,least=g.q,g.pad,g.gap,g.least
     g.space=(theme.glass and 1.7 or .5)*q
     g.pip=points and .62*q or 0
+    g.chargeSlots=chargeSlots
     g.body=g.head+gap+g.health+gap+g.power+(points and gap+g.pip or 0)
     g.nameWidth=U.Natural(v,ts,identity.name,"name")
     g.classWidth=U.Natural(v,ts,identity.class,"caption")
@@ -64,18 +67,22 @@ function V.Layout(v,g,ts,t,joined)
     by=by+g.health+g.gap
     U.BarLayout(v.power,bx,by,bw,g.power,q,t,ts,.055*q)
     by=by+g.power+g.gap
+    v.chargedStyle=t.glass==true and g.chargeSlots==true
+    local spacing=v.chargedStyle and .9 or .72
     for i,pip in ipairs(v.pips) do
-        local px=bx+(i-1)*(.62+.1)*q
+        local px=bx+(i-1)*spacing*q
+        K.anchor(pip.charge,v.front,px-.08*q,by-.08*q,.78*q,.78*q)
         K.anchor(pip.off,v.front,px,by,.62*q,.62*q); K.anchor(pip.on,v.front,px,by,.62*q,.62*q)
     end
     v.colors=nil
 end
 
 -- shown: quantos pontos existem; alpha(i): opacidade do cristal aceso, que pode ser um valor protegido.
-function V.Points(v,shown,alpha)
+function V.Points(v,shown,alpha,charged)
     for i,pip in ipairs(v.pips) do
         local on=i<=shown
         pip.off:SetShown(on); pip.on:SetShown(on)
+        pip.charge:SetShown(on and v.chargedStyle and charged~=nil and charged[i]==true)
         if on then pip.on:SetAlpha(alpha(i)) end
     end
 end

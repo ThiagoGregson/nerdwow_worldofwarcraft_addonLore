@@ -53,6 +53,17 @@ function Resolve-NwLuaDll([string]$LuaDll,[string]$Config) {
     return (Resolve-Path -LiteralPath $LuaDll).ProviderPath
 }
 
+function Invoke-NwScript([string]$File,[string[]]$Arguments) {
+    # Captura a saída de um script em outro powershell.exe. No Windows PowerShell 5.1, o filho grava e o pai lê na
+    # página de código do console. A 850, padrão no Brasil, não tem travessão nem seta e os troca sem erro.
+    # O ajuste fica no pai porque o console é compartilhado: feito no filho, vazaria para o terminal do usuário.
+    $previous = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $File @Arguments 2>&1
+    } finally { [Console]::OutputEncoding = $previous }
+}
+
 function Show-NwImpact($Suite) {
     $toc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\NerdWow.toc'))
     $version = if ($toc -match '(?m)^## Version:\s*(\S+)') { $Matches[1] } else { 'desconhecida' }

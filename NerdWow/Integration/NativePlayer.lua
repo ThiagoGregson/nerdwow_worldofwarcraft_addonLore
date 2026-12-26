@@ -1,5 +1,5 @@
 local _,addon=...
-local N={}
+local N,U={},addon.NativeUnit
 addon.NativePlayer=N
 
 -- Quadro do jogador do cliente 120107 (Blizzard_UnitFrame/Mainline/PlayerFrame.lua). Ele também abriga peças que o
@@ -18,8 +18,6 @@ local events={"PLAYER_LEVEL_CHANGED","UNIT_FACTION","PLAYER_ENTERING_WORLD","PLA
     "CVAR_UPDATE","PLAYER_TALENT_UPDATE","PLAYER_LEVEL_UP"}
 -- Só na raiz: por estes eventos o cliente troca a unidade do mascote no veículo e refaz runas, recursos e auras.
 local needed={PLAYER_ENTERING_WORLD=true,UNIT_ENTERED_VEHICLE=true,UNIT_EXITING_VEHICLE=true,UNIT_EXITED_VEHICLE=true}
-local input={{"IsMouseClickEnabled","SetMouseClickEnabled"},{"IsMouseMotionEnabled","SetMouseMotionEnabled"},
-    {"IsMouseWheelEnabled","EnableMouseWheel"}}
 -- Os pontos de combo de Ladino e Druida têm equivalente na janela nova. As demais peças são preservadas, inclusive
 -- estas duas barras nas outras classes: o cliente as usa em veículos com pontos.
 local combo={"RogueComboPointBarFrame","DruidComboPointBarFrame"}
@@ -32,38 +30,13 @@ local function replacesCombo()
     return token=="ROGUE" or token=="DRUID"
 end
 
--- As âncoras apontam para o objeto, não para o pai: reaplicá-las mantém a peça onde o jogo a colocou.
-local function move(frame,parent)
-    local points={}
-    for i=1,frame:GetNumPoints() do points[i]={frame:GetPoint(i)} end
-    frame:SetParent(parent)
-    if #points>0 then
-        frame:ClearAllPoints()
-        for _,point in ipairs(points) do frame:SetPoint(unpack(point)) end
-    end
-end
-local function snapshot(frame,frames)
-    if frames[frame] then return end
-    local state={input={},events={}}
-    frames[frame]=state
-    for i,pair in ipairs(input) do state.input[i]=frame[pair[1]](frame) end
-    for _,child in ipairs({frame:GetChildren()}) do snapshot(child,frames) end
-end
-local function mute(frame,state)
-    if not frame:GetScript("OnEvent") then return end
-    for _,name in ipairs(events) do
-        if not (frame==PlayerFrame and needed[name]) then
-            local registered={frame:IsEventRegistered(name)}
-            if registered[1] then state.events[name]=registered; frame:UnregisterEvent(name) end
-        end
-    end
-end
+local function keep(frame,name) return frame==PlayerFrame and needed[name]==true end
 local function silence()
-    if owned then for frame,state in pairs(owned.frames) do mute(frame,state) end end
+    if owned then U.Mute(owned.frames,events,keep) end
 end
 local function adopt(frame)
     owned.guests[frame]=owned.guests[frame] or {parent=frame:GetParent(),level=frame:GetFrameLevel()}
-    move(frame,host)
+    U.Move(frame,host)
 end
 local function castbar()
     local bar=G("PlayerCastingBarFrame")
@@ -112,32 +85,25 @@ function N.Disable()
         if bar and bar:GetParent()==PlayerFrame then adopt(bar) end
     end
     if first then
-        snapshot(PlayerFrame,owned.frames)
+        U.Snapshot(PlayerFrame,owned.frames)
         for _,name in ipairs(points and combo or {}) do
             local bar=G(name)
-            if bar then owned.combo[bar]={parent=bar:GetParent()}; snapshot(bar,owned.frames) end
+            if bar then owned.combo[bar]={parent=bar:GetParent()}; U.Snapshot(bar,owned.frames) end
         end
     end
     for bar in pairs(owned.combo) do if bar:GetParent()~=hidden then bar:SetParent(hidden) end end
     if PlayerFrame:GetParent()~=hidden then PlayerFrame:SetParent(hidden) end
     PlayerFrame:Hide()
     silence()
-    for frame in pairs(owned.frames) do
-        for _,pair in ipairs(input) do if frame[pair[1]](frame) then frame[pair[2]](frame,false) end end
-    end
+    U.Deafen(owned.frames)
     if first then RegisterStateDriver(host,"visibility","[petbattle] hide; show") end
     waiting=nil
 end
 
 local function verify(plan)
     if PlayerFrame:GetParent()~=plan.parent or PlayerFrame:IsShown()~=plan.shown then return false,"pai ou visibilidade" end
-    for frame,state in pairs(plan.frames) do
-        for name,args in pairs(state.events) do
-            local actual={frame:IsEventRegistered(name)}
-            for i,value in ipairs(args) do if actual[i]~=value then return false,name end end
-        end
-        for i,pair in ipairs(input) do if frame[pair[1]](frame)~=state.input[i] then return false,pair[1] end end
-    end
+    local same,why=U.Verify(plan.frames)
+    if not same then return false,why end
     for frame in pairs(plan.guests) do if frame:GetParent()==host then return false,"peça preservada" end end
     for bar in pairs(plan.combo) do if bar:GetParent()==hidden then return false,"pontos de combo" end end
     return true
@@ -153,17 +119,10 @@ function N.Restore()
         PlayerFrame:SetFrameLevel(plan.level)
         PlayerFrame:SetShown(plan.shown)
         for frame,state in pairs(plan.guests) do
-            if frame:GetParent()==host then move(frame,state.parent); frame:SetFrameLevel(state.level) end
+            if frame:GetParent()==host then U.Move(frame,state.parent); frame:SetFrameLevel(state.level) end
         end
         for bar,state in pairs(plan.combo) do bar:SetParent(state.parent) end
-        for frame,state in pairs(plan.frames) do
-            for name,args in pairs(state.events) do
-                if #args>1 then frame:RegisterUnitEvent(name,unpack(args,2)) else frame:RegisterEvent(name) end
-            end
-            for i,pair in ipairs(input) do
-                if frame[pair[1]](frame)~=state.input[i] then frame[pair[2]](frame,state.input[i]) end
-            end
-        end
+        U.Revive(plan.frames)
         -- Vida e recurso o cliente relê sozinho. Nível e retrato podem ter mudado enquanto os eventos estavam desligados.
         -- As funções PlayerFrame_* não são chamadas daqui: executá-las contaminaria o caminho seguro.
         local unit=UnitHasVehiclePlayerFrameUI("player") and "vehicle" or "player"
@@ -186,14 +145,5 @@ function N.Audit(visit,issues)
         visit(bar,"hidden",true)
         if bar:GetParent()~=hidden then issues[#issues+1]=bar:GetName().." saiu do pai oculto" end
     end
-    for frame in pairs(owned.frames) do
-        for _,pair in ipairs(input) do
-            if frame[pair[1]](frame) then issues[#issues+1]=(frame:GetName() or "filho do PlayerFrame").." mouse ativo" end
-        end
-        for _,name in ipairs(events) do
-            if not (frame==PlayerFrame and needed[name]) and frame:IsEventRegistered(name) then
-                issues[#issues+1]=(frame:GetName() or "filho do PlayerFrame").." "..name
-            end
-        end
-    end
+    U.Audit(owned.frames,events,keep,issues,"PlayerFrame")
 end

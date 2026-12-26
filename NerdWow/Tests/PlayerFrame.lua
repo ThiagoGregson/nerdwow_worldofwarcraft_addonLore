@@ -87,16 +87,18 @@ local function playerScene(width,height,options)
     n.ActionBarsUI={Block=function() return s.barsOn and bars.block or nil end,Surface=function() return s.barsOn and {root=bars.frame} or nil end,
         Layout=function()
             if not s.barsOn then return end
-            n.ActionView.Layout(bars,{},tonumber(s.settings.Read("actionRows")),s.settings,s.dock,n.PlayerFrameUI and n.PlayerFrameUI.Place)
-            if n.PlayerFrameUI then n.PlayerFrameUI.Follow() end
+            n.ActionView.Layout(bars,{},tonumber(s.settings.Read("actionRows")),s.settings,s.dock,n.PlayerFrameUI and n.PlayerFrameUI.Place,
+                n.TargetFrameUI and n.TargetFrameUI.Place)
+            if n.UnitFrame then n.UnitFrame.Follow() end
         end}
     if s.barsOn then n.ActionBarsUI.Layout() end
     s.settings.Subscribe(function() n.ActionBarsUI.Layout() end)
-    t.loadModule("Integration/PlayerView.lua",n,e)
-    t.loadModule("Integration/PlayerFrame.lua",n,e)
+    for _,name in ipairs({"UnitView","PlayerView","UnitFrame","PlayerFrame"}) do t.loadModule("Integration/"..name..".lua",n,e) end
     s.player=n.PlayerFrameUI
     s.player.Initialize(s.settings)
-    function s.event(name,...) s.listener.scripts.OnEvent(s.listener,name,...) end
+    local own=s.listener
+    function s.event(name,...) own.scripts.OnEvent(own,name,...) end
+    if options.player==false then s.settings.Set("playerFrameEnabled",false) end
     s.event("PLAYER_ENTERING_WORLD")
     s.clean=function() equal(table.concat(s.faults," | "),"") end
     return s
@@ -219,7 +221,7 @@ t.test("janela do jogador: sem as barras do addon usa couro e aro próprios",fun
 end)
 
 -- Árvore nativa mínima, com OnShow e OnHide pela visibilidade efetiva, como no cliente.
-local function nativeScene(class)
+local function nativeScene(class,options)
     local env=setmetatable({},{__index=_G})
     env._G=env
     local s={env=env,scripts=0}
@@ -300,8 +302,8 @@ local function nativeScene(class)
         target[method]=function(...) original(...); post(...) end
     end
     local n={}
-    t.loadModule("Integration/NativePlayer.lua",n,env)
-    s.native=n.NativePlayer
+    for _,name in ipairs(options and options.modules or {"NativeUnit","NativePlayer"}) do t.loadModule("Integration/"..name..".lua",n,env) end
+    s.native,s.n,s.frame=n.NativePlayer,n,frame
     function s.issues() local list={}; s.native.Audit(noop,list); return table.concat(list,", ") end
     return s
 end
@@ -346,3 +348,5 @@ t.test("janela do jogador: desliga o quadro nativo, preserva as peças de classe
         N.Disable(); equal(s.issues(),""); N.Restore(); assert(player:IsVisible() and not N.Active())
     end
 end)
+
+t.unit={scene=playerScene,native=nativeScene,secret=secret,isSecret=isSecret,noop=noop}

@@ -61,7 +61,11 @@ P.WINDOWS={"CharacterFrame","PlayerSpellsFrame","SpellBookFrame","ProfessionsBoo
     "CollectionsJournal","EncounterJournal","AchievementFrame","WorldMapFrame","GameMenuFrame","SettingsPanel",
     "AddonList","HelpFrame","QuestLogPopupDetailFrame","WeeklyRewardsFrame","ItemInteractionFrame"}
 -- Alvo e foco: escondidos quando a unidade (ou o alvo dela) é outro jogador, ou quando não dá para saber.
-P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},{frame="FocusFrame",units={"focus","focustarget"}}}
+-- 0.70.0: a janela do alvo do NerdWow segue a mesma regra. Com um exemplo do autoteste ela não mostra ninguém real.
+P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},
+    {frame="NerdWowTargetFrame",units={"target"},sample=function()
+        local s=addon.TargetFrameUI and addon.TargetFrameUI.Surface(); return s~=nil and s.fixture~=nil end},
+    {frame="FocusFrame",units={"focus","focustarget"}}}
 -- 0.55.1: dicas (tooltips) da Blizzard. Entram em toda sessão, abertas ou não: o print conversa 85 da 0.55.0 reprovou
 -- shot_private com "visível: GameTooltip" porque a dica se abriu depois de esconder (o mouse parado sobre um botão da
 -- cena), ficou fora da sessão, e o cliente devolve o alfa ao mostrar uma dica. Settle reaplica o zero logo antes da
@@ -190,7 +194,7 @@ local function targets(options)
     for _,name in ipairs(P.TOOLTIPS) do add(name) end
     for _,entry in ipairs(P.UNITS) do
         local frame=G(entry.frame)
-        if call(frame,"IsShown")==true then
+        if call(frame,"IsShown")==true and not (entry.sample and entry.sample()) then
             local show=false
             for _,unit in ipairs(entry.units) do if otherPlayer(unit) then show=true end end
             if show then add(entry.frame,frame) end

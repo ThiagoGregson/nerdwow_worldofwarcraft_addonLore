@@ -37,6 +37,23 @@ function Fixtures.Player()
     }
 end
 
+function Fixtures.Target()
+    local icons={132276,136139,136081,135987}
+    local effects={{icon=icons[1],text="12 s",debuff=true},{icon=icons[2],text="8 s",debuff=true},{icon=icons[3],text="1 m"},{icon=icons[4],text=""}}
+    local function sample(id,rows,name,tag,level,mode,token,health,power,extra)
+        local s={id=id,rows=rows,name=name,tag=tag,level=level,mode=mode,token=token,portrait=132276,
+            health={percent=health[1],text=health[2]},power={percent=power[1],text=power[2]}}
+        for key,value in pairs(extra or {}) do s[key]=value end
+        return s
+    end
+    return {
+        sample("alvo_hostil",3,"Arcturis","Fera · Raro elite","81","hostile","ENERGY",{62,"2,4 mi"},{55,"55"},{auras=effects,mark=8,pair=true}),
+        sample("alvo_uma_linha",1,"Lunaris","Druida","80","friendly","MANA",{94,"184,2 mil"},{78,"39 mil"},{auras={effects[3]}}),
+        sample("alvo_morto",2,"Ossário errante","Morto-vivo · Chefe","??","dead","MANA",{0,"0"},{0,"0"},{quest=true}),
+        {id="alvo_vazio",rows=3,empty=true},
+    }
+end
+
 function Fixtures.StatusBars()
     local S=addon.StatusBars
     local xp=S.Experience(18420,32800,42)

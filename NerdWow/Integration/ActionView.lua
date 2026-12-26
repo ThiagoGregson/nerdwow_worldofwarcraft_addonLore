@@ -110,7 +110,7 @@ function V.RefreshMenus(root)
 
     addon.ActionFlyouts.Refresh(root.frame,root.side,root.theme,root.typesetter)
 end
--- Medidas do bloco, também usadas pela janela do jogador quando as barras estão desligadas.
+-- Medidas do bloco, também usadas pelas janelas do jogador e do alvo quando as barras estão desligadas.
 function V.Block(count,settings,dock)
     local sizes=addon.FontAPI.Scale(settings.Read("textSize"))
     local width,height=UIParent:GetWidth(),UIParent:GetHeight()
@@ -122,97 +122,144 @@ function V.Block(count,settings,dock)
     local bottom=dock and dock.top or height-.9*unit
     return {side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom},sizes
 end
--- Contorno único do bloco com a janela do jogador (Tela 1). Tudo em coordenadas da raiz das barras: p.x é negativo.
-local function contour(o,frame,sub,p,w,h,inset,e,r,round,ring,curve)
+-- Contorno único do bloco com as janelas do jogador, à esquerda, e do alvo, à direita (Tela 1). Tudo em coordenadas da
+-- raiz das barras. left e right trazem a borda externa (x), o topo (y) e level, quando o topo é o mesmo das barras.
+local function contour(o,frame,sub,w,h,bars,left,right,inset,e,r,round,ring)
     if not o.c then
-        o.c,o.s={},{}
-        for i=1,5 do o.c[i]=K.texture(frame,"BORDER",sub,"ring9_1") end
-        o.k=K.texture(frame,"BORDER",sub,ring)
-        for i=1,6 do o.s[i]=K.texture(frame,"BORDER",sub) end
+        o.c,o.s,o.k={},{},K.texture(frame,"BORDER",sub,ring)
+        for i=1,6 do o.c[i]=K.texture(frame,"BORDER",sub,"ring9_1") end
+        for i=1,9 do o.s[i]=K.texture(frame,"BORDER",sub) end
+        o.k2=K.texture(frame,"BORDER",sub,ring)
     end
     for _,list in ipairs({o.c,o.s}) do for _,part in ipairs(list) do part:Hide() end end
-    o.k:Hide()
-    local function corner(i,x,y,quad)
-        K.anchor(o.c[i],frame,x,y,r,r); o.c[i]:SetTexCoord(unpack(K.QUAD[quad])); o.c[i]:Show()
+    o.k:Hide(); o.k2:Hide()
+    local corners,lines=0,0
+    local function corner(x,y,quad)
+        corners=corners+1
+        local c=o.c[corners]
+        K.anchor(c,frame,x,y,r,r); c:SetTexCoord(unpack(K.QUAD[quad])); c:Show()
     end
-    local function line(i,x,y,lw,lh) K.anchor(o.s[i],frame,x,y,lw,lh); o.s[i]:Show() end
-    local L,R,B=p.x+inset,w-inset,h-inset
-    local step,pt,bt=inset,p.y+inset,inset
-    if p.level then pt=math.min(pt,bt); bt=pt end
-    corner(1,L,pt,1); corner(2,L,B-r,3); corner(3,R-r,B-r,4); corner(4,R-r,bt,2)
-    line(1,L,pt+r,e,B-pt-2*r); line(2,L+r,B-e,R-L-2*r,e); line(3,R-e,bt+r,e,B-bt-2*r)
-    if p.level then line(4,L+r,pt,R-L-2*r,e); return end
-    if pt>bt then
-        -- Janela mais baixa: o contorno sobe pelo lado esquerdo das barras.
-        corner(5,step,bt,1)
-        line(4,L+r,pt,step+e-round-L-r,e); line(5,step,bt+r,e,pt+e-round-bt-r); line(6,step+r,bt,R-step-2*r,e)
-        K.anchor(o.k,frame,step+e-round,pt+e-round,round,round); o.k:SetTexCoord(unpack(K.QUAD[4]))
-    else
-        -- Janela mais alta (uma linha): o contorno desce até as barras.
-        local x=step-2*inset
-        corner(5,x-r,pt,2)
-        line(4,L+r,pt,x-L-2*r,e); line(5,x-e,pt+r,e,bt+e-round-pt-r); line(6,x-e+round,bt,R-r-x+e-round,e)
-        K.anchor(o.k,frame,x-e,bt+e-round,round,round); o.k:SetTexCoord(unpack(K.QUAD[3]))
+    local function line(x,y,lw,lh) lines=lines+1; K.anchor(o.s[lines],frame,x,y,lw,lh); o.s[lines]:Show() end
+    local function hollow(k,x,y,quad) K.anchor(k,frame,x,y,round,round); k:SetTexCoord(unpack(K.QUAD[quad])); k:Show() end
+    local L,R,B=(left and left.x or 0)+inset,(right and right.x or w)-inset,h-inset
+    local bt=bars+inset
+    local lt,rt=left and left.y+inset or bt,right and right.y+inset or bt
+    corner(L,lt,1); corner(L,B-r,3); corner(R-r,B-r,4); corner(R-r,rt,2)
+    line(L,lt+r,e,B-lt-2*r); line(L+r,B-e,R-L-2*r,e); line(R-e,rt+r,e,B-rt-2*r)
+    -- O alto é traçado da esquerda para a direita. x é onde o próximo trecho começa.
+    local x=L+r
+    if left and not left.level then
+        if lt>bt then
+            -- Janela mais baixa: o contorno sobe pelo lado esquerdo das barras.
+            line(x,lt,inset+e-round-x,e); line(inset,bt+r,e,lt+e-round-bt-r)
+            corner(inset,bt,1); hollow(o.k,inset+e-round,lt+e-round,4)
+            x=inset+r
+        else
+            -- Janela mais alta (uma linha): o contorno desce até as barras.
+            line(x,lt,-inset-r-x,e); line(-inset-e,lt+r,e,bt+e-round-lt-r)
+            corner(-inset-r,lt,2); hollow(o.k,-inset-e,bt+e-round,3)
+            x=round-inset-e
+        end
     end
-    o.k:Show()
+    if right and not right.level then
+        if rt>bt then
+            line(x,bt,w-inset-r-x,e); line(w-inset-e,bt+r,e,rt+e-round-bt-r)
+            corner(w-inset-r,bt,2); hollow(o.k2,w-inset-e,rt+e-round,3)
+            x=w-inset-e+round
+        else
+            line(x,bt,w+inset+e-round-x,e); line(w+inset,rt+r,e,bt+e-round-rt-r)
+            corner(w+inset,rt,1); hollow(o.k2,w+inset+e-round,bt+e-round,4)
+            x=w+inset+r
+        end
+    end
+    line(x,rt,R-r-x,e)
 end
 local function paint(o,hex,alpha)
     for _,part in ipairs(o.c) do K.tint(part,hex,alpha) end
     for _,part in ipairs(o.s) do K.tint(part,hex,alpha) end
-    K.tint(o.k,hex,alpha)
+    K.tint(o.k,hex,alpha); K.tint(o.k2,hex,alpha)
 end
-local function union(root,rect,block,t)
-    local joined=rect~=nil
+local function union(root,own,other,block,t)
+    local joined=own~=nil or other~=nil
     for _,part in ipairs({root.leather,root.edge,root.seam}) do part.SetShown(not joined) end
     local u=root.union
     if not joined then
         if u then
-            u.bars.SetShown(false); u.player.SetShown(false); u.fill:Hide(); u.grain:Hide()
+            for _,part in ipairs({u.bars,u.player,u.target}) do part.SetShown(false) end
+            for _,part in ipairs({u.fill,u.fill2,u.grain,u.grain2}) do part:Hide() end
             for _,o in ipairs({u.edge,u.seam}) do
                 for _,list in ipairs({o.c,o.s}) do for _,part in ipairs(list) do part:Hide() end end
-                o.k:Hide()
+                o.k:Hide(); o.k2:Hide()
             end
         end
         return
     end
     local frame,side,w,h=root.frame,block.side,block.width,block.height
     if not u then
-        u={bars=K.roundRect(frame,"BACKGROUND",-4),player=K.roundRect(frame,"BACKGROUND",-4),
-            fill=K.texture(frame,"BACKGROUND",-3,"fillet"),grain=K.texture(frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT"),edge={},seam={}}
+        u={edge={},seam={}}
+        for _,name in ipairs({"bars","player","target"}) do u[name]=K.roundRect(frame,"BACKGROUND",-4) end
+        for _,name in ipairs({"fill","fill2"}) do u[name]=K.texture(frame,"BACKGROUND",-3,"fillet") end
+        for _,name in ipairs({"grain","grain2"}) do u[name]=K.texture(frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT") end
         root.union=u
     end
-    local p={x=rect.left-block.left,y=rect.top-block.top}
-    p.level=math.abs(p.y)<.9*side/2.02
-    local bt,pt=0,p.y
-    if p.level then bt=math.min(0,pt); pt=bt end
-    local top=math.min(bt,pt)
+    local left=own and {x=own.left-block.left,y=own.top-block.top}
+    local right=other and {x=other.left+other.width-block.left,y=other.top-block.top}
+    -- Diferença de altura pequena demais para uma curva: os topos se igualam no mais alto.
+    local bt,changed=0,true
+    while changed do
+        changed=false
+        for _,p in ipairs({left or right,left and right}) do
+            if p and not p.level and math.abs(p.y-bt)<.9*side/2.02 then p.level,bt,changed=true,math.min(bt,p.y),true end
+        end
+    end
+    local top=bt
+    for _,p in ipairs({left or right,left and right}) do
+        if p then
+            if p.level then p.y=bt end
+            top=math.min(top,p.y)
+        end
+    end
     local function shade(y) return K.mix(t.cover2,(y-top)/(h-top),t.cover1) end
-    local function leather(o,x,y,width,corners)
-        o.Place(x,y,width,h-y,.32*side,corners)
+    local function leather(o,x,y,width,round)
+        o.Place(x,y,width,h-y,.32*side,round)
         o.Color(shade(y),1,t.cover2,1)
         o.SetShown(true)
-        for i=1,4 do o.c[i]:SetShown(corners[i]) end
+        for i=1,4 do o.c[i]:SetShown(round[i]) end
     end
-    leather(u.bars,0,bt,w,{pt>bt,true,false,true})
-    leather(u.player,p.x,pt,-p.x+(pt<bt and 0 or 1),{true,pt<bt,true,false})
+    leather(u.bars,0,bt,w,{not left or left.y>bt,not right or right.y>bt,not left,not right})
+    if left then leather(u.player,left.x,left.y,-left.x+(left.y<bt and 0 or 1),{true,left.y<bt,true,false})
+    else u.player.SetShown(false) end
+    if right then
+        local from=right.y<bt and w or w-1
+        leather(u.target,from,right.y,right.x-from,{right.y<bt,true,false,true})
+    else u.target.SetShown(false) end
     local e=side*.056
-    contour(u.edge,frame,0,p,w,h,0,e,.32*side,5*e,"ring5_1")
-    contour(u.seam,frame,1,p,w,h,4,1,.24*side,.24*side,"ring9_1")
+    contour(u.edge,frame,0,w,h,bt,left,right,0,e,.32*side,5*e,"ring5_1")
+    contour(u.seam,frame,1,w,h,bt,left,right,4,1,.24*side,.24*side,"ring9_1")
     paint(u.edge,t.metal,1)
     paint(u.seam,t.metalHi or t.metal,.52)
-    u.fill:SetShown(not p.level)
-    if not p.level then
-        local round,low=5*e,pt>bt
-        local y=(low and pt or bt)+e-round
-        K.anchor(u.fill,frame,low and e-round or -e,y,round,round)
-        u.fill:SetTexCoord(low and 0 or 1,low and 1 or 0,0,1)
-        K.tint(u.fill,shade(y+round/2),1)
+    local round=5*e
+    local function fillet(o,p,x,flip)
+        o:SetShown(p~=nil and not p.level)
+        if not p or p.level then return end
+        local low=p.y>bt
+        local y=(low and p.y or bt)+e-round
+        K.anchor(o,frame,x(low),y,round,round)
+        if low==flip then o:SetTexCoord(1,0,0,1) else o:SetTexCoord(0,1,0,1) end
+        K.tint(o,shade(y+round/2),1)
     end
-    K.anchor(u.grain,frame,p.x+4,pt+4,-p.x-4,h-pt-8)
-    u.grain:SetTexCoord(0,(-p.x-4)/180,0,(h-pt)/180)
-    u.grain:Show()
+    fillet(u.fill,left,function(low) return low and e-round or -e end,false)
+    fillet(u.fill2,right,function(low) return low and w-e or w+e-round end,true)
+    local function grain(o,p,x,width)
+        o:SetShown(p~=nil)
+        if not p then return end
+        K.anchor(o,frame,x,p.y+4,width,h-p.y-8)
+        o:SetTexCoord(0,width/180,0,(h-p.y)/180)
+    end
+    grain(u.grain,left,left and left.x+4,left and -left.x-4)
+    grain(u.grain2,right,w,right and right.x-w-4)
 end
-function V.Layout(root,rows,count,settings,dock,player)
+function V.Layout(root,rows,count,settings,dock,player,target)
     local block,sizes=V.Block(count,settings,dock)
     local ts=K.Typesetter(function() return sizes end)
     local t=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),nil,addon.DialogueThemes.Fixed(settings.Get()))
@@ -236,7 +283,8 @@ function V.Layout(root,rows,count,settings,dock,player)
     root.edge.Color(t.metal,1)
     root.seam.Place(4,4,w-8,h-8,.24*side,1)
     root.seam.Color(t.metalHi or t.metal,.52)
-    union(root,player and player(block),block,t)
+    local other=target and target(block)
+    union(root,player and player(block),other,block,t)
     K.anchor(root.gem,root.frame,w/2-.09*side,h-.24*side,.18*side,.18*side)
     K.vertical(root.gem,t.metalHi or t.metal,1,t.accent or t.metal,1)
     font(ts,root.page)
@@ -255,7 +303,12 @@ function V.Layout(root,rows,count,settings,dock,player)
         end
     end
     root.exit:SetSize(side,side)
-    root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",gap,0)
+    -- A saída do veículo fica ao lado do bloco. Com o alvo ligado, depois da janela dele ou, sem espaço, acima dela.
+    root.exit:ClearAllPoints()
+    if not other then root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",gap,0)
+    elseif other.left+other.width+gap+side<=UIParent:GetWidth() then
+        root.exit:SetPoint("BOTTOMLEFT",root.frame,"BOTTOMRIGHT",other.width+gap,0)
+    else root.exit:SetPoint("BOTTOMRIGHT",root.frame,"BOTTOMRIGHT",other.width,math.max(other.height,h)+gap) end
 end
 
 function V.Tint(b,far,mana,usable)

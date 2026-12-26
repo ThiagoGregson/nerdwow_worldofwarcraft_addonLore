@@ -204,9 +204,11 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     equal(r.Options("center")[1].field,"actionBarsEnabled")
     equal(r.Options("center")[2].field,"actionRows")
     equal(n.Settings.Describe("actionRows").default,"3")
-    local own; for _,spec in ipairs(r.Options("center")) do if spec.id=="playerFrameEnabled" then own=spec end end
-    equal(own.kind,"switch"); equal(own.soon,false)
-    equal(n.Settings.Describe("playerFrameEnabled").default,true); equal(n.Settings.Describe("playerFrameEnabled").profile,nil)
+    for _,id in ipairs({"playerFrameEnabled","targetFrameEnabled"}) do
+        local own; for _,spec in ipairs(r.Options("center")) do if spec.id==id then own=spec end end
+        equal(own.kind,"switch"); equal(own.soon,false)
+        equal(n.Settings.Describe(id).default,true); equal(n.Settings.Describe(id).profile,nil)
+    end
     for _,spec in ipairs(r.Options("character")) do
         if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
         else equal(spec.soon,false); equal(n.Settings.Describe(spec.field).profile,true) end
@@ -225,7 +227,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,87)
+    local fields=r.Fields(); equal(#fields,88)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

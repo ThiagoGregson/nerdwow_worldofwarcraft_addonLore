@@ -220,7 +220,7 @@ local function layout()
     local bars={MainActionBar or MainMenuBar,MultiBarBottomLeft,MultiBarBottomRight}
     for n,row in ipairs(rows) do row.always=bars[n]:GetSettingValueBool(Enum.EditModeActionBarSetting.AlwaysShowButtons) end
     V.Layout(dock,rows,tonumber(settings.Read("actionRows")),settings,addon.StatusBarsUI.Dock(),
-        addon.PlayerFrameUI and addon.PlayerFrameUI.Place)
+        addon.PlayerFrameUI and addon.PlayerFrameUI.Place,addon.TargetFrameUI and addon.TargetFrameUI.Place)
 end
 local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UPDATE_BINDINGS","EDIT_MODE_LAYOUTS_UPDATED",
     "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","ZONE_CHANGED_NEW_AREA","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_UPDATE_STATE",
@@ -246,7 +246,7 @@ local function disable()
         if timer then timer:Cancel(); timer=nil end
         addon.NativeActions.Restore()
     end
-    if addon.PlayerFrameUI then addon.PlayerFrameUI.Follow() end
+    if addon.UnitFrame then addon.UnitFrame.Follow() end
 end
 local function apply()
     if not settings.Read("actionBarsEnabled") then disable(); return end
@@ -268,7 +268,7 @@ local function apply()
     end
     ready,pending=true,false
     refresh()
-    if addon.PlayerFrameUI then addon.PlayerFrameUI.Follow() end
+    if addon.UnitFrame then addon.UnitFrame.Follow() end
 end
 function UI.Layout(notify)
     if not settings or not (notify or ready or pending) then return end

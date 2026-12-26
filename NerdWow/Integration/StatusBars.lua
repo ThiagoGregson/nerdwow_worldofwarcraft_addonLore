@@ -303,7 +303,7 @@ local function layout()
     end
     st.dock=d
     if (old and old.top)~=(d and d.top) and addon.ActionBarsUI then addon.ActionBarsUI.Layout() end
-    if (old and old.top)~=(d and d.top) and addon.PlayerFrameUI then addon.PlayerFrameUI.Layout() end
+    if (old and old.top)~=(d and d.top) and addon.UnitFrame then addon.UnitFrame.Layout() end
     ui.root:SetShown(d~=nil or (st.fixture and st.fixture.dock==true) or (st.fixture==nil and st.notice~=nil))
     if (old and old.top)~=(d and d.top) and addon.CornersUI then addon.CornersUI.Schedule() end
 end

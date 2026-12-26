@@ -95,6 +95,7 @@ function API.Audit()
     end
     if addon.NativeActions then addon.NativeActions.Audit(visit,issues) end
     if addon.NativePlayer then addon.NativePlayer.Audit(visit,issues) end
+    if addon.NativeTarget then addon.NativeTarget.Audit(visit,issues) end
     if addon.NativeStatusBars then
         for frame,saved in pairs(addon.NativeStatusBars.Targets()) do
             visit(frame,"hidden",true)

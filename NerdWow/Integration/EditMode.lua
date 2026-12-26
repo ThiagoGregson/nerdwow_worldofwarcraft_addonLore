@@ -19,7 +19,7 @@ local open = false
 local ART = addon.BookArt
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 -- Quadros seguros: o contorno mostra o lugar, sem arrasto.
-local FIXED = { actionBars = "Bloco central", playerFrame = "Janela do jogador" }
+local FIXED = { actionBars = "Bloco central", playerFrame = "Janela do jogador", targetFrame = "Janela do alvo" }
 
 local function rgb(hex) return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 end
 local function tint(texture, hex, alpha) local r, g, b = rgb(hex); texture:SetVertexColor(r, g, b, alpha or 1) end
@@ -191,7 +191,7 @@ function EditMode.Refresh()
     local u, px = mockupUnit(width, height), pixel(height)
     drawGrid(width, height, u, px)
     -- O bloco protegido é fixo. Apenas lemos a geometria do quadro real.
-    for id,module in pairs({actionBars=addon.ActionBarsUI,playerFrame=addon.PlayerFrameUI}) do
+    for id,module in pairs({actionBars=addon.ActionBarsUI,playerFrame=addon.PlayerFrameUI,targetFrame=addon.TargetFrameUI}) do
         local surface=module.Surface()
         if surface and surface.root:IsVisible() then
             local x,y,w,h=surface.root:GetRect()

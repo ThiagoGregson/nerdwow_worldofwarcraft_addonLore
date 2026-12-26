@@ -62,7 +62,7 @@ function UI.ChatRects(width,height)
     return result
 end
 -- Barras da base (o mesmo HUD do livro) como retângulos: um canto deslocado não as cobre.
-local HUD={"NerdWowActionBars","NerdWowPlayerFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
+local HUD={"NerdWowActionBars","NerdWowPlayerFrame","NerdWowTargetFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","StatusTrackingBarManager"}
 local function hudRects(height)
     local result={}
@@ -134,10 +134,12 @@ local function bounds(side)
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
         local base={left=left,top=bottom-h,width=w,height=h}
-        -- A janela do jogador cresce com o texto e pode chegar ao canto: ele sobe para o lado livre acima dela.
-        local player=addon.PlayerFrameUI and addon.PlayerFrameUI.Bounds()
-        if player and base.left<player.left+player.width and base.left+w>player.left
-            and base.top<player.top+player.height and base.top+h>player.top then base.top=player.top-.3*u-h end
+        -- As janelas do jogador e do alvo crescem com o texto e podem chegar ao canto: ele sobe para o lado livre acima.
+        for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do
+            local own=ui.Bounds()
+            if own and base.left<own.left+own.width and base.left+w>own.left
+                and base.top<own.top+own.height and base.top+h>own.top then base.top=own.top-.3*u-h end
+        end
         if dock or (addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners()) then return base end
         local chat=Corners.Union(UI.ChatRects(width,height))
         if not chat then return base end

@@ -9,7 +9,8 @@ end
 
 local function value(frame,method,...)
     if not frame or not frame[method] then return nil end
-    local v=frame[method](frame,...)
+    local ok,v=pcall(frame[method],frame,...)
+    if not ok then return nil end
     if issecretvalue and issecretvalue(v) then return nil end
     return v
 end
@@ -52,7 +53,7 @@ end
 -- Varredura das árvores de substituição completas (inclusive quadros transparentes).
 -- GetMouseFoci consulta somente o cursor real; a inspeção das áreas usa a geometria dos próprios quadros.
 function API.Audit()
-    local issues,areas,seen={}, {}, {}
+    local issues,areas,seen,unknown={}, {}, {}, {}
     local checked=0
     local function visit(frame,mode,root)
         if not frame or seen[frame] then return end
@@ -94,8 +95,8 @@ function API.Audit()
         for _,frame in ipairs(addon.ConversationPlatform.ReplacedRoots()) do visit(frame,"alpha",true) end
     end
     if addon.NativeActions then addon.NativeActions.Audit(visit,issues) end
-    if addon.NativePlayer then addon.NativePlayer.Audit(visit,issues) end
-    if addon.NativeTarget then addon.NativeTarget.Audit(visit,issues) end
+    if addon.NativePlayer then addon.NativePlayer.Audit(visit,issues,unknown) end
+    if addon.NativeTarget then addon.NativeTarget.Audit(visit,issues,unknown) end
     if addon.NativeStatusBars then
         for frame,saved in pairs(addon.NativeStatusBars.Targets()) do
             visit(frame,"hidden",true)
@@ -117,15 +118,17 @@ function API.Audit()
             issues[#issues+1]="foco real: "..name(frame)
         end
     end
+    table.sort(unknown)
     table.sort(areas); table.sort(issues)
-    return #issues==0,string.format("%d regiões examinadas%s",checked,#issues>0 and ": "..table.concat(issues,", ") or ""),areas
+    return #issues==0,string.format("%d regiões examinadas%s",checked,#issues>0 and ": "..table.concat(issues,", ") or ""),areas,unknown
 end
 
 function API.Print(printLine)
     local foci=mouseFoci()
     printLine("Quadros sob o cursor ("..#foci..")")
     for _,frame in ipairs(foci) do printLine(API.Describe(frame)) end
-    local passed,detail,areas=API.Audit()
+    local passed,detail,areas,unknown=API.Audit()
     printLine((passed and "replaced_off OK: " or "replaced_off FALHOU: ")..detail)
+    for _,item in ipairs(unknown) do printLine("Não verificável: "..item) end
     for _,area in ipairs(areas) do printLine(area) end
 end

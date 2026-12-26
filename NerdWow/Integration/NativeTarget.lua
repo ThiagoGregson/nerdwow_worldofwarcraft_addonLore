@@ -20,61 +20,28 @@ local needed={PLAYER_ENTERING_WORLD=true,PLAYER_TARGET_CHANGED=true,UNIT_TARGET=
 local hidden,owned
 local function keep(frame,name) return frame==TargetFrame and needed[name]==true end
 -- O contêiner de efeitos do cliente para sozinho ao ficar invisível, e os botões dele têm acesso restrito.
-local function sealed(frame) return frame.GetObjectType~=nil and frame:GetObjectType()=="AuraContainer" end
-local function parts()
-    local content=TargetFrame.TargetFrameContent
-    return {TargetFrame.TargetFrameContainer,content},content.TargetFrameContentContextual.NumericalThreat
-end
-
 function N.Disable()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or owned then return end
+    local content=assert(TargetFrame.TargetFrameContent)
+    local container=assert(TargetFrame.TargetFrameContainer)
+    local threat=content.TargetFrameContentContextual.NumericalThreat
+    local plan={frames={},roots={[container]=true,[content]=true},shell=TargetFrame}
+    assert(not U.Restricted(TargetFrame),"TargetFrame restrito")
+    U.Collect(TargetFrame,plan.frames,function(frame) return frame~=TargetFrame end)
     if not hidden then hidden=CreateFrame("Frame",nil,UIParent); hidden:Hide() end
-    local list,threat=parts()
-    if not owned then
-        owned={frames={},homes={}}
-        -- A ameaça em número, opcional no jogo, continua na casca. O cliente a atualiza.
-        if threat then
-            owned.homes[threat]={parent=threat:GetParent(),level=threat:GetFrameLevel()}
-            U.Move(threat,TargetFrame)
-        end
-        U.Snapshot(TargetFrame,owned.frames,function(frame) return frame:GetParent()==TargetFrame end)
-        for _,frame in ipairs(list) do
-            owned.homes[frame]={parent=frame:GetParent(),level=frame:GetFrameLevel()}
-            U.Snapshot(frame,owned.frames,sealed)
-        end
+    local moves={}
+    if threat then moves[1]=U.PlanMove(threat,TargetFrame) end
+    for _,frame in ipairs({container,content}) do
+        U.Collect(frame,plan.frames,function(child) return child==threat end)
+        moves[#moves+1]=U.PlanMove(frame,hidden)
     end
-    for _,frame in ipairs(list) do if frame:GetParent()~=hidden then U.Move(frame,hidden) end end
-    U.Mute(owned.frames,events,keep)
-    U.Deafen(owned.frames)
+    owned=plan
+    U.MoveAll(moves)
+    U.Mute(plan.frames,events,keep)
+    U.Deafen(plan.frames)
 end
-function N.Restore()
-    if not owned or InCombatLockdown() then return end
-    local plan=owned
-    owned=nil
-    local ok,why=pcall(function()
-        -- A ameaça volta por último, com os dois pais visíveis. OnShow e OnHide dela fazem o cliente comparar a contagem
-        -- de efeitos, que é protegida e daria erro a partir daqui.
-        local list,threat=parts()
-        list[#list+1]=threat
-        for _,frame in ipairs(list) do
-            local home=plan.homes[frame]
-            U.Move(frame,home.parent); frame:SetFrameLevel(home.level)
-        end
-        U.Revive(plan.frames)
-        local valid,reason=U.Verify(plan.frames)
-        for frame,home in pairs(plan.homes) do if frame:GetParent()~=home.parent then valid,reason=false,"pai" end end
-        assert(valid,"Falha na restauração do quadro do alvo: "..tostring(reason))
-    end)
-    if not ok then owned=plan; error(why,0) end
-end
--- Nada fica à espera: em combate o cliente cuida da casca e nenhuma peça troca de pai.
 function N.Resume() end
 function N.Active() return owned~=nil end
-function N.Audit(visit,issues)
-    if not owned then return end
-    for _,frame in ipairs((parts())) do
-        visit(frame,"hidden",true)
-        if frame:GetParent()~=hidden then issues[#issues+1]="peça do TargetFrame saiu do pai oculto" end
-    end
-    U.Audit(owned.frames,events,keep,issues,"TargetFrame")
+function N.Audit(_,issues,unknown)
+    if owned then U.Audit(owned,hidden,issues,unknown or {},"TargetFrame") end
 end

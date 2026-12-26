@@ -738,11 +738,32 @@ local function client(saved, settings, absentSettings)
     return state
 end
 
+test("manifesto de recursos do TOC e BookArt", function()
+    local declared, problems = {}, {}
+    for path in metadata["X-NerdWow-Assets"]:gmatch("[^,]+") do
+        path = path:match("^%s*(.-)%s*$"):gsub("\\", "/")
+        assert(not declared[path], "Duplicado: " .. path)
+        declared[path] = true
+        if sources[path] ~= true then problems[#problems+1] = "Ausente: " .. path end
+    end
+    for path in pairs(sources) do
+        if (path:match("^Art/") or path:match("^Fonts/")) and not declared[path] then
+            problems[#problems+1] = "Fora do TOC: " .. path
+        end
+    end
+    for _, art in pairs(core().BookArt) do
+        local path = art.path:gsub("\\", "/"):match("^Interface/AddOns/NerdWow/(.+)$") .. ".tga"
+        if not declared[path] then problems[#problems+1] = "BookArt: " .. path end
+    end
+    table.sort(problems)
+    assert(#problems == 0, table.concat(problems, "\n"))
+end)
+
 test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.73.1")
+    equal(metadata.Version, "0.73.2")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 131) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -795,7 +816,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.73.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.73.2 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -942,6 +963,22 @@ test("sincronizar pede confirmação pt-BR antes de recarregar", function()
     c.respond(true)
     equal(c.reloads, 1)
     equal(serialize(c.saved()), before)
+end)
+
+test("recarga dos quadros pede clique e revalida combate e escolha", function()
+    local c=client()
+    local pending=true
+    c.namespace.UnitFrame={list={{ReloadNeeded=function() return pending end}}}
+    local request=c.namespace.Wow.RequestUnitReload
+    request()
+    equal(c.popup.which,"NERDWOW_UNIT_RELOAD")
+    c.respond(false); equal(c.reloads,0)
+    request(); pending=false; c.respond(true); equal(c.reloads,0)
+    pending=true
+    request(); c.env.InCombatLockdown=function() return true end
+    c.respond(true); equal(c.reloads,0)
+    c.env.InCombatLockdown=function() return false end
+    request(); c.respond(true); equal(c.reloads,1)
 end)
 
 test("cancelar sincronização não recarrega nem altera o diário", function()
@@ -1487,7 +1524,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.73.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.73.2", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

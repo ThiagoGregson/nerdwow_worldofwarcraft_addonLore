@@ -34,14 +34,10 @@ local function keep(frame,name) return frame==PlayerFrame and needed[name]==true
 local function silence()
     if owned then U.Mute(owned.frames,events,keep) end
 end
-local function adopt(frame)
-    owned.guests[frame]=owned.guests[frame] or {parent=frame:GetParent(),level=frame:GetFrameLevel()}
-    U.Move(frame,host)
-end
 local function castbar()
     local bar=G("PlayerCastingBarFrame")
     if not owned or not bar or bar:GetParent()~=PlayerFrame then return end
-    if InCombatLockdown() then waiting=true else adopt(bar) end
+    if InCombatLockdown() then waiting=true else U.PlanMove(bar,host)() end
 end
 local function watch()
     if watching or not hooksecurefunc then return end
@@ -63,98 +59,55 @@ function N.Disable()
         host:SetAllPoints(UIParent)
         host:SetFrameStrata("LOW")
     end
-    local first=not owned
-    local points=replacesCombo()
-    if first then
-        local plan={parent=PlayerFrame:GetParent(),shown=PlayerFrame:IsShown(),level=PlayerFrame:GetFrameLevel(),guests={},combo={},frames={}}
-        local preserve={[PlayerBottomManagedFrameContainer]=true,[PlayerFrameAlternatePowerBarArea]=true}
-        for _,name in ipairs(kept) do
-            local frame=G(name)
-            if frame and frame:GetParent()==PlayerFrame then preserve[frame]=true end
-        end
-        local cast=G("PlayerCastingBarFrame")
-        if cast and cast:GetParent()==PlayerFrame then preserve[cast]=true end
-        for _,name in ipairs(combo) do
-            local bar=G(name)
-            if bar then
-                if points then plan.combo[bar]={parent=bar:GetParent()}; U.Snapshot(bar,plan.frames)
-                else preserve[bar]=true end
-            end
-        end
-        U.Snapshot(PlayerFrame,plan.frames,function(frame) return preserve[frame] end)
-        -- Um cliente que esconde a inscrição não permite restaurar esse quadro com segurança.
-        U.MutePlan(plan.frames,events,keep)
-        owned=plan
-        host:Show()
+    if owned then return end
+    assert(not U.Restricted(PlayerFrame) and type(PlayerFrame.Hide)=="function","PlayerFrame indisponível")
+    local plan={frames={},roots={[PlayerFrame]=true}}
+    local preserve,moves={},{}
+    local function preservePiece(frame)
+        if not frame or preserve[frame] then return end
+        preserve[frame]=true
+        moves[#moves+1]=U.PlanMove(frame,host)
     end
-    watch()
-    host:SetScale(PlayerFrame:GetScale())
-    -- As peças preservadas saem com os dois pais visíveis: assim o cliente não dispara OnHide nem OnShow nelas.
-    for _,frame in ipairs({PlayerBottomManagedFrameContainer,PlayerFrameAlternatePowerBarArea}) do
-        if frame:GetParent()~=host then adopt(frame) end
-    end
+    preservePiece(assert(PlayerBottomManagedFrameContainer))
+    preservePiece(assert(PlayerFrameAlternatePowerBarArea))
     for _,name in ipairs(kept) do
         local frame=G(name)
-        if frame and frame:GetParent()==PlayerFrame then adopt(frame) end
+        if frame and frame:GetParent()==PlayerFrame then preservePiece(frame) end
     end
-    castbar()
-    for _,name in ipairs(points and {} or combo) do
+    local cast=G("PlayerCastingBarFrame")
+    if cast and cast:GetParent()==PlayerFrame then preservePiece(cast) end
+    local points=replacesCombo()
+    for _,name in ipairs(combo) do
         local bar=G(name)
-        if bar and bar:GetParent()==PlayerFrame then adopt(bar) end
+        if bar then
+            if points then
+                plan.roots[bar]=true
+                U.Collect(bar,plan.frames)
+                moves[#moves+1]=U.PlanMove(bar,hidden,true)
+            elseif bar:GetParent()==PlayerFrame then preservePiece(bar) end
+        end
     end
-    for bar in pairs(owned.combo) do if bar:GetParent()~=hidden then bar:SetParent(hidden) end end
-    if PlayerFrame:GetParent()~=hidden then PlayerFrame:SetParent(hidden) end
+    U.Collect(PlayerFrame,plan.frames,function(frame) return preserve[frame] end)
+    moves[#moves+1]=U.PlanMove(PlayerFrame,hidden,true)
+    host:SetScale(PlayerFrame:GetScale())
+    watch()
+    host:Show()
+    RegisterStateDriver(host,"visibility","[petbattle] hide; show")
+    owned=plan
+    U.MoveAll(moves)
     PlayerFrame:Hide()
     silence()
-    U.Deafen(owned.frames)
-    if first then RegisterStateDriver(host,"visibility","[petbattle] hide; show") end
-    waiting=nil
+    U.Deafen(plan.frames)
 end
 
-local function verify(plan)
-    if PlayerFrame:GetParent()~=plan.parent or PlayerFrame:IsShown()~=plan.shown then return false,"pai ou visibilidade" end
-    local same,why=U.Verify(plan.frames)
-    if not same then return false,why end
-    for frame in pairs(plan.guests) do if frame:GetParent()==host then return false,"peça preservada" end end
-    for bar in pairs(plan.combo) do if bar:GetParent()==hidden then return false,"pontos de combo" end end
-    return true
+function N.Resume()
+    if owned and not InCombatLockdown() then
+        if waiting then waiting=nil; castbar() end
+        silence()
+    end
 end
-function N.Restore()
-    if not owned or InCombatLockdown() then return end
-    local plan=owned
-    owned,waiting=nil,nil
-    local ok,why=pcall(function()
-        UnregisterStateDriver(host,"visibility")
-        host:Show()
-        PlayerFrame:SetParent(plan.parent)
-        PlayerFrame:SetFrameLevel(plan.level)
-        PlayerFrame:SetShown(plan.shown)
-        for frame,state in pairs(plan.guests) do
-            if frame:GetParent()==host then U.Move(frame,state.parent); frame:SetFrameLevel(state.level) end
-        end
-        for bar,state in pairs(plan.combo) do bar:SetParent(state.parent) end
-        U.Revive(plan.frames)
-        -- Vida e recurso o cliente relê sozinho. Nível e retrato podem ter mudado enquanto os eventos estavam desligados.
-        -- As funções PlayerFrame_* não são chamadas daqui: executá-las contaminaria o caminho seguro.
-        local unit=UnitHasVehiclePlayerFrameUI("player") and "vehicle" or "player"
-        if PlayerLevelText then PlayerLevelText:SetText(UnitEffectiveLevel(unit)) end
-        local container=PlayerFrame.PlayerFrameContainer
-        if container and container.PlayerPortrait then SetPortraitTexture(container.PlayerPortrait,unit) end
-        local valid,reason=verify(plan)
-        assert(valid,"Falha na restauração do quadro do jogador: "..tostring(reason))
-    end)
-    if not ok then owned=plan; error(why,0) end
-end
-function N.Resume() if waiting and not InCombatLockdown() then N.Disable() end end
 function N.Active() return owned~=nil end
 function N.Host() return host end
-function N.Audit(visit,issues)
-    if not owned then return end
-    visit(PlayerFrame,"hidden",true)
-    if PlayerFrame:GetParent()~=hidden then issues[#issues+1]="PlayerFrame saiu do pai oculto" end
-    for bar in pairs(owned.combo) do
-        visit(bar,"hidden",true)
-        if bar:GetParent()~=hidden then issues[#issues+1]=bar:GetName().." saiu do pai oculto" end
-    end
-    U.Audit(owned.frames,events,keep,issues,"PlayerFrame")
+function N.Audit(_,issues,unknown)
+    if owned then U.Audit(owned,hidden,issues,unknown or {},"PlayerFrame") end
 end

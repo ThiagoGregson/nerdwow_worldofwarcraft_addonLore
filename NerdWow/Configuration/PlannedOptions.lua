@@ -79,10 +79,10 @@ addon.PlannedOptions={Register=function(r)
                 title="Usar as barras de ação do NerdWow",description="Desligue para voltar às barras do jogo. Em combate, a troca espera até você sair dele."})
             addon.Settings.Register("playerFrameEnabled",{type="boolean",default=true})
             r.RegisterOption("center",{id="playerFrameEnabled",field="playerFrameEnabled",order=7.5,kind="switch",group="Janela do jogador",
-                title="Usar a janela do jogador do NerdWow",description="Desligue para voltar ao retrato do jogo. Em combate, a troca espera até você sair dele."})
+                title="Usar a janela do jogador do NerdWow",description="Desligue e recarregue a interface para voltar ao retrato do jogo. Em combate, aguarde o fim da luta."})
             addon.Settings.Register("targetFrameEnabled",{type="boolean",default=true})
             r.RegisterOption("center",{id="targetFrameEnabled",field="targetFrameEnabled",order=7.6,kind="switch",group="Janela do alvo",
-                title="Usar a janela do alvo do NerdWow",description="Desligue para voltar ao alvo do jogo. Em combate, a troca espera até você sair dele."})
+                title="Usar a janela do alvo do NerdWow",description="Desligue e recarregue a interface para voltar ao alvo do jogo. Em combate, aguarde o fim da luta."})
             for i,row in ipairs(barText) do
                 local field,title,description,default,values=row[1],row[2],row[3],row[4],row[5]
                 addon.Settings.Register(field,{type="string",default=default,values=values,profile=true})

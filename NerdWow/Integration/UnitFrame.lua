@@ -13,6 +13,7 @@ function F.New(spec)
     F.list[#F.list+1]=UI
     local native,code,option=spec.native,spec.code,spec.option
     local listener,settings,entered,ready,pending,restoreLayer,simulatedCombat,blockKey
+    local testing,visible,failed,ask
 
     function c.Guard(stage,fn)
         local ok,fault=addon.DiagnosticAPI.Try(fn,c)
@@ -96,7 +97,6 @@ function F.New(spec)
             c.root:Hide()
             c.root:SetFrameStrata("LOW")
         end
-        native().Restore()
         c.geometry=nil
         if was then
             addon.ActionBarsUI.Layout()
@@ -104,7 +104,15 @@ function F.New(spec)
         end
     end
     local function apply()
-        if not settings.Read(option) then disable(); return end
+        if testing and not visible then
+            if ready then disable() end
+            return
+        end
+        if not testing and not settings.Read(option) and ready then
+            if ask then addon.Wow.RequestUnitReload(); ask=false end
+        end
+        if not testing and not settings.Read(option) and not native().Active() then disable(); return end
+        if failed then pending=false; return end
         if not ready then
             for _,list in ipairs({base,spec.events}) do for _,name in ipairs(list) do listener:RegisterEvent(name) end end
             for _,group in ipairs(spec.unitEvents) do
@@ -117,13 +125,14 @@ function F.New(spec)
         place()
         local first=not ready
         if first then RegisterStateDriver(c.root,"visibility","[petbattle] hide; show") end
-        if first or pending then native().Disable() end
+        if first and not native().Active() then native().Disable() end
         ready,pending=true,false
         refresh()
         if first then addon.ActionBarsUI.Layout() end
     end
     function UI.Layout(notify)
         if not settings or not (notify or ready or pending) then return end
+        if notify and not testing then ask=not settings.Read(option) end
         if InCombatLockdown() or simulatedCombat then
             pending=true
             listener:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -138,9 +147,23 @@ function F.New(spec)
             return
         end
         addon.DiagnosticAPI.Record("interface",code.."_frame_failed",fault,{stage="layout"})
-        local restored,why=addon.DiagnosticAPI.Try(disable)
-        if not restored then addon.DiagnosticAPI.Record("interface",code.."_restore_failed",why,{stage="rollback"}) end
-        addon.Wow.Print("Falha ao ajustar a "..spec.title..". O retrato do jogo voltou. Use /reload se algo ficar fora do lugar.")
+        if native().Active() then
+            ready,failed,pending=true,true,false
+            addon.Wow.Print("Falha ao ajustar a "..spec.title..": recarregue a interface para recuperar os quadros.")
+            addon.Wow.RequestUnitReload()
+        else
+            addon.DiagnosticAPI.Try(disable)
+            addon.Wow.Print("Falha ao ajustar a "..spec.title..": o quadro do jogo continua ativo.")
+        end
+    end
+    function UI.ReloadNeeded()
+        return failed or native().Active() and not settings.Read(option)
+    end
+    -- O autoteste só alterna o desenho das janelas já ativas nesta sessão.
+    function UI.TestVisible(value)
+        if not settings or not native().Active() or failed then return end
+        testing,visible=value~=nil,value
+        UI.Layout(true)
     end
     -- O bloco mudou de lugar ou de tamanho, ou as barras foram ligadas ou desligadas.
     function UI.Follow()
@@ -151,7 +174,16 @@ function F.New(spec)
 
     local function event(_,name,...)
         if name=="PLAYER_ENTERING_WORLD" then entered=true end
-        if name=="PLAYER_REGEN_ENABLED" then native().Resume() end
+        if name=="PLAYER_REGEN_ENABLED" and not failed then
+            local ok,fault=addon.DiagnosticAPI.Try(native().Resume)
+            if not ok then
+                failed=true
+                addon.DiagnosticAPI.Record("interface",code.."_frame_failed",fault,{stage="resume"})
+                addon.Wow.Print("Falha ao ajustar a "..spec.title..": recarregue a interface para recuperar os quadros.")
+                addon.Wow.RequestUnitReload()
+                return
+            end
+        end
         if name=="PLAYER_ENTERING_WORLD" or name=="EDIT_MODE_LAYOUTS_UPDATED" or name=="PLAYER_REGEN_ENABLED" and pending then
             pending=true
             UI.Layout()
@@ -174,7 +206,7 @@ function F.New(spec)
                 if c.fixture then c.Guard("sample",spec.sample) else spec.barText(c) end
             end
             for _,key in ipairs(keys) do
-                if key==option or observed[key] and settings.Read(option) then
+                if key==option or observed[key] and ready then
                     UI.Layout(key==option); return
                 end
             end
@@ -215,11 +247,6 @@ function F.New(spec)
     end
     function UI.Off()
         if ready or pending or native().Active() or c.root and c.root:IsVisible() then return false end
-        local lists={base,spec.events}
-        for _,group in ipairs(spec.unitEvents) do lists[#lists+1]=group.events end
-        for _,list in ipairs(lists) do
-            for _,name in ipairs(list) do if listener:IsEventRegistered(name) then return false end end
-        end
         return true
     end
     function UI.TestCombat(value) simulatedCombat=value end

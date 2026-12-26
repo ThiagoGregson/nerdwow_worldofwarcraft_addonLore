@@ -94,6 +94,7 @@ local function targetScene(width,height,options)
     local listener=s.listener
     s.ear=listener
     function s.aim(name,...) listener.scripts.OnEvent(listener,name,...) end
+    if options and options.target==false then s.settings.Set("targetFrameEnabled",false) end
     s.aim("PLAYER_ENTERING_WORLD")
     return s
 end
@@ -196,24 +197,25 @@ t.test("janela do alvo: efeitos pelo contêiner do cliente, em uma linha e com o
     equal(bare.alvo.Surface().view.name.text,"Arcturis"); equal(bare.nativeTarget,false)
 end)
 
-t.test("janela do alvo: opção em combate espera, devolve o nativo e volta",function()
+t.test("janela do alvo: opção em combate espera, mantém a janela até a recarga",function()
     local s=targetScene(1920,1080)
     local ui=s.alvo
     local root=ui.Surface().root
     s.combat=true; s.settings.Set("targetFrameEnabled",false)
     assert(ui.Surface().pending and not s.nativeTarget and root.shown and not ui.Off())
     s.combat=false; s.aim("PLAYER_REGEN_ENABLED")
-    assert(s.nativeTarget and not ui.Surface() and not root.shown and root.driver==nil and ui.Off() and not next(s.ear.events))
-    -- A do jogador não muda, e o contorno volta a ser o dela.
-    assert(s.player.Surface() and not s.native and not s.bars.union.target.c[4].shown and not s.bars.union.edge.k2.shown)
-    s.settings.Set("playerFrameEnabled",false); assert(s.bars.edge.c[1].shown and not s.bars.union.edge.c[1].shown)
+    assert(ui.ReloadNeeded() and s.prompts==1 and not s.nativeTarget and root.shown and next(s.ear.events))
+    assert(s.player.Surface() and not s.native and s.bars.union.target.c[4].shown)
+    local fresh=targetScene(1920,1080,{target=false})
+    assert(fresh.nativeTarget and fresh.alvo.Off() and not next(fresh.ear.events))
+    assert(fresh.player.Surface() and not fresh.bars.union.target.c[4].shown and not fresh.bars.union.edge.k2.shown)
+    fresh.settings.Set("targetFrameEnabled",true); fresh.clean()
+    assert(fresh.alvo.Surface() and not fresh.nativeTarget)
     s.settings.Set("targetFrameEnabled",true); s.clean()
-    assert(ui.Surface() and not s.nativeTarget and root.shown and s.bars.union.target.c[4].shown and not s.bars.union.player.c[1].shown)
-    -- Falha no desenho devolve o quadro do jogo sem levar a do jogador junto.
-    s.settings.Set("playerFrameEnabled",true)
+    assert(not ui.ReloadNeeded() and root.shown)
     s.n.TargetView.Layout=function() error("desenho inválido") end
     ui.Layout()
-    assert(s.nativeTarget and not ui.Surface() and s.player.Surface()); assert(s.faults[1]:find("target_frame_failed/layout"))
+    assert(not s.nativeTarget and ui.Surface() and root.shown and ui.ReloadNeeded() and s.prompts==2 and s.player.Surface()); assert(s.faults[1]:find("target_frame_failed/layout"))
 end)
 
 t.test("janela do alvo: contorno espelhado, texto, saída do veículo e área livre em três tamanhos",function()
@@ -473,11 +475,16 @@ t.test("janela do alvo: esvazia o quadro nativo, mantém conjuração e alvo do 
         assert(target.spellbar:IsEventRegistered("PLAYER_TARGET_CHANGED"))
         assert(threat:IsVisible()); equal(threat.parent,target); equal(threat.points[1][2],target.TargetFrameContent)
         -- Em combate nada volta. Foco e chefes nunca mudam.
-        s.combat=true; N.Restore(); assert(N.Active()); s.combat=false
+        s.combat=true; N.Disable(); assert(N.Active()); s.combat=false
         for _,other in ipairs({focus,boss}) do
             assert(other.bar:IsVisible() and other.mouse and other:IsEventRegistered("UNIT_HEALTH") and other.bar:IsEventRegistered("UNIT_HEALTH"))
         end
-        N.Restore(); assert(not N.Active())
+        s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        e,N,tree=s.env,s.n.NativeTarget,targetTree(s)
+        target,focus,boss=tree("TargetFrame"),tree("FocusFrame"),tree("Boss1TargetFrame")
+        threat=target.TargetFrameContent.TargetFrameContentContextual.NumericalThreat
+        home=target.TargetFrameContent.TargetFrameContentContextual
+        assert(not N.Active())
         assert(target.bar:IsVisible() and target.mouse and target:IsEventRegistered("UNIT_HEALTH")); equal(threat.parent,home)
         equal(select(2,target.bar:IsEventRegistered("UNIT_HEALTH")),"target"); equal(target.TargetFrameContent.points[1][4],1)
     end
@@ -489,7 +496,70 @@ t.test("janela do alvo: trocar o quadro nativo não aciona OnShow nem OnHide da 
         local s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
         targetTree(s)("TargetFrame")
         s.scripts=0
-        for _=1,2 do s.n.NativeTarget.Disable(); s.n.NativeTarget.Restore() end
+        for _=1,2 do s.n.NativeTarget.Disable() end
         equal(s.scripts,0)
+    end
+end)
+
+t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alteração",function()
+    for _,denied in ipairs({false,true}) do
+        local s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        local target=targetTree(s)("TargetFrame")
+        local N=s.n.NativeTarget
+        local calls=0
+        local function restricted()
+            calls=calls+1
+            if denied then error("EventRegistrations") end
+            return s.secret()
+        end
+        target.bar.IsEventRegistered,target.bar.IsMouseMotionEnabled=restricted,restricted
+        target.auras.GetChildren,target.auras.UnregisterEvent=restricted,restricted
+        local content=target.TargetFrameContent
+        local threat=content.TargetFrameContentContextual.NumericalThreat
+        local anchor=content.GetPoint
+        content.GetPoint=restricted
+        assert(not pcall(N.Disable) and not N.Active())
+        assert(threat.parent==content.TargetFrameContentContextual and content.parent==target and target.bar:IsVisible())
+        content.GetPoint=anchor
+        content.SetParent=function() error("pai recusado") end
+        assert(not pcall(N.Disable) and N.Active())
+        assert(threat.parent==content.TargetFrameContentContextual and target.TargetFrameContainer.parent==target)
+        assert(content.parent==target and target.bar:IsVisible())
+        s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        target=targetTree(s)("TargetFrame")
+        N=s.n.NativeTarget
+        target.bar.IsEventRegistered,target.bar.IsMouseMotionEnabled=restricted,restricted
+        target.auras.GetChildren,target.auras.UnregisterEvent=restricted,restricted
+        calls=0
+        N.Disable()
+        assert(N.Active() and calls==0 and not target.auras:IsVisible())
+        local issues,unknown={},{}
+        N.Audit(noop,issues,unknown)
+        assert(#issues==0 and table.concat(unknown):find("UNIT_HEALTH") and table.concat(unknown):find("IsMouseMotionEnabled"))
+        t.loadModule("Integration/NativeBags.lua",s.n,s.env)
+        t.loadModule("Integration/SelfTest.lua",s.n,s.env)
+        local skipped={}
+        local writer={Skip=function(entry) skipped[#skipped+1]=entry end}
+        local audit=s.n.SelfTestAPI.AuditUnit
+        assert(audit(N,writer,"janela_alvo"))
+        equal(#skipped,#unknown)
+        for _,entry in ipairs(skipped) do
+            equal(entry.check,"native_unverifiable")
+            equal(entry.scene,"janela_alvo")
+            assert(entry.detail:find("TargetFrame"))
+        end
+        target.bar:RegisterUnitEvent("UNIT_POWER_UPDATE","target")
+        local original=target.bar.IsEventRegistered
+        target.bar.IsEventRegistered=function(frame,event)
+            if event=="UNIT_POWER_UPDATE" then return true end
+            return original(frame,event)
+        end
+        local passed,detail=audit(N,writer,"janela_alvo")
+        assert(not passed and detail:find("UNIT_POWER_UPDATE"))
+        local fresh=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        local other=targetTree(fresh)("TargetFrame")
+        other.bar.UnregisterEvent=function() error("recusado") end
+        assert(not pcall(fresh.n.NativeTarget.Disable) and fresh.n.NativeTarget.Active())
+        assert(not other.bar:IsVisible() and not other.TargetFrameContainer:IsVisible())
     end
 end)

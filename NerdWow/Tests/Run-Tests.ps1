@@ -196,6 +196,12 @@ try {
     [NerdWowLuaHost]::lua_setfield($state,-10002,'nwProgress')
     $script = New-Object Text.StringBuilder
     [void]$script.AppendLine('local sources = {}')
+    foreach ($folder in 'Art', 'Fonts') {
+        foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $addonRoot $folder) -File -Recurse)) {
+            $asset = $file.FullName.Substring($addonRoot.Length + 1).Replace('\','/')
+            [void]$script.AppendLine(('sources[ ' + (Get-LuaString $asset) + ' ] = true'))
+        }
+    }
     $files = @(Get-ChildItem -LiteralPath $addonRoot -Filter '*.lua' -Recurse -File | Sort-Object FullName)
     foreach ($file in $files) {
         $relative = $file.FullName.Substring($addonRoot.Length + 1).Replace('\', '/')

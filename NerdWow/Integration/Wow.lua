@@ -124,6 +124,27 @@ StaticPopupDialogs.NERDWOW_SYNC = {
     hideOnEscape = true,
 }
 
+StaticPopupDialogs.NERDWOW_UNIT_RELOAD = {
+    text = addon.Text.unitReload,
+    button1 = addon.Text.unitReloadAccept,
+    button2 = addon.Text.syncCancel,
+    OnAccept = function()
+        if not canSync(true) then return end
+        for _,ui in ipairs(addon.UnitFrame.list) do
+            if ui.ReloadNeeded() then C_UI.Reload(); return end
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
+function Wow.RequestUnitReload()
+    if canSync() and not StaticPopup_Show("NERDWOW_UNIT_RELOAD") then
+        Wow.Print(addon.Text.syncUnavailable)
+    end
+end
+
 function Wow.RequestSync()
     if canSync() and not StaticPopup_Show("NERDWOW_SYNC") then
         Wow.Print(addon.Text.syncUnavailable)

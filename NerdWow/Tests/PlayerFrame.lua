@@ -82,6 +82,7 @@ local function playerScene(width,height,options)
     e.SetPortraitTexture=function(texture,unit) s.portraits=s.portraits+1; texture.unit=unit end
     e.GameTooltip_SetDefaultAnchor=noop; e.GameTooltip.SetUnit=function(_,unit) s.tip=unit end
     e.issecurevariable=function(frame,field) return frame.tainted~=field end
+    n.Wow.RequestUnitReload=function() s.prompts=(s.prompts or 0)+1 end
     n.NativePlayer={Active=function() return not s.native end,Host=function() return {GetName=noop} end,Resume=noop,
         Disable=function() assert(not s.combat); s.native=false; s.nativeCalls=s.nativeCalls+1 end,
         Restore=function() assert(not s.combat); s.native=true end}
@@ -159,7 +160,7 @@ t.test("janela do jogador: quadro seguro, valores protegidos, forma, nível, mor
     s.clean()
 end)
 
-t.test("janela do jogador: opção em combate espera, devolve o nativo e volta",function()
+t.test("janela do jogador: opção em combate espera, mantém a janela até a recarga",function()
     local s=playerScene(1920,1080)
     local ui=s.player
     local root=ui.Surface().root
@@ -167,13 +168,21 @@ t.test("janela do jogador: opção em combate espera, devolve o nativo e volta",
     s.settings.Set("playerFrameEnabled",false)
     assert(ui.Surface().pending and s.native==false and root.shown and not ui.Off())
     s.combat=false; s.event("PLAYER_REGEN_ENABLED")
-    assert(s.native and not ui.Surface() and not root.shown and root.driver==nil and ui.Off())
-    assert(not next(s.listener.events) and ui.Bounds()==nil)
-    assert(s.bars.edge.c[1].shown and not s.bars.union.edge.k.shown,"o contorno das barras não voltou")
-    s.combat=true; s.settings.Set("playerFrameEnabled",true)
-    assert(not ui.Surface() and s.native)
-    s.combat=false; s.event("PLAYER_REGEN_ENABLED")
-    assert(ui.Surface() and not s.native and root.shown)
+    assert(ui.ReloadNeeded() and s.prompts==1 and root.shown and not s.native and ui.Bounds())
+    assert(next(s.listener.events) and s.bars.union.edge.k.shown)
+    s.settings.Set("playerFrameEnabled",true)
+    assert(not ui.ReloadNeeded() and s.nativeCalls==1)
+    local fresh=playerScene(1920,1080,{player=false})
+    assert(fresh.native and fresh.player.Off() and not fresh.player.Bounds() and not next(fresh.listener.events))
+    fresh.n.ActionBarsUI.Layout()
+    assert(fresh.bars.edge.c[1].shown and fresh.bars.union==nil)
+    fresh.combat=true; fresh.settings.Set("playerFrameEnabled",true)
+    assert(not fresh.player.Surface() and fresh.native)
+    fresh.combat=false; fresh.event("PLAYER_REGEN_ENABLED")
+    assert(fresh.player.Surface() and not fresh.native)
+    fresh.player.TestVisible(false)
+    assert(fresh.bars.edge.c[1].shown and not fresh.bars.union.edge.k.shown)
+    fresh.player.TestVisible(nil)
     -- Mudança de tamanho durante o combate não toca no quadro protegido.
     local width=root.width
     s.combat=true; s.player.TestCombat(true)
@@ -183,7 +192,7 @@ t.test("janela do jogador: opção em combate espera, devolve o nativo e volta",
     s.clean()
     s.n.PlayerView.Layout=function() error("desenho inválido") end
     s.player.Layout()
-    assert(s.native and not ui.Surface()); assert(s.faults[1]:find("player_frame_failed/layout"))
+    assert(not s.native and ui.Surface() and root.shown and ui.ReloadNeeded() and s.prompts==2); assert(s.faults[1]:find("player_frame_failed/layout"))
 end)
 
 t.test("janela do jogador: contorno único, texto e área livre em três tamanhos",function()
@@ -316,41 +325,39 @@ local function nativeScene(class,options)
     local n={}
     for _,name in ipairs(options and options.modules or {"NativeUnit","NativePlayer"}) do t.loadModule("Integration/"..name..".lua",n,env) end
     s.native,s.n,s.frame=n.NativePlayer,n,frame
+    s.secret=secret
+    env.issecretvalue=function(value) return isSecret[value]==true end
     function s.issues() local list={}; s.native.Audit(noop,list); return table.concat(list,", ") end
     return s
 end
 
-t.test("janela do jogador: inscrição protegida recusa a tomada do quadro antes de alterar registros ou pais",function()
+t.test("janela do jogador: consultas protegidas e recusa de alteração",function()
     for _,denied in ipairs({false,true}) do
         local s=nativeScene("DRUID")
-        local e,N=s.env,s.native
-        local player=e.PlayerFrame
-        local child=s.health
-        local original=child.IsEventRegistered
-        local protected=secret()
-        e.issecretvalue=function(value) return isSecret[value]==true end
-        function child:IsEventRegistered(event)
-            if event~="UNIT_HEALTH" then return original(self,event) end
+        local e,N,child=s.env,s.native,s.health
+        local calls=0
+        local function restricted()
+            calls=calls+1
             if denied then error("EventRegistrations") end
-            return protected
+            return secret()
         end
-        local ok,why=pcall(N.Disable)
-        assert(not ok and why:find("inscrição indisponível: UNIT_HEALTH",1,true))
-        assert(not N.Active() and player:IsVisible() and player.parent==e.UIParent)
-        assert(e.RuneFrame.parent==player and e.PlayerBottomManagedFrameContainer.parent==player)
-        equal(select(2,original(child,"UNIT_HEALTH")),"player")
-        child.IsEventRegistered=original
+        child.IsEventRegistered,child.IsMouseClickEnabled=restricted,restricted
         N.Disable()
-        assert(N.Active() and not player:IsVisible())
-        child.IsEventRegistered=function() error("EventRegistrations") end
-        assert(s.issues():find("inscrição indisponível",1,true))
-        child.IsEventRegistered=original
-        N.Restore()
-        assert(player:IsVisible() and not N.Active())
+        assert(N.Active() and not e.PlayerFrame:IsVisible() and calls==0)
+        local issues,unknown={},{}
+        N.Audit(noop,issues,unknown)
+        assert(#issues==0 and table.concat(unknown):find("UNIT_HEALTH"))
+        assert(table.concat(unknown):find("IsMouseClickEnabled"))
+        local fresh=nativeScene("DRUID")
+        fresh.health.SetMouseClickEnabled=nil
+        assert(not pcall(fresh.native.Disable) and not fresh.native.Active())
+        assert(fresh.env.PlayerFrame:IsVisible() and fresh.env.RuneFrame.parent==fresh.env.PlayerFrame)
+        fresh.health.SetMouseClickEnabled=function() error("recusado") end
+        assert(not pcall(fresh.native.Disable) and fresh.native.Active())
     end
 end)
 
-t.test("janela do jogador: desliga o quadro nativo, preserva as peças de classe e devolve",function()
+t.test("janela do jogador: preserva as peças de classe e devolve por recarga",function()
     for _,class in ipairs({"DRUID","DEATHKNIGHT"}) do
         local s=nativeScene(class)
         local e,N=s.env,s.native
@@ -374,20 +381,22 @@ t.test("janela do jogador: desliga o quadro nativo, preserva as peças de classe
         assert(player:IsEventRegistered("UNIT_ENTERED_VEHICLE") and not player:IsEventRegistered("PLAYER_LEVEL_CHANGED"))
         assert(not s.health:IsEventRegistered("UNIT_HEALTH"))
         -- Em combate o cliente refaz o quadro no veículo: calamos de novo, sem mexer em quadros protegidos.
-        s.combat=true; s.unit="vehicle"; e.PlayerFrame_UpdateArt(); equal(s.issues(),"")
-        e.DruidComboPointBarFrame:Setup(); equal(s.issues(),"")
+        s.combat=true; s.unit="vehicle"; e.PlayerFrame_UpdateArt()
+        e.DruidComboPointBarFrame:Setup()
         e.PlayerFrame_AttachCastBar(); equal(e.PlayerCastingBarFrame.parent,player)
-        N.Restore(); assert(N.Active())
-        s.combat=false; N.Resume(); equal(e.PlayerCastingBarFrame.parent,host)
-        N.Restore()
+        assert(N.Active())
+        s.combat=false; N.Resume(); equal(e.PlayerCastingBarFrame.parent,host); equal(s.issues(),"")
+        s=nativeScene(class)
+        e,N=s.env,s.native
+        player,container,area=e.PlayerFrame,e.PlayerBottomManagedFrameContainer,e.PlayerFrameAlternatePowerBarArea
+        home=area.parent
+        s.unit="vehicle"; e.PlayerFrame_UpdateArt()
         assert(not N.Active() and player:IsVisible() and player.mouse and player.parent==e.UIParent and player.level==3)
         equal(select(2,s.health:IsEventRegistered("UNIT_HEALTH")),"vehicle")
         assert(player:IsEventRegistered("PLAYER_LEVEL_CHANGED"))
         equal(area.parent,home); equal(container.parent,player); equal(e.RuneFrame.parent,player); equal(e.PlayerCastingBarFrame.parent,player)
         assert(e.DruidComboPointBarFrame:IsVisible() and e.DruidComboPointBarFrame:IsEventRegistered("UNIT_POWER_FREQUENT"))
-        equal(s.level,81); equal(host.driver,nil)
-        -- Um segundo ciclo devolve o mesmo estado.
-        N.Disable(); equal(s.issues(),""); N.Restore(); assert(player:IsVisible() and not N.Active())
+        N.Disable(); equal(s.issues(),""); assert(not player:IsVisible() and N.Active())
     end
 end)
 

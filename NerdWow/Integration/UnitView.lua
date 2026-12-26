@@ -81,6 +81,8 @@ function U.Metrics(v,ts,block,sizes)
     local compact=U.Natural(v,ts,"888,8 mil","number")
     local percent=U.Natural(v,ts,"100%","number")
     g.least=compact+percent+1.2*q
+    -- A medida da amostra usa a fonte sem OUTLINE. Reserve a borda e o arredondamento do cliente.
+    percent=percent+math.ceil(sizes.number*.25)+2
     v.textMetrics={compact=compact,percent=percent,digit=U.Natural(v,ts,"8888888888","number")/10,
         separator=U.Natural(v,ts,".","number"),gap=U.Natural(v,ts,"   ","number"),
         slash=U.Natural(v,ts," / ","number"),minus=U.Natural(v,ts,"−","number")}

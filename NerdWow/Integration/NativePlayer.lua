@@ -63,12 +63,31 @@ function N.Disable()
         host:SetAllPoints(UIParent)
         host:SetFrameStrata("LOW")
     end
-    watch()
     local first=not owned
+    local points=replacesCombo()
     if first then
-        owned={parent=PlayerFrame:GetParent(),shown=PlayerFrame:IsShown(),level=PlayerFrame:GetFrameLevel(),guests={},combo={},frames={}}
+        local plan={parent=PlayerFrame:GetParent(),shown=PlayerFrame:IsShown(),level=PlayerFrame:GetFrameLevel(),guests={},combo={},frames={}}
+        local preserve={[PlayerBottomManagedFrameContainer]=true,[PlayerFrameAlternatePowerBarArea]=true}
+        for _,name in ipairs(kept) do
+            local frame=G(name)
+            if frame and frame:GetParent()==PlayerFrame then preserve[frame]=true end
+        end
+        local cast=G("PlayerCastingBarFrame")
+        if cast and cast:GetParent()==PlayerFrame then preserve[cast]=true end
+        for _,name in ipairs(combo) do
+            local bar=G(name)
+            if bar then
+                if points then plan.combo[bar]={parent=bar:GetParent()}; U.Snapshot(bar,plan.frames)
+                else preserve[bar]=true end
+            end
+        end
+        U.Snapshot(PlayerFrame,plan.frames,function(frame) return preserve[frame] end)
+        -- Um cliente que esconde a inscrição não permite restaurar esse quadro com segurança.
+        U.MutePlan(plan.frames,events,keep)
+        owned=plan
         host:Show()
     end
+    watch()
     host:SetScale(PlayerFrame:GetScale())
     -- As peças preservadas saem com os dois pais visíveis: assim o cliente não dispara OnHide nem OnShow nelas.
     for _,frame in ipairs({PlayerBottomManagedFrameContainer,PlayerFrameAlternatePowerBarArea}) do
@@ -79,17 +98,9 @@ function N.Disable()
         if frame and frame:GetParent()==PlayerFrame then adopt(frame) end
     end
     castbar()
-    local points=replacesCombo()
     for _,name in ipairs(points and {} or combo) do
         local bar=G(name)
         if bar and bar:GetParent()==PlayerFrame then adopt(bar) end
-    end
-    if first then
-        U.Snapshot(PlayerFrame,owned.frames)
-        for _,name in ipairs(points and combo or {}) do
-            local bar=G(name)
-            if bar then owned.combo[bar]={parent=bar:GetParent()}; U.Snapshot(bar,owned.frames) end
-        end
     end
     for bar in pairs(owned.combo) do if bar:GetParent()~=hidden then bar:SetParent(hidden) end end
     if PlayerFrame:GetParent()~=hidden then PlayerFrame:SetParent(hidden) end

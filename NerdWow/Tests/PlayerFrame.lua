@@ -320,6 +320,36 @@ local function nativeScene(class,options)
     return s
 end
 
+t.test("janela do jogador: inscrição protegida recusa a tomada do quadro antes de alterar registros ou pais",function()
+    for _,denied in ipairs({false,true}) do
+        local s=nativeScene("DRUID")
+        local e,N=s.env,s.native
+        local player=e.PlayerFrame
+        local child=s.health
+        local original=child.IsEventRegistered
+        local protected=secret()
+        e.issecretvalue=function(value) return isSecret[value]==true end
+        function child:IsEventRegistered(event)
+            if event~="UNIT_HEALTH" then return original(self,event) end
+            if denied then error("EventRegistrations") end
+            return protected
+        end
+        local ok,why=pcall(N.Disable)
+        assert(not ok and why:find("inscrição indisponível: UNIT_HEALTH",1,true))
+        assert(not N.Active() and player:IsVisible() and player.parent==e.UIParent)
+        assert(e.RuneFrame.parent==player and e.PlayerBottomManagedFrameContainer.parent==player)
+        equal(select(2,original(child,"UNIT_HEALTH")),"player")
+        child.IsEventRegistered=original
+        N.Disable()
+        assert(N.Active() and not player:IsVisible())
+        child.IsEventRegistered=function() error("EventRegistrations") end
+        assert(s.issues():find("inscrição indisponível",1,true))
+        child.IsEventRegistered=original
+        N.Restore()
+        assert(player:IsVisible() and not N.Active())
+    end
+end)
+
 t.test("janela do jogador: desliga o quadro nativo, preserva as peças de classe e devolve",function()
     for _,class in ipairs({"DRUID","DEATHKNIGHT"}) do
         local s=nativeScene(class)
@@ -451,6 +481,21 @@ t.test("texto das barras: formatos, agrupamento, posições e valores secretos e
     s.event("UNIT_MAXPOWER","player"); assert(power.value.shown and not power.percent.shown)
     s.dead=true; s.event("PLAYER_DEAD"); s.clean()
     assert(health.value.shown and not health.percent.shown)
+end)
+
+t.test("texto das barras: 100 por cento reserva a largura do contorno em todas as escalas",function()
+    local s=playerScene(3440,1440)
+    local env=s.r.env
+    env.UnitPowerPercent=function() return 100 end
+    for _,scale in ipairs({85,100,130}) do
+        s.settings.Set("textSize",scale)
+        local label=s.player.Surface().view.power.percent
+        local _,size=label:GetFont()
+        equal(label.text,"100%")
+        assert(label:GetWidth()>=label:GetUnboundedStringWidth()+math.ceil(size*.25)+1,
+            "100% sem folga para o contorno")
+        s.clean()
+    end
 end)
 
 t.test("texto das barras: os exemplos longos e curtos cabem nos tamanhos de referência",function()

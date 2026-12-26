@@ -21,6 +21,22 @@ function Fixtures.Actions()
     return sample
 end
 
+-- Janela do jogador: os valores do mockup aprovado e os estados que mudam o desenho. Nada vem do personagem real.
+function Fixtures.Player()
+    local function sample(id,rows,name,class,token,health,power,extra)
+        local s={id=id,rows=rows,name=name,class=class,token=token,level="80",portrait=132276,
+            health={percent=health[1],text=health[2]},power={percent=power[1],text=power[2]}}
+        for key,value in pairs(extra or {}) do s[key]=value end
+        return s
+    end
+    return {
+        sample("jogador_druida",3,"Lunaris","Druida","MANA",{94,"184,2 mil"},{78,"39 mil"},{points=3,max=5}),
+        sample("jogador_uma_linha",1,"Lunaris","Druida","MANA",{94,"184,2 mil"},{78,"39 mil"},{points=3,max=5}),
+        sample("jogador_ladino",2,"Umbrarrisa","Ladino","ENERGY",{41,"88,7 mil"},{100,"120"},{points=7,max=7}),
+        sample("jogador_morto",3,"Brisalva","Caçador de Demônios","FURY",{0,"0"},{0,"0"},{dead=true}),
+    }
+end
+
 function Fixtures.StatusBars()
     local S=addon.StatusBars
     local xp=S.Experience(18420,32800,42)

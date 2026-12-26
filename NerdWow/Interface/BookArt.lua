@@ -1,5 +1,5 @@
 local _, addon = ...
--- Gerado por Tools/Art/Build-NerdWowArt.py a partir do mockup da Identidade (Tela 2 e nerdwow.css). Não editar à mão.
+-- Gerado por Scripts/Art/Build-NerdWowArt.py a partir do mockup da Identidade (Tela 2 e nerdwow.css). Não editar à mão.
 -- w, h: tamanho do arquivo; u, v: fração usada pelo desenho (o resto é margem de potência de 2).
 addon.BookArt = {
     ramp = { path = "Interface\\AddOns\\NerdWow\\Art\\ramp", w = 256, h = 4, u = 1.000000, v = 1.000000 },
@@ -104,4 +104,9 @@ addon.BookArt = {
     mmRim_hunter = { path = "Interface\\AddOns\\NerdWow\\Art\\mmRim_hunter", w = 256, h = 256, u = 1.000000, v = 1.000000, box = 240, pad = 8 },
     mmSweep = { path = "Interface\\AddOns\\NerdWow\\Art\\mmSweep", w = 256, h = 256, u = 1.000000, v = 1.000000, box = 240, pad = 8 },
     mmShade = { path = "Interface\\AddOns\\NerdWow\\Art\\mmShade", w = 256, h = 256, u = 1.000000, v = 1.000000, box = 219.802, pad = 18.099 },
+    playerFrame = { path = "Interface\\AddOns\\NerdWow\\Art\\playerFrame", w = 512, h = 512, u = 1.000000, v = 1.000000 },
+    playerShade = { path = "Interface\\AddOns\\NerdWow\\Art\\playerShade", w = 128, h = 128, u = 1.000000, v = 1.000000 },
+    fillet = { path = "Interface\\AddOns\\NerdWow\\Art\\fillet", w = 64, h = 64, u = 1.000000, v = 1.000000 },
+    pipOff = { path = "Interface\\AddOns\\NerdWow\\Art\\pipOff", w = 64, h = 64, u = 1.000000, v = 1.000000 },
+    pipOn = { path = "Interface\\AddOns\\NerdWow\\Art\\pipOn", w = 64, h = 64, u = 1.000000, v = 1.000000 },
 }

@@ -18,6 +18,8 @@ local cursorSource
 local open = false
 local ART = addon.BookArt
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+-- Quadros seguros: o contorno mostra o lugar, sem arrasto.
+local FIXED = { actionBars = "Bloco central", playerFrame = "Janela do jogador" }
 
 local function rgb(hex) return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 end
 local function tint(texture, hex, alpha) local r, g, b = rgb(hex); texture:SetVertexColor(r, g, b, alpha or 1) end
@@ -83,7 +85,7 @@ local function ghost(id)
     end, "edit_mode_drag"))
     frame:SetScript("OnMouseUp", safe(function() EditMode.Finish() end, "edit_mode_drag"))
     frame:SetScript("OnDoubleClick", safe(function(self) EditMode.Restore(self.id) end, "edit_mode_restore"))
-    if id=="actionBars" then
+    if FIXED[id] then
         frame:EnableMouse(false); tag:EnableMouse(false)
     else
         tag.id=id
@@ -127,7 +129,7 @@ local function place(frame, rect, t, u, px, dragging, used, sw, sh)
     local px0, py0 = rect.left + .5 * u, rect.top - .6 * u
     -- Ancorada antes de medir: sem âncora o cliente pode devolver largura 0.
     frame.name:ClearAllPoints(); frame.name:SetPoint("TOPLEFT", root, "TOPLEFT", px0, -py0); frame.name:SetSize(100000, 100)
-    frame.name:SetText(frame.id=="actionBars" and "Bloco central" or spec and spec.title or frame.id)
+    frame.name:SetText(FIXED[frame.id] or spec and spec.title or frame.id)
     local textWidth = math.ceil(frame.name:GetUnboundedStringWidth()) + 1
     local height = math.max(1.1 * u, t.editLabel * 1.25)
     local width = math.max(height,textWidth + 2 * .45 * u)
@@ -189,11 +191,13 @@ function EditMode.Refresh()
     local u, px = mockupUnit(width, height), pixel(height)
     drawGrid(width, height, u, px)
     -- O bloco protegido é fixo. Apenas lemos a geometria do quadro real.
-    local bars=addon.ActionBarsUI and addon.ActionBarsUI.Surface()
-    if bars and bars.root:IsVisible() then
-        local x,y,w,h=bars.root:GetRect()
-        local scale=bars.root:GetEffectiveScale()/UIParent:GetEffectiveScale()
-        if x then rects.actionBars={left=x*scale,top=height-(y+h)*scale,width=w*scale,height=h*scale} end
+    for id,module in pairs({actionBars=addon.ActionBarsUI,playerFrame=addon.PlayerFrameUI}) do
+        local surface=module.Surface()
+        if surface and surface.root:IsVisible() then
+            local x,y,w,h=surface.root:GetRect()
+            local scale=surface.root:GetEffectiveScale()/UIParent:GetEffectiveScale()
+            if x then rects[id]={left=x*scale,top=height-(y+h)*scale,width=w*scale,height=h*scale} end
+        end
     end
     for id, frame in pairs(ghosts) do if not rects[id] then frame:Hide() end end
     local used={}

@@ -6,7 +6,7 @@ local addonName, addon = ...
 -- nenhuma escrita no diário. Combate, conversa real ou ação do jogador interrompem e registram.
 local API = { POLL = .25, SETTLE = .3, TIMEOUT = 8, ART_WAIT = 6, PRIVACY_SETTLE = .15, MAX_RECORDS = 1500 }
 addon.SelfTestAPI = API
-local HUD = { "NerdWowActionBars", "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
+local HUD = { "NerdWowActionBars", "NerdWowPlayerFrame", "MainActionBar", "MainMenuBar", "MinimapCluster", "PlayerFrame", "ObjectiveTrackerFrame",
     "ChatFrame1", "BagsBar", "MicroMenuContainer" }
 local BAGS = addon.NativeBags.NAMES
 local INTERRUPTS = { PLAYER_REGEN_DISABLED = "combat", PLAYER_LEAVING_WORLD = "world", CINEMATIC_START = "cinematic",
@@ -685,7 +685,7 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     run.privacy = session
-    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil,notifications)
+    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil or scene:find("^jogador_")~=nil,notifications)
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -1114,6 +1114,7 @@ local function cleanup()
         if original.horizontal~=nil then call(frame,"SetHorizontalScroll",original.horizontal) end
     end
     for _,restore in ipairs(run.restoreScroll or {}) do pcall(restore) end
+    if addon.PlayerFrameUI then addon.PlayerFrameUI.TestCombat(false); pcall(addon.PlayerFrameUI.UseFixture,nil) end
     if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); pcall(addon.ActionBarsUI.UseFixture,nil) end
     if addon.StatusBarsUI then pcall(addon.StatusBarsUI.UseFixture,nil) end
     run.closing = false
@@ -1915,6 +1916,8 @@ local function editScene(scene)
             end
             local bars=addon.ActionBarsUI and addon.ActionBarsUI.Surface()
             if bars and call(bars.root,"IsVisible") and not labels.actionBars then conflicts[#conflicts+1]="Bloco central" end
+            local player=addon.PlayerFrameUI and addon.PlayerFrameUI.Surface()
+            if player and call(player.root,"IsVisible") and not labels.playerFrame then conflicts[#conflicts+1]="Janela do jogador" end
             record(size,"edit_labels",count>0 and #conflicts==0,table.concat(conflicts,", "))
             result({ scene = scene.id, textSize = size, check = "edit_outlines", passed = count > 0 and #outside == 0,
                 detail = count == 0 and "nenhum contorno" or table.concat(outside, ", ") })
@@ -3780,6 +3783,70 @@ local function actionScenes(settings,samples)
     ui.UseFixture(nil)
 end
 
+-- Janela do jogador (0.69.0). O resto da rodada corre com ela desligada, para as referências aprovadas continuarem valendo.
+local function playerScenes(settings,bars)
+    local ui,native=addon.PlayerFrameUI,addon.NativePlayer
+    settings.Set("playerFrameEnabled",true)
+    if not ui or not ui.Surface() then
+        result({scene="janela_jogador",check="opened",passed=false,detail="Janela do jogador indisponível"})
+        return
+    end
+    local issues={}
+    native.Audit(function() end,issues)
+    result({scene="janela_jogador",check="replaced_off",passed=native.Active() and #issues==0,detail=table.concat(issues,", ")})
+    local clean,detail=ui.SecureFields()
+    if run.actionAudit and not clean then run.actionAudit={ok=false,detail=detail} end
+    result({scene="janela_jogador",check="secure_fields",passed=clean,detail=detail})
+    run.writer.Skip({scene="janela_jogador",check="hardware_click",
+        detail="Clique na janela para selecionar o personagem e use o botão direito para abrir o menu, dentro e fora de combate."})
+    settings.Set("playerFrameEnabled",false)
+    result({scene="janela_jogador",check="native_restored",passed=ui.Off()})
+    settings.Set("playerFrameEnabled",true)
+    result({scene="janela_jogador",check="player_reenabled",passed=ui.Surface()~=nil and native.Active()})
+    if not ui.Surface() then return end
+    local samples,actions=addon.SelfTestFixtures.Player(),addon.SelfTestFixtures.Actions()
+    ui.TestCombat(true)
+    settings.Set("playerFrameEnabled",false)
+    local deferred=ui.Surface() and ui.Surface().pending and native.Active()
+    ui.TestCombat(false)
+    settings.Set("playerFrameEnabled",true)
+    ui.Layout()
+    result({scene="janela_jogador",check="combat",passed=deferred==true and ui.Surface()~=nil and not ui.Surface().pending})
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
+        for _,sample in ipairs(samples) do
+            settings.Set("actionRows",tostring(sample.rows))
+            bars.UseFixture(actions,1)
+            ui.UseFixture(sample)
+            wait(API.SETTLE)
+            local s=ui.Surface()
+            local function check(name,ok,why)
+                result({scene=sample.id,textSize=size,check=name,passed=ok==true,detail=ok~=true and why or nil})
+            end
+            local own,block=rectOf(s.root),rectOf(bars.Surface().root)
+            check("player_dock",own and block and own.left>=0 and own.left+own.width<=block.left+1
+                and math.abs(own.bottom-block.bottom)<=1,"fora do lugar ao lado das barras")
+            local cut={}
+            local v=s.view
+            for name,label in pairs({nome=v.name,classe=v.class,["nível"]=v.level,vida=v.health.value,["vida %"]=v.health.percent,
+                recurso=v.power.value,["recurso %"]=v.power.percent}) do
+                if call(label,"IsVisible")~=true or call(label,"IsTruncated")==true then cut[#cut+1]=name end
+            end
+            table.sort(cut)
+            check("player_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
+            local shown=0
+            for i,pip in ipairs(v.pips) do if pip.off:IsShown() and (pip.on:GetAlpha()==1)==(i<=sample.points) then shown=shown+1 end end
+            check("player_points",shown==(sample.max or 0),shown.." pontos corretos")
+            check("player_idle",not s.root:GetScript("OnUpdate") and not v.health.status:GetScript("OnUpdate")
+                and not v.power.status:GetScript("OnUpdate"),"OnUpdate ativo em repouso")
+            shot(sample.id,size,s.root)
+        end
+    end
+    ui.UseFixture(nil)
+    bars.UseFixture(nil)
+    settings.Set("playerFrameEnabled",false)
+end
+
 local function statusScenes()
     local ui=addon.StatusBarsUI
     if not ui or not ui.Available() then
@@ -3876,10 +3943,12 @@ local function statusScenes()
         end
     end
     actionScenes(settings,samples)
+    if actions and actions.Surface() and addon.PlayerFrameUI and global("PlayerFrame") then playerScenes(settings,actions) end
     ui.UseFixture(false)
     corners.SetLfgForTest(nil)
 end
 undo.status=function()
+    if addon.PlayerFrameUI then addon.PlayerFrameUI.TestCombat(false); addon.PlayerFrameUI.UseFixture(nil) end
     if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); addon.ActionBarsUI.UseFixture(nil) end
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     if addon.CornersUI then addon.CornersUI.SetLfgForTest(nil) end
@@ -3919,6 +3988,7 @@ local function body()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
     if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3"}) end
+    if addon.PlayerFrameUI then run.deps.Settings.Set("playerFrameEnabled",false) end
     run.deps.Settings.Set("dialogEnabled", true)
     run.deps.Settings.Set("hideGameUI", true)
     -- Antes da camada de referência, medir também a âncora real do perfil.

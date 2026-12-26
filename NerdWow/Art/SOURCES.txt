@@ -1,5 +1,5 @@
 NerdWow - texturas da janela da Identidade, do livro de Configurações e do modo de edição.
-Geradas por Tools/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css) ou de arte procedural própria.
+Geradas por Scripts/Art/Build-NerdWowArt.py a partir do mockup (Identidade/tela-2-configuracoes.html e nerdwow.css) ou de arte procedural própria.
 Branco e cinza são tingidos no jogo com os tokens do tema; as cantoneiras, a estrela e o brasão do
 Nerdistórias guardam as cores do mockup. Arquivo, tamanho, uso e origem:
 
@@ -105,3 +105,8 @@ mmRim_nerdistorias.tga 256x256 - aro do minimapa no tema nerdistorias (degradê 
 mmRim_hunter.tga 256x256 - aro do minimapa no tema hunter (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
 mmSweep.tga 256x256 - brilho que gira no aro do minimapa (Nerdistórias, 9 s por volta; o jogo gira a textura). Origem: nerdwow.css .mmap-rim::after
 mmShade.tga 256x256 - sombra interna e brilho do disco do minimapa, por cima do mapa. Origem: nerdwow.css .mmap-view::after
+playerFrame.tga 512x512 - moldura alada do retrato do jogador (arte própria da marca). Origem: brasoes/nerdistorias-moldura.png (.pframe)
+playerShade.tga 128x128 - sombra interna e brilho por cima do retrato. Origem: nerdwow.css .photo::after e .portrait::after
+fillet.tga 64x64 - canto côncavo da silhueta (branco: o jogo pinta com o couro do tema). Origem: nerdwow.js, contorno do bloco central
+pipOff.tga 64x64 - ponto de combo apagado (estrela engastada em ouro rosé). Origem: nerdwow.css [data-theme="nerdistorias"] .unit .pip
+pipOn.tga 64x64 - ponto de combo aceso (estrela engastada em ouro rosé). Origem: nerdwow.css [data-theme="nerdistorias"] .unit .pip

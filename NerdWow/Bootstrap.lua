@@ -545,6 +545,7 @@ Wow.Listen(function(event, loadedName, experience, money)
         addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         addon.StatusBarsUI.Initialize(settings)
         addon.ActionBarsUI.Initialize(settings)
+        addon.PlayerFrameUI.Initialize(settings)
         -- 0.26.0: minimapa redesenhado (Integration/MinimapFrame.lua); o botão do NerdWow entra no aro dele.
         addon.MinimapFrameUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end,Button=minimap})
         -- 0.27.0: inventário da conta (Inventory/Account.lua, Integration/AccountInventory.lua) e a janela Itens da conta.

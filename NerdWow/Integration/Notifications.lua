@@ -122,7 +122,7 @@ end
 addon.Pieces.Register({id="notifications",title="Notificações",chapter="notifications",anchor="TOPRIGHT",bounds=bounds,hideable=true})
 
 -- HUD de baixo (barras da Blizzard e cantos do NerdWow): limite da altura livre da pilha.
-local HUD={"NerdWowActionBars","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
+local HUD={"NerdWowActionBars","NerdWowPlayerFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","MultiBarRight","MultiBarLeft",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","NerdWowStatusBarRail",
     "MicroButtonAndBagsBar","NerdWowCornerLeft","NerdWowCornerRight"}
 -- A camada TOOLTIP pode cobrir janelas e o rastreador. O ponto superior

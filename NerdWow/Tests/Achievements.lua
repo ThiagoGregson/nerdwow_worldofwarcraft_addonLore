@@ -88,6 +88,7 @@ t.test("conquistas: CRITERIA_UPDATE a 60 Hz não reinicia o catálogo nem acumul
         return "Objetivo",id<=20 and 27 or 0,false,0,1,nil,nil,id
     end
     e.C_AchievementInfo={GetRewardItemID=function() end}
+    e.GetFramerate=function() return 60 end
     e.InCombatLockdown=function() return frame>=600 and frame<950 end
     e.debugprofilestop=function() cpu=cpu+.001; return cpu end
     e.C_Timer={After=function(delay,fn)
@@ -125,6 +126,95 @@ t.test("conquistas: CRITERIA_UPDATE a 60 Hz não reinicia o catálogo nem acumul
         local fn=callback; callback=nil; fn()
     end
     equal(reads,461); equal(scans,1)
+end)
+
+-- CPU-067: no Retail 0.67.0, uma fatia de 0,35 ms custava 1,13 ms porque a chamada do jogo não é interrompida.
+t.test("conquistas: repouso dentro do orçamento quando a chamada do jogo estoura a fatia",function()
+    for _,fps in ipairs({30,38,60}) do
+        local s,e,A=service()
+        local db=s.n.AccountInventory.Open({})
+        db.SetCharacter("a",{name="Lua"},1)
+        s.n.AccountInventoryAPI.Me=function() return {guid="a"} end
+        local frame,cpu,scans=0,0,0
+        local due,callback,handler
+        local reads,gained={},false
+        e.bit=bit; e.ACHIEVEMENT_FLAGS_ACCOUNT=131072
+        e.GetFramerate=function() return fps end
+        e.GetCategoryList=function() scans=scans+1; return {1} end
+        e.GetCategoryInfo=function() return "Missões",-1 end
+        e.GetCategoryNumAchievements=function() return 300 end
+        e.GetAchievementInfo=function(cat,i)
+            local id=i or cat
+            if not i then cpu=cpu+1.13; reads[id]=(reads[id] or 0)+1 end
+            local done=gained and id==30
+            return id,"Nome",5,done,nil,nil,nil,"",0,123,id>20 and id<=40 and "Título: Lua" or "",false,done
+        end
+        e.GetAchievementNumCriteria=function() return 1 end
+        e.GetAchievementCriteriaInfo=function(id) return "Objetivo",id<=20 and 27 or 0,false,0,1,nil,nil,id end
+        e.C_AchievementInfo={GetRewardItemID=function() end}
+        e.InCombatLockdown=function() return false end
+        e.debugprofilestop=function() cpu=cpu+.001; return cpu end
+        e.C_Timer={After=function(delay,fn) assert(not callback); due,callback=frame+math.ceil(delay*fps),fn end}
+        e.CreateFrame=function() return {RegisterEvent=function() end,SetScript=function(_,_,fn) handler=fn end} end
+        s.n.DiagnosticAPI.Record=function(_,_,info) error(info.message) end
+        local function run(seconds)
+            local before=cpu
+            for _=1,seconds*fps do
+                frame=frame+1
+                handler(nil,"CRITERIA_UPDATE")
+                if callback and due<=frame then local fn=callback; callback=nil; fn() end
+            end
+            return (cpu-before)/(seconds*fps)
+        end
+        A.Initialize(db); handler(nil,"PLAYER_ENTERING_WORLD")
+        local mean=run(10)
+        assert(mean<=.08,fps.." fps: esperado <= 0,08 ms, observado "..mean)
+        handler(nil,"RECEIVED_ACHIEVEMENT_LIST")
+        -- Uma janela à espera do catálogo volta ao ritmo rápido.
+        local waiting=true
+        A.Demand(function() return waiting end)
+        assert(run(5)>mean*1.5,"a janela aberta deveria acelerar a descoberta")
+        run(60); waiting=false
+        equal(scans,1); equal(#A.rows,40)
+        assert(run(10)<=.08)
+        run(300)
+        -- A lista recebida durante a descoberta relê o catálogo filtrado. Os descartados não voltam.
+        equal(reads[30],2); equal(reads[31],2); equal(reads[300],1)
+        gained=true
+        handler(nil,"ACHIEVEMENT_EARNED",30); run(60)
+        equal(reads[30],3); equal(reads[31],2); equal(scans,1)
+        for _,m in ipairs(A.rows) do if m.achievement==30 then assert(m.owned) end end
+    end
+end)
+
+t.test("conquistas: lista recebida durante uma descoberta vazia repete a descoberta uma vez",function()
+    local s,e,A=service()
+    local db=s.n.AccountInventory.Open({})
+    db.SetCharacter("a",{name="Lua"},1)
+    s.n.AccountInventoryAPI.Me=function() return {guid="a"} end
+    local queue,handler,scans,cpu={},nil,0,0
+    e.bit=bit; e.ACHIEVEMENT_FLAGS_ACCOUNT=131072
+    e.GetCategoryList=function() scans=scans+1; return {1,2} end
+    e.GetCategoryInfo=function() return "Missões",-1 end
+    e.GetCategoryNumAchievements=function() return 1 end
+    e.GetAchievementInfo=function()
+        if scans<2 then return end
+        return 7,"Nome",5,false,nil,nil,nil,"",0,123,"Título: Lua",false,false
+    end
+    e.GetAchievementNumCriteria=function() return 0 end
+    e.GetAchievementCriteriaInfo=function() end
+    e.C_AchievementInfo={GetRewardItemID=function() end}
+    e.InCombatLockdown=function() return false end
+    e.debugprofilestop=function() cpu=cpu+.5; return cpu end
+    e.C_Timer={After=function(_,fn) queue[#queue+1]=fn end}
+    e.CreateFrame=function() return {RegisterEvent=function() end,SetScript=function(_,_,fn) handler=fn end} end
+    s.n.DiagnosticAPI.Record=function(_,_,info) error(info.message) end
+    A.Initialize(db); handler(nil,"PLAYER_ENTERING_WORLD")
+    while scans==0 do table.remove(queue,1)() end
+    equal(#queue,1)
+    handler(nil,"RECEIVED_ACHIEVEMENT_LIST")
+    for _=1,200 do if #queue==0 then break end; table.remove(queue,1)() end
+    equal(#queue,0); equal(scans,2); equal(#A.rows,1)
 end)
 
 t.test("conquistas: 60 personagens, 1000 individuais, 500 de conta, 20 rastreadas por personagem",function()

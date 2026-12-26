@@ -764,7 +764,11 @@ local initialize=UI.Initialize
 function UI.Initialize(settings,options)
     initialize(settings,options)
     local A=addon.Achievements
-    if A and A.Subscribe and not st.subscribed then st.subscribed=true; A.Subscribe(function() UI.Reload() end) end
+    if A and A.Subscribe and not st.subscribed then
+        st.subscribed=true
+        A.Subscribe(function() UI.Reload() end)
+        A.Demand(function() return not st.fixture and ui.root and ui.root:IsShown() end)
+    end
 end
 -- Fechar a janela solta a história fixada (como nas outras janelas com detalhe por permanência).
 local toggle=UI.Toggle

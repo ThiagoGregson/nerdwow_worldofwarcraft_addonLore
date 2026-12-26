@@ -6,6 +6,8 @@ local S=addon.ItemSearch
 local store,characters,tracking={}, {}, {}
 local account={}
 local listeners={}
+-- Pedidos para o próximo lote de progresso: conquistas recém-ganhas e releitura de todo o catálogo filtrado.
+local earned,everything={},false
 A.stories={}
 function A.Size(root)
     local function field(name,value)
@@ -227,11 +229,12 @@ function A.Read(id,category,path,includeAll,pause)
     if not name or guild or stat then return end
     local kind,item,mount=A.Reward(id,reward)
     local shared=bit.band(flags or 0,ACHIEVEMENT_FLAGS_ACCOUNT)~=0
-    local m={id="a:"..id,achievement=id,category=category,path=path,source=category,name=name,key=S.Fold(name),
+    local m={id="a:"..id,achievement=id,category=category,path=path,source=category,name=name,
         description=description or "",reward=reward or "",rewardKind=kind,rewardItem=item,mount=mount,points=points or 0,
-        account=shared,faction=faction(description),owned=done,icon=icon,criteria={}}
+        account=shared,owned=done,icon=icon,criteria={}}
     local row={done=personal or (shared and done) or false,values={}}
     local text={name,m.description,path,m.reward}
+    if pause then pause() end
     for i=1,GetAchievementNumCriteria(id) do
         if pause then pause() end
         local title,kindID,complete,quantity,need,_,_,asset=GetAchievementCriteriaInfo(id,i)
@@ -252,8 +255,9 @@ function A.Read(id,category,path,includeAll,pause)
             elseif quantity and quantity>0 then row.values[i]=math.floor(quantity)+1 end
         else m.criteria[i]={name="Critério "..i,need=1} end
     end
-    m.hay=table.concat(text," ")
     if not includeAll and not kind and not m.quests and not m.meta then return end
+    -- Textos de busca só para o que fica: a maior parte do catálogo do jogo é descartada acima.
+    m.key,m.faction,m.hay=S.Fold(name),faction(description),table.concat(text," ")
     m.story=m.quests~=nil
     return m,row
 end
@@ -265,8 +269,9 @@ local function progress(pause)
     local char=me and snapshot(me.guid)
     if not char then return end
     local own=characters[me.guid] or {}
-    local changes,tracked={},{}
-    local all=A.ViewActive and A.ViewActive()
+    local changes,tracked={},earned
+    local all=everything or A.ViewActive and A.ViewActive()
+    earned,everything={},false
     if not all then
         for _,set in pairs(tracking) do
             for id in pairs(set) do tracked[id]=true; pause() end
@@ -355,6 +360,7 @@ local function scan(pause)
                 if id and not visited[id] and rawget(_G,"GetPreviousAchievement") then
                     for depth=1,100 do
                         local prev=GetPreviousAchievement(id)
+                        pause()
                         if not prev or prev<=0 or visited[prev] then break end
                         id=prev
                     end
@@ -447,6 +453,15 @@ function A.StoryProgress(m)
     local data=me and characters[me.guid]
     return data and data[m.achievement]
 end
+-- Janela aberta à espera do catálogo: a descoberta deixa o ritmo de repouso enquanto fn devolver verdadeiro.
+local demands={}
+function A.Demand(fn) demands[#demands+1]=fn end
+local function awaited()
+    if A.ViewActive and A.ViewActive() then return true end
+    if #A.rows>0 then return false end
+    for _,fn in ipairs(demands) do if fn() then return true end end
+    return false
+end
 -- Quem mais precisa saber de uma varredura concluída (Histórias grava as missões concluídas de cada personagem).
 function A.Subscribe(fn)
     if type(fn)~="function" then error("A.Subscribe exige uma função") end
@@ -462,6 +477,13 @@ function A.Initialize(db)
     local function budget()
         if debugprofilestop()>=deadline then coroutine.yield() end
     end
+    -- O prazo da fatia não interrompe uma chamada do jogo. Em repouso, o intervalo desconta o custo real e limita a média
+    -- a cerca de 70 µs por quadro, como em JournalLoot. O teto de 300 quadros impede que um engasgo isolado pare a leitura.
+    local function interval(cost)
+        if awaited() then return .06 end
+        local fps=math.max(1,GetFramerate and GetFramerate() or 30)
+        return math.max(.06,math.min(300,cost/.07)/fps)
+    end
     local function step()
         waiting=false
         if InCombatLockdown() then paused=true; return end
@@ -474,23 +496,30 @@ function A.Initialize(db)
                 job=coroutine.create(progress)
             else return end
         end
-        deadline=debugprofilestop()+.35
+        local start=debugprofilestop()
+        deadline=start+.35
         local ok,err=coroutine.resume(job,budget)
         if not ok or coroutine.status(job)=="dead" then
             job=nil
             if not ok then addon.DiagnosticAPI.Record("interface","achievement_scan_failed",{message=tostring(err)},{stage="achievements"}) end
+            -- A lista chegou durante uma descoberta vazia: ler de novo.
+            if #A.rows==0 and everything then discovery,everything=true,false end
         end
         if job or discovery or (criteria and #A.rows>0) then
             waiting=true
-            addon.Performance.Timer("Achievements.After3",C_Timer.After,job and .06 or discovery and .5 or 10,step)
+            addon.Performance.Timer("Achievements.After3",C_Timer.After,job and interval(debugprofilestop()-start) or discovery and .5 or 10,step)
         end
     end
-    local function request(_,event)
+    local function request(_,event,id)
         if event=="PLAYER_REGEN_ENABLED" then
             if not paused then return end
             paused=false
         elseif event=="CRITERIA_UPDATE" then
             if criteria or (#A.rows==0 and not job and not discovery) then return end
+            criteria=true
+        elseif event~="PLAYER_ENTERING_WORLD" and (#A.rows>0 or job) then
+            -- O catálogo não muda na sessão. A lista recebida e a conquista ganha só atualizam o progresso.
+            if event=="ACHIEVEMENT_EARNED" and type(id)=="number" then earned[id]=true else everything=true end
             criteria=true
         else
             if event=="PLAYER_ENTERING_WORLD" then

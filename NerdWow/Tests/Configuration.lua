@@ -204,6 +204,28 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     equal(r.Options("center")[1].field,"actionBarsEnabled")
     equal(r.Options("center")[2].field,"actionRows")
     equal(n.Settings.Describe("actionRows").default,"3")
+    for _,key in ipairs({"barTextPlayerHealth","barTextPlayerPower","barTextTargetHealth","barTextTargetPower"}) do
+        local spec=n.Settings.Describe(key)
+        assert(spec.profile); equal(spec.default,"both"); equal(#spec.values,7)
+    end
+    for key,value in pairs({barTextNumbers="short",barTextPosition="sides"}) do
+        local spec=n.Settings.Describe(key)
+        assert(spec.profile); equal(spec.default,value)
+    end
+    local legacy,root=n.Settings.Open({schemaVersion=1,profiles={Antigo={values={actionRows="2"}}}})
+    local profiles=n.Profiles.Open(root,legacy)
+    assert(profiles.Use("Antigo"))
+    equal(legacy.Read("actionRows"),"2")
+    equal(legacy.Read("barTextPlayerHealth"),"both")
+    equal(legacy.Read("barTextTargetPower"),"both")
+    equal(legacy.Read("barTextNumbers"),"short")
+    equal(legacy.Read("barTextPosition"),"sides")
+    assert(legacy.Apply({barTextTargetPower="deficit",barTextPosition="center"}))
+    assert(profiles.Shared())
+    equal(legacy.Read("barTextTargetPower"),"both")
+    assert(profiles.Use("Antigo"))
+    equal(legacy.Read("barTextTargetPower"),"deficit")
+    equal(legacy.Read("barTextPosition"),"center")
     for _,id in ipairs({"playerFrameEnabled","targetFrameEnabled"}) do
         local own; for _,spec in ipairs(r.Options("center")) do if spec.id==id then own=spec end end
         equal(own.kind,"switch"); equal(own.soon,false)
@@ -227,7 +249,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,88)
+    local fields=r.Fields(); equal(#fields,94)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

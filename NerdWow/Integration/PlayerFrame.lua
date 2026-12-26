@@ -100,6 +100,7 @@ addon.PlayerFrameUI=F.New({
         c.Guard("person",person); c.Guard("health",health); c.Guard("power",power); c.Guard("colors",colors); c.Guard("points",points)
     end,
     sample=sample,
+    barText=function(c) c.Guard("health",health); c.Guard("power",power) end,
     tooltip=function(c) return c.unit end,
     event=function(c,name,_,token)
         local handler=handlers[name]

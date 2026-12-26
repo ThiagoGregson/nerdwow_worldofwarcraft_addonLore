@@ -115,6 +115,7 @@ addon.TargetFrameUI=F.New({
         "UNIT_FLAGS","UNIT_TARGETABLE_CHANGED"}},{units={"target","player"},events={"UNIT_FACTION"}}},
     refresh=all,
     sample=sample,
+    barText=function(c) if present() then c.Guard("health",health); c.Guard("power",power) end end,
     tooltip=function() return present() and unit end,
     event=function(c,name)
         local handler=handlers[name]

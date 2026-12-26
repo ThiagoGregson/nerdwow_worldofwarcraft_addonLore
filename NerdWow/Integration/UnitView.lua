@@ -78,7 +78,12 @@ function U.Metrics(v,ts,block,sizes)
     local q=block.side/2.02
     local g={q=q,pad=.62*q,gap=.2*q,portrait=4.5*q,head=sizes.name*K.NORMAL,
         health=math.max(.92*q,sizes.number*1.35),power=math.max(.5*q,sizes.number*1.25)}
-    g.least=U.Natural(v,ts,"888,8 mil","number")+U.Natural(v,ts,"100%","number")+1.2*q
+    local compact=U.Natural(v,ts,"888,8 mil","number")
+    local percent=U.Natural(v,ts,"100%","number")
+    g.least=compact+percent+1.2*q
+    v.textMetrics={compact=compact,percent=percent,digit=U.Natural(v,ts,"8888888888","number")/10,
+        separator=U.Natural(v,ts,".","number"),gap=U.Natural(v,ts,"   ","number"),
+        slash=U.Natural(v,ts," / ","number"),minus=U.Natural(v,ts,"−","number")}
     return g
 end
 function U.BarLayout(b,x,y,w,h,q,t,ts,thick)
@@ -100,8 +105,10 @@ function U.BarLayout(b,x,y,w,h,q,t,ts,thick)
         K.tint(tick,rg[4],.55)
     end
     U.Outlined(ts,b.value,"number","ffffff"); U.Outlined(ts,b.percent,"number",rg[1])
-    b.value:ClearAllPoints(); b.value:SetPoint("LEFT",b.frame,"LEFT",.3*q,0)
-    b.percent:ClearAllPoints(); b.percent:SetPoint("RIGHT",b.frame,"RIGHT",-.3*q,0)
+    b.room=w-.6*q
+    b.inset=.3*q
+    -- Mede somente amostras públicas na região de medida da janela.
+    b.textLayout=nil
 end
 -- Lugar da janela e couro próprio, usado só sem as barras do addon.
 function U.Plate(v,g,t,joined)
@@ -185,30 +192,129 @@ local function abbreviation()
     end
     return format
 end
-local function amount(label,value) label:SetText(AbbreviateNumbers(value,abbreviation())) end
+function U.TextSettings(v,settings,code)
+    local prefix=code=="player" and "barTextPlayer" or "barTextTarget"
+    local health,power=settings.Read(prefix.."Health") or "both",settings.Read(prefix.."Power") or "both"
+    local numbers,position=settings.Read("barTextNumbers") or "short",settings.Read("barTextPosition") or "sides"
+    if v.health.format==health and v.power.format==power and v.numbers==numbers and v.position==position then return false end
+    v.health.format,v.power.format,v.numbers,v.position=health,power,numbers,position
+    return true
+end
+
+local function hasPercent(mode) return mode=="both" or mode=="pct" or mode=="cur-max-pct" end
+local function hasMax(mode) return mode=="cur-max" or mode=="cur-max-pct" end
+
+-- Só o máximo público serve de estimativa. Sem ele, completo reserva até 19 dígitos.
+local function presentation(v,b,maximum,example)
+    local mode=example and example.format or b.format or "both"
+    local numbers=example and example.numbers or v.numbers
+    local m=v.textMetrics
+    if mode=="none" or mode=="pct" then return mode,numbers end
+    local complete=m.compact
+    if numbers=="long" then
+        local digits=19
+        if not U.Secret(maximum) and type(maximum)=="number" then
+            digits=#string.format("%.0f",math.abs(maximum))
+        end
+        complete=digits*m.digit+math.floor((digits-1)/3)*m.separator
+    end
+    local function required(fmt,style)
+        local amount=style=="long" and complete or m.compact
+        local width=amount
+        if hasMax(fmt) then width=width+amount+m.slash end
+        if fmt=="deficit" then width=width+m.minus end
+        if hasPercent(fmt) then width=width+m.percent+m.gap end
+        return width
+    end
+    if required(mode,numbers)>b.room then numbers="short" end
+    if required(mode,numbers)>b.room and hasMax(mode) then mode=hasPercent(mode) and "both" or "val" end
+    if required(mode,numbers)>b.room then mode="pct" end
+    return mode,numbers
+end
+
+-- Larguras e âncoras são públicas e pertencem aos FontStrings, nunca ao botão seguro.
+local function placeText(v,b,center,usesSidePercent)
+    local key=center and "center" or usesSidePercent and "split" or "left"
+    if b.textLayout==key then return end
+    b.textLayout=key
+    b.value:SetText(""); b.percent:SetText("")
+    b.value:ClearAllPoints()
+    b.value:SetPoint("LEFT",b.frame,"LEFT",b.inset,0)
+    b.value:SetJustifyH(center and "CENTER" or "LEFT")
+    local reserved=usesSidePercent and v.textMetrics.percent+v.textMetrics.gap or 0
+    b.value:SetWidth(math.max(1,b.room-reserved))
+    b.percent:ClearAllPoints()
+    b.percent:SetPoint("RIGHT",b.frame,"RIGHT",-b.inset,0)
+    b.percent:SetWidth(v.textMetrics.percent)
+end
+
+local function amount(number,style)
+    if style=="long" then return BreakUpLargeNumbers(number) end
+    return AbbreviateNumbers(number,abbreviation())
+end
+
+-- A composição também fica no cliente: nem a string formatada é concatenada em Lua.
+local function barText(v,b,maximum,current,percent,missing,fixture,example)
+    local mode,numbers=presentation(v,b,maximum,example)
+    local center=(example and example.position or v.position)=="center"
+    local paired=hasPercent(mode) and mode~="pct"
+    local sidePercent=hasPercent(mode) and not center
+    placeText(v,b,center,paired and sidePercent)
+    b.value:SetShown(mode~="none" and (mode~="pct" or center))
+    b.percent:SetShown(sidePercent)
+    if mode=="none" then return end
+    if hasPercent(mode) then
+        percent=percent()
+        if sidePercent then b.percent:SetFormattedText("%.0f%%",percent) end
+    end
+    if mode=="pct" then
+        if center then b.value:SetFormattedText("%.0f%%",percent) end
+        return
+    end
+    if mode=="deficit" then
+        b.value:SetFormattedText("−%s",amount(missing(),numbers))
+        return
+    end
+    local value
+    if fixture and numbers~="long" and not hasMax(mode) then value=fixture else value=amount(current,numbers) end
+    if hasMax(mode) then
+        local top=amount(maximum,numbers)
+        if center and paired then b.value:SetFormattedText("%s / %s   %.0f%%",value,top,percent)
+        else b.value:SetFormattedText("%s / %s",value,top) end
+    elseif center and paired then b.value:SetFormattedText("%s   %.0f%%",value,percent)
+    else b.value:SetText(value) end
+end
+
 function U.Health(v,unit)
-    v.health.status:SetMinMaxValues(0,UnitHealthMax(unit))
-    v.health.status:SetValue(UnitHealth(unit))
-    amount(v.health.value,UnitHealth(unit))
-    v.health.percent:SetFormattedText("%.0f%%",UnitHealthPercent(unit,true,CurveConstants.ScaleTo100))
+    local b=v.health
+    local maximum,current=UnitHealthMax(unit),UnitHealth(unit)
+    b.status:SetMinMaxValues(0,maximum)
+    b.status:SetValue(current)
+    barText(v,b,maximum,current,function() return UnitHealthPercent(unit,true,CurveConstants.ScaleTo100) end,
+        function() return UnitHealthMissing(unit,true) end)
 end
 function U.Power(v,unit)
+    local b=v.power
     local kind=UnitPowerType(unit)
-    local max=UnitPowerMax(unit,kind)
-    local empty=not U.Secret(max) and max<=0
-    v.power.value:SetShown(not empty); v.power.percent:SetShown(not empty)
-    v.power.status:SetMinMaxValues(0,empty and 1 or max)
-    v.power.status:SetValue(empty and 0 or UnitPower(unit,kind))
-    if empty then return end
-    amount(v.power.value,UnitPower(unit,kind))
-    v.power.percent:SetFormattedText("%.0f%%",UnitPowerPercent(unit,kind,false,CurveConstants.ScaleTo100))
+    local maximum=UnitPowerMax(unit,kind)
+    if not U.Secret(maximum) and maximum<=0 then
+        b.value:Hide(); b.percent:Hide()
+        b.status:SetMinMaxValues(0,1); b.status:SetValue(0)
+        return
+    end
+    local current=UnitPower(unit,kind)
+    b.status:SetMinMaxValues(0,maximum)
+    b.status:SetValue(current)
+    barText(v,b,maximum,current,function() return UnitPowerPercent(unit,kind,false,CurveConstants.ScaleTo100) end,
+        function() return UnitPowerMissing(unit,kind,false) end)
 end
--- Barras de um exemplo fictício do autoteste.
+-- Os exemplos antigos já trazem o texto curto. As cenas de formato trazem valores completos.
 function U.Sample(v,sample)
+    local example=sample.barText or {format="both",numbers="short",position="sides"}
     for _,key in ipairs({"health","power"}) do
         local b,data=v[key],sample[key]
         b.status:SetMinMaxValues(0,100); b.status:SetValue(data.percent)
-        b.value:SetText(data.text); b.percent:SetText(data.percent.."%")
-        b.value:Show(); b.percent:Show()
+        barText(v,b,data.maximum or 100,data.current or data.percent,function() return data.percent end,
+            function() return data.missing or 0 end,data.text,example)
     end
 end

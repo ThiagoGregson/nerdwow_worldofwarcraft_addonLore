@@ -98,6 +98,18 @@ local function targetScene(width,height,options)
     return s
 end
 
+t.test("texto das barras: configurações independentes no alvo e no jogador",function()
+    local s=targetScene(1920,1080)
+    local player,target=s.player.Surface().view,s.alvo.Surface().view
+    s.combat=true
+    s.settings.Apply({barTextTargetHealth="none",barTextTargetPower="val",barTextPlayerPower="pct"})
+    s.clean()
+    assert(not target.health.value.shown and not target.health.percent.shown)
+    assert(target.power.value.shown and not target.power.percent.shown)
+    assert(player.health.value.shown and player.health.percent.shown)
+    assert(not player.power.value.shown and player.power.percent.shown)
+end)
+
 t.test("janela do alvo: quadro seguro, valores protegidos, troca e perda de alvo em combate",function()
     local s=targetScene(1920,1080)
     s.clean()

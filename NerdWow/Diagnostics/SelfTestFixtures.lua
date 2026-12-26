@@ -43,6 +43,15 @@ function Fixtures.Player()
     }
 end
 
+function Fixtures.BarText()
+    return {
+        {id="texto_barras_curto_pontas",format="pct",numbers="short",position="sides"},
+        {id="texto_barras_curto_meio",format="pct",numbers="short",position="center"},
+        {id="texto_barras_longo_pontas",format="cur-max-pct",numbers="long",position="sides"},
+        {id="texto_barras_longo_meio",format="cur-max-pct",numbers="long",position="center"},
+    }
+end
+
 function Fixtures.Target()
     local icons={132276,136139,136081,135987}
     local effects={{icon=icons[1],text="12 s",debuff=true},{icon=icons[2],text="8 s",debuff=true},{icon=icons[3],text="1 m"},{icon=icons[4],text=""}}

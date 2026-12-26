@@ -29,7 +29,11 @@ local function playerScene(width,height,options)
         function f:CreateTexture(...) local o=texture(self,...); function o:SetDesaturated(value) self.desaturated=value end; return o end
         function f:CreateFontString(...)
             local o=label(self,...)
-            function o:SetFormattedText(pattern,value) self.text=isSecret[value] and value or pattern:format(value) end
+            function o:SetFormattedText(pattern,...)
+                self.pattern,self.arguments=pattern,{...}
+                for _,value in ipairs(self.arguments) do if isSecret[value] then self.text=value; return end end
+                self.text=pattern:format(...)
+            end
             return o
         end
         if template and template:find("Secure",1,true) then
@@ -51,6 +55,14 @@ local function playerScene(width,height,options)
         function c:AddPoint(x,y) self.points[#self.points+1]={x,y} end; return c end}
     e.CreateAbbreviateConfig=function(points) return {points=points} end
     e.AbbreviateNumbers=function(value,format) assert(format.config.points[3].abbreviation==" mil"); s.abbreviated=value; return s.shown or secret() end
+    e.BreakUpLargeNumbers=function(value)
+        s.complete=value
+        if isSecret[value] then return secret() end
+        local reversed=string.format("%.0f",value):reverse():gsub("(%d%d%d)","%1.")
+        return (reversed:reverse():gsub("^%.",""))
+    end
+    e.UnitHealthMissing=function() return s.missing or secret() end
+    e.UnitPowerMissing=function() return s.powerMissing or secret() end
     s.unit={player={name="Lunaris",level=80,power=0,token="MANA",max=100,points=5},vehicle={name="Tanque",level=70,power=3,token="ENERGY",max=100,points=5}}
     s.class={"Druida","DRUID"}
     e.UnitClass=function() return s.class[1],s.class[2] end
@@ -391,6 +403,80 @@ t.test("janela do jogador: quatro estados dos pontos carregados com cinco a sete
     for _,theme in ipairs({"neutral","quelthalas","alliance","horde","druid","hunter"}) do
         s.settings.Apply({themeAuto=false,theme=theme})
         for _,pip in ipairs(v.pips) do assert(not pip.charge.shown) end
+    end
+end)
+
+t.test("texto das barras: formatos, agrupamento, posições e valores secretos em combate",function()
+    local s=playerScene(3440,1440)
+    local ui,e=s.player,s.r.env
+    local v,root=ui.Surface().view,ui.Surface().root
+    local health,power=v.health,v.power
+    local before=s.box(root)
+    s.health,s.percent,s.missing=secret(),secret(),secret()
+    local full=e.BreakUpLargeNumbers
+    e.BreakUpLargeNumbers=function(value)
+        if rawequal(value,s.health) then s.formattedSecret=true end
+        return full(value)
+    end
+    local abbreviate=e.AbbreviateNumbers
+    e.AbbreviateNumbers=function(value,config)
+        if rawequal(value,s.missing) then s.deficitSecret=true end
+        return abbreviate(value,config)
+    end
+    s.combat=true
+    for _,case in ipairs({{"both",true,true},{"val",true,false},{"pct",false,true},
+        {"cur-max",true,false,"%s / %s"},{"cur-max-pct",true,true,"%s / %s"},{"deficit",true,false,"−%s"},{"none",false,false}}) do
+        s.settings.Set("barTextPlayerHealth",case[1])
+        s.clean()
+        equal(health.value.shown,case[2]); equal(health.percent.shown,case[3])
+        if case[4] then equal(health.value.pattern,case[4]) end
+        assert(power.value.shown and power.percent.shown)
+    end
+    assert(s.deficitSecret)
+    s.settings.Apply({barTextPlayerHealth="cur-max-pct",barTextNumbers="long",barTextPosition="center",barTextPlayerPower="none"})
+    s.clean()
+    assert(s.formattedSecret and isSecret[health.value.text] and not health.percent.shown and not power.value.shown)
+    equal(health.value.pattern,"%s / %s   %.0f%%"); equal(health.value.justifyH,"CENTER")
+    equal(health.value.arguments[2],"200.000")
+    local original=e.UnitHealthMax
+    e.UnitHealthMax=function() return secret() end
+    s.event("UNIT_MAXHEALTH","player"); s.clean()
+    assert(isSecret[health.status.maximum] and health.value.shown)
+    e.UnitHealthMax=original
+    for _,key in ipairs({"left","top","width","height"}) do equal(s.box(root)[key],before[key]) end
+    s.unit.player.max=0
+    s.settings.Set("barTextPlayerPower","val")
+    assert(not power.value.shown and not power.percent.shown); equal(power.status.value,0)
+    s.unit.player.max=100
+    s.event("UNIT_MAXPOWER","player"); assert(power.value.shown and not power.percent.shown)
+    s.dead=true; s.event("PLAYER_DEAD"); s.clean()
+    assert(health.value.shown and not health.percent.shown)
+end)
+
+t.test("texto das barras: os exemplos longos e curtos cabem nos tamanhos de referência",function()
+    for _,size in ipairs({{1280,720},{1920,1080},{3440,1440}}) do
+        local s=playerScene(size[1],size[2])
+        local v=s.player.Surface().view
+        local n=s.n
+        t.loadModule("Diagnostics/SelfTestFixtures.lua",n,s.r.env)
+        for _,scale in ipairs({85,100,130}) do
+            s.settings.Set("textSize",scale)
+            for _,format in ipairs(n.SelfTestFixtures.BarText()) do
+                local sample=n.SelfTestFixtures.Player()[1]
+                sample.barText=format
+                sample.health={percent=94,text="184,2 mil",current=184200,maximum=196000}
+                sample.power={percent=78,text="39 mil",current=39000,maximum=50000}
+                s.player.UseFixture(sample); s.clean()
+                for _,bar in ipairs({v.health,v.power}) do
+                    assert(bar.value.shown or bar.percent.shown)
+                    for _,label in ipairs({bar.value,bar.percent}) do
+                        if label.shown then
+                            assert(label:GetUnboundedStringWidth()<=label:GetWidth(),format.id.." texto cortado")
+                        end
+                    end
+                end
+            end
+        end
     end
 end)
 

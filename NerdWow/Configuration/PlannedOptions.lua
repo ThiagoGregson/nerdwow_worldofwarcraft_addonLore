@@ -4,6 +4,17 @@ local _,addon=...
 -- Ficam "em breve": as linhas do mockup aparecem desativadas, com o valor de exemplo do próprio mockup,
 -- sem campo salvo e sem ação. Quando um recurso chegar, o dono dele registra o campo e a opção real.
 local function side(a,b) return {{value="a",text=a},{value="b",text=b}} end
+local barFormats={{value="both",text="Valor e %"},{value="val",text="Valor"},{value="pct",text="%"},
+    {value="cur-max",text="Valor / máximo"},{value="cur-max-pct",text="Valor / máximo e %"},
+    {value="deficit",text="Quanto falta"},{value="none",text="Nada"}}
+local barText={
+    {"barTextPlayerHealth","Vida do jogador","Dentro da barra verde.","both",barFormats},
+    {"barTextPlayerPower","Recurso do jogador","Mana, energia, fúria…","both",barFormats},
+    {"barTextTargetHealth","Vida do alvo","Dentro da barra do alvo.","both",barFormats},
+    {"barTextTargetPower","Recurso do alvo","Barra fina de baixo.","both",barFormats},
+    {"barTextNumbers","Números","Curto: 184,2 mil. Completo: 184.200.","short",{{value="short",text="Curto"},{value="long",text="Completo"}}},
+    {"barTextPosition","Posição","Valor e % nas pontas, ou juntos no meio.","sides",{{value="sides",text="Nas pontas"},{value="center",text="No meio"}}},
+}
 local chapters={
     {id="cards",order=2,title="Personagem e alvo",description="Os quadros do seu personagem e do alvo.",groups={
         {"Tamanho e lugar",{
@@ -72,6 +83,12 @@ addon.PlannedOptions={Register=function(r)
             addon.Settings.Register("targetFrameEnabled",{type="boolean",default=true})
             r.RegisterOption("center",{id="targetFrameEnabled",field="targetFrameEnabled",order=7.6,kind="switch",group="Janela do alvo",
                 title="Usar a janela do alvo do NerdWow",description="Desligue para voltar ao alvo do jogo. Em combate, a troca espera até você sair dele."})
+            for i,row in ipairs(barText) do
+                local field,title,description,default,values=row[1],row[2],row[3],row[4],row[5]
+                addon.Settings.Register(field,{type="string",default=default,values=values,profile=true})
+                r.RegisterOption("center",{id=field,field=field,order=20+i,kind="select",group="Texto das barras",
+                    title=title,description=description})
+            end
         end
         for _,group in ipairs(chapter.groups) do
             for _,row in ipairs(group[2]) do

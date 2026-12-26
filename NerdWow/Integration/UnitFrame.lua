@@ -72,6 +72,7 @@ function F.New(spec)
         local before=c.geometry
         c.geometry=g
         spec.layout(c,g,ts,theme,joined)
+        addon.UnitView.TextSettings(c.view,settings,code)
         if joined then c.root:SetFrameLevel(addon.ActionBarsUI.Surface().root:GetFrameLevel()+2) end
         c.view.art:SetFrameLevel(c.root:GetFrameLevel()+1); c.view.front:SetFrameLevel(c.root:GetFrameLevel()+2)
         blockKey=keyOf(b,joined)
@@ -169,6 +170,9 @@ function F.New(spec)
         listener:SetScript("OnEvent",addon.Performance.Wrap(spec.label..".OnEvent",event))
         listener:RegisterEvent("PLAYER_ENTERING_WORLD")
         handle.Subscribe(function(keys)
+            if ready and addon.UnitView.TextSettings(c.view,settings,code) then
+                if c.fixture then c.Guard("sample",spec.sample) else spec.barText(c) end
+            end
             for _,key in ipairs(keys) do
                 if key==option or observed[key] and settings.Read(option) then
                     UI.Layout(key==option); return

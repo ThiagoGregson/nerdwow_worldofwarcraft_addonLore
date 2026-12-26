@@ -3885,13 +3885,29 @@ local function targetScenes(settings,bars)
     ui.Layout()
     report("combat",deferred==true and ui.Surface()~=nil and not ui.Surface().pending)
     local actions,own=addon.SelfTestFixtures.Actions(),addon.SelfTestFixtures.Player()[1]
+    local samples=addon.SelfTestFixtures.Target()
+    for _,format in ipairs(addon.SelfTestFixtures.BarText()) do
+        local sample=addon.SelfTestFixtures.Target()[1]
+        sample.id,sample.rows,sample.barText=format.id,2,format
+        sample.health={percent=62,text="2,4 mi",current=2400000,maximum=3870000}
+        sample.power={percent=55,text="55",current=55,maximum=100}
+        samples[#samples+1]=sample
+    end
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
-        for _,sample in ipairs(addon.SelfTestFixtures.Target()) do
+        for _,sample in ipairs(samples) do
             settings.Set("actionRows",tostring(sample.rows))
             settings.Set("playerFrameEnabled",sample.pair==true)
             bars.UseFixture(actions,1)
-            if sample.pair and player then player.UseFixture(own) end
+            if sample.pair and player then
+                if sample.barText then
+                    local example=addon.SelfTestFixtures.Player()[1]
+                    example.barText=sample.barText
+                    example.health={percent=94,text="184,2 mil",current=184200,maximum=196000}
+                    example.power={percent=78,text="39 mil",current=39000,maximum=50000}
+                    player.UseFixture(example)
+                else player.UseFixture(own) end
+            end
             ui.UseFixture(sample)
             wait(API.SETTLE)
             local s=ui.Surface()
@@ -3908,6 +3924,22 @@ local function targetScenes(settings,bars)
             -- No chefe, a caveira ocupa o lugar do nível.
             if glass and sample.rank=="worldboss" then texts["nível"]=nil end
             local cut={}
+            if sample.barText then
+                texts.vida,texts["vida %"],texts.recurso,texts["recurso %"]=nil,nil,nil,nil
+                local ownSurface=player and player.Surface()
+                local frames={v,ownSurface and ownSurface.view}
+                local fit,visible=true,ownSurface~=nil
+                for _,unit in ipairs(frames) do
+                    for _,bar in ipairs({unit.health,unit.power}) do
+                        visible=visible and (bar.value:IsShown() or bar.percent:IsShown())
+                        for _,label in ipairs({bar.value,bar.percent}) do
+                            if label:IsShown() and label:IsTruncated() then fit=false end
+                        end
+                    end
+                end
+                check("bar_text_visible",visible,"texto ausente")
+                check("bar_text_fit",fit,"texto cortado")
+            end
             for name,label in pairs(texts) do
                 if call(label,"IsVisible")~=true or call(label,"IsTruncated")==true then cut[#cut+1]=name end
             end

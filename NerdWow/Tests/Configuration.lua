@@ -220,6 +220,34 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     assert(profiles.Use("Antigo"))
     equal(legacy.Read("actionRows"),"2")
     equal(legacy.Read("targetExtras"),false)
+    for i=1,3 do
+        local prefix="actionRow"..i
+        equal(legacy.Read(prefix.."Scale"),100)
+        equal(legacy.Read(prefix.."Gap"),100)
+        equal(legacy.Read(prefix.."Keys"),true)
+        equal(legacy.Read(prefix.."Empty"),"game")
+        equal(legacy.Read(prefix.."Fade"),"follow")
+    end
+    assert(not legacy.Set("actionRow1Scale",71))
+    assert(not legacy.Set("actionRow2Gap",301))
+    assert(legacy.Apply({actionRow1Scale=70,actionRow2Gap=300,actionRow3Keys=false,actionRow2Empty="hide",actionRow3Fade="pin"}))
+    assert(profiles.Shared())
+    equal(legacy.Read("actionRow1Scale"),100)
+    equal(legacy.Read("actionRow2Empty"),"game")
+    assert(profiles.Use("Antigo"))
+    equal(legacy.Read("actionRow1Scale"),70)
+    equal(legacy.Read("actionRow2Gap"),300)
+    equal(legacy.Read("actionRow3Keys"),false)
+    equal(legacy.Read("actionRow2Empty"),"hide")
+    equal(legacy.Read("actionRow3Fade"),"pin")
+    local code=profiles.Export()
+    local decoded=n.Profiles.Decode(code)
+    assert(decoded)
+    equal(decoded.actionRow1Scale,70)
+    equal(decoded.actionRow2Gap,300)
+    equal(decoded.actionRow3Keys,false)
+    equal(decoded.actionRow2Empty,"hide")
+    equal(decoded.actionRow3Fade,"pin")
     equal(legacy.Read("barTextPlayerHealth"),"both")
     equal(legacy.Read("barTextTargetPower"),"both")
     equal(legacy.Read("barTextNumbers"),"short")
@@ -253,7 +281,15 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,104)
+    local fields=r.Fields(); equal(#fields,119)
+    local count=0
+    for _,option in ipairs(r.Options("center")) do
+        if option.field and option.field:match("^actionRow%d") then
+            assert(not option.soon and n.Settings.Describe(option.field).profile)
+            count=count+1
+        end
+    end
+    equal(count,15)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -814,7 +850,9 @@ local function fadeScene()
     local dock=object()
     function dock:GetFrameLevel() return 1 end
     function dock:GetRegions() return s.art end
-    n.ActionBarsUI={Surface=function() return {root=dock,rows={{frame=s.bar}}} end}
+    local rows={{frame=s.bar}}
+    s.row=rows[1]
+    n.ActionBarsUI={Surface=function() return {root=dock,rows=rows} end}
     n.UnitFrame={list={{Surface=function() return {root=s.player} end},{Surface=function() return {root=s.target} end}}}
     local env={
         InCombatLockdown=function() return s.combat end,
@@ -860,6 +898,22 @@ local function fadeScene()
     end
     return s
 end
+
+test("esmaecer: linha fixa nos três alcances e retorno ao perfil",function()
+    local s=fadeScene()
+    local row=s.row
+    row.fixed=true
+    for _,scope in ipairs({"all","bars","art"}) do
+        s.fade.Preview(scope)
+        equal(s.bar.alpha,1)
+        equal(s.art.alpha,scope=="bars" and 1 or .25)
+        s.fade.Preview(nil)
+    end
+    row.fixed=false
+    s.fade.Preview("all")
+    equal(s.bar.alpha,.25)
+    s.fade.Preview(nil)
+end)
 
 test("esmaecer: interrupção com Stop que repõe o alfa inicial",function()
     local s=fadeScene()

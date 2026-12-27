@@ -67,7 +67,7 @@ local function collect()
     if bars then
         if not preview and settings.Read("fadeHover") then protect(bars.root,track) end
         for _,region in ipairs({bars.root:GetRegions()}) do protect(region,add,"art") end
-        for _,row in ipairs(bars.rows) do protect(row.frame,add,"bars") end
+        for _,row in ipairs(bars.rows) do protect(row.frame,add,row.fixed and "fixed" or "bars") end
     end
     for _,ui in ipairs(addon.UnitFrame.list) do
         local surface=ui.Surface()
@@ -106,7 +106,7 @@ local function paint(faded,instant)
     local alpha=faded and (preview and .25 or settings.Read("fadeAlpha")/100) or 1
     local duration=not instant and not settings.Read("reduceMotion") and settings.Read("fadeTime")/1000 or 0
     for object,state in pairs(parts) do
-        local to=state.base*((what=="all" or what==state.kind) and alpha or 1)
+        local to=state.base*(state.kind~="fixed" and (what=="all" or what==state.kind) and alpha or 1)
         protect(object,transition,state,to,duration)
     end
     dimmed=faded

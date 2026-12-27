@@ -3744,7 +3744,13 @@ local function actionScenes(settings,samples)
     result({scene="bloco_central",check="actions_reenabled",passed=restored and native.Active(),detail=why})
     if not restored then run.actionAudit={ok=false,detail=why} end
     addon.StatusBarsUI.UseFixture(samples[#samples-1])
-    settings.Set("actionRows","3")
+    local defaults={actionRows="3"}
+    for n=1,3 do
+        local key="actionRow"..n
+        defaults[key.."Scale"],defaults[key.."Gap"]=100,100
+        defaults[key.."Keys"],defaults[key.."Empty"],defaults[key.."Fade"]=true,"game","follow"
+    end
+    settings.Apply(defaults)
     ui.UseFixture(data)
     local height=s.root:GetHeight()
     ui.TestCombat(true)
@@ -3793,6 +3799,30 @@ local function actionScenes(settings,samples)
             check("action_idle",not ui.Surface().ticking and not s.root:GetScript("OnUpdate"))
             shot(scene,size,s.root)
         end
+        local adjusted={actionRows="3",actionRow1Scale=70,actionRow1Gap=0,actionRow2Scale=100,actionRow2Gap=150,
+            actionRow3Scale=130,actionRow3Gap=300,actionRow1Keys=false,actionRow2Empty="hide",actionRow3Fade="pin"}
+        settings.Apply(adjusted)
+        ui.UseFixture(addon.SelfTestFixtures.Actions(),1)
+        local a,b,c=unpack(s.rows)
+        local first,second,third=a.buttons[1],b.buttons[1],c.buttons[1]
+        local scene="acoes_ajustes_por_linha"
+        local ok=first.frame:GetWidth()<second.frame:GetWidth() and second.frame:GetWidth()<third.frame:GetWidth()
+            and first.key:GetText()=="" and second.key:GetText()~="" and not b.buttons[12].grid:IsShown()
+            and a.buttons[12].grid:IsShown() and first.icon:IsVisible() and second.icon:IsVisible()
+        for _,row in ipairs(s.rows) do
+            for i=2,12 do
+                if row.buttons[i].frame:GetLeft()<row.buttons[i-1].frame:GetRight()-.5 then ok=false end
+            end
+        end
+        result({scene=scene,textSize=size,check="action_rows",passed=ok})
+        shot(scene,size,s.root)
+        addon.CenterFade.Preview("all")
+        scene="acoes_linha_fixa"
+        result({scene=scene,textSize=size,check="fade_scope",passed=a.frame:GetAlpha()==.25
+            and b.frame:GetAlpha()==.25 and c.frame:GetAlpha()==1 and c.leather.c[1]:IsVisible()})
+        shot(scene,size,s.root)
+        addon.CenterFade.Preview(nil)
+        settings.Apply(defaults)
     end
     ui.UseFixture(nil)
 end

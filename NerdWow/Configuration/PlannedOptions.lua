@@ -30,10 +30,7 @@ local chapters={
     {id="center",order=3,title="Ações e combate",description="Barras de ação, conjurações e o alvo no centro da tela.",groups={
         {"Barras de ação",{
             {"select","Linhas de ações",nil,{value="3",values={{value="1",text="1"},{value="2",text="2"},{value="3",text="3"}}}},
-            {"slider","Tamanho dos botões",nil,{min=80,max=130,step=5,value=100,suffix="%"}},
-            {"slider","Espaço entre botões",nil,{min=0,max=300,step=25,value=100,suffix="%"}},
-            {"switch","Teclas de atalho",nil,{value=true}},
-            {"switch","Espaços vazios","Mostra os botões ainda sem habilidade.",{value=true}},
+
             {"switch","Formas",nil,{value=true}}}},
         {"Alvo e conjuração",{
             {"slider","Escala do centro","Ações, conjurações e alvo juntos.",{min=70,max=130,step=5,value=100,suffix="%"}},
@@ -87,6 +84,26 @@ addon.PlannedOptions={Register=function(r)
             r.RegisterOption("center",{id="targetExtras",field="targetExtras",order=7.7,kind="switch",group="Janela do alvo",
                 title="Usar a conjuração e o alvo do alvo do NerdWow",visibleWhen="targetFrameEnabled",
                 description="No tema Nerdistórias, mostra as placas próprias, a ameaça e o aviso de chefe de missão. Um traço indica ameaça indisponível. A troca pode pedir recarga."})
+            for n=1,3 do
+                local prefix="actionRow"..n
+                local group="Ajustes por linha • Barra "..n
+                local function row(index,id,title,kind,spec,description)
+                    local field=prefix..id
+                    spec.profile=true
+                    addon.Settings.Register(field,spec)
+                    r.RegisterOption("center",{id=field,field=field,group=group,order=2+((n-1)*5+index)/20,
+                        title=title,kind=kind,description=description,visibleWhen="actionBarsEnabled",
+                        suffix=kind=="slider" and "%" or nil,segmented=kind=="select" or nil})
+                end
+                row(1,"Scale","Escala","slider",{type="number",default=100,min=70,max=130,step=5})
+                row(2,"Gap","Espaço entre botões","slider",{type="number",default=100,min=0,max=300,step=25})
+                row(3,"Keys","Teclas","switch",{type="boolean",default=true},"Mostra o texto dos atalhos.")
+                row(4,"Empty","Vazios","select",{type="string",default="game",values={
+                    {value="game",text="Jogo"},{value="show",text="Mostrar"},{value="hide",text="Ocultar"}}},
+                    "Jogo segue o Modo de Edição. Ao arrastar uma habilidade, os espaços aparecem.")
+                row(5,"Fade","Ao esmaecer","select",{type="string",default="follow",values={
+                    {value="follow",text="Esmaece"},{value="pin",text="Fixa"}}})
+            end
             for i,row in ipairs(barText) do
                 local field,title,description,default,values=row[1],row[2],row[3],row[4],row[5]
                 addon.Settings.Register(field,{type="string",default=default,values=values,profile=true})
@@ -101,7 +118,7 @@ addon.PlannedOptions={Register=function(r)
                 for key,value in pairs(row[4]) do spec[key]=value end
                 if spec.kind=="action" then spec.action="planned."..chapter.id end
                 if chapter.id=="center" then
-                    spec.order=order+1
+                    spec.order=order==1 and 2 or order+5
                     if order==1 then
                         spec.id,spec.field,spec.value="actionRows","actionRows",nil
                         spec.description="A primeira linha fica embaixo. Em combate, a mudança espera até você sair dele."

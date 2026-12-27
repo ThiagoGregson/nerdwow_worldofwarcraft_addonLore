@@ -230,7 +230,7 @@ function F.New(spec)
                 if c.fixture then c.Guard("sample",spec.sample) else spec.barText(c) end
             end
             for _,key in ipairs(keys) do
-                if key==option or spec.modeOption and key==spec.modeOption or observed[key] and ready then
+                if key==option or spec.modeOption and key==spec.modeOption or (observed[key] or key:match("^actionRow")) and ready then
                     UI.Layout(key==option or key==spec.modeOption); return
                 end
             end

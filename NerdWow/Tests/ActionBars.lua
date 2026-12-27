@@ -213,6 +213,53 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
         change()
         equal(view.rows[1].buttons[1].frame:CalculateAction(),1+(page-1)*12)
     end
+    local priorPage=driver.frame:GetAttribute("actionpage")
+    driver.frame:SetAttribute("actionpage",1)
+    local empty=view.rows[1].buttons[12]
+    local game=e.MainActionBar
+    game.GetSettingValueBool=function() return false end
+    fire(listener,"EDIT_MODE_LAYOUTS_UPDATED")
+    assert(not empty.grid:IsShown())
+    s.settings.Set("actionRow1Empty","show")
+    assert(empty.grid:IsShown())
+    s.settings.Set("actionRow1Empty","hide")
+    assert(not empty.grid:IsShown() and b.icon:IsShown())
+    fire(listener,"ACTIONBAR_SHOWGRID")
+    s.r.advance(.01)
+    assert(empty.grid:IsShown())
+    e.GetCursorInfo=function() return "spell",nil,nil,123 end
+    A.SpellMatchesActionSpellTypeRestriction=function(spell,slot) return spell==123 and slot==12 end
+    empty.frame.scripts.OnReceiveDrag(empty.frame)
+    equal(placed,12)
+    fire(listener,"ACTIONBAR_HIDEGRID")
+    s.r.advance(.01)
+    assert(not empty.grid:IsShown())
+    s.settings.Set("actionRow1Keys",false)
+    equal(b.key:GetText(),"")
+    equal(s.bindings["SHIFT-F"],"NerdWowAction1Key1")
+    equal(b.frame:secureClick(),1)
+    local beforeSize=b.frame:GetWidth()
+    local distance=view.rows[1].buttons[2].frame.points[1][4]-b.frame.points[1][4]
+    assert(math.abs(distance-beforeSize*1.08)<.0001)
+    local beforePoint=b.frame.points[1]
+    local notices=0
+    n.Wow.Print=function() notices=notices+1 end
+    s.combat=true
+    s.settings.Set("actionRow1Scale",70)
+    s.settings.Set("actionRow1Gap",0)
+    equal(notices,1)
+    equal(b.frame:GetWidth(),beforeSize)
+    equal(b.frame.points[1],beforePoint)
+    assert(ui.Surface().pending)
+    s.combat=false
+    fire(listener,"PLAYER_REGEN_ENABLED")
+    assert(b.frame:GetWidth()<beforeSize and not ui.Surface().pending)
+    local after=view.rows[1].buttons[2].frame.points[1][4]-b.frame.points[1][4]
+    assert(math.abs(after-b.frame:GetWidth())<.0001)
+    game.GetSettingValueBool=function() return true end
+    s.settings.Apply({actionRow1Scale=100,actionRow1Gap=100,actionRow1Empty="game",actionRow1Keys=true})
+    assert(empty.grid:IsShown())
+    driver.frame:SetAttribute("actionpage",priorPage)
     for _,size in ipairs({85,100,130}) do
         s.settings.Set("textSize",size)
         local last=0

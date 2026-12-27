@@ -3,7 +3,7 @@ local UI,V,A={},addon.ActionView,rawget(_G,"C_ActionBar")
 addon.ActionBarsUI=UI
 local dock,listener,entered,queuedMenus
 local root,settings,fixture,timer,ready,pending,queued
-local samplePage,simulatedCombat,restoreLayer
+local samplePage,simulatedCombat,restoreLayer,warned
 local rows,range,grid={}, {},0
 local commands={"ACTIONBUTTON","MULTIACTIONBAR1BUTTON","MULTIACTIONBAR2BUTTON"}
 local pageRule="[vehicleui] vehicle; [overridebar] override; [possessbar] possess; [shapeshift] temp; "
@@ -92,7 +92,7 @@ local function update(b,showGrid)
         local sample=fixture[slot] or {}
         V.Arrow(b,sample.flyout,sample.open)
         b.cd:Clear(); b.charge:Clear()
-        V.Paint(b,sample.icon,sample.key or "",sample.count or "",sample.active,sample.proc,sample.auto,true,sample.seconds)
+        V.Paint(b,sample.icon,sample.key or "",sample.count or "",sample.active,sample.proc,sample.auto,showGrid,sample.seconds)
         V.Tint(b,sample.far,sample.mana,true)
         return
     end
@@ -104,7 +104,7 @@ local function update(b,showGrid)
     end
     local proc=(kind=="spell" or kind=="macro") and id and C_SpellActivationOverlay.IsSpellOverlayed(id)
     -- Contagens e durações restritas vão diretamente aos widgets do cliente.
-    V.Paint(b,A.GetActionTexture(slot),b.keyText,A.GetActionDisplayCount(slot,999),A.IsCurrentAction(slot),
+    V.Paint(b,A.GetActionTexture(slot) or 134400,b.keyText,A.GetActionDisplayCount(slot,999),A.IsCurrentAction(slot),
         proc,A.IsAutoRepeatAction(slot) or A.IsEnabledAutoCastPetAction(slot),showGrid)
     occupied[#occupied+1]=b
     cooldown(b)
@@ -128,7 +128,7 @@ local function refresh(onlyCooldown)
         dock.page:SetText(samplePage or rows[1].frame:GetAttribute("actionpage") or 1)
         for _,row in ipairs(rows) do
             if row.frame:IsShown() then
-                for _,b in ipairs(row.buttons) do guarded(b,"paint",update,b,grid>0 or row.always) end
+                for _,b in ipairs(row.buttons) do guarded(b,"paint",update,b,grid>0 or row.always or fixture~=nil and row.fixtureGrid) end
             end
         end
     end
@@ -222,7 +222,15 @@ end
 
 local function layout()
     local bars={MainActionBar or MainMenuBar,MultiBarBottomLeft,MultiBarBottomRight}
-    for n,row in ipairs(rows) do row.always=bars[n]:GetSettingValueBool(Enum.EditModeActionBarSetting.AlwaysShowButtons) end
+    for n,row in ipairs(rows) do
+        local key="actionRow"..n
+        local empty=settings.Read(key.."Empty")
+        row.always=empty=="show" or empty=="game" and bars[n]:GetSettingValueBool(Enum.EditModeActionBarSetting.AlwaysShowButtons)
+        row.fixed=settings.Read(key.."Fade")=="pin"
+        row.fixtureGrid=empty~="hide"
+        local keys=settings.Read(key.."Keys")
+        for _,b in ipairs(row.buttons) do b.showKeys=keys end
+    end
     V.Layout(dock,rows,tonumber(settings.Read("actionRows")),settings,addon.StatusBarsUI.Dock(),
         addon.PlayerFrameUI and addon.PlayerFrameUI.Place,addon.TargetFrameUI and addon.TargetFrameUI.Place)
 end
@@ -281,9 +289,10 @@ function UI.Layout(notify)
     if InCombatLockdown() or simulatedCombat then
         pending=true
         listener:RegisterEvent("PLAYER_REGEN_ENABLED")
-        if notify and not simulatedCombat then addon.Wow.Print("As barras de ação serão ajustadas ao sair do combate.") end
+        if notify and not simulatedCombat and not warned then warned=true; addon.Wow.Print("As barras de ação serão ajustadas ao sair do combate.") end
         return
     end
+    warned=nil
     local ok,fault=addon.DiagnosticAPI.Try(apply)
     if not ok then
         if fault.message=="font_pending" then
@@ -345,7 +354,7 @@ function UI.Initialize(handle)
     listener:RegisterEvent("PLAYER_ENTERING_WORLD")
     handle.Subscribe(function(keys)
         for _,key in ipairs(keys) do
-            if key=="actionBarsEnabled" or settings.Read("actionBarsEnabled") and (key=="actionRows" or key=="textSize" or key=="interfaceScale" or key=="theme" or key=="themeAuto" or key=="profile") then
+            if key=="actionBarsEnabled" or settings.Read("actionBarsEnabled") and (key:match("^actionRow") or key=="textSize" or key=="interfaceScale" or key=="theme" or key=="themeAuto" or key=="profile") then
                 UI.Layout(true); return
             end
         end

@@ -347,6 +347,51 @@ t.test("janela do alvo: opção em combate espera, mantém a janela até a recar
     assert(not s.nativeTarget and ui.Surface() and root.shown and not ui.ReloadNeeded() and s.prompts==1 and s.player.Surface()); assert(s.faults[1]:find("target_frame_failed/layout"))
 end)
 
+t.test("bloco central: ajustes por linha, extremos e encaixe das duas janelas",function()
+    for _,screen in ipairs({{1280,720},{1920,1080},{3440,1440}}) do
+        local s=targetScene(screen[1],screen[2])
+        local h=s.settings
+        for _,size in ipairs({85,100,130}) do
+            h.Set("textSize",size)
+            for count=1,3 do
+                h.Set("actionRows",tostring(count))
+                local b=s.bars.block
+                equal(b.width,b.side*12.88+b.side*.14+b.side*1.24)
+                equal(b.height,b.side*1.14+(count-1)*(b.side*1.14+b.side*.11)+b.side*.6)
+                for _,case in ipairs({{70,0},{130,300},{70,300},{130,0}}) do
+                    local changes={}
+                    for i=1,3 do
+                        local key="actionRow"..i
+                        changes[key.."Scale"]=i==1 and case[1] or i==2 and 100 or 130
+                        changes[key.."Gap"]=i==1 and case[2] or i==2 and 0 or 300
+                    end
+                    assert(h.Apply(changes))
+                    s.clean()
+                    local block=s.bars.block
+                    local player,target=s.player.Bounds(),s.alvo.Bounds()
+                    local detail=screen[1].." / "..size.." / "..count.." / "..case[1].." / "..case[2]
+                    assert(player.left>=-.01 and target.left+target.width+(target.reach and target.reach.right or 0)<=screen[1]+.01,detail)
+                    assert(math.abs(player.left+player.width-block.left)<.01,detail)
+                    assert(math.abs(target.left-block.left-block.width)<.01,detail)
+                    assert(block.top>=0 and block.bottom==s.dock.top,detail)
+                    local bottom=0
+                    for n=1,count do
+                        local row=block.rows[n]
+                        assert(row.side>0 and row.gap>=0 and row.width<=block.width,detail)
+                        assert(row.bottom>=bottom and row.bottom+row.height<=block.height,detail)
+                        bottom=row.bottom+row.height
+                    end
+                    for field,value in pairs(changes) do equal(h.Read(field),value) end
+                end
+                for n=1,3 do
+                    h.Set("actionRow"..n.."Scale",100)
+                    h.Set("actionRow"..n.."Gap",100)
+                end
+            end
+        end
+    end
+end)
+
 t.test("janela do alvo: contorno espelhado, texto, saída do veículo e área livre em três tamanhos",function()
     for _,screen in ipairs({{3440,1440},{1920,1080},{1280,720}}) do
         local s=targetScene(screen[1],screen[2])

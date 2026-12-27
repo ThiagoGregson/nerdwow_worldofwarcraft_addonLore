@@ -117,10 +117,62 @@ function V.Block(count,settings,dock)
     local unit=math.min(width,height*3440/1440)/100
     local side=math.ceil(math.max(36/UIParent:GetEffectiveScale(),sizes.number*2.65,sizes.body*addon.Typography.CLICK,
         math.min(unit*2.02*settings.Read("interfaceScale")/100,width/17)))
-    local tw,th=side*12.88+side*.14,side*1.14
-    local w,h=tw+side*1.24,th+(count-1)*(th+side*.11)+side*.6
+    local layouts={}
+    local widest=0
+    local changed=false
+    for n=1,3 do
+        local key="actionRow"..n
+        local scale,space=settings.Read(key.."Scale"),settings.Read(key.."Gap")
+        local size=side*scale/100
+        local gap=side*.08*space/100
+        local row={side=size,gap=gap}
+        layouts[n]=row
+        if n<=count then
+            widest=math.max(widest,12.14*size+11*gap)
+            changed=changed or scale~=100 or space~=100
+        end
+    end
+    -- Preserve o desenho original. Nos ajustes, reserve a largura mínima das janelas
+    -- e reduza primeiro os intervalos, depois a escala comum, sem gravar o ajuste.
+    local margin=side*1.24
+    local available=width-2*math.max(side*8.6,sizes.number*13+side*3.2)-margin
+    if changed and widest>available then
+        local factor=1
+        for n=1,count do
+            local row=layouts[n]
+            if row.gap>0 then factor=math.min(factor,math.max(0,(available-row.side*12.14)/(11*row.gap))) end
+        end
+        widest=0
+        for n=1,count do
+            local row=layouts[n]
+            row.gap=row.gap*factor
+            widest=math.max(widest,12.14*row.side+11*row.gap)
+        end
+        if widest>available then
+            local ratio=math.max(1,available)/widest
+            for n=1,count do
+                local row=layouts[n]
+                row.side,row.gap=row.side*ratio,row.gap*ratio
+            end
+            widest=math.max(1,available)
+        end
+    end
+    local w,h=widest+margin,side*.6
+    for n,row in ipairs(layouts) do
+        row.pad=row.side*.07
+        row.width=row.side*12+11*row.gap+2*row.pad
+        row.height=row.side+2*row.pad
+        row.bottom=h-side*.3
+        if n<=count then h=h+row.height+(n<count and side*.11 or 0) end
+    end
+    if not changed then
+        local tw,th=side*12.88+side*.14,side*1.14
+        w,h=tw+margin,th+(count-1)*(th+side*.11)+side*.6
+        for n,row in ipairs(layouts) do row.bottom=side*.3+(n-1)*(th+side*.11) end
+    end
+
     local bottom=dock and dock.top or height-.9*unit
-    return {side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom},sizes
+    return {rows=layouts,side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom},sizes
 end
 -- Contorno único do bloco com as janelas do jogador, à esquerda, e do alvo, à direita (Tela 1). Tudo em coordenadas da
 -- raiz das barras. left e right trazem a borda externa (x), o topo (y) e level, quando o topo é o mesmo das barras.
@@ -270,9 +322,7 @@ function V.Layout(root,rows,count,settings,dock,player,target)
         if fault.message=="font_pending" then error("font_pending",0) end
         addon.DiagnosticAPI.Record("interface","action_button_failed",fault,{stage="flyout"})
     end
-    local gap,pad=side*.08,side*.07
-    local tw,th=side*12+11*gap+2*pad,side+2*pad
-    local step=th+side*.11
+    local gap=side*.08
     local w,h=block.width,block.height
     K.anchor(root.frame,UIParent,block.left,block.top,w,h)
     root.leather.Place(0,0,w,h,.32*side)
@@ -289,10 +339,12 @@ function V.Layout(root,rows,count,settings,dock,player,target)
     K.vertical(root.gem,t.metalHi or t.metal,1,t.accent or t.metal,1)
     font(ts,root.page)
     root.page:ClearAllPoints()
-    root.page:SetPoint("CENTER",root.frame,"BOTTOMLEFT",side*.34,side*.3+th/2)
+    root.page:SetPoint("CENTER",root.frame,"BOTTOMLEFT",side*.34,side*.3+block.rows[1].height/2)
     for n,row in ipairs(rows) do
         row.frame:SetShown(n<=count)
-        K.anchor(row.frame,root.frame,(w-tw)/2,h-.3*side-th-(n-1)*step,tw,th)
+        local g=block.rows[n]
+        local side,gap,pad,tw,th=g.side,g.gap,g.pad,g.width,g.height
+        K.anchor(row.frame,root.frame,(w-tw)/2,h-g.bottom-th,tw,th)
         row.leather.Place(0,0,tw,th,.16*side)
         row.leather.Color("090711",1,"20172b",1)
         row.edge.Place(0,0,tw,th,.16*side,1)
@@ -321,9 +373,10 @@ function V.Tint(b,far,mana,usable)
 end
 function V.Paint(b,icon,key,count,active,proc,auto,grid,seconds)
     b.grid:SetShown(not icon and grid==true)
+
     b.icon:SetShown(icon~=nil)
     b.edge.SetShown(icon~=nil)
-    b.key:SetText((icon or grid) and key or "")
+    b.key:SetText((icon or grid) and b.showKeys~=false and key or "")
     b.count:SetText(count)
     b.seconds:SetText(seconds or "")
     b.glow:SetShown(proc==true or auto==true)

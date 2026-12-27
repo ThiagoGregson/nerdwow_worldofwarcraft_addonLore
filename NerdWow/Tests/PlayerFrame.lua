@@ -306,6 +306,7 @@ local function nativeScene(class,options)
     for _,name in ipairs({"RogueComboPointBarFrame","DruidComboPointBarFrame"}) do
         local bar=frame(name,container); bar.Setup=function(self) self:RegisterUnitEvent("UNIT_POWER_FREQUENT","player") end; bar:Setup()
     end
+    if class=="DRUID" then frame("ClassNameplateBarFeralDruidFrame",env.DruidComboPointBarFrame) end
     for _,f in ipairs({area,container,pet,runes,cast}) do f.watch=true end
     env.InCombatLockdown=function() return s.combat==true end
     env.UnitClass=function() return class,class end
@@ -391,10 +392,13 @@ t.test("janela do jogador: preserva as peças de classe e devolve por recarga",f
         assert(not s.health:IsEventRegistered("UNIT_HEALTH"))
         if druid then
             local bar=e.DruidComboPointBarFrame
+            local child=e.ClassNameplateBarFeralDruidFrame
+            child:RegisterEvent("PLAYER_ENTERING_WORLD")
             bar:RegisterEvent("PLAYER_ENTERING_WORLD")
             assert(s.issues():find("PLAYER_ENTERING_WORLD"))
             N.Resume()
             assert(not bar:IsEventRegistered("PLAYER_ENTERING_WORLD"))
+            assert(not child:IsEventRegistered("PLAYER_ENTERING_WORLD"))
             equal(s.issues(),"")
         end
         -- Em combate o cliente refaz o quadro no veículo: calamos de novo, sem mexer em quadros protegidos.

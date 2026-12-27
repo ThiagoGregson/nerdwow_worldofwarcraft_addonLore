@@ -725,6 +725,121 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
     end
 end)
 
+t.test("janela do alvo: indicadores com combate, edição, cinema, esmaecer e mascotes",function()
+    local s=targetScene(1920,1080,{extras=true})
+    local n,e=s.n,s.r.env
+    local surface=s.alvo.Surface()
+    local root,v=surface.root,surface.extras
+    s.threat={status=2,percent=91}
+    s.target.quest=true
+    s.cast={name="Magia",duration={},id=1,shield=false}
+    s.tot={name="Guarda",life=secret()}
+    local function fire(event,unit)
+        v.listener.scripts.OnEvent(v.listener,event,unit)
+    end
+    local function check(expected)
+        for _,item in ipairs({v.cast,v.tot,v.threat,v.quest}) do
+            equal(item.frame:IsShown(),expected)
+            equal(item.frame:GetParent(),root)
+            assert(not item.frame.mouse)
+        end
+    end
+    fire("PLAYER_TARGET_CHANGED")
+    check(true)
+    local point=root.points[1]
+    s.aim("PLAYER_REGEN_DISABLED")
+    s.combat=true
+    s.there=false; s.tot=nil; s.cast=nil
+    fire("PLAYER_TARGET_CHANGED")
+    check(false)
+    s.there=true
+    s.cast={name="Magia",duration={},id=2,shield=false}
+    s.tot={name="Guarda",life=secret()}
+    fire("PLAYER_TARGET_CHANGED")
+    check(true)
+    equal(root.points[1],point)
+    s.combat=false
+    s.aim("PLAYER_REGEN_ENABLED")
+    check(true)
+    equal(root.driver,"visibility [petbattle] hide; show")
+    -- A simulação aplica o resultado do driver. O cliente decide a visibilidade real.
+    root:Hide()
+    for _,item in ipairs({v.cast,v.tot,v.threat,v.quest}) do assert(not item.frame:IsVisible()) end
+    root:Show()
+    check(true)
+    local function group()
+        local a={SetToFinalAlpha=noop,CreateAnimation=noop,Stop=noop,IsPlaying=function() return false end}
+        return a
+    end
+    root.CreateAnimationGroup=group
+    s.player.Surface().root.CreateAnimationGroup=group
+    n.ActionBarsUI.Surface=function() return nil end
+    t.loadModule("Integration/CenterFade.lua",n,e)
+    n.CenterFade.Initialize(s.settings)
+    n.CenterFade.Preview("all")
+    equal(root:GetAlpha(),.25)
+    check(true)
+    n.CenterFade.Preview(nil)
+    equal(root:GetAlpha(),1)
+    for _,ui in ipairs(n.UnitFrame.list) do
+        local current=ui.Surface()
+        local g=current.geometry
+        current.root.GetRect=function() return g.left,1080-g.top-g.height,g.width,g.height end
+        current.root.GetTop=function() return 1080-g.top end
+        current.root.GetLeft=function() return g.left end
+        current.root.GetRight=function() return g.left+g.width end
+    end
+    local block=s.bars.block
+    s.bars.frame.GetTop=function() return 1080-block.top end
+    s.bars.frame.GetLeft=function() return block.left end
+    s.bars.frame.GetRight=function() return block.left+block.width end
+    assert(n.EditMode.Open(true),s.faults[1])
+    check(true)
+    n.EditMode.Close()
+    e.NerdWowTargetFrame=root
+    e.PlayerFrame,e.TargetFrame=nil,nil
+    n.NativeBags={NAMES={},IsBag=function() return false end}
+    local hud
+    n.Cinematic={CVars=function() return {} end,New=function(api) hud=api; return {} end}
+    n.database={BeginCinematicSession=function() return 1 end}
+    t.loadModule("Integration/Cinematic.lua",n,e)
+    n.CinematicIntegration.New({})
+    hud.CaptureHUD()
+    hud.HUD(0,false)
+    equal(root:GetAlpha(),0)
+    check(true)
+    hud.HUD(1,true)
+    equal(root:GetAlpha(),1)
+    check(true)
+    s.clean()
+end)
+
+t.test("recusas nativas: histórico antigo cheio preserva as duas falhas de janela",function()
+    local s=U.native("DRUID",{modules={"NativeUnit"}})
+    t.loadModule("Diagnostics/Diagnostics.lua",s.n,s.env)
+    local entries={}
+    for i=1,50 do
+        entries[i]={category="interface",code="native_unit_refused",count=1,message="antigo 0x"..i,context={stage="mute"}}
+    end
+    entries[1].code="player_frame_failed"
+    entries[2].code="target_frame_failed"
+    local saved={schemaVersion=1,entries=entries}
+    local d=s.n.Diagnostics.Open(saved)
+    equal(#entries,50)
+    equal(entries[3].message,"antigo 0x3")
+    for i=1,2 do
+        assert(d.Append({category="interface",code="native_unit_refused",message="recusa",
+            context={stage="mute",field="TargetFrame",refusals=3}}))
+    end
+    equal(#entries,50)
+    equal(entries[1].code,"player_frame_failed")
+    equal(entries[2].code,"target_frame_failed")
+    equal(entries[3].message,"antigo 0x4")
+    equal(entries[50].context.refusals,6)
+    equal(entries[50].count,1)
+    assert(s.n.Diagnostics.Open(saved))
+end)
+
 t.test("recusas nativas: grupos estáveis e retenção da falha de janela",function()
     local saved
     for session=1,2 do

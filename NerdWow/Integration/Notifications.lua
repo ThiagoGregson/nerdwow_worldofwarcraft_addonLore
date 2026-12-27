@@ -139,6 +139,10 @@ function UI.Place(anchorRight,top,w,h,width,height)
         local r=visible(frame) and frameRect(frame,height)
         if r and r.left<right and r.left+r.width>right-w and r.top>top then limit=math.min(limit,r.top) end
     end
+    local target=not st.replaceObstacles and addon.TargetFrameUI and addon.TargetFrameUI.Surface()
+    local plates=target and target.extras
+    local r=plates and plates.active and visible(target.root) and plates.bounds
+    if r and r.left<right and r.left+r.width>right-w and r.top>top then limit=math.min(limit,r.top) end
     return right,quiet,math.max(60,limit-top-.7*u)
 end
 

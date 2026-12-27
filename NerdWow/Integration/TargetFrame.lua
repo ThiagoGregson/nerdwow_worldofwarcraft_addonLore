@@ -68,7 +68,7 @@ local function person(c)
     V.Head(view,UnitName(unit),tag())
     view.level:SetText(level())
     SetPortraitTexture(view.portrait,unit)
-    view.quest:SetShown(UnitIsQuestBoss(unit)==true)
+    view.quest:SetShown(public(UnitIsQuestBoss(unit))==true and not (addon.NativeTarget.Full and addon.NativeTarget.Full()))
 end
 local function mark(c) V.Mark(c.view,GetRaidTargetIndex(unit)) end
 local function auras(c)
@@ -84,6 +84,7 @@ local function all(c)
 end
 local function sample(c)
     local s,view=c.fixture,c.view
+    if c.extras then addon.TargetExtras.Sample(c.extras,s.extras) end
     V.Present(view,not s.empty)
     if s.empty then return end
     V.Insignia(view,s)
@@ -104,7 +105,19 @@ local handlers={UNIT_HEALTH=life,UNIT_MAXHEALTH=life,UNIT_POWER_UPDATE=function(
     PLAYER_TARGET_CHANGED=function(c) c.view.portrait:SetTexture(nil); all(c) end}
 addon.TargetFrameUI=F.New({
     name="NerdWowTargetFrame",replaces="TargetFrame",label="TargetFrame",code="target",title="janela do alvo",
-    option="targetFrameEnabled",attributes={unit="target"},
+    option="targetFrameEnabled",modeOption="targetExtras",attributes={unit="target"},
+    mode=function(settings)
+        if not settings.Read("targetExtras") then return false end
+        local theme=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),nil,addon.DialogueThemes.Fixed(settings.Get()))
+        return theme.glass==true
+    end,
+    prepare=function(c) addon.TargetExtras.Prepare(c,c.view.typesetter) end,
+    aux=function(c,enabled) addon.TargetExtras.Use(c,enabled) end,
+    preview=function(c,sample)
+        if sample then addon.TargetExtras.Prepare(c,c.view.typesetter) end
+        addon.TargetExtras.Sample(c.extras,sample)
+        if sample then return addon.TargetExtras.Capture(c) end
+    end,
     native=function() return addon.NativeTarget end,
     create=function(root) return V.Create(root) end,
     measure=function(c,b,sizes,theme) return V.Measure(c.view,b,sizes,theme) end,
@@ -125,6 +138,7 @@ addon.TargetFrameUI=F.New({
     end,
     -- Na casca nativa, os campos que a conjuração e o alvo do alvo leem.
     secure=function(root)
+        if addon.NativeTarget.Full and addon.NativeTarget.Full() then return {{root,F.BUTTON}} end
         return {{root,F.BUTTON},{TargetFrame,{"unit","spellbar","totFrame","haveToT","smallSize","buffsOnTop","elapsed",
             "GetAuraContainer","ShouldAnchorSpellBarToAuraContainer","ConfigureAuraContainer","Update"}}}
     end,

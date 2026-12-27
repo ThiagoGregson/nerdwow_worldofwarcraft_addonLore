@@ -22,11 +22,31 @@ local function targetScene(width,height,options)
         local f=create(kind,name,parent,template,id)
         s.combat=before
         function f:SetClipsChildren(value) self.clips=value end
+        function f:SetAlphaFromBoolean(value,on,off)
+            self.alphaInput=value
+            if not isSecret[value] then self:SetAlpha(value and on or off) end
+        end
+        function f:SetStatusBarColor(...) self.barColor={...} end
+        function f:SetTimerDuration(duration,interpolation,direction)
+            if s.refuseDuration then error("duração recusada") end
+            self.duration,self.direction=duration,direction
+        end
+        local createLabel=f.CreateFontString
+        function f:CreateFontString(...)
+            local label=createLabel(self,...)
+            label.SetAlphaFromBoolean=self.SetAlphaFromBoolean
+            return label
+        end
         local texture=f.CreateTexture
         function f:CreateTexture(...)
             local o=texture(self,...)
             function o:SetSpriteSheetCell(cell,rows,columns) self.cell,self.sheet=cell,rows.."x"..columns end
             function o:SetAtlas(atlas) self.atlas=atlas end
+            local setTexture=o.SetTexture
+            function o:SetTexture(value,...)
+                if isSecret[value] then self.secretTexture=value; return end
+                return setTexture(self,value,...)
+            end
             return o
         end
         if kind=="AuraContainer" then
@@ -83,11 +103,36 @@ local function targetScene(width,height,options)
     e.UnitIsQuestBoss=function() return T.quest==true end
     e.UnitIsDeadOrGhost=function(unit) if unit=="target" then return T.dead==true end; return s.dead==true end
     e.GetRaidTargetIndex=function() return T.mark end
+    local exists,name,health=e.UnitExists,e.UnitName,e.UnitHealthPercent
+    e.UnitExists=function(unit) if unit=="targettarget" then return s.tot~=nil end; return exists(unit) end
+    e.UnitName=function(unit) if unit=="targettarget" then return s.tot.name end; return name(unit) end
+    e.UnitHealthPercent=function(unit,...) if unit=="targettarget" then return s.tot.life end; return health(unit,...) end
+    e.UnitIsDead=function(unit) return unit=="targettarget" and s.tot.dead end
+    e.UnitIsUnit=function() return s.tot and s.tot.you end
+    e.UnitInVehicle=function() return s.vehicle end
+    e.Enum.StatusBarTimerDirection={ElapsedTime=1,RemainingTime=2}
+    e.Enum.StatusBarInterpolation={Immediate=0}
+    e.UnitCastingInfo=function()
+        local cast=s.cast
+        if cast and not cast.channel then return cast.name,nil,cast.icon,nil,nil,false,nil,cast.shield,nil,cast.id end
+    end
+    e.UnitChannelInfo=function()
+        local cast=s.cast
+        if cast and cast.channel then return cast.name,nil,cast.icon,nil,nil,false,cast.shield,nil,false,0,cast.id end
+    end
+    e.UnitCastingDuration=function() return s.cast.duration end
+    e.UnitChannelDuration=e.UnitCastingDuration
+    e.C_Timer.NewTimer=function(delay,fn)
+        local timer={fn=fn,Cancel=function(self) self.cancelled=true end}
+        s.castTimer=timer
+        return timer
+    end
     s.nativeTarget=true
-    n.NativeTarget={Active=function() return not s.nativeTarget end,Resume=noop,
-        Disable=function() assert(not s.combat); s.nativeTarget=false end,
+    n.NativeTarget={Active=function() return not s.nativeTarget end,Resume=noop,Full=function() return s.full==true end,
+        Disable=function(full) assert(not s.combat); s.nativeTarget=false; s.full=full end,
         Restore=function() assert(not s.combat); s.nativeTarget=true end}
     t.loadModule("Integration/TargetView.lua",n,e)
+    t.loadModule("Integration/TargetExtras.lua",n,e)
     t.loadModule("Integration/TargetFrame.lua",n,e)
     s.alvo=n.TargetFrameUI
     s.alvo.Initialize(s.settings)
@@ -95,6 +140,7 @@ local function targetScene(width,height,options)
     s.ear=listener
     function s.aim(name,...) listener.scripts.OnEvent(listener,name,...) end
     if options and options.target==false then s.settings.Set("targetFrameEnabled",false) end
+    if options.extras then s.settings.Set("targetExtras",true) end
     s.aim("PLAYER_ENTERING_WORLD")
     return s
 end
@@ -589,5 +635,125 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
         shell.n.NativeTarget.Audit(noop,problems,{})
         assert(table.concat(problems):find("TargetFrame IsMouseClickEnabled"))
         assert(not other.bar:IsVisible() and not other.TargetFrameContainer:IsVisible())
+    end
+end)
+
+t.test("placas do alvo: opção antiga, casca, combate e recarga",function()
+    local s=targetScene(1920,1080)
+    assert(not s.full and not s.alvo.Surface().extras)
+    assert(s.settings.Set("targetExtras",true))
+    assert(s.alvo.ReloadNeeded() and s.prompts==1 and not s.full)
+    assert(s.settings.Set("targetExtras",false))
+    assert(not s.alvo.ReloadNeeded() and s.prompts==1)
+    s.aim("PLAYER_REGEN_DISABLED"); s.combat=true
+    assert(s.settings.Set("targetExtras",true))
+    assert(s.alvo.Surface().pending and not s.full and s.prompts==1)
+    s.combat=false; s.aim("PLAYER_REGEN_ENABLED")
+    assert(s.alvo.ReloadNeeded() and s.prompts==2)
+    local fresh=targetScene(1920,1080,{extras=true})
+    fresh.clean()
+    assert(fresh.full and fresh.alvo.Surface().extras.active)
+    assert(fresh.settings.Set("targetExtras",false))
+    assert(fresh.alvo.ReloadNeeded() and fresh.prompts==1 and fresh.alvo.Surface().extras.active)
+end)
+
+t.test("placas do alvo: duração, segredos, fins comprovados, troca de alvo e alvo secundário",function()
+    local s=targetScene(1920,1080,{extras=true})
+    s.clean()
+    local v=s.alvo.Surface().extras
+    local p,q=v.cast,v.tot
+    local function fire(event,...) v.listener.scripts.OnEvent(v.listener,event,...) end
+    assert(not p.frame:IsShown() and not q.frame:IsShown())
+    local token=secret()
+    s.cast={name="Evocação dos Guardiões do Observatório Crepuscular",duration=token,id=1,shield=false}
+    fire("UNIT_SPELLCAST_START","target")
+    assert(p.frame:IsShown() and p.bar:IsShown() and p.bar.duration==token)
+    equal(p.bar.direction,1); equal(p.note.text,"Conjurando")
+    s.cast.channel=true; s.cast.shield=token
+    s.combat=true
+    fire("UNIT_SPELLCAST_CHANNEL_START","target")
+    equal(p.bar.direction,2); assert(p.shieldSign.alphaInput==token)
+    s.refuseDuration=true
+    fire("UNIT_SPELLCAST_CHANNEL_UPDATE","target")
+    fire("UNIT_SPELLCAST_CHANNEL_UPDATE","target")
+    assert(p.frame:IsShown() and not p.bar:IsShown() and #s.faults==1)
+    fire("UNIT_SPELLCAST_CHANNEL_STOP","target",token,token,token,1)
+    assert(not p.frame:IsShown())
+    s.refuseDuration=false
+    s.cast={name=token,icon=token,duration={},id=2}
+    fire("UNIT_SPELLCAST_START","target")
+    assert(rawequal(p.name.text,token),"nome protegido")
+    assert(rawequal(p.icon.secretTexture,token),"ícone protegido")
+    equal(p.sign.text,"?")
+    fire("UNIT_SPELLCAST_INTERRUPTED","target",token,token,token,2)
+    equal(p.note.text,"Interrompida")
+    s.cast=nil
+    fire("PLAYER_TARGET_CHANGED")
+    assert(s.castTimer.cancelled and not p.frame:IsShown())
+    s.cast={name="Teste",duration={},id=3,shield=true}
+    fire("UNIT_SPELLCAST_START","target")
+    assert(p.shieldNote.alpha==1)
+    fire("UNIT_SPELLCAST_STOP","target",token,token,3)
+    assert(not p.frame:IsShown())
+    fire("UNIT_SPELLCAST_SUCCEEDED","target",token,token,3)
+    equal(p.note.text,"Concluída")
+    s.castTimer.fn()
+    assert(not p.frame:IsShown())
+    s.tot={name=token,life=token,you=token}
+    fire("UNIT_TARGET","target")
+    assert(q.frame:IsShown() and q.name.text==token and q.bar.value==token and q.you.alphaInput==token)
+    s.tot.dead=true
+    fire("UNIT_HEALTH","targettarget")
+    assert(q.icon.desaturated and q.note.text=="Morto")
+    s.tot=nil
+    fire("UNIT_TARGET","target")
+    assert(not q.frame:IsShown())
+end)
+
+t.test("placas do alvo: quadro nativo inteiro oculto e recusa de pai preserva o original",function()
+    local s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+    local target=targetTree(s)("TargetFrame")
+    local N=s.n.NativeTarget
+    local move=target.SetParent
+    function target:SetParent() error("pai recusado") end
+    assert(not pcall(N.Disable,true) and not N.Active() and target:IsVisible())
+    target.SetParent=move
+    s.combat=true; N.Disable(true); assert(not N.Active() and target:IsVisible())
+    s.combat=false; N.Disable(true)
+    assert(N.Full() and not target:IsVisible() and not target.mouse)
+    assert(not target.spellbar:IsVisible() and not target.spellbar:IsEventRegistered("PLAYER_TARGET_CHANGED"))
+    assert(not target.totFrame:IsVisible() and not target.bar:IsEventRegistered("UNIT_HEALTH"))
+    local issues={}
+    N.Audit(noop,issues,{})
+    equal(#issues,0)
+end)
+
+t.test("placas do alvo: amostras com uma a três linhas mantêm a reserva e a entrada",function()
+    for _,width in ipairs({1280,1920,3440}) do
+        local s=targetScene(width,width==1280 and 720 or width==1920 and 1080 or 1440)
+        local ui=s.alvo
+        for rows=1,3 do
+            assert(s.settings.Set("actionRows",tostring(rows)))
+            local root=ui.Surface().root
+            local width,height=root.width,root.height
+            local before=root.points[1]
+            local sample={cast="cast",tot="normal"}
+            assert(ui.TestExtras(sample))
+            local v=ui.Surface().extras
+            local reserve=v.bounds
+            assert(reserve.left+reserve.width<=s.r.env.UIParent:GetWidth()+.01)
+            assert(reserve.top>=0)
+            for _,state in ipairs({"cast","channel","shield","unknown","interrupted","done"}) do
+                sample.cast=state
+                assert(ui.TestExtras(sample))
+                assert(v.cast.frame:IsShown() and v.tot.frame:IsShown())
+                assert(not v.cast.frame.mouse and not v.tot.frame.mouse)
+                equal(v.bounds.top,reserve.top); equal(v.bounds.width,reserve.width)
+                equal(root.width,width); equal(root.height,height); equal(root.points[1],before)
+            end
+            ui.TestExtras({})
+            assert(not v.cast.frame:IsShown() and not v.tot.frame:IsShown() and not v.active)
+        end
+        s.clean()
     end
 end)

@@ -63,7 +63,10 @@ P.WINDOWS={"CharacterFrame","PlayerSpellsFrame","SpellBookFrame","ProfessionsBoo
 -- Alvo e foco: escondidos quando a unidade (ou o alvo dela) é outro jogador, ou quando não dá para saber.
 -- 0.70.0: a janela do alvo do NerdWow segue a mesma regra. Com um exemplo do autoteste ela não mostra ninguém real.
 P.UNITS={{frame="TargetFrame",units={"target","targettarget"}},
-    {frame="NerdWowTargetFrame",units={"target"},sample=function()
+    {frame="NerdWowTargetFrame",units={"target"},extra=function()
+        local s=addon.TargetFrameUI and addon.TargetFrameUI.Surface()
+        return s and s.extras and s.extras.active and "targettarget"
+    end,sample=function()
         local s=addon.TargetFrameUI and addon.TargetFrameUI.Surface(); return s~=nil and s.fixture~=nil end},
     {frame="FocusFrame",units={"focus","focustarget"}}}
 -- 0.55.1: dicas (tooltips) da Blizzard. Entram em toda sessão, abertas ou não: o print conversa 85 da 0.55.0 reprovou
@@ -197,6 +200,10 @@ local function targets(options)
         if call(frame,"IsShown")==true and not (entry.sample and entry.sample()) then
             local show=false
             for _,unit in ipairs(entry.units) do if otherPlayer(unit) then show=true end end
+            if not show and entry.extra then
+                local unit=entry.extra()
+                show=unit and otherPlayer(unit)
+            end
             if show then add(entry.frame,frame) end
         end
     end

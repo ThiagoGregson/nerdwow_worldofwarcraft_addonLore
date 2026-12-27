@@ -20,15 +20,33 @@ local needed={PLAYER_ENTERING_WORLD=true,PLAYER_TARGET_CHANGED=true,UNIT_TARGET=
 local hidden,owned
 local function keep(frame,name) return frame==TargetFrame and needed[name]==true end
 -- O contêiner de efeitos do cliente para sozinho ao ficar invisível, e os botões dele têm acesso restrito.
-function N.Disable()
+local function keepNone() return false end
+local extra={"UNIT_SPELLCAST_DELAYED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_FAILED_QUIET",
+    "UNIT_SPELLCAST_INTERRUPTIBLE","UNIT_SPELLCAST_NOT_INTERRUPTIBLE","UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_UPDATE","UNIT_SPELLCAST_CHANNEL_STOP","UNIT_SPELLCAST_EMPOWER_START",
+    "UNIT_SPELLCAST_EMPOWER_UPDATE","UNIT_SPELLCAST_EMPOWER_STOP","UNIT_TARGETABLE_CHANGED",
+    "PLAYER_FOCUS_CHANGED","INSTANCE_ENCOUNTER_ENGAGE_UNIT","PLAYER_DIFFICULTY_CHANGED"}
+local allEvents={}
+for _,list in ipairs({events,extra}) do for _,event in ipairs(list) do allEvents[#allEvents+1]=event end end
+function N.Disable(full)
     if InCombatLockdown() or owned then return end
+    if not hidden then hidden=CreateFrame("Frame",nil,UIParent); hidden:Hide() end
+    if full then
+        local plan={frames={},roots={[TargetFrame]=true},full=true}
+        U.Collect(TargetFrame,plan.frames,nil,"filho do TargetFrame")
+        local move=U.PlanMove(TargetFrame,hidden,true)
+        U.MoveAll({move})
+        owned=plan
+        U.Mute(plan.frames,allEvents,keepNone,nil,true)
+        U.Deafen(plan.frames)
+        return
+    end
     local content=assert(TargetFrame.TargetFrameContent)
     local container=assert(TargetFrame.TargetFrameContainer)
     local threat=content.TargetFrameContentContextual.NumericalThreat
     local plan={frames={},roots={[container]=true,[content]=true},shell=TargetFrame}
     assert(not U.Restricted(TargetFrame),"TargetFrame restrito")
     U.Collect(TargetFrame,plan.frames,function(frame) return frame~=TargetFrame end)
-    if not hidden then hidden=CreateFrame("Frame",nil,UIParent); hidden:Hide() end
     local moves={}
     if threat then moves[1]=U.PlanMove(threat,TargetFrame) end
     for _,frame in ipairs({container,content}) do
@@ -43,8 +61,12 @@ end
 function N.Resume()
     if not owned or InCombatLockdown() then return end
     -- O cliente pode reativar o clique da casca após a instalação inicial.
-    U.Deafen({[TargetFrame]=owned.frames[TargetFrame]},TargetFrame)
+    if owned.full then
+        U.Mute(owned.frames,allEvents,keepNone,nil,true)
+        U.Deafen(owned.frames)
+    else U.Deafen({[TargetFrame]=owned.frames[TargetFrame]},TargetFrame) end
 end
+function N.Full() return owned~=nil and owned.full==true end
 function N.Active() return owned~=nil end
 function N.Audit(_,issues,unknown)
     if owned then U.Audit(owned,hidden,issues,unknown or {},"TargetFrame") end

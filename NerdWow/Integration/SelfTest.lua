@@ -688,7 +688,7 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     run.privacy = session
-    showBackdrop(scene:find("^status_")~=nil or scene:find("^acoes_")~=nil or scene:find("^jogador_")~=nil or scene:find("^alvo_")~=nil,notifications)
+    showBackdrop(scene:find("^conjuracao_")~=nil or scene:find("^placas_do_alvo_")~=nil or scene:find("^status_")~=nil or scene:find("^acoes_")~=nil or scene:find("^jogador_")~=nil or scene:find("^alvo_")~=nil,notifications)
     wait(API.PRIVACY_SETTLE)
     if not run or run.privacy ~= session then return end
     -- 0.55.1: dicas abertas pelo mouse durante a espera voltam ao alfa zero; daqui ao Screenshot() é uma execução só.
@@ -3904,6 +3904,8 @@ local function targetScenes(settings,bars)
     if ui then ui.TestVisible(true) end
     if not ui or not ui.Surface() then report("opened",false,"Janela do alvo indisponível"); return end
     report("replaced_off",API.AuditUnit(native,run.writer,"janela_alvo"))
+    local nativeMode=native.Full() and "inteiro oculto" or "casca"
+    report("target_native_mode",native.Active(),nativeMode)
     local clean,detail=ui.SecureFields()
     if run.actionAudit and not clean then run.actionAudit={ok=false,detail=detail} end
     report("secure_fields",clean,detail)
@@ -4012,6 +4014,36 @@ local function targetScenes(settings,bars)
             shot(sample.id,size,s.root)
             if sample.fade then addon.CenterFade.Preview(nil) end
         end
+    end
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,actionRows="2",themeAuto=false,theme=useTheme()})
+        local base=addon.SelfTestFixtures.Target()[1]
+        if player then player.TestVisible(true); player.UseFixture(own) end
+        bars.UseFixture(actions,1)
+        ui.UseFixture(base)
+        for _,sample in ipairs({
+            {id="conjuracao_alvo",cast="cast",tot="normal"},
+            {id="canalizacao_alvo",cast="channel",tot="you"},
+            {id="conjuracao_escudo",cast="shield",tot="dead"},
+            {id="conjuracao_interrompida",cast="interrupted",progress=.34},
+            {id="conjuracao_concluida",cast="done",progress=1},
+            {id="conjuracao_indisponivel",cast="unknown",progress=false,tot="normal"},
+            {id="conjuracao_nome_longo",cast="cast",tot="normal",
+                spell="Evocação dos Guardiões do Observatório Crepuscular",
+                name="Emissária da Guarda do Santuário das Estrelas"},
+            {id="conjuracao_ausente",tot="normal"},
+            {id="alvo_do_alvo_ausente",cast="cast"},
+            {id="placas_do_alvo_ausentes"},
+        }) do
+            local envelope=ui.TestExtras(sample)
+            local surface=ui.Surface()
+            local plates=surface and surface.extras
+            result({scene=sample.id,textSize=size,check="target_plates",passed=plates~=nil
+                and (call(plates.cast.frame,"IsShown")==true)==(sample.cast~=nil)
+                and (call(plates.tot.frame,"IsShown")==true)==(sample.tot~=nil)})
+            if envelope then shot(sample.id,size,envelope) end
+        end
+        ui.TestExtras(nil)
     end
     ui.UseFixture(nil)
     if player then player.UseFixture(nil) end

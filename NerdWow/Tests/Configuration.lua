@@ -219,6 +219,7 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     local profiles=n.Profiles.Open(root,legacy)
     assert(profiles.Use("Antigo"))
     equal(legacy.Read("actionRows"),"2")
+    equal(legacy.Read("targetExtras"),false)
     equal(legacy.Read("barTextPlayerHealth"),"both")
     equal(legacy.Read("barTextTargetPower"),"both")
     equal(legacy.Read("barTextNumbers"),"short")
@@ -252,7 +253,7 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,103)
+    local fields=r.Fields(); equal(#fields,104)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()

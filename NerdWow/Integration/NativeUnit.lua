@@ -86,12 +86,17 @@ local function refused(frame,state,key,visible)
     end
 end
 
-function N.Mute(frames,events,keep,visible)
+function N.Mute(frames,events,keep,visible,all)
     if InCombatLockdown() then return end
     for frame,state in pairs(frames) do
+        local removed=false
+        if all and frame.UnregisterAllEvents and not (state.refused and state.refused.UnregisterAllEvents) then
+            removed=pcall(frame.UnregisterAllEvents,frame)
+            if not removed then refused(frame,state,"UnregisterAllEvents",false) end
+        end
         for _,event in ipairs(events) do
             if not keep(frame,event) and not (state.refused and state.refused[event]) then
-                if pcall(frame.UnregisterEvent,frame,event) then
+                if removed or pcall(frame.UnregisterEvent,frame,event) then
                     state.events[event]=true
                 else
                     refused(frame,state,event,frame==visible)

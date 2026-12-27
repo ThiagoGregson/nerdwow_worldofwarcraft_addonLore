@@ -763,9 +763,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.74.1")
+    equal(metadata.Version, "0.75.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 132) -- Arquivos Lua do TOC.
+    equal(#order, 133) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -816,7 +816,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.74.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.75.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1228,7 +1228,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         orgGroups="",orgTabs="",orgCats="",orgGuildModes="",orgOrder="",orgCarry="bolsas",orgGather="",orgSpeak=false,orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
         -- 0.55.0: estado lembrado das janelas (Integration/Window.lua, Window.Keep).
         winState="",
-        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,actionRows="3",
+        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",
         fade=false,fadeCombat=true,fadeTarget=true,fadeJoin="any",fadeWhat="all",fadeHover=true,
         fadeAlpha=25,fadeTime=400,fadeDelay=1.5,
         barTextPlayerHealth="both",barTextPlayerPower="both",barTextTargetHealth="both",barTextTargetPower="both",
@@ -1526,7 +1526,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.74.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.75.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

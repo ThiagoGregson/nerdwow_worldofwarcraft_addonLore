@@ -43,6 +43,7 @@ function UI.Refresh()
         local location,character=UI.Context()
         local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
         flags.glass=theme.glass==true
+        flags.targetFrameEnabled=services.Settings.Read("targetFrameEnabled")==true
         local snapshot=book.Snapshot()
         -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
         snapshot.selectCode=UI.TakeExport()

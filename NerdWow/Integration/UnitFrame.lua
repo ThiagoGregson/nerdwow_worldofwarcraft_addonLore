@@ -12,6 +12,7 @@ function F.New(spec)
     local UI,c={},{}
     F.list[#F.list+1]=UI
     local native,code,option=spec.native,spec.code,spec.option
+    local modeNotice
     local listener,settings,entered,ready,pending,restoreLayer,simulatedCombat,blockKey
     local testing,visible,failed,ask
 
@@ -93,6 +94,7 @@ function F.New(spec)
     local function disable()
         local was=ready
         ready,pending,c.fixture=false,false,nil
+        if spec.aux then spec.aux(c,false) end
         listener:UnregisterAllEvents()
         if not entered then listener:RegisterEvent("PLAYER_ENTERING_WORLD") end
         addon.FontAPI.Watch(nil,code.."_frame")
@@ -108,6 +110,12 @@ function F.New(spec)
             corners()
         end
     end
+    local function mode()
+        return spec.mode and settings.Read(option) and spec.mode(settings) or false
+    end
+    local function mismatch()
+        return spec.mode and native().Active() and native().Full()~=mode()
+    end
     local function apply()
         if testing and not visible then
             if ready then disable() end
@@ -117,6 +125,9 @@ function F.New(spec)
             if ask then addon.Wow.RequestUnitReload(); ask=false end
         end
         if not testing and not settings.Read(option) and not native().Active() then disable(); return end
+        if mismatch() and not testing and settings.Read(option) then
+            if not modeNotice then addon.Wow.RequestUnitReload(); modeNotice=true end
+        else modeNotice=nil end
         if failed then pending=false; return end
         if not ready then
             for _,list in ipairs({base,spec.events}) do for _,name in ipairs(list) do listener:RegisterEvent(name) end end
@@ -130,7 +141,10 @@ function F.New(spec)
         place()
         local first=not ready
         if first then RegisterStateDriver(c.root,"visibility","[petbattle] hide; show") end
-        if first and not native().Active() then native().Disable() end
+        local full=spec.mode and (native().Active() and native().Full() or not native().Active() and mode())
+        if full and spec.prepare then spec.prepare(c) end
+        if first and not native().Active() then native().Disable(full) end
+        if spec.aux then spec.aux(c,native().Full()) end
         ready,pending=true,false
         refresh()
         if first then
@@ -165,7 +179,7 @@ function F.New(spec)
         end
     end
     function UI.ReloadNeeded()
-        return failed or native().Active() and not settings.Read(option)
+        return failed or native().Active() and not settings.Read(option) or mismatch()
     end
     -- O autoteste só alterna o desenho das janelas já ativas nesta sessão.
     function UI.TestVisible(value)
@@ -214,15 +228,15 @@ function F.New(spec)
                 if c.fixture then c.Guard("sample",spec.sample) else spec.barText(c) end
             end
             for _,key in ipairs(keys) do
-                if key==option or observed[key] and ready then
-                    UI.Layout(key==option); return
+                if key==option or spec.modeOption and key==spec.modeOption or observed[key] and ready then
+                    UI.Layout(key==option or key==spec.modeOption); return
                 end
             end
         end)
     end
 
     function UI.Surface()
-        return ready and {root=c.root,view=c.view,geometry=c.geometry,pending=pending,unit=c.unit,fixture=c.fixture} or nil
+        return ready and {root=c.root,view=c.view,geometry=c.geometry,pending=pending,unit=c.unit,fixture=c.fixture,extras=c.extras} or nil
     end
     -- Área ocupada, em unidades do UIParent com origem no alto à esquerda.
     -- reach: o que o desenho avança além do couro (moldura de classificação do alvo).
@@ -242,6 +256,10 @@ function F.New(spec)
         c.root:SetFrameStrata(value and "DIALOG" or "LOW")
         UI.Layout()
         addon.ActionBarsUI.Layout()
+    end
+    function UI.TestExtras(sample)
+        if not ready or not spec.preview or InCombatLockdown() then return end
+        return spec.preview(c,sample)
     end
     -- Campos lidos pelo código seguro do cliente (120107).
     function UI.SecureFields()

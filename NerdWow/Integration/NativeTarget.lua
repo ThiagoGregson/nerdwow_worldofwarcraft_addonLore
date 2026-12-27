@@ -40,7 +40,11 @@ function N.Disable()
     U.Mute(plan.frames,events,keep,TargetFrame)
     U.Deafen(plan.frames,TargetFrame)
 end
-function N.Resume() end
+function N.Resume()
+    if not owned or InCombatLockdown() then return end
+    -- O cliente pode reativar o clique da casca após a instalação inicial.
+    U.Deafen({[TargetFrame]=owned.frames[TargetFrame]},TargetFrame)
+end
 function N.Active() return owned~=nil end
 function N.Audit(_,issues,unknown)
     if owned then U.Audit(owned,hidden,issues,unknown or {},"TargetFrame") end

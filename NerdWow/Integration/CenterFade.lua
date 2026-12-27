@@ -5,7 +5,7 @@ addon.CenterFade=F
 -- Durante o cinema, o alfa das raízes pertence ao cinema. O fundo usa só as regiões do suporte.
 local settings,listener,timer,hover,preview
 local suspended,parts,groups,refused={}, {}, {}, {}
-local active,dimmed,motion,needsGroups
+local active,dimmed,motion,needsGroups,inCombat
 local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED",
     "UNIT_ENTERED_VEHICLE","UNIT_EXITED_VEHICLE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
 local function plain(value)
@@ -76,15 +76,28 @@ local function collect()
 end
 local function transition(object,state,to,duration)
     local group=state.group
-    if group then group:Stop() end
     local from=plain(object:GetAlpha())
+    if group then
+        -- O alfa da região pode ser o de base durante a animação. Leia o progresso antes de Stop.
+        if state.from and group:IsPlaying() then
+            local animation=group:GetAnimations()
+            local ok,progress=pcall(animation.GetSmoothProgress,animation)
+            if ok and type(plain(progress))=="number" then
+                from=state.from+(state.to-state.from)*progress
+            end
+        end
+        group:Stop()
+    end
     if duration>0 and group and type(from)=="number" and from~=to then
         local animation=group:GetAnimations()
+        object:SetAlpha(from)
+        state.from,state.to=from,to
         animation:SetDuration(duration)
         animation:SetFromAlpha(from)
         animation:SetToAlpha(to)
         group:Play()
     else
+        state.from,state.to=nil,nil
         object:SetAlpha(to)
     end
 end
@@ -104,7 +117,7 @@ local function wanted()
     if plain(UnitInVehicle("player")) or C_PetBattles and plain(C_PetBattles.IsInBattle()) then return false end
     local combat,target=settings.Read("fadeCombat"),settings.Read("fadeTarget")
     if not combat and not target then return false end
-    local outside=not InCombatLockdown()
+    local outside=not inCombat
     local exists=UnitExists("target")
     local empty=not (issecretvalue and issecretvalue(exists)) and not exists
     if settings.Read("fadeJoin")=="all" then return (not combat or outside) and (not target or empty) end
@@ -134,6 +147,7 @@ local function refresh()
     restore()
     if motion then protect(motion,motion.SetMouseMotionEnabled,false) end
     if listener then listener:UnregisterAllEvents() end
+    if not active and enable then inCombat=InCombatLockdown() end
     active=enable and true or false
     if not active then hover=nil; return end
     hover=nil
@@ -172,8 +186,11 @@ listen=function()
     listener=CreateFrame("Frame")
     listener:SetScript("OnEvent",function(_,event,unit)
         if (event=="UNIT_ENTERED_VEHICLE" or event=="UNIT_EXITED_VEHICLE") and plain(unit)~="player" then return end
-        if event=="PLAYER_ENTERING_WORLD" then hover=nil; refresh()
-        elseif event=="PLAYER_REGEN_ENABLED" and needsGroups then refresh()
+        -- PLAYER_REGEN_DISABLED antecede o bloqueio. A consulta ainda pode devolver falso.
+        if event=="PLAYER_REGEN_DISABLED" then inCombat=true
+        elseif event=="PLAYER_REGEN_ENABLED" then inCombat=false
+        elseif event=="PLAYER_ENTERING_WORLD" then inCombat=InCombatLockdown(); hover=nil end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" and needsGroups then refresh()
         else evaluate() end
     end)
 end

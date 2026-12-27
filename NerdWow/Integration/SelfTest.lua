@@ -3877,6 +3877,26 @@ local function playerScenes(settings,bars)
     addon.PlayerFrameUI.TestVisible(false)
 end
 
+-- Uma resposta protegida de IsTruncated não comprova que o texto cabe.
+function API.BarTextCheck(frames)
+    local visible,fit=true,true
+    for _,unit in ipairs(frames) do
+        for _,bar in ipairs({unit.health,unit.power}) do
+            local shown=false
+            for _,label in ipairs({bar.value,bar.percent}) do
+                if call(label,"IsShown")==true then
+                    shown=true
+                    local truncated=call(label,"IsTruncated")
+                    if truncated==true then fit=false
+                    elseif truncated~=false and fit then fit=nil end
+                end
+            end
+            if not shown then visible=false end
+        end
+    end
+    return visible,fit
+end
+
 -- Janela do alvo (0.70.0), nas mesmas condições. A cena alvo_hostil mostra as duas janelas unidas às barras.
 local function targetScenes(settings,bars)
     local ui,native,player=addon.TargetFrameUI,addon.NativeTarget,addon.PlayerFrameUI
@@ -3951,17 +3971,13 @@ local function targetScenes(settings,bars)
                 texts.vida,texts["vida %"],texts.recurso,texts["recurso %"]=nil,nil,nil,nil
                 local ownSurface=player and player.Surface()
                 local frames={v,ownSurface and ownSurface.view}
-                local fit,visible=true,ownSurface~=nil
-                for _,unit in ipairs(frames) do
-                    for _,bar in ipairs({unit.health,unit.power}) do
-                        visible=visible and (bar.value:IsShown() or bar.percent:IsShown())
-                        for _,label in ipairs({bar.value,bar.percent}) do
-                            if label:IsShown() and label:IsTruncated() then fit=false end
-                        end
-                    end
+                local visible,fit=API.BarTextCheck(frames)
+                check("bar_text_visible",ownSurface~=nil and visible,"texto ausente")
+                if fit==nil then
+                    run.writer.Skip({scene=sample.id,textSize=size,check="bar_text_fit",detail="IsTruncated indisponível"})
+                else
+                    check("bar_text_fit",fit,"texto cortado")
                 end
-                check("bar_text_visible",visible,"texto ausente")
-                check("bar_text_fit",fit,"texto cortado")
             end
             for name,label in pairs(texts) do
                 if call(label,"IsVisible")~=true or call(label,"IsTruncated")==true then cut[#cut+1]=name end

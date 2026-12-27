@@ -688,7 +688,7 @@ test("organizar no jogo: combate, banco fechado, cancelar e servidor lento param
     -- Combate no meio.
     local s=setup()
     s.r.advance(.1); s.m.respond()
-    s.combat=true; s.orgEvent("PLAYER_REGEN_DISABLED")
+    s.orgEvent("PLAYER_REGEN_DISABLED"); s.combat=true
     local run=s.org.Current()
     equal(run.stopped,"combat"); equal(s.m.cursor,nil)
     -- Plano e execução recusados em combate.

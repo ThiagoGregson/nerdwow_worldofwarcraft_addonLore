@@ -389,6 +389,14 @@ t.test("janela do jogador: preserva as peças de classe e devolve por recarga",f
         -- O veículo ainda depende da raiz. O restante fica mudo.
         assert(player:IsEventRegistered("UNIT_ENTERED_VEHICLE") and not player:IsEventRegistered("PLAYER_LEVEL_CHANGED"))
         assert(not s.health:IsEventRegistered("UNIT_HEALTH"))
+        if druid then
+            local bar=e.DruidComboPointBarFrame
+            bar:RegisterEvent("PLAYER_ENTERING_WORLD")
+            assert(s.issues():find("PLAYER_ENTERING_WORLD"))
+            N.Resume()
+            assert(not bar:IsEventRegistered("PLAYER_ENTERING_WORLD"))
+            equal(s.issues(),"")
+        end
         -- Em combate o cliente refaz o quadro no veículo: calamos de novo, sem mexer em quadros protegidos.
         s.combat=true; s.unit="vehicle"; e.PlayerFrame_UpdateArt()
         e.DruidComboPointBarFrame:Setup()

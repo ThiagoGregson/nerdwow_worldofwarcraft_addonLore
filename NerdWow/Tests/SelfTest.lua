@@ -658,9 +658,10 @@ end)
 
 -- Árvore mínima de frames para o coletor do cliente: GetRect no espaço do próprio frame,
 -- escala efetiva, visibilidade, alfa, recorte e textos com métricas fixas.
-local function collectorScene()
+local function collectorScene(secret)
     local n=core()
     local env={type=type,pairs=pairs,ipairs=ipairs,pcall=pcall,math=math,string=string,table=table,tonumber=tonumber,tostring=tostring}
+    if secret then env.issecretvalue=function(value) return value==secret end end
     local function node(kind,parent,props)
         local o=props or {}; o.kind=kind; o.parent=parent; o.children=o.children or {}; o.regions=o.regions or {}
         if o.visible==nil then o.visible=true end
@@ -693,6 +694,32 @@ local function collectorScene()
     t.loadModule("Integration/SelfTest.lua",n,env)
     return n,node,env.UIParent
 end
+
+test("autoteste: texto das barras mantém a cena quando o recorte é secreto ou recusado",function()
+    local secret=setmetatable({},{__eq=function() error("comparação secreta") end})
+    local n,node,ui=collectorScene(secret)
+    local value,percent=node("FontString",ui),node("FontString",ui)
+    function value:IsShown() return true end
+    function percent:IsShown() return false end
+    local bars={{health={value=value,percent=percent},power={value=value,percent=percent}}}
+    local check=n.SelfTestAPI.BarTextCheck
+    value.truncated=false
+    local visible,fit=check(bars)
+    assert(visible and fit)
+    value.truncated=true
+    visible,fit=check(bars)
+    assert(visible and fit==false)
+    value.IsTruncated=function() error("recusado") end
+    visible,fit=check(bars)
+    assert(visible and fit==nil)
+    value.IsTruncated=function() return secret end
+    visible,fit=check(bars)
+    assert(visible and fit==nil)
+    value.IsTruncated=function() return false end
+    value.IsShown=function() return false end
+    visible,fit=check(bars)
+    assert(not visible and fit)
+end)
 
 test("coletor do cliente converte escala, segue recorte e ignora o que não aparece",function()
     local n,node,ui=collectorScene()
@@ -908,7 +935,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.74.0")
+    equal(run.version,"0.74.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1269,7 +1296,7 @@ test("autoteste: janelas no tamanho padrão durante as cenas e estado do jogador
                 return interrupt
             end
         end)
-        if interrupt then c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=false end
+        if interrupt then c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=true; c.inCombat=false end
         c.drainSelfTest()
         assert(seen,"as cenas não chegaram às bolsas")
         equal(seen.pieces.qlog,nil,"tamanho do jogador nas cenas"); equal(seen.pieces.accountItems,nil)
@@ -1292,7 +1319,7 @@ test("autoteste: combate interrompe, registra e restaura; Interface divergente r
     local settings=serialize(c.settings())
     c.command("autoteste")
     equal(c.namespace.SelfTestAPI.Running(),true)
-    c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED")
+    c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=true
     equal(c.namespace.SelfTestAPI.Running(),false); equal(c.namespace.SelfTestAPI.Guard().shown,false)
     local run=c.root().runs[1]
     equal(run.status,"interrupted"); equal(run.reason,"combat")
@@ -1396,7 +1423,7 @@ test("autoteste interrompido por combate ou entrada não abre as bolsas da Blizz
         c.command("autoteste")
         -- Interrompe no meio: assim que a primeira cena registra algo.
         c.drainSelfTest(function() local r=c.root().runs[1]; return r and r.counts and (r.counts.checks or 0) > 0 end)
-        if reason=="combat" then c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED") end
+        if reason=="combat" then c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=true end
         if reason=="player_input" then
             local guard=c.namespace.SelfTestAPI.Guard()
             guard.scripts.OnMouseDown(guard)

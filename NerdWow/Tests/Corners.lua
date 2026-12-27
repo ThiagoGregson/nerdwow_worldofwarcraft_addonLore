@@ -74,6 +74,7 @@ test("menu do jogo agrupa como o mockup, busca sem acento e esconde o indisponí
     local found=C.MenuList("missoes",nil); equal(found[1].title,"Personagem"); equal(found[2].spec.id,"quests"); equal(found[3].title,"NerdWow"); equal(found[4].spec.id,"qlog")
     found=C.MenuList("  GUIA ",nil); equal(found[2].spec.id,"journal")
     equal(C.Fold("Configurações ÁÉÍÓÚ ç"),"configuracoes aeiou c")
+    equal(C.Fold("õÕ AÇÕES missões ñÑ ß"),"oo acoes missoes nn ß")
     equal(#C.MenuList("nada disso existe",nil),0)
     -- Moradia e Loja somem quando o micro botão não está disponível; o grupo some se fica vazio.
     local hidden={housing=true,shop=true}

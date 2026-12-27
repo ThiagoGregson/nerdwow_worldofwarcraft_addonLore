@@ -441,7 +441,7 @@ test("em combate nada muda até sair dele e a peça segue o perfil e o modo de e
     local s=scene()
     local map=s.r.env.Minimap
     local before=s.mm.Surface().layout.d
-    s.combat=true; s.fire("PLAYER_REGEN_DISABLED")
+    s.fire("PLAYER_REGEN_DISABLED"); s.combat=true
     assert(s.settings.Set("minimapSize",150))
     equal(s.mm.Surface().layout.d,before); equal(s.mm.Surface().pending,true)
     assert(s.settings.Set("minimapEnabled",false)); equal(map.parent,s.mm.Surface().holder)

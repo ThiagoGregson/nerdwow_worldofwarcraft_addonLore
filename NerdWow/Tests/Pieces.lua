@@ -286,15 +286,15 @@ test("combate fecha o modo de edição salvando o arrasto e Esc sai sem engolir 
     local s,E=editScene(); assert(E.Open())
     local quest=E.Surface().ghosts.quest
     quest.scripts.OnMouseDown(quest,"LeftButton"); E.Move(-50,0)
-    s.combat=true; E.Handle("PLAYER_REGEN_DISABLED")
+    E.Handle("PLAYER_REGEN_DISABLED"); s.combat=true
     equal(E.IsOpen(),false); equal(s.messages[#s.messages],s.n.Text.editCombatLeft)
     -- Grava o arrasto em curso, já no encaixe de .5u (W, H: tela da cena).
     local unit=H/100; local step=.5*math.min(W/100,H*1.7778/100)/unit
     near(s.profiles.Pieces().quest.x,math.floor(-50/unit/step+.5)*step)
     equal(E.Surface().root.shown,false)
     -- Em combate, nada abre; fim de combate não reabre.
-    equal(E.Open(),false); E.Handle("PLAYER_REGEN_ENABLED"); equal(E.IsOpen(),false)
-    s.combat=false; assert(E.Open()); local root=E.Surface().root
+    equal(E.Open(),false); s.combat=false; E.Handle("PLAYER_REGEN_ENABLED"); equal(E.IsOpen(),false)
+    assert(E.Open()); local root=E.Surface().root
     root.scripts.OnKeyDown(root,"W"); equal(root.propagate,true); equal(E.IsOpen(),true)
     root.scripts.OnKeyDown(root,"ESCAPE"); equal(root.propagate,false); equal(E.IsOpen(),false)
     assert(E.Open()); E.Handle("PLAYER_LEAVING_WORLD"); equal(E.IsOpen(),false); equal(#s.records,0)

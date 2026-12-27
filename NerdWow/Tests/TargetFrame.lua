@@ -473,6 +473,10 @@ t.test("janela do alvo: esvazia o quadro nativo, mantém conjuração e alvo do 
         assert(not target.bar:IsVisible() and not target.bar:IsEventRegistered("UNIT_HEALTH") and not target.auras:IsVisible())
         for _,piece in ipairs({target.spellbar,target.totFrame}) do assert(piece:IsVisible() and piece.mouse); equal(piece.parent,target) end
         assert(target.spellbar:IsEventRegistered("PLAYER_TARGET_CHANGED"))
+        target.mouse=true
+        s.combat=true; N.Resume(); assert(target.mouse)
+        s.combat=false; N.Resume(); assert(not target.mouse)
+        equal(issues(),"")
         assert(threat:IsVisible()); equal(threat.parent,target); equal(threat.points[1][2],target.TargetFrameContent)
         -- Em combate nada volta. Foco e chefes nunca mudam.
         s.combat=true; N.Disable(); assert(N.Active()); s.combat=false

@@ -182,7 +182,7 @@ function F.New(spec)
 
     local function event(_,name,...)
         if name=="PLAYER_ENTERING_WORLD" then entered=true end
-        if name=="PLAYER_REGEN_ENABLED" and not failed then
+        if (name=="PLAYER_REGEN_ENABLED" or name=="PLAYER_ENTERING_WORLD" and ready) and not failed then
             local ok,fault=addon.DiagnosticAPI.Try(native().Resume)
             if not ok then
                 failed=true

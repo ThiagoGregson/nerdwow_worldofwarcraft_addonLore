@@ -786,7 +786,17 @@ local function fadeScene()
             function group:SetToFinalAlpha(value) assert(value) end
             function group:CreateAnimation(kind) equal(kind,"Alpha"); return anim end
             function group:GetAnimations() return anim end
-            function group:Stop() self.playing=false end
+            function group:IsPlaying() return self.midway==true end
+            function anim:GetSmoothProgress() return .5 end
+            function group:Stop()
+                if self.midway then frame.alpha=anim.from end
+                self.midway=nil
+                self.playing=false
+            end
+            function group:Halfway()
+                self.midway=true
+                frame.alpha=(anim.from+anim.to)/2
+            end
             function group:Play()
                 self.playing=true
                 equal(anim.from,frame.alpha)
@@ -836,13 +846,57 @@ local function fadeScene()
     t.loadModule("Integration/CenterFade.lua",n,env)
     s.fade=n.CenterFade
     s.fade.Initialize(settings)
-    function s.fire(event) assert(s.events[event]); s.event(nil,event,"player") end
+    function s.fire(event)
+        assert(s.events[event])
+        -- Na entrada o evento precede o bloqueio, na saída o bloqueio já caiu.
+        if event=="PLAYER_REGEN_ENABLED" then s.combat=false end
+        s.event(nil,event,"player")
+        if event=="PLAYER_REGEN_DISABLED" then s.combat=true end
+    end
     function s.check(art,bar,unit)
         equal(s.art.alpha,art); equal(s.bar.alpha,bar)
         equal(s.player.alpha,unit); equal(s.target.alpha,unit); equal(dock.alpha,1)
     end
     return s
 end
+
+test("esmaecer: interrupção com Stop que repõe o alfa inicial",function()
+    local s=fadeScene()
+    s.hasTarget=true
+    assert(s.settings.Apply({fade=true,fadeDelay=0}))
+    s.bar.group:Halfway()
+    equal(s.bar.alpha,.625)
+    s.art.group:Halfway()
+    s.art.alpha=1
+    s.fire("PLAYER_REGEN_DISABLED")
+    equal(s.bar.group:GetAnimations().from,.625)
+    equal(s.bar.group:GetAnimations().to,1)
+    equal(s.art.group:GetAnimations().from,.625)
+    s.check(1,1,1)
+end)
+
+test("esmaecer: entrada antes do bloqueio devolve o bloco sem esperar outro evento",function()
+    for _,hasTarget in ipairs({true,false}) do
+        local s=fadeScene()
+        s.hasTarget=hasTarget
+        assert(s.settings.Apply({fade=true,fadeJoin="all",fadeTarget=not hasTarget}))
+        s.fire("PLAYER_REGEN_DISABLED")
+        assert(s.timer.cancelled)
+        s.check(1,1,1)
+        s.fire("PLAYER_REGEN_ENABLED")
+        s.timer:fire()
+        s.check(.25,.25,.25)
+        assert(not s.combat)
+        s.fire("PLAYER_REGEN_DISABLED")
+        s.check(1,1,1)
+        assert(s.combat)
+        s.fire("PLAYER_TARGET_CHANGED")
+        s.check(1,1,1)
+        s.fire("PLAYER_REGEN_ENABLED")
+        s.timer:fire()
+        s.check(.25,.25,.25)
+    end
+end)
 
 test("esmaecer: perfil antigo, condições, espera cancelada, mouse e animação",function()
     local s=fadeScene()
@@ -855,16 +909,16 @@ test("esmaecer: perfil antigo, condições, espera cancelada, mouse e animação
     s.hasTarget=true
     assert(h.Set("fade",true))
     equal(s.timer.seconds,1.5)
-    s.combat=true; s.fire("PLAYER_REGEN_DISABLED")
+    s.fire("PLAYER_REGEN_DISABLED")
     assert(s.timer.cancelled); s.check(1,1,1)
-    s.combat=false; s.fire("PLAYER_REGEN_ENABLED")
+    s.fire("PLAYER_REGEN_ENABLED")
     s.timer:fire(); s.check(.25,.25,.25); equal(s.bar.duration,.4)
     assert(s.sensor.motion); s.sensor.scripts.OnEnter(); s.check(1,1,1); equal(s.bar.duration,.4)
     s.sensor.scripts.OnLeave(); s.timer:fire(); s.check(.25,.25,.25)
-    s.combat=true; s.fire("PLAYER_REGEN_DISABLED"); s.check(1,1,1)
+    s.fire("PLAYER_REGEN_DISABLED"); s.check(1,1,1)
     s.hasTarget=false; s.fire("PLAYER_TARGET_CHANGED"); s.timer:fire(); s.check(.25,.25,.25)
     assert(h.Set("fadeJoin","all")); s.check(1,1,1)
-    s.combat=false; s.fire("PLAYER_REGEN_ENABLED"); s.timer:fire(); s.check(.25,.25,.25)
+    s.fire("PLAYER_REGEN_ENABLED"); s.timer:fire(); s.check(.25,.25,.25)
     s.hasTarget=true; s.fire("PLAYER_TARGET_CHANGED"); s.check(1,1,1)
     assert(h.Apply({fadeCombat=false,fadeTarget=false})); s.check(1,1,1)
     assert(h.Apply({fadeTarget=true,fadeHover=false,reduceMotion=true}))

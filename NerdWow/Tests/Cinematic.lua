@@ -238,7 +238,7 @@ end)
 test("combate durante entrada ou saída restaura tudo e não reaplica na mesma sessão",function()
     for _,when in ipairs({.1,1}) do for _,leaving in ipairs({false,true}) do
         local s=fixture(); s.enter(); s.tick(when); if leaving then s.ui.Leave(); s.tick(.1) end
-        s.combat=true; s.ui.Handle("PLAYER_REGEN_DISABLED"); s.restored()
+        s.ui.Handle("PLAYER_REGEN_DISABLED"); s.combat=true; s.restored()
         s.combat=false; s.ui.Handle("PLAYER_REGEN_ENABLED"); s.tick(1); s.restored()
     end end
 end)
@@ -532,7 +532,7 @@ test("D5: combate com o vendedor aberto e a bolsa desligada devolve HUD e escudo
     local s=fixture(); local bag=nativeBag(s,"ContainerFrameCombinedBags",true,{840,85,430,238})
     s.ui.Enter({kind="merchant",npc={creatureID=777},nativeBags=true}); s.tick(1)
     equal(s.env.PlayerFrame.alpha,0)
-    s.combat=true; s.ui.Handle("PLAYER_REGEN_DISABLED"); s.tick(.3)
+    s.ui.Handle("PLAYER_REGEN_DISABLED"); s.combat=true; s.tick(.3)
     near(s.env.PlayerFrame.alpha,.73); near(s.env.MainActionBar.alpha,.73); equal(bag.alpha,.9)
     for _,f in ipairs(s.frames) do if f.mouse then equal(f.shown,false) end end
     s.combat=false; s.ui.Leave(true); s.restored(); equal(bag.alpha,.9)
@@ -552,7 +552,8 @@ end)
 test("diálogo aberto continua utilizável em combate com câmera e HUD restaurados",function()
     for _,moment in ipairs({"OFFER","PROGRESS","COMPLETE"}) do
         local f=flow(moment); f.controller.Refresh(); f.effects.tick(1)
-        f.effects.combat=true; f.native.combat=true; f.effects.ui.Handle("PLAYER_REGEN_DISABLED"); f.controller.Handle("PLAYER_REGEN_DISABLED")
+        f.effects.ui.Handle("PLAYER_REGEN_DISABLED"); f.controller.Handle("PLAYER_REGEN_DISABLED")
+        f.effects.combat=true; f.native.combat=true
         f.effects.restored(); equal(f.visible,true)
         assert(f.native.api.KeyAllowed(true)); f.controller.Key("SPACE"); equal(f.typing,false)
         if moment=="COMPLETE" then f.controller.Key("2") end
@@ -575,7 +576,7 @@ test("conversa nova em combate permanece nativa e frames protegidos continuam re
     local f=flow(); f.native.combat=true; f.effects.combat=true; f.controller.Refresh()
     equal(f.visible,false); equal(#f.effects.calls,0); equal(f.native.root.alpha,.75)
     f=flow(); f.controller.Refresh(); f.effects.tick(1)
-    f.native.combat=true; f.effects.combat=true; f.controller.Handle("PLAYER_REGEN_DISABLED")
+    f.controller.Handle("PLAYER_REGEN_DISABLED"); f.native.combat=true; f.effects.combat=true
     f.native.env.QuestFrame.protected=true; f.controller.Refresh()
     f.effects.restored(); equal(f.visible,false); assert(f.reports)
 end)
@@ -661,7 +662,7 @@ test("Bootstrap liga efeitos ao diálogo e combate sem gravar eventos ou acionar
     end
     c.start(); c.fire("GOSSIP_SHOW"); c.flush(); equal(surface.visible,true)
     local enters=0; for _,key in ipairs(log) do if key=="Enter" then enters=enters+1 end end
-    assert(enters>0); c.inCombat=true; c.fire("PLAYER_REGEN_DISABLED"); equal(surface.visible,true)
+    assert(enters>0); c.fire("PLAYER_REGEN_DISABLED"); c.inCombat=true; equal(surface.visible,true)
     local before=t.serialize(c.saved()); c.command("dialogo"); equal(surface.visible,false)
     equal(t.serialize(c.saved()),before)
     enters=0; for _,key in ipairs(log) do if key=="Enter" then enters=enters+1 end end

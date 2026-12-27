@@ -242,11 +242,11 @@ function Integration.New(options)
             local placed,value=addon.DiagnosticAPI.Try(placeShield,not release and alpha<1 and #frames>0)
             if not placed then fault=fault or value end
         end
+        if fault then addon.DiagnosticAPI.Raise(fault,"hud_restore_failed") end
         if release then
             frames={}; hudActive=false
             if addon.CenterFade then addon.CenterFade.Suspend("cinema",false) end
         end
-        if fault then addon.DiagnosticAPI.Raise(fault,"hud_restore_failed") end
     end
     local function load()
         local value=plain(addon.database.ReadCinematicRecovery())

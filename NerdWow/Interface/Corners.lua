@@ -211,9 +211,13 @@ local FOLD = { ["á"] = "a", ["à"] = "a", ["â"] = "a", ["ã"] = "a", ["ä"] = 
     ["Á"] = "a", ["À"] = "a", ["Â"] = "a", ["Ã"] = "a", ["Ä"] = "a", ["É"] = "e", ["Ê"] = "e", ["È"] = "e", ["Ë"] = "e",
     ["Í"] = "i", ["Ì"] = "i", ["Î"] = "i", ["Ï"] = "i", ["Ó"] = "o", ["Ò"] = "o", ["Ô"] = "o", ["Õ"] = "o", ["Ö"] = "o",
     ["Ú"] = "u", ["Ù"] = "u", ["Û"] = "u", ["Ü"] = "u", ["Ç"] = "c", ["Ñ"] = "n" }
+-- Evita a leitura da tabela de substituições pelo gsub do cliente (taint em õ, 26/12/2026).
+local function foldLetter(letter)
+    return FOLD[letter]
+end
 function Corners.Fold(text)
     if type(text) ~= "string" then return "" end
-    return (text:gsub("[\195][\128-\191]", FOLD):lower())
+    return (text:gsub("[\195][\128-\191]", foldLetter):lower())
 end
 
 -- Lista do menu: grupos na ordem, só itens disponíveis (available(spec) → true), filtrados pela busca (título,

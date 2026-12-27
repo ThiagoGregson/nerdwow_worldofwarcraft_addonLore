@@ -32,13 +32,13 @@ function N.Disable()
     local moves={}
     if threat then moves[1]=U.PlanMove(threat,TargetFrame) end
     for _,frame in ipairs({container,content}) do
-        U.Collect(frame,plan.frames,function(child) return child==threat end)
+        U.Collect(frame,plan.frames,function(child) return child==threat end,"filho do TargetFrame")
         moves[#moves+1]=U.PlanMove(frame,hidden)
     end
     owned=plan
     U.MoveAll(moves)
-    U.Mute(plan.frames,events,keep)
-    U.Deafen(plan.frames)
+    U.Mute(plan.frames,events,keep,TargetFrame)
+    U.Deafen(plan.frames,TargetFrame)
 end
 function N.Resume() end
 function N.Active() return owned~=nil end

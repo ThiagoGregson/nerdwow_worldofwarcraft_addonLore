@@ -58,36 +58,59 @@ function N.MoveAll(moves)
     end
 end
 
-function N.Collect(frame,frames,skip)
+function N.Collect(frame,frames,skip,label)
     if frames[frame] or N.Restricted(frame) or skip and skip(frame) then return end
     for _,pair in ipairs(input) do method(frame,pair[2]) end
-    local state={events={}}
+    local state={events={},label=label or "quadro de unidade"}
     frames[frame]=state
     method(frame,"UnregisterEvent")
-    for _,child in ipairs({frame:GetChildren()}) do N.Collect(check(child),frames,skip) end
-end
-
-function N.Mute(frames,events,keep)
-    if InCombatLockdown() then return end
-    for frame,state in pairs(frames) do
-        for _,event in ipairs(events) do
-            if not keep(frame,event) then
-                frame:UnregisterEvent(event)
-                state.events[event]=true
-            end
-        end
-    end
-end
-function N.Deafen(frames)
-    for frame in pairs(frames) do
-        for _,pair in ipairs(input) do frame[pair[2]](frame,false) end
-    end
+    for _,child in ipairs({frame:GetChildren()}) do N.Collect(check(child),frames,skip,label) end
 end
 
 local function read(frame,key,...)
     local ok,value=pcall(frame[key],frame,...)
     if ok and public(value) then return value end
 end
+-- Depois da troca de pai, uma recusa isolada não deve invalidar a janela inteira.
+local function refused(frame,state,key,visible)
+    state.refused=state.refused or {}
+    if state.refused[key] then return end
+    state.refused[key]=true
+    local name=read(frame,"GetName") or read(frame,"GetDebugName") or state.label
+    if addon.DiagnosticAPI then
+        addon.DiagnosticAPI.Record("interface","native_unit_refused",{message=name.." "..key},{stage="mute"})
+    end
+    if visible and not state.warned and addon.Wow then
+        state.warned=true
+        addon.Wow.Print("O quadro do alvo recusou o desligamento e pode continuar recebendo cliques ou eventos.")
+    end
+end
+
+function N.Mute(frames,events,keep,visible)
+    if InCombatLockdown() then return end
+    for frame,state in pairs(frames) do
+        for _,event in ipairs(events) do
+            if not keep(frame,event) and not (state.refused and state.refused[event]) then
+                if pcall(frame.UnregisterEvent,frame,event) then
+                    state.events[event]=true
+                else
+                    refused(frame,state,event,frame==visible)
+                end
+            end
+        end
+    end
+end
+function N.Deafen(frames,visible)
+    for frame,state in pairs(frames) do
+        for _,pair in ipairs(input) do
+            if not pcall(frame[pair[2]],frame,false) then
+                if frame==visible and frame.EnableMouse then pcall(frame.EnableMouse,frame,false) end
+                refused(frame,state,pair[2],frame==visible)
+            end
+        end
+    end
+end
+
 function N.Audit(plan,hidden,issues,unknown,owner)
     for frame,state in pairs(plan.frames) do
         local name=read(frame,"GetName") or read(frame,"GetDebugName") or "filho de "..owner
@@ -97,6 +120,9 @@ function N.Audit(plan,hidden,issues,unknown,owner)
             local label=name.." "..(event or key)
             if value==nil then unknown[#unknown+1]=label
             elseif value~=expected then issues[#issues+1]=label end
+        end
+        for key in pairs(state.refused or {}) do
+            unknown[#unknown+1]=name.." "..key.." recusado"
         end
         if plan.roots[frame] then verify("GetParent",hidden) end
         if frame~=plan.shell then verify("IsVisible",false) end

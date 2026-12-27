@@ -108,6 +108,25 @@ addon.PlannedOptions={Register=function(r)
             end
         end
     end
+    r.RegisterChapter({id="visibility",order=3.5,title="Visibilidade",description="Esmaecer o bloco central conforme a situação."})
+    local function option(order,field,title,description,spec,suffix)
+        spec.profile=true
+        addon.Settings.Register(field,spec)
+        local kind=spec.type=="boolean" and "switch" or spec.type=="string" and "select" or "slider"
+        r.RegisterOption("visibility",{id=field,field=field,order=order,kind=kind,title=title,description=description,
+            group=order<=5 and "Esmaecer" or "Volta e transição",suffix=suffix})
+    end
+    option(1,"fade","Esmaecer conforme a situação","O bloco continua clicável.",{type="boolean",default=false})
+    option(2,"fadeCombat","Fora de combate","Esmaece quando você sai de combate.",{type="boolean",default=true})
+    option(3,"fadeTarget","Sem alvo","Esmaece quando você está sem alvo.",{type="boolean",default=true})
+    option(4,"fadeJoin","Juntar as condições","Como combinar as condições ligadas.",
+        {type="string",default="any",values={{value="any",text="Qualquer uma"},{value="all",text="Todas"}}})
+    option(5,"fadeWhat","O que esmaece","Barras mantêm as janelas inteiras. Fundo mantém botões e janelas.",
+        {type="string",default="all",values={{value="all",text="Tudo"},{value="bars",text="Barras"},{value="art",text="Fundo"}}})
+    option(6,"fadeHover","Mostrar ao passar o mouse","O bloco volta enquanto o mouse estiver sobre ele.",{type="boolean",default=true})
+    option(7,"fadeAlpha","Transparência esmaecida","Quanto do bloco continua visível.",{type="number",default=25,min=0,max=90,step=5},"%")
+    option(8,"fadeTime","Duração da transição","Tempo para esmaecer e voltar.",{type="number",default=400,min=0,max=1500,step=100}," ms")
+    option(9,"fadeDelay","Espera para esmaecer","A volta começa sem espera.",{type="number",default=1.5,min=0,max=5,step=.5}," s")
     r.RegisterChapter({id="character",order=11,title="Personagem",description="Barras de experiência e reputação, nome e título do personagem."})
     for order,option in ipairs({
         {"statusXP","Barra de experiência","Mostra a experiência do personagem e a previsão do descanso."},

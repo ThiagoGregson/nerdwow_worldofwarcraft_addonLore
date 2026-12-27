@@ -172,6 +172,7 @@ function Integration.New(options)
                 shield[index]=part
             end
         end
+        if addon.CenterFade then addon.CenterFade.Suspend("cinema",true) end
         local collected,seen={},{}
         for _,state in ipairs(frames) do collected[#collected+1]=state; seen[state.frame]=true end
         local function collect(frame,name)
@@ -241,8 +242,11 @@ function Integration.New(options)
             local placed,value=addon.DiagnosticAPI.Try(placeShield,not release and alpha<1 and #frames>0)
             if not placed then fault=fault or value end
         end
+        if release then
+            frames={}; hudActive=false
+            if addon.CenterFade then addon.CenterFade.Suspend("cinema",false) end
+        end
         if fault then addon.DiagnosticAPI.Raise(fault,"hud_restore_failed") end
-        if release then frames={}; hudActive=false end
     end
     local function load()
         local value=plain(addon.database.ReadCinematicRecovery())
@@ -279,6 +283,7 @@ function Integration.New(options)
     local function safe(fn,...)
         local ok,fault=addon.DiagnosticAPI.Try(fn,...)
         if not ok then
+            if not hudActive and addon.CenterFade then addon.CenterFade.Suspend("cinema",false) end
             diagnose("cinematic_error",fault)
             local restored,restoreFault=addon.DiagnosticAPI.Try(d.Close,true)
             if not restored then diagnose("cinematic_restore_failed",restoreFault) end

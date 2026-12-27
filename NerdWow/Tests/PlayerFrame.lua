@@ -353,7 +353,16 @@ t.test("janela do jogador: consultas protegidas e recusa de alteração",functio
         assert(not pcall(fresh.native.Disable) and not fresh.native.Active())
         assert(fresh.env.PlayerFrame:IsVisible() and fresh.env.RuneFrame.parent==fresh.env.PlayerFrame)
         fresh.health.SetMouseClickEnabled=function() error("recusado") end
-        assert(not pcall(fresh.native.Disable) and fresh.native.Active())
+        local reports=0
+        fresh.n.DiagnosticAPI={Record=function(_,code,fault)
+            equal(code,"native_unit_refused")
+            assert(fault.message:find("PlayerFrame"))
+            reports=reports+1
+        end}
+        fresh.native.Disable()
+        assert(fresh.native.Active() and not fresh.env.PlayerFrame:IsVisible())
+        fresh.native.Resume(); fresh.native.Disable()
+        equal(reports,1)
     end
 end)
 

@@ -1071,6 +1071,7 @@ end
 
 local function cleanup()
     run.closing = true
+    if addon.CenterFade then pcall(addon.CenterFade.Preview,nil) end
     if run.sceneUndo then pcall(run.sceneUndo) end
     if run.perfCleanup then run.perfCleanup() end
     if run.economyOpened then
@@ -1100,6 +1101,7 @@ local function cleanup()
     for key, value in pairs(run.settings) do
         pcall(function() if settings.Read(key) ~= value then settings.Set(key, value) end end)
     end
+    if addon.CenterFade then pcall(addon.CenterFade.Suspend,"test",false) end
     -- 0.56.2: a próxima abertura de cada janela relê o estado lembrado do jogador (winState devolvido acima), e não o
     -- que o autoteste deixou em memória.
     pcall(addon.Window.ForgetRecall)
@@ -1794,7 +1796,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "visibility" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -3909,6 +3911,11 @@ local function targetScenes(settings,bars)
         sample.power={percent=55,text="55",current=55,maximum=100}
         samples[#samples+1]=sample
     end
+    for _,scope in ipairs({"all","bars","art"}) do
+        local sample=addon.SelfTestFixtures.Target()[1]
+        sample.id,sample.rows,sample.pair,sample.fade="esmaecer_"..scope,2,true,scope
+        samples[#samples+1]=sample
+    end
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
         for _,sample in ipairs(samples) do
@@ -3970,9 +3977,24 @@ local function targetScenes(settings,bars)
             end
             check("target_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
             check("target_empty",v.empty:IsShown()==(sample.empty==true) and v.front:IsShown()~=v.empty:IsShown(),"emblema e conteúdo trocados")
+            if sample.fade then
+                addon.CenterFade.Preview(sample.fade)
+                local block=bars.Surface()
+                local function alpha(object,expected)
+                    local value=call(object,"GetAlpha")
+                    return value==expected
+                end
+                local unit=sample.fade=="all" and .25 or 1
+                local row=sample.fade=="art" and 1 or .25
+                local art=sample.fade=="bars" and 1 or .25
+                local ownSurface=player and player.Surface()
+                check("fade_scope",ownSurface and alpha(s.root,unit) and alpha(ownSurface.root,unit)
+                    and alpha(block.rows[1].frame,row) and alpha(block.root:GetRegions(),art),"alfa do bloco")
+            end
             check("target_idle",not s.root:GetScript("OnUpdate") and not v.health.status:GetScript("OnUpdate")
                 and not v.power.status:GetScript("OnUpdate"),"OnUpdate ativo em repouso")
             shot(sample.id,size,s.root)
+            if sample.fade then addon.CenterFade.Preview(nil) end
         end
     end
     ui.UseFixture(nil)
@@ -4084,6 +4106,7 @@ local function statusScenes()
     corners.SetLfgForTest(nil)
 end
 undo.status=function()
+    if addon.CenterFade then addon.CenterFade.Preview(nil) end
     for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do ui.TestCombat(false); ui.UseFixture(nil) end
     if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); addon.ActionBarsUI.UseFixture(nil) end
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
@@ -4111,6 +4134,7 @@ local function body()
         { id = "organizar", organize = true },
         { id = "janelas", windows = true },
     }
+    if addon.CenterFade then addon.CenterFade.Suspend("test",true) end
     run.writer.StartCaptures()
     run.nativeScroll,run.touchedScroll={},{}
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end

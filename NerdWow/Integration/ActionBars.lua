@@ -162,8 +162,12 @@ local function place(b)
     local slot=b:CalculateAction()
     if kind and (kind~="spell" or A.SpellMatchesActionSpellTypeRestriction(spell,slot)) then PlaceAction(slot) end
 end
-local function leave() GameTooltip:Hide() end
+local function leave()
+    if addon.CenterFade then addon.CenterFade.Hover(false) end
+    GameTooltip:Hide()
+end
 local function enter(b)
+    if addon.CenterFade then addon.CenterFade.Hover(true) end
     if fixture then return end
     GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
     local slot=b:CalculateAction()
@@ -247,6 +251,7 @@ local function disable()
         addon.NativeActions.Restore()
     end
     if addon.UnitFrame then addon.UnitFrame.Follow() end
+    if addon.CenterFade then addon.CenterFade.Refresh() end
 end
 local function apply()
     if not settings.Read("actionBarsEnabled") then disable(); return end
@@ -269,6 +274,7 @@ local function apply()
     ready,pending=true,false
     refresh()
     if addon.UnitFrame then addon.UnitFrame.Follow() end
+    if addon.CenterFade then addon.CenterFade.Refresh() end
 end
 function UI.Layout(notify)
     if not settings or not (notify or ready or pending) then return end

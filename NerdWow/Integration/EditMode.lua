@@ -300,6 +300,7 @@ function EditMode.Open(quiet)
         if addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Close() end
         if not root then build() end
         open = true; drag = nil
+        if addon.CenterFade then addon.CenterFade.Suspend("edit",true) end
         root:Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
         EditMode.Refresh()
         -- note('Arraste as peças na tela') do mockup: aviso no carimbo, 2,2 s.
@@ -307,6 +308,7 @@ function EditMode.Open(quiet)
     end)
     if not ok then
         open = false; if root then root:Hide() end
+        if addon.CenterFade then addon.CenterFade.Suspend("edit",false) end
         addon.DiagnosticAPI.Record("interface", "edit_mode_failed", fault, { stage = "edit_mode_open" })
         addon.Wow.Print(addon.Text.editFailed); return false
     end
@@ -318,6 +320,7 @@ function EditMode.Close()
     if not open then return end
     if drag then EditMode.Finish() end
     open = false
+    if addon.CenterFade then addon.CenterFade.Suspend("edit",false) end
     if stamp then stamp.Hide() end
     if root then root:SetScript("OnUpdate", nil); root:EnableKeyboard(false); root:Hide() end
 end

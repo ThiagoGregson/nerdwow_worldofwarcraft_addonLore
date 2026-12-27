@@ -182,25 +182,28 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém os dezessete capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém os dezoito capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
     -- 0.21.0: grupos do índice da Tela 2 (Interface, História, Aparência, Conta) e o capítulo Temas.
     -- 0.23.0: capítulo Cantos (Configuration/CornerOptions.lua), depois de Propriedades e antes de Bolsa.
-    local expected={"general","cards","center","map","party","notifications","tooltip","corners","bag","dialogue","camera","character",
+    local expected={"general","cards","center","visibility","map","party","notifications","tooltip","corners","bag","dialogue","camera","character",
         "journal","themes","profiles","advanced","about"}
     equal(#chapters,#expected)
     for index,id in ipairs(expected) do equal(chapters[index].id,id) end
-    local parts={[1]="Interface",[10]="História",[14]="Aparência",[15]="Conta"}
+    local parts={[1]="Interface",[11]="História",[15]="Aparência",[16]="Conta"}
     for index,spec in ipairs(chapters) do equal(spec.part,parts[index]) end
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[12].title,"Personagem")
+    equal(chapters[13].title,"Personagem")
     for _,id in ipairs({"cards","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
     end
+    equal(#r.Options("visibility"),9)
+    equal(r.Options("visibility")[1].group,"Esmaecer")
+    equal(r.Options("visibility")[6].group,"Volta e transição")
     equal(r.Options("center")[1].field,"actionBarsEnabled")
     equal(r.Options("center")[2].field,"actionRows")
     equal(n.Settings.Describe("actionRows").default,"3")
@@ -249,7 +252,7 @@ test("catálogo contém os dezessete capítulos e placeholders inativos sem camp
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,94)
+    local fields=r.Fields(); equal(#fields,103)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
@@ -760,5 +763,147 @@ test("SetFont false em EditBox com identidade Noto Sans confirmada não usa fall
     assert(field.font:find("NotoSans-Regular.ttf",1,true)); equal(field.enabled,true)
     s.r.drain(); equal(#s.records,0); equal(s.n.ConfigurationUI.IsOpen(),true)
     s.n.ConfigurationUI.Close()
+end)
+
+local function fadeScene()
+    local n=t.core()
+    local settings,root=n.Settings.Open({schemaVersion=1,profiles={Antigo={values={actionRows="2"}}}})
+    local profiles=n.Profiles.Open(root,settings)
+    assert(profiles.Use("Antigo"))
+    local s={settings=settings,profiles=profiles,events={},groups=0}
+    local function object()
+        local frame={alpha=1}
+        function frame:GetAlpha() return self.alpha end
+        function frame:SetAlpha(value) self.alpha=value end
+        function frame:CreateAnimationGroup()
+            assert(not s.combat)
+            s.groups=s.groups+1
+            local anim={}
+            function anim:SetDuration(value) self.duration=value end
+            function anim:SetFromAlpha(value) self.from=value end
+            function anim:SetToAlpha(value) self.to=value end
+            local group={}
+            function group:SetToFinalAlpha(value) assert(value) end
+            function group:CreateAnimation(kind) equal(kind,"Alpha"); return anim end
+            function group:GetAnimations() return anim end
+            function group:Stop() self.playing=false end
+            function group:Play()
+                self.playing=true
+                equal(anim.from,frame.alpha)
+                frame.alpha=anim.to
+                frame.duration=anim.duration
+                s.plays=(s.plays or 0)+1
+            end
+            frame.group=group
+            return group
+        end
+        return frame
+    end
+    s.art,s.bar,s.player,s.target=object(),object(),object(),object()
+    local dock=object()
+    function dock:GetFrameLevel() return 1 end
+    function dock:GetRegions() return s.art end
+    n.ActionBarsUI={Surface=function() return {root=dock,rows={{frame=s.bar}}} end}
+    n.UnitFrame={list={{Surface=function() return {root=s.player} end},{Surface=function() return {root=s.target} end}}}
+    local env={
+        InCombatLockdown=function() return s.combat end,
+        UnitExists=function() return s.hasTarget end,
+        UnitInVehicle=function() return s.vehicle end,
+        C_PetBattles={IsInBattle=function() return s.pets end},
+        C_Timer={NewTimer=function(seconds,fn)
+            local timer={seconds=seconds}
+            function timer:Cancel() self.cancelled=true end
+            function timer:fire() assert(not self.cancelled); fn() end
+            s.timer=timer
+            return timer
+        end},
+        CreateFrame=function(_,_,parent)
+            if parent then
+                local sensor={scripts={}}
+                function sensor:SetAllPoints(target) equal(target,dock) end
+                function sensor:SetFrameLevel(value) equal(value,1) end
+                function sensor:SetMouseClickEnabled(value) equal(value,false) end
+                function sensor:SetMouseMotionEnabled(value) self.motion=value end
+                function sensor:SetScript(key,fn) self.scripts[key]=fn end
+                s.sensor=sensor
+                return sensor
+            end
+            return {RegisterEvent=function(_,name) s.events[name]=true end,
+                UnregisterAllEvents=function() s.events={} end,
+                SetScript=function(_,name,fn) equal(name,"OnEvent"); s.event=fn end}
+        end}
+    setmetatable(env,{__index=_G})
+    t.loadModule("Integration/CenterFade.lua",n,env)
+    s.fade=n.CenterFade
+    s.fade.Initialize(settings)
+    function s.fire(event) assert(s.events[event]); s.event(nil,event,"player") end
+    function s.check(art,bar,unit)
+        equal(s.art.alpha,art); equal(s.bar.alpha,bar)
+        equal(s.player.alpha,unit); equal(s.target.alpha,unit); equal(dock.alpha,1)
+    end
+    return s
+end
+
+test("esmaecer: perfil antigo, condições, espera cancelada, mouse e animação",function()
+    local s=fadeScene()
+    local h=s.settings
+    equal(h.Read("fade"),false); equal(h.Read("fadeAlpha"),25)
+    equal(h.Read("fadeTime"),400); equal(h.Read("fadeDelay"),1.5)
+    equal(h.Read("fadeJoin"),"any"); equal(h.Read("fadeWhat"),"all")
+    assert(h.Read("fadeCombat") and h.Read("fadeTarget") and h.Read("fadeHover"))
+    assert(not next(s.events) and s.groups==0 and not s.timer)
+    s.hasTarget=true
+    assert(h.Set("fade",true))
+    equal(s.timer.seconds,1.5)
+    s.combat=true; s.fire("PLAYER_REGEN_DISABLED")
+    assert(s.timer.cancelled); s.check(1,1,1)
+    s.combat=false; s.fire("PLAYER_REGEN_ENABLED")
+    s.timer:fire(); s.check(.25,.25,.25); equal(s.bar.duration,.4)
+    assert(s.sensor.motion); s.sensor.scripts.OnEnter(); s.check(1,1,1); equal(s.bar.duration,.4)
+    s.sensor.scripts.OnLeave(); s.timer:fire(); s.check(.25,.25,.25)
+    s.combat=true; s.fire("PLAYER_REGEN_DISABLED"); s.check(1,1,1)
+    s.hasTarget=false; s.fire("PLAYER_TARGET_CHANGED"); s.timer:fire(); s.check(.25,.25,.25)
+    assert(h.Set("fadeJoin","all")); s.check(1,1,1)
+    s.combat=false; s.fire("PLAYER_REGEN_ENABLED"); s.timer:fire(); s.check(.25,.25,.25)
+    s.hasTarget=true; s.fire("PLAYER_TARGET_CHANGED"); s.check(1,1,1)
+    assert(h.Apply({fadeCombat=false,fadeTarget=false})); s.check(1,1,1)
+    assert(h.Apply({fadeTarget=true,fadeHover=false,reduceMotion=true}))
+    local plays=s.plays
+    s.hasTarget=false; s.fire("PLAYER_TARGET_CHANGED"); s.check(.25,.25,.25)
+    s.fade.Hover(true); s.check(.25,.25,.25)
+    s.hasTarget=true; s.fire("PLAYER_TARGET_CHANGED"); s.check(1,1,1)
+    equal(s.plays,plays)
+    assert(s.profiles.Shared()); assert(not next(s.events))
+    assert(s.profiles.Use("Antigo")); assert(h.Read("fade") and next(s.events))
+    assert(h.Set("fade",false)); assert(not next(s.events) and not s.sensor.motion); s.check(1,1,1)
+end)
+
+test("esmaecer: alcances, limites, cinema, edição, veículo, mascotes e autoteste",function()
+    local s=fadeScene()
+    local h=s.settings
+    assert(h.Apply({fade=true,fadeDelay=0,fadeTime=0,fadeAlpha=0}))
+    s.check(0,0,0)
+    assert(h.Apply({fadeWhat="bars",fadeAlpha=90})); s.check(1,.9,1)
+    assert(h.Set("fadeWhat","art")); s.check(.9,1,1)
+    assert(h.Apply({fadeDelay=5,fadeTime=1500,fadeWhat="all"}))
+    equal(s.timer.seconds,5); s.timer:fire(); equal(s.bar.duration,1.5)
+    s.fade.Suspend("cinema",true); s.check(1,1,1); assert(not next(s.events))
+    s.player:SetAlpha(.3)
+    s.fade.Suspend("edit",true); s.fade.Suspend("cinema",false)
+    equal(s.player.alpha,.3)
+    s.player:SetAlpha(1); s.fade.Suspend("edit",false)
+    s.timer:fire(); s.check(.9,.9,.9)
+    s.vehicle=true; s.fire("UNIT_ENTERED_VEHICLE"); s.check(1,1,1)
+    s.vehicle=false; s.fire("UNIT_EXITED_VEHICLE"); s.timer:fire()
+    s.pets=true; s.fire("PET_BATTLE_OPENING_START"); s.check(1,1,1)
+    s.pets=false; s.fire("PET_BATTLE_CLOSE"); s.timer:fire()
+    s.fade.Suspend("test",true)
+    s.fade.Preview("all"); s.check(.25,.25,.25)
+    s.fade.Preview("bars"); s.check(1,.25,1)
+    s.fade.Preview("art"); s.check(.25,1,1)
+    s.fade.Preview(nil); s.check(1,1,1)
+    s.fade.Suspend("test",false); s.timer:fire(); s.check(.9,.9,.9)
+    assert(h.Set("fade",false)); s.check(1,1,1)
+    for _,object in ipairs({s.art,s.bar,s.player,s.target}) do assert(not object.group.playing) end
 end)
 return {scene=scene,visible=visible}

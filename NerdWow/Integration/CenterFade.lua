@@ -1,0 +1,188 @@
+local _,addon=...
+local F={}
+addon.CenterFade=F
+
+-- Durante o cinema, o alfa das raízes pertence ao cinema. O fundo usa só as regiões do suporte.
+local settings,listener,timer,hover,preview
+local suspended,parts,groups,refused={}, {}, {}, {}
+local active,dimmed,motion,needsGroups
+local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED",
+    "UNIT_ENTERED_VEHICLE","UNIT_EXITED_VEHICLE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
+local function plain(value)
+    if not issecretvalue or not issecretvalue(value) then return value end
+end
+local function cancel()
+    if timer then timer:Cancel(); timer=nil end
+end
+local function protect(object,fn,...)
+    local ok=pcall(fn,object,...)
+    if not ok and not refused[object] then
+        refused[object]=true
+        addon.DiagnosticAPI.Record("interface","center_fade_refused",{message="Alfa indisponível"},{stage="fade"})
+    end
+end
+local function reset(object,state)
+    if state.group then state.group:Stop() end
+    object:SetAlpha(state.base)
+end
+local function restore()
+    cancel()
+    for object,state in pairs(parts) do
+        protect(object,reset,state)
+    end
+    parts={}
+    dimmed=nil
+end
+local function add(object,kind)
+    local alpha=plain(object:GetAlpha())
+    if type(alpha)~="number" then error("alfa indisponível") end
+    local state={base=alpha,kind=kind}
+    parts[object]=state
+    local group=groups[object]
+    if not group and InCombatLockdown() then needsGroups=true; return end
+    if not group then
+        group=object:CreateAnimationGroup()
+        group:SetToFinalAlpha(true)
+        group:CreateAnimation("Alpha")
+        groups[object]=group
+    end
+    state.group=group
+end
+-- A área entre botões também reage ao mouse. O sensor só recebe movimento e fica abaixo das linhas.
+local function track(root)
+    if not motion then
+        if InCombatLockdown() then needsGroups=true; return end
+        motion=CreateFrame("Frame",nil,root)
+        motion:SetAllPoints(root)
+        motion:SetFrameLevel(root:GetFrameLevel())
+        motion:SetMouseClickEnabled(false)
+        motion:SetScript("OnEnter",function() F.Hover(true) end)
+        motion:SetScript("OnLeave",function() F.Hover(false) end)
+    end
+    motion:SetMouseMotionEnabled(true)
+end
+local function collect()
+    needsGroups=false
+    local bars=addon.ActionBarsUI.Surface()
+    if bars then
+        if not preview and settings.Read("fadeHover") then protect(bars.root,track) end
+        for _,region in ipairs({bars.root:GetRegions()}) do protect(region,add,"art") end
+        for _,row in ipairs(bars.rows) do protect(row.frame,add,"bars") end
+    end
+    for _,ui in ipairs(addon.UnitFrame.list) do
+        local surface=ui.Surface()
+        if surface then protect(surface.root,add,"unit") end
+    end
+end
+local function transition(object,state,to,duration)
+    local group=state.group
+    if group then group:Stop() end
+    local from=plain(object:GetAlpha())
+    if duration>0 and group and type(from)=="number" and from~=to then
+        local animation=group:GetAnimations()
+        animation:SetDuration(duration)
+        animation:SetFromAlpha(from)
+        animation:SetToAlpha(to)
+        group:Play()
+    else
+        object:SetAlpha(to)
+    end
+end
+local function paint(faded,instant)
+    local what=preview or settings.Read("fadeWhat")
+    local alpha=faded and (preview and .25 or settings.Read("fadeAlpha")/100) or 1
+    local duration=not instant and not settings.Read("reduceMotion") and settings.Read("fadeTime")/1000 or 0
+    for object,state in pairs(parts) do
+        local to=state.base*((what=="all" or what==state.kind) and alpha or 1)
+        protect(object,transition,state,to,duration)
+    end
+    dimmed=faded
+end
+local function wanted()
+    if preview then return true end
+    if settings.Read("fadeHover") and hover then return false end
+    if plain(UnitInVehicle("player")) or C_PetBattles and plain(C_PetBattles.IsInBattle()) then return false end
+    local combat,target=settings.Read("fadeCombat"),settings.Read("fadeTarget")
+    if not combat and not target then return false end
+    local outside=not InCombatLockdown()
+    local exists=UnitExists("target")
+    local empty=not (issecretvalue and issecretvalue(exists)) and not exists
+    if settings.Read("fadeJoin")=="all" then return (not combat or outside) and (not target or empty) end
+    return combat and outside or target and empty
+end
+local function evaluate()
+    if not active then return end
+    if not wanted() then
+        cancel()
+        if dimmed then paint(false) end
+    elseif not dimmed and not timer then
+        local delay=settings.Read("fadeDelay")
+        if preview or settings.Read("reduceMotion") or delay==0 then paint(true,preview~=nil)
+        else
+            timer=C_Timer.NewTimer(delay,function()
+                timer=nil
+                if active and wanted() then paint(true) end
+            end)
+        end
+    end
+end
+local listen
+local function refresh()
+    if not settings then return end
+    local enable=preview or settings.Read("fade") and not next(suspended)
+    if not active and not enable then return end
+    restore()
+    if motion then protect(motion,motion.SetMouseMotionEnabled,false) end
+    if listener then listener:UnregisterAllEvents() end
+    active=enable and true or false
+    if not active then hover=nil; return end
+    hover=nil
+    collect()
+    if not preview and settings.Read("fadeHover") then
+        local bars=addon.ActionBarsUI.Surface()
+        if bars and bars.root.IsMouseOver then hover=plain(bars.root:IsMouseOver()) end
+        for _,ui in ipairs(addon.UnitFrame.list) do
+            local surface=ui.Surface()
+            if surface and surface.root.IsMouseOver and plain(surface.root:IsMouseOver()) then hover=true end
+        end
+    end
+    if not preview then
+        if not listener then listen() end
+        for _,event in ipairs(events) do listener:RegisterEvent(event) end
+    end
+    evaluate()
+end
+function F.Refresh()
+    if active then refresh() end
+end
+function F.Suspend(reason,value)
+    suspended[reason]=value and true or nil
+    refresh()
+end
+function F.Preview(value)
+    preview=value
+    refresh()
+end
+function F.Hover(value)
+    if not active or preview or not settings.Read("fadeHover") then return end
+    hover=value
+    evaluate()
+end
+listen=function()
+    listener=CreateFrame("Frame")
+    listener:SetScript("OnEvent",function(_,event,unit)
+        if (event=="UNIT_ENTERED_VEHICLE" or event=="UNIT_EXITED_VEHICLE") and plain(unit)~="player" then return end
+        if event=="PLAYER_ENTERING_WORLD" then hover=nil; refresh()
+        elseif event=="PLAYER_REGEN_ENABLED" and needsGroups then refresh()
+        else evaluate() end
+    end)
+end
+function F.Initialize(handle)
+    settings=handle
+    handle.Subscribe(function(keys)
+        for _,key in ipairs(keys) do
+            if key=="profile" or key=="reduceMotion" or key:match("^fade") then refresh(); return end
+        end
+    end)
+    refresh()
+end

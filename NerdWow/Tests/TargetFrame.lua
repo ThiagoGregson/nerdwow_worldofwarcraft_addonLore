@@ -559,7 +559,31 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
         local fresh=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
         local other=targetTree(fresh)("TargetFrame")
         other.bar.UnregisterEvent=function() error("recusado") end
-        assert(not pcall(fresh.n.NativeTarget.Disable) and fresh.n.NativeTarget.Active())
+        local reports,warnings=0,0
+        fresh.n.DiagnosticAPI={Record=function(_,code,fault)
+            equal(code,"native_unit_refused")
+            assert(fault.message:find("TargetFrame"))
+            reports=reports+1
+        end}
+        fresh.n.Wow={Print=function() warnings=warnings+1 end}
+        fresh.n.NativeTarget.Disable()
+        assert(fresh.n.NativeTarget.Active() and reports>0 and warnings==0)
+        local count=reports
+        fresh.n.NativeTarget.Disable()
+        equal(reports,count)
+        local shell=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        local live=targetTree(shell)("TargetFrame")
+        shell.n.DiagnosticAPI,shell.n.Wow=fresh.n.DiagnosticAPI,fresh.n.Wow
+        live.SetMouseClickEnabled=function() error("recusado") end
+        live.SetMouseMotionEnabled=function() error("recusado") end
+        shell.n.NativeTarget.Disable()
+        assert(shell.n.NativeTarget.Active() and live:IsVisible() and live.mouse)
+        equal(warnings,1)
+        shell.n.NativeTarget.Disable()
+        equal(warnings,1)
+        local problems={}
+        shell.n.NativeTarget.Audit(noop,problems,{})
+        assert(table.concat(problems):find("TargetFrame IsMouseClickEnabled"))
         assert(not other.bar:IsVisible() and not other.TargetFrameContainer:IsVisible())
     end
 end)

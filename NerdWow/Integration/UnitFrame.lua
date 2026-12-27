@@ -28,12 +28,16 @@ function F.New(spec)
         if c.fixture then c.Guard("sample",spec.sample) else spec.refresh(c) end
     end
     local function enter(self)
+        if addon.CenterFade then addon.CenterFade.Hover(true) end
         local unit=not c.fixture and spec.tooltip(c)
         if not unit then return end
         GameTooltip_SetDefaultAnchor(GameTooltip,self)
         GameTooltip:SetUnit(unit)
     end
-    local function leave() GameTooltip:Hide() end
+    local function leave()
+        if addon.CenterFade then addon.CenterFade.Hover(false) end
+        GameTooltip:Hide()
+    end
     local function build()
         -- Um único quadro protegido. Alvo e menu de contexto são os do modelo da Blizzard, por atributos.
         local root=CreateFrame("Button",spec.name,UIParent,"SecureUnitButtonTemplate")
@@ -99,6 +103,7 @@ function F.New(spec)
         end
         c.geometry=nil
         if was then
+            if addon.CenterFade then addon.CenterFade.Refresh() end
             addon.ActionBarsUI.Layout()
             corners()
         end
@@ -128,7 +133,10 @@ function F.New(spec)
         if first and not native().Active() then native().Disable() end
         ready,pending=true,false
         refresh()
-        if first then addon.ActionBarsUI.Layout() end
+        if first then
+            addon.ActionBarsUI.Layout()
+            if addon.CenterFade and not addon.ActionBarsUI.Surface() then addon.CenterFade.Refresh() end
+        end
     end
     function UI.Layout(notify)
         if not settings or not (notify or ready or pending) then return end

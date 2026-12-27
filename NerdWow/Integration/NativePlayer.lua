@@ -87,7 +87,7 @@ function N.Disable()
             elseif bar:GetParent()==PlayerFrame then preservePiece(bar) end
         end
     end
-    U.Collect(PlayerFrame,plan.frames,function(frame) return preserve[frame] end)
+    U.Collect(PlayerFrame,plan.frames,function(frame) return preserve[frame] end,"filho do PlayerFrame")
     moves[#moves+1]=U.PlanMove(PlayerFrame,hidden,true)
     host:SetScale(PlayerFrame:GetScale())
     watch()

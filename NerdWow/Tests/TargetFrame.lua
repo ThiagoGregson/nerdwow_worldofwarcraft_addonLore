@@ -101,6 +101,10 @@ local function targetScene(width,height,options)
     e.UnitIsWildBattlePet=function() return false end
     e.UnitIsBattlePetCompanion=function() return false end
     e.UnitIsQuestBoss=function() return T.quest==true end
+    e.UnitDetailedThreatSituation=function(player,target)
+        equal(player,"player"); equal(target,"target")
+        if s.threat then return false,s.threat.status,s.threat.percent end
+    end
     e.UnitIsDeadOrGhost=function(unit) if unit=="target" then return T.dead==true end; return s.dead==true end
     e.GetRaidTargetIndex=function() return T.mark end
     local exists,name,health=e.UnitExists,e.UnitName,e.UnitHealthPercent
@@ -721,6 +725,114 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
     end
 end)
 
+t.test("recusas nativas: grupos estáveis e retenção da falha de janela",function()
+    local saved
+    for session=1,2 do
+        local s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
+        t.loadModule("Diagnostics/Diagnostics.lua",s.n,s.env)
+        local d,root=s.n.Diagnostics.Open(saved)
+        saved=root
+        local frame=targetTree(s)("TargetFrame").bar
+        frame.GetDebugName=function() return "TargetFrame.Auras 0x"..session end
+        frame.UnregisterEvent=function() error("recusado") end
+        s.n.DiagnosticAPI={Record=function(category,code,fault,context)
+            assert(d.Append({category=category,code=code,message=fault.message,context=context,timestamp=session}))
+        end}
+        if session==1 then
+            assert(d.Append({category="interface",code="target_frame_failed",context={stage="layout"}}))
+        else
+            assert(d.Append({category="interface",code="outro"}))
+        end
+        local frames,events={},{}
+        s.n.NativeUnit.Collect(frame,frames,nil,"TargetFrame.Auras")
+        for i=1,80 do events[i]="EVENT_"..i end
+        s.n.NativeUnit.Mute(frames,events,function() return false end)
+        equal(#root.entries,session+1)
+        local group=root.entries[#root.entries]
+        equal(group.code,"native_unit_refused")
+        assert(not group.message:find("0x"))
+        equal(group.context.refusals,81*session-1)
+        frame.SetMouseClickEnabled=function() error("recusado") end
+        s.n.NativeUnit.Deafen(frames)
+        group=root.entries[#root.entries]
+        equal(group.context.refusals,81*session)
+        equal(group.count,session)
+        equal(root.entries[1].code,"target_frame_failed")
+    end
+    local d=U.native("DRUID",{modules={"NativeUnit"}})
+    t.loadModule("Diagnostics/Diagnostics.lua",d.n,d.env)
+    local handle=d.n.Diagnostics.Open(saved)
+    for i=1,60 do
+        assert(handle.Append({category="interface",code="native_unit_refused",message="quadro "..i,
+            context={stage="mute",field="quadro "..i,refusals=1}}))
+    end
+    equal(#saved.entries,50)
+    equal(saved.entries[1].code,"target_frame_failed")
+    equal(saved.entries[50].context.field,"quadro 60")
+end)
+
+t.test("placas do alvo: ameaça e chefe de missão durante a troca em combate",function()
+    local s=targetScene(1920,1080,{extras=true})
+    local surface=s.alvo.Surface()
+    local v=surface.extras
+    local function fire(event,unit)
+        assert(v.listener.events[event])
+        v.listener.scripts.OnEvent(v.listener,event,unit)
+    end
+    assert(not v.threat.frame:IsShown() and not v.quest.frame:IsShown())
+    assert(not v.threat.frame.mouse and not v.quest.frame.mouse)
+    local point=surface.root.points[1]
+    s.combat=true
+    for status,percent in ipairs({18,62,91,100}) do
+        s.threat={status=status-1,percent=percent}
+        fire("UNIT_THREAT_SITUATION_UPDATE","player")
+        assert(v.threat.frame:IsShown())
+        equal(v.threat.text.text,percent.."%")
+        for i,tick in ipairs(v.threat.ticks) do
+            equal(tick.tint[1]~=0x68/255,i<=status)
+        end
+    end
+    s.target.quest=true
+    fire("QUEST_LOG_UPDATE")
+    assert(v.quest.frame:IsShown() and not surface.view.quest:IsShown())
+    s.threat.percent=secret()
+    fire("UNIT_THREAT_LIST_UPDATE","target")
+    equal(v.threat.text.text,"—")
+    s.threat.status=secret()
+    s.threat.percent=91
+    fire("UNIT_THREAT_SITUATION_UPDATE","target")
+    equal(v.threat.text.text,"—")
+    s.threat=nil
+    fire("PLAYER_TARGET_CHANGED")
+    assert(not v.threat.frame:IsShown() and v.quest.frame:IsShown())
+    s.target.quest=false
+    fire("UNIT_CLASSIFICATION_CHANGED","target")
+    assert(not v.quest.frame:IsShown())
+    s.threat={status=0,percent=0}
+    fire("PLAYER_TARGET_CHANGED")
+    equal(v.threat.text.text,"0%")
+    s.there=false
+    fire("PLAYER_TARGET_CHANGED")
+    assert(not v.threat.frame:IsShown() and not v.quest.frame:IsShown())
+    s.there=true
+    s.target.quest=true
+    fire("PLAYER_TARGET_CHANGED")
+    assert(v.threat.frame:IsShown() and v.quest.frame:IsShown())
+    s.vehicle=true
+    fire("UNIT_ENTERED_VEHICLE","player")
+    fire("QUEST_LOG_UPDATE")
+    assert(not v.threat.frame:IsShown() and not v.quest.frame:IsShown())
+    s.vehicle=false
+    fire("UNIT_EXITED_VEHICLE","player")
+    assert(v.threat.frame:IsShown() and v.quest.frame:IsShown())
+    equal(surface.root.points[1],point)
+    s.clean()
+    local shell=targetScene(1920,1080)
+    shell.target.quest=true
+    shell.aim("PLAYER_TARGET_CHANGED")
+    assert(shell.alvo.Surface().view.quest:IsShown() and not shell.alvo.Surface().extras)
+end)
+
 t.test("placas do alvo: opção antiga, casca, combate e recarga",function()
     local s=targetScene(1920,1080)
     assert(not s.full and not s.alvo.Surface().extras)
@@ -817,25 +929,33 @@ t.test("placas do alvo: amostras com uma a três linhas mantêm a reserva e a en
         local ui=s.alvo
         for rows=1,3 do
             assert(s.settings.Set("actionRows",tostring(rows)))
-            local root=ui.Surface().root
-            local width,height=root.width,root.height
-            local before=root.points[1]
-            local sample={cast="cast",tot="normal"}
-            assert(ui.TestExtras(sample))
-            local v=ui.Surface().extras
-            local reserve=v.bounds
-            assert(reserve.left+reserve.width<=s.r.env.UIParent:GetWidth()+.01)
-            assert(reserve.top>=0)
-            for _,state in ipairs({"cast","channel","shield","unknown","interrupted","done"}) do
-                sample.cast=state
+            for _,size in ipairs({85,100,130}) do
+                s.settings.Set("textSize",size)
+                local root=ui.Surface().root
+                local width,height=root.width,root.height
+                local before=root.points[1]
+                local sample={cast="cast",tot="normal",threat=2,percent=91,quest=true}
                 assert(ui.TestExtras(sample))
-                assert(v.cast.frame:IsShown() and v.tot.frame:IsShown())
-                assert(not v.cast.frame.mouse and not v.tot.frame.mouse)
-                equal(v.bounds.top,reserve.top); equal(v.bounds.width,reserve.width)
-                equal(root.width,width); equal(root.height,height); equal(root.points[1],before)
+                local v=ui.Surface().extras
+                local reserve=v.bounds
+                assert(v.threat.frame:IsShown() and v.quest.frame:IsShown())
+                assert(v.threat.text:GetUnboundedStringWidth()<=v.threat.text:GetWidth()+.5)
+                assert(v.quest.text:GetUnboundedStringWidth()<=v.quest.text:GetWidth()+.5, v.quest.text:GetUnboundedStringWidth().." / "..v.quest.text:GetWidth())
+                assert(v.threat.frame.points[1][5]+v.threat.frame.height<v.tot.frame.points[1][5])
+                assert(reserve.left+reserve.width<=s.r.env.UIParent:GetWidth()+.01)
+                assert(reserve.top>=0)
+                for _,state in ipairs({"cast","channel","shield","unknown","interrupted","done"}) do
+                    sample.cast=state
+                    assert(ui.TestExtras(sample))
+                    assert(v.cast.frame:IsShown() and v.tot.frame:IsShown())
+                    assert(not v.cast.frame.mouse and not v.tot.frame.mouse)
+                    equal(v.bounds.top,reserve.top); equal(v.bounds.width,reserve.width)
+                    equal(root.width,width); equal(root.height,height); equal(root.points[1],before)
+                end
+                ui.TestExtras({})
+                assert(not v.cast.frame:IsShown() and not v.tot.frame:IsShown() and not v.active)
+                assert(not v.threat.frame:IsShown() and not v.quest.frame:IsShown())
             end
-            ui.TestExtras({})
-            assert(not v.cast.frame:IsShown() and not v.tot.frame:IsShown() and not v.active)
         end
         s.clean()
     end

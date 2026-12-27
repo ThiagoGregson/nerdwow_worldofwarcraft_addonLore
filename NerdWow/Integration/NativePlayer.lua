@@ -82,7 +82,7 @@ function N.Disable()
         if bar then
             if points then
                 plan.roots[bar]=true
-                U.Collect(bar,plan.frames)
+                U.Collect(bar,plan.frames,nil,"PlayerFrame/"..name)
                 moves[#moves+1]=U.PlanMove(bar,hidden,true)
             elseif bar:GetParent()==PlayerFrame then preservePiece(bar) end
         end

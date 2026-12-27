@@ -72,6 +72,7 @@ function API.Context(input,model)
         result[name]=text(field(input,name),name=="field" and 192 or name=="moment" and 16 or name=="stage" and 64 or 96)
     end
     result.creatureID=number(field(input,"creatureID"),1)
+    result.refusals=number(field(input,"refusals"),1)
     for _, name in ipairs({"viewportWidth","viewportHeight","frameWidth","frameHeight"}) do
         local value=field(input,name)
         if type(value)=="number" and value>=0 and value<=9007199254740991 and value==value then result[name]=value end

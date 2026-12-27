@@ -5,7 +5,7 @@ local function integer(value, minimum)
     return type(value) == "number" and value >= minimum and value <= Diagnostics.MAX_COUNT
         and value == math.floor(value)
 end
-local contextRules = { gameEvent=96, moment=16, creatureID=true, captureType=96, field=192, stage=64,
+local contextRules = { refusals=true, gameEvent=96, moment=16, creatureID=true, captureType=96, field=192, stage=64,
     viewportWidth=false, viewportHeight=false, frameWidth=false, frameHeight=false }
 local limits = { code=96, message=2048, stack=8192, version=64 }
 local function copyEntry(input, stored)
@@ -72,11 +72,44 @@ function Diagnostics.Open(saved)
     end
     if count~=maximum then return nil,saved,"invalid_diagnostics" end
     for index=1,count do if not copyEntry(root.entries[index],true) then return nil,saved,"invalid_diagnostics" end end
-    local handle={}
+    local handle,seen={},{}
+    -- Uma recusa pode substituir outra recusa, mas nunca uma falha de janela.
+    local function discard(refusal)
+        if not refusal then
+            seen[root.entries[1]]=nil
+            return table.remove(root.entries,1)
+        end
+        local candidate
+        for i,old in ipairs(root.entries) do
+            if old.code=="native_unit_refused" then
+                seen[old]=nil
+                return table.remove(root.entries,i)
+            end
+            if not candidate and old.code~="player_frame_failed" and old.code~="target_frame_failed" then
+                candidate=i
+            end
+        end
+        if candidate then return table.remove(root.entries,candidate) end
+    end
     function handle.Append(input)
         local entry=copyEntry(input,false)
         if not entry then return nil,"invalid_diagnostic" end
         entry.lastTimestamp=entry.timestamp
+        local refusal=entry.code=="native_unit_refused"
+        if refusal and entry.context.field and entry.context.refusals then
+            for index,old in ipairs(root.entries) do
+                if old.code==entry.code and old.context.field==entry.context.field and old.context.refusals then
+                    local increment=seen[old] and 0 or 1
+                    entry.count=math.min(Diagnostics.MAX_COUNT,old.count+increment)
+                    seen[old]=nil
+                    entry.context.refusals=math.min(Diagnostics.MAX_COUNT,old.context.refusals+entry.context.refusals)
+                    entry.timestamp=old.timestamp
+                    table.remove(root.entries,index)
+                    break
+                end
+            end
+            entry.message=entry.context.field.." • recusas: "..entry.context.refusals
+        end
         local last=root.entries[#root.entries]
         if last and equal(identity(last),identity(entry)) then
             last.count=math.min(Diagnostics.MAX_COUNT,last.count+1)
@@ -84,14 +117,16 @@ function Diagnostics.Open(saved)
             return true,"repeated_diagnostic"
         end
         if #root.entries==Diagnostics.MAX_ENTRIES then
-            for index=1,Diagnostics.MAX_ENTRIES-1 do root.entries[index]=root.entries[index+1] end
-            root.entries[Diagnostics.MAX_ENTRIES]=nil
+            if not discard(refusal) then return nil,"diagnostics_full" end
         end
         root.entries[#root.entries+1]=entry
+        if refusal then seen[entry]=true end
         if addon.Schema then
             local bytes=addon.Schema.Bytes(root.entries)
             while bytes>addon.Schema.BUDGET.Diagnostics and #root.entries>1 do
-                bytes=bytes-addon.Schema.Bytes(table.remove(root.entries,1))-32
+                local removed=discard(refusal)
+                if not removed then break end
+                bytes=bytes-addon.Schema.Bytes(removed)-32
             end
         end
         return true

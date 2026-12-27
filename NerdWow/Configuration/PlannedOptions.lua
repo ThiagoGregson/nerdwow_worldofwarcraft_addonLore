@@ -86,7 +86,7 @@ addon.PlannedOptions={Register=function(r)
             addon.Settings.Register("targetExtras",{type="boolean",default=false,profile=true})
             r.RegisterOption("center",{id="targetExtras",field="targetExtras",order=7.7,kind="switch",group="Janela do alvo",
                 title="Usar a conjuração e o alvo do alvo do NerdWow",visibleWhen="targetFrameEnabled",
-                description="No tema Nerdistórias, usa as duas placas próprias. O número de ameaça e o aviso de chefe de missão do jogo deixam de aparecer. A troca pode pedir recarga."})
+                description="No tema Nerdistórias, mostra as placas próprias, a ameaça e o aviso de chefe de missão. Um traço indica ameaça indisponível. A troca pode pedir recarga."})
             for i,row in ipairs(barText) do
                 local field,title,description,default,values=row[1],row[2],row[3],row[4],row[5]
                 addon.Settings.Register(field,{type="string",default=default,values=values,profile=true})

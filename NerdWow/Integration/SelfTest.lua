@@ -4034,13 +4034,23 @@ local function targetScenes(settings,bars)
             {id="conjuracao_ausente",tot="normal"},
             {id="alvo_do_alvo_ausente",cast="cast"},
             {id="placas_do_alvo_ausentes"},
+            {id="ameaca_baixa",threat=0,percent=18},
+            {id="ameaca_media",threat=1,percent=62},
+            {id="ameaca_alta",threat=2,percent=91,quest=true,cast="cast",tot="normal"},
+            {id="ameaca_maxima",threat=3,percent=100},
+            {id="ameaca_indisponivel",threat=false,percent=false},
+            {id="chefe_de_missao",quest=true},
         }) do
             local envelope=ui.TestExtras(sample)
             local surface=ui.Surface()
             local plates=surface and surface.extras
             result({scene=sample.id,textSize=size,check="target_plates",passed=plates~=nil
                 and (call(plates.cast.frame,"IsShown")==true)==(sample.cast~=nil)
-                and (call(plates.tot.frame,"IsShown")==true)==(sample.tot~=nil)})
+                and (call(plates.tot.frame,"IsShown")==true)==(sample.tot~=nil)
+                and (call(plates.threat.frame,"IsShown")==true)==(sample.threat~=nil)
+                and (call(plates.quest.frame,"IsShown")==true)==(sample.quest==true)
+                and (sample.threat==nil or call(plates.threat.text,"GetText")==
+                    (sample.threat==false and "—" or sample.percent.."%"))})
             if envelope then shot(sample.id,size,envelope) end
         end
         ui.TestExtras(nil)

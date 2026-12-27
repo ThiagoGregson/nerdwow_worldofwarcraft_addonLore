@@ -62,13 +62,15 @@ function N.MoveAll(moves,onIncomplete)
     end
 end
 
-function N.Collect(frame,frames,skip,label)
+function N.Collect(frame,frames,skip,label,path)
     if frames[frame] or N.Restricted(frame) or skip and skip(frame) then return end
     for _,pair in ipairs(input) do method(frame,pair[2]) end
-    local state={events={},label=label or "quadro de unidade"}
+    local state={events={},label=label or "quadro de unidade",path=path or ""}
     frames[frame]=state
     method(frame,"UnregisterEvent")
-    for _,child in ipairs({frame:GetChildren()}) do N.Collect(check(child),frames,skip,label) end
+    for index,child in ipairs({frame:GetChildren()}) do
+        N.Collect(check(child),frames,skip,label,state.path.."/"..index)
+    end
 end
 
 local function read(frame,key,...)
@@ -80,14 +82,23 @@ local function refused(frame,state,key,visible)
     state.refused=state.refused or {}
     if state.refused[key] then return end
     state.refused[key]=true
-    local name=read(frame,"GetName") or read(frame,"GetDebugName") or state.label
-    if addon.DiagnosticAPI then
-        addon.DiagnosticAPI.Record("interface","native_unit_refused",{message=name.." "..key},{stage="mute"})
-    end
+    state.pendingRefusals=(state.pendingRefusals or 0)+1
     if visible and not state.warned and addon.Wow then
         state.warned=true
         addon.Wow.Print("O quadro do alvo recusou o desligamento e pode continuar recebendo cliques ou eventos.")
     end
+end
+
+local function report(frame,state)
+    local count=state.pendingRefusals
+    if not count or not addon.DiagnosticAPI then return end
+    local name=read(frame,"GetName")
+    if type(name)~="string" or not name:match("^[%w_%.]+$") then
+        name=state.label..state.path
+    end
+    addon.DiagnosticAPI.Record("interface","native_unit_refused",{message=name.." • desligamento recusado"},
+        {stage="mute",field=name,refusals=count})
+    state.pendingRefusals=nil
 end
 
 function N.Mute(frames,events,keep,visible,all)
@@ -107,6 +118,7 @@ function N.Mute(frames,events,keep,visible,all)
                 end
             end
         end
+        report(frame,state)
     end
 end
 function N.Deafen(frames,visible)
@@ -117,6 +129,7 @@ function N.Deafen(frames,visible)
                 refused(frame,state,pair[2],frame==visible)
             end
         end
+        report(frame,state)
     end
 end
 

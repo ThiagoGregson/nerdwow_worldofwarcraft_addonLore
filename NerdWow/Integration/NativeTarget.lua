@@ -50,7 +50,8 @@ function N.Disable(full)
     local moves={}
     if threat then moves[1]=U.PlanMove(threat,TargetFrame) end
     for _,frame in ipairs({container,content}) do
-        U.Collect(frame,plan.frames,function(child) return child==threat end,"filho do TargetFrame")
+        local label=frame==container and "TargetFrameContainer" or "TargetFrameContent"
+        U.Collect(frame,plan.frames,function(child) return child==threat end,label)
         moves[#moves+1]=U.PlanMove(frame,hidden)
     end
     U.MoveAll(moves,function() owned=plan end)

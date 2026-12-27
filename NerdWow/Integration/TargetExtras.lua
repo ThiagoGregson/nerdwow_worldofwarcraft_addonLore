@@ -52,8 +52,99 @@ local shapes={
     done={{1,5,4,8},{4,8,9,2}},
     shield={{1,2,5,1},{5,1,9,2},{9,2,8,6},{8,6,5,9},{5,9,2,6},{2,6,1,2}},
 }
+local function signal(root)
+    local p={frame=CreateFrame("Frame",nil,root)}
+    p.frame:EnableMouse(false)
+    p.bg=K.roundRect(p.frame,"BACKGROUND",0)
+    p.edge=K.ringRect(p.frame,"BORDER",0,"ring6_2")
+    p.text=K.label(p.frame)
+    p.text:SetJustifyV("MIDDLE")
+    p.frame:Hide()
+    return p
+end
+
+local colors={"89dbb2","f5d870","ffad6a","ff7777"}
+local heights={5,8,11,14}
+local function indicators(root)
+    local threat,quest=signal(root),signal(root)
+    threat.text:SetJustifyH("RIGHT")
+    threat.ticks={}
+    for i=1,4 do threat.ticks[i]=K.texture(threat.frame,"ARTWORK",0) end
+    quest.sign=K.label(quest.frame)
+    quest.sign:SetJustifyV("MIDDLE")
+    return threat,quest
+end
+
+local function placeSignals(c,v,px,lift)
+    local t,q=v.threat,v.quest
+    local ts=v.ts
+    local probe=c.view.probe
+    local digits=ts.line(probe,"100%","number")
+    local title,h=ts.line(probe,"Chefe de missão","number")
+    local sign=ts.line(probe,"!","heading")
+    probe:Hide()
+    ts.font(t.text,"number","ffebc2",1)
+    t.text:SetWordWrap(false)
+    ts.font(q.text,"number","ffebc2",1)
+    ts.font(q.sign,"heading","ffcf68",1)
+    q.text:SetText("Chefe de missão")
+    q.sign:SetText("!")
+    q.text:SetWordWrap(false)
+    q.sign:SetWordWrap(false)
+    local height=math.max(26*px,h+8*px)
+    local tw=math.max(78*px,digits+40*px)
+    local qw=math.max(128*px,title+sign+22*px)
+    local gap=6*px
+    for i,p in ipairs({t,q}) do
+        local w=i==1 and tw or qw
+        local f=p.frame
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOMLEFT",c.root,"TOPLEFT",i==1 and 0 or tw+gap,lift)
+        f:SetSize(w,height)
+        f:SetFrameLevel(c.root:GetFrameLevel()+4)
+        p.bg.Place(0,0,w,height,6*px)
+        p.bg.Color("302332",1,"18131e",1)
+        p.edge.Place(0,0,w,height,6*px,px)
+        p.edge.Color("92714c",1)
+    end
+    K.anchor(t.text,t.frame,32*px,0,tw-40*px,height)
+    K.anchor(q.sign,q.frame,8*px,0,sign,height)
+    K.anchor(q.text,q.frame,sign+14*px,0,qw-sign-20*px,height)
+    for i,tick in ipairs(t.ticks) do
+        local h=heights[i]*px
+        K.anchor(tick,t.frame,(8+6*(i-1))*px,(height+14*px)/2-h,4*px,h)
+    end
+    return tw+gap+qw,height
+end
+
+local function showThreat(p,status,percent)
+    if status==nil and percent==nil then p.frame:Hide(); return end
+    local available=type(status)=="number" and colors[status+1] and type(percent)=="number"
+    p.text:SetText(available and string.format("%.0f%%",percent) or "—")
+    for i,tick in ipairs(p.ticks) do
+        K.tint(tick,available and i<=status+1 and colors[status+1] or "685967",1)
+    end
+    p.frame:Show()
+end
+
+local function reviseSignals(v)
+    if public(UnitExists(target))~=true then
+        v.threat.frame:Hide(); v.quest.frame:Hide()
+        return
+    end
+    local ok,_,status,percent=pcall(UnitDetailedThreatSituation,"player",target)
+    if not ok or secret(status) or secret(percent) then
+        showThreat(v.threat,false,false)
+    else
+        showThreat(v.threat,status,percent)
+    end
+    local read,quest=pcall(UnitIsQuestBoss,target)
+    v.quest.frame:SetShown(read and public(quest)==true)
+end
+
 local function build(root)
     local v={cast=plate(root),tot=plate(root)}
+    v.threat,v.quest=indicators(root)
     local p=v.cast
     p.sign,p.shieldNote=K.label(p.frame),K.label(p.frame)
     p.shieldSign=CreateFrame("Frame",nil,p.frame)
@@ -96,14 +187,17 @@ local function label(ts,object,role,color,parent,x,y,w,h)
 end
 local function layout(c,v)
     local w=UIParent:GetWidth()
-    local px=1/(UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1)
+    local scale=addon.FontAPI.PixelsPerUnit and addon.FontAPI.PixelsPerUnit(UIParent)
+    local px=1/(scale or 1)
     local unit=w/100
     local g=c.geometry
     local ts=v.ts
     local title=g.q
     local width,height=math.min(w-g.left,math.max(224*px,10.7*unit)),math.max(50*px,1.9*unit,3.5*title)
     local gap=6*px
-    local lift=math.max(57*px,4.85*unit,g.reach and g.reach.top or 0)
+    local lift=math.max(68*px,5.6*unit,(g.reach and g.reach.top or 0)+gap)
+    local signalWidth,signalHeight=placeSignals(c,v,px,lift)
+    lift=lift+signalHeight+8*px
     local iconSide=math.min(height-8*px,math.max(30*px,1.18*unit))
     local pad=7*px
     for index,p in ipairs({v.tot,v.cast}) do
@@ -152,7 +246,7 @@ local function layout(c,v)
             label(ts,p.you,"note","e4d9fa",p.frame,x,height*.58,room,height*.38)
         end
     end
-    v.bounds={left=g.left,top=g.top-lift-2*height-gap,width=width,height=2*height+gap}
+    v.bounds={left=g.left,top=g.top-lift-2*height-gap,width=math.max(width,signalWidth),height=2*height+gap+8*px+signalHeight}
 end
 
 local function castStyle(p,state,shield)
@@ -264,13 +358,18 @@ end
 
 local function refresh(v,event,...)
     if event=="UNIT_ENTERED_VEHICLE" or public(UnitInVehicle("player"))==true then
-        clearCast(v); v.tot.frame:Hide(); return
+        clearCast(v); v.tot.frame:Hide()
+        v.threat.frame:Hide(); v.quest.frame:Hide()
+        return
     end
     if event=="PLAYER_TARGET_CHANGED" then clearCast(v) end
     if not event or casting[event] or event=="PLAYER_TARGET_CHANGED" or event=="UNIT_EXITED_VEHICLE" or event=="PLAYER_ENTERING_WORLD" then
         reviseCast(v,event,...)
     end
     if not casting[event] then reviseTot(v) end
+    if not event or event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="UNIT_EXITED_VEHICLE" then
+        reviseSignals(v)
+    end
 end
 
 function A.Prepare(c,ts)
@@ -288,6 +387,7 @@ function A.Use(c,enabled)
         if v.listener then v.listener:UnregisterAllEvents() end
         v.active=false
         clearCast(v); v.tot.frame:Hide()
+        v.threat.frame:Hide(); v.quest.frame:Hide()
         return
     end
     if v.active then
@@ -302,8 +402,17 @@ function A.Use(c,enabled)
     v.listener:RegisterUnitEvent("UNIT_EXITED_VEHICLE","player")
     v.listener:RegisterEvent("PLAYER_TARGET_CHANGED")
     v.listener:RegisterEvent("PLAYER_ENTERING_WORLD")
+    v.listener:RegisterEvent("QUEST_LOG_UPDATE")
+    v.listener:RegisterUnitEvent("UNIT_CLASSIFICATION_CHANGED",target)
+    v.listener:RegisterUnitEvent("UNIT_THREAT_LIST_UPDATE",target)
+    v.listener:RegisterUnitEvent("UNIT_THREAT_SITUATION_UPDATE","player",target)
     v.listener:SetScript("OnEvent",function(_,event,unit,...)
         if c.fixture then return end
+        if event=="QUEST_LOG_UPDATE" or event=="UNIT_CLASSIFICATION_CHANGED" or event=="UNIT_THREAT_LIST_UPDATE"
+            or event=="UNIT_THREAT_SITUATION_UPDATE" then
+            if public(UnitInVehicle("player"))~=true then reviseSignals(v) end
+            return
+        end
         if not casting[event] and event~="UNIT_TARGET" and event~="UNIT_ENTERED_VEHICLE" and event~="UNIT_EXITED_VEHICLE"
             and event:match("^UNIT_") and public(unit)~=secondary then return end
         refresh(v,event,unit,...)
@@ -317,7 +426,10 @@ function A.Sample(v,sample)
     clearCast(v)
     v.tot.frame:Hide()
     v.testing=true
+    v.threat.frame:Hide(); v.quest.frame:Hide()
     if not sample then return end
+    showThreat(v.threat,sample.threat,sample.percent)
+    v.quest.frame:SetShown(sample.quest==true)
     if sample.cast then
         local p=v.cast
         text(p.name,sample.spell,"Magia de exemplo"); icon(p.icon,sample.icon)

@@ -61,6 +61,20 @@ local function skillInfo(id,base)
     end
     return {name=info.parentProfessionName or info.professionName,expansion=info.expansionName}
 end
+function API.Overview()
+    local snapshot=st.store and st.store.ProfessionData(true) or {characters={}}
+    return P.Overview(snapshot,me(),function(id,base)
+        local ok,data=pcall(skillInfo,id,base)
+        if not ok then return {} end
+        local expansion=data.expansion
+        if id~=base and (not expansion or expansion=="" or expansion==UNKNOWN or expansion=="Unknown") then
+            local api=G("C_TradeSkillUI")
+            local read,label=pcall(api and api.GetTradeSkillDisplayName,id)
+            data.expansion=read and type(label)=="string" and label~="" and label~=UNKNOWN and label~="Unknown" and label or nil
+        end
+        return data
+    end)
+end
 local function finishBuild(thread,revision)
     if revision~=st.revision then
         st.building=nil
@@ -109,9 +123,8 @@ local function captureMetadata()
     for i=1,5 do
         if ids[i] then
             local _,icon,rank,max,_,_,id=prof(ids[i])
-            if P.ID(id) and type(rank)=="number" and type(max)=="number" then
-                metadata[id]={base=id,rank=rank,max=max,kind=i>2 and 3 or GATHERING[id] and 2 or 1,icon=icon}
-            end
+            if not P.ID(id) or type(rank)~="number" or type(max)~="number" then return end
+            metadata[id]={base=id,rank=rank,max=max,kind=i>2 and 3 or GATHERING[id] and 2 or 1,icon=icon}
         end
     end
     local T=G("C_TradeSkillUI")
@@ -127,7 +140,8 @@ local function captureMetadata()
         end
     end
     st.metadata=metadata
-    local ok,changed=st.store.SetProfessionMetadata(guid,metadata)
+    local clock=G("GetServerTime")
+    local ok,changed=st.store.SetProfessionMetadata(guid,metadata,true,clock and clock())
     st.pendingMetadata=not ok
     if changed then invalidate(true) end
 end

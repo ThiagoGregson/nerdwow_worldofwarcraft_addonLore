@@ -1534,6 +1534,17 @@ function UI.SetTab(key)
     UI.Refresh()
     return true
 end
+function UI.OpenProfession(guid,base)
+    if combat() or not addon.Professions.ID(base) or type(guid)~="string" then return false end
+    if not UI.Toggle(true,"professions") then return false end
+    st.dwell.Clear()
+    st.prof.who,st.prof.base,st.prof.state=guid,base,"all"
+    st.prof.selected,st.prof.offset,st.prof.detailOffset="g:"..guid..":"..base,0,0
+    st.query=""
+    if ui.search then ui.search:SetText(""); ui.search:ClearFocus() end
+    UI.Refresh()
+    return true
+end
 function UI.Tab() return st.tab end
 function UI.Query(value)
     st.query=value or ""

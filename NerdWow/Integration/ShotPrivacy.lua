@@ -158,6 +158,8 @@ local function targets(options)
     for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
+    local overview=addon.ProfessionWindow
+    if overview and overview.IsShown() and not overview.Fixture() then add(overview.ROOT) end
     if options and options.hideTracker then
         -- A barra vertical do jogo também pode desenhar doze casas vazias nesta margem.
         for _,name in ipairs({"MultiBarRight","MultiBarLeft","MultiBar5","MultiBar6","MultiBar7"}) do add(name) end

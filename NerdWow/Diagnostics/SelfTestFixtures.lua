@@ -483,6 +483,23 @@ function Fixtures.Bags()
 end
 
 -- Profissões fictícias da Tela 1, isoladas das capturas já aprovadas das bolsas.
+function Fixtures.ProfessionOverview(kind)
+    local complete={guid="sample-1",name="Ágata",realm="Reino de exemplo",class="MAGE",professionRead=true,professionAt=1798320000,groups={
+        [171]={base=171,kind=1,rank=100,max=100,icon=136240,recipes="101,-102"},
+        [2871]={base=171,kind=1,rank=42,max=100,icon=136240,recipes="101,103"},
+        [185]={base=185,kind=3,rank=12,max=100,icon=133971},
+    }}
+    local empty={guid="sample-2",name="Jade",class="DRUID",professionRead=true,groups={}}
+    local legacy={guid="sample-3",name="Âmbar",class="HUNTER",groups={}}
+    local list={complete,empty,legacy}
+    if kind=="muitos" then
+        for i=4,30 do list[#list+1]={guid="sample-"..i,name="Personagem "..i,class="MAGE",groups={}} end
+    end
+    return addon.Professions.Overview({characters=list},
+        kind=="sem_principal" and empty.guid or kind=="sem_registro" and legacy.guid or complete.guid,
+        function(id) return {name=id==185 and "Culinária" or "Alquimia",expansion=id==2871 and "Expansão de exemplo" or nil} end)
+end
+
 function Fixtures.ProfessionBags()
     local P=addon.Professions
     local data=Fixtures.Bags()

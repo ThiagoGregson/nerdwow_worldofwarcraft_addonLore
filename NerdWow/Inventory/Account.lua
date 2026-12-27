@@ -312,17 +312,19 @@ function A.Open(saved)
         return bytes
     end
     -- A profissão guarda só perícias e listas de IDs; o esquema de cada receita pertence à conta.
-    function h.ProfessionData()
-        local snapshot={characters={},cache=copy(root.professionRecipes or {})}
+    function h.ProfessionData(overview)
+        local snapshot={characters={},cache=not overview and copy(root.professionRecipes or {}) or nil}
         for _,c in ipairs(h.Characters()) do
             local char=root.chars[c.guid]
             c.groups=addon.Professions.CleanGroups(char.professions)
+            c.professionRead=char.professionRead==true
+            c.professionAt=addon.Professions.ID(char.professionAt)
             c.tracked=type(char.professionTracked)=="string" and char.professionTracked or nil
             snapshot.characters[#snapshot.characters+1]=c
         end
         return snapshot
     end
-    function h.SetProfessionMetadata(guid,metadata)
+    function h.SetProfessionMetadata(guid,metadata,complete,at)
         local char=writable() and root.chars[guid]
         if not char then return false end
         local P=addon.Professions
@@ -341,6 +343,11 @@ function A.Open(saved)
         end
         for id in pairs(groups) do if not current[id] then changed=true end end
         char.professions=present and current or nil
+        if complete then
+            at=P.ID(at) or char.professionAt
+            changed=changed or char.professionRead~=true or char.professionAt~=at
+            char.professionRead,char.professionAt=true,at
+        end
         return true,changed
     end
     function h.RecordProfession(guid,base,groups,cache)

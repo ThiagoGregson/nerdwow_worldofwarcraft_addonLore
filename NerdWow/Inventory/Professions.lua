@@ -75,6 +75,71 @@ function P.CleanGroups(groups)
     return out
 end
 -- O limite desconta a entrada anterior ao atualizar; dados de outros personagens não são removidos.
+-- Visão registrada. A consulta de metadados traduz IDs e não abre o livro.
+function P.Overview(snapshot,current,info)
+    local result={characters={},current=current}
+    local owners,metadata={},{}
+    local function skill(id,base)
+        if not metadata[id] then metadata[id]=info(id,base) or {} end
+        return metadata[id]
+    end
+    for _,c in ipairs(snapshot.characters) do
+        local entry={guid=c.guid,name=c.name,realm=c.realm,class=c.class,read=c.professionRead,at=c.professionAt,cards={}}
+        local cards={}
+        for id,g in pairs(c.groups) do
+            local card=cards[g.base]
+            if not card then
+                card={id=g.base,kind=g.kind,icon=g.icon,name=skill(g.base,g.base).name or ("Profissão #"..g.base),
+                    skills={},known={},others={}}
+                cards[g.base]=card
+                entry.cards[#entry.cards+1]=card
+                owners[g.base]=owners[g.base] or {}
+                owners[g.base][#owners[g.base]+1]=entry
+            end
+            local m=skill(id,g.base)
+            card.skills[#card.skills+1]={id=id,rank=g.rank,max=g.max,expansion=m.expansion}
+            if g.recipes~=nil then
+                card.registered=true
+                for rid,known in pairs(P.DecodeIDs(g.recipes)) do if known then card.known[rid]=true end end
+            end
+        end
+        for _,card in ipairs(entry.cards) do
+            table.sort(card.skills,function(a,b)
+                if a.id==card.id or b.id==card.id then return b.id==card.id and a.id~=card.id end
+                return a.id>b.id
+            end)
+            card.latest=card.skills[1]
+            if card.registered then
+                card.count=0
+                for _ in pairs(card.known) do card.count=card.count+1 end
+            end
+            card.known=nil
+        end
+        table.sort(entry.cards,function(a,b)
+            if (a.kind==3)~=(b.kind==3) then return b.kind==3 end
+            if a.name~=b.name then return a.name<b.name end
+            return a.id<b.id
+        end)
+        result.characters[#result.characters+1]=entry
+    end
+    for _,c in ipairs(result.characters) do
+        local present={}
+        for _,card in ipairs(c.cards) do present[card.id]=true end
+        for _,secondary in ipairs({{185,"Culinária",133971},{356,"Pesca",136245},{794,"Arqueologia",441139}}) do
+            local id,name,icon=secondary[1],secondary[2],secondary[3]
+            if not present[id] then c.cards[#c.cards+1]={id=id,name=name,kind=3,icon=icon,others={}} end
+        end
+        for _,card in ipairs(c.cards) do
+            for _,other in ipairs(owners[card.id] or {}) do
+                if other~=c then
+                    card.others[#card.others+1]=other.name..(other.realm and (" — "..other.realm) or "")
+                end
+            end
+        end
+    end
+    return result
+end
+
 function P.MergeCache(old,updates)
     local cache,bytes,capped={},0,false
     local function insert(id,encoded)

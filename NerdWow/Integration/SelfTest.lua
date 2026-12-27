@@ -1081,6 +1081,11 @@ local function cleanup()
     end
     if run.controller then pcall(run.controller.Close) end
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
+    if run.professionOpened then
+        pcall(run.professionOpened.Toggle,false)
+        run.professionOpened.UseFixture(nil)
+        run.professionOpened=nil
+    end
     if run.bagsOpened then
         pcall(run.bagsOpened.SimulateCombatForTest, false)
         pcall(run.bagsOpened.Toggle, false)
@@ -3100,6 +3105,31 @@ local function bagsScene(scene)
     UI.Toggle(false)
     UI.UseFixture(nil)
     run.bagsOpened = nil
+    local overview=addon.ProfessionWindow
+    if overview then
+        run.professionOpened=overview
+        for _,kind in ipairs({"completo","sem_principal","sem_registro","muitos"}) do
+            for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+                deps.Settings.Set("textSize",size)
+                overview.UseFixture(addon.SelfTestFixtures.ProfessionOverview(kind))
+                local opened=overview.Toggle(true)
+                wait(API.SETTLE)
+                local s=overview.Surface()
+                local c=s.character
+                local scene="profissoes_visao_"..kind
+                record(scene,size,"opened",opened and s.frame~=nil and c~=nil)
+                if opened and s.frame then
+                    record(scene,size,"overview_state",c and (kind=="sem_registro" and not c.read
+                        or kind=="sem_principal" and c.read and #c.cards==3
+                        or kind=="muitos" and s.maxOffset>0
+                        or kind=="completo" and s.card and #s.card.skills>1) or false)
+                    shot(scene,size,s.frame)
+                end
+                overview.Toggle(false); overview.UseFixture(nil)
+            end
+        end
+        run.professionOpened=nil
+    end
     for _, key in ipairs(keys) do if saved[key] ~= nil then deps.Settings.Set(key, saved[key]) end end
 end
 

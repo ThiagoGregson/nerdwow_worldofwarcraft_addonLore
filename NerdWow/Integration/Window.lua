@@ -261,7 +261,7 @@ local function inCombat() return InCombatLockdown and InCombatLockdown()==true e
 -- options: { Settings = leitor e assinatura do perfil, Close = função do "×", Error = função(falha, etapa) }
 -- Componentes da Identidade, com as mesmas máscaras, cores e tipografia da moldura.
 local emblems={qlog="icon_i_ck_scroll",mounts="icon_i_ck_horse",economy="icon_i_ck_cash",
-    accountItems="icon_i_ck_bag",bankOrganizer="icon_i_mm_guild"}
+    accountItems="icon_i_ck_bag",bankOrganizer="icon_i_mm_guild",professionOverview="icon_i_mm_prof"}
 function Kit.symbol(texture,key,color)
     local art=ART[key]
     if art then
@@ -1945,7 +1945,7 @@ function Window.New(parent,options)
         close.label.nerdContrastBg=spec.headless and addon.DialogueThemes.Surface(theme) or addon.DialogueThemes.HeaderBackground(theme)
         ui.subtitle.nerdContrastBg=addon.DialogueThemes.HeaderBackground(theme)
         local closeBox=math.max(closeWidth+.3*L.u,.9*L.u)
-        local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy" or w.id=="accountItems"
+        local accountHeading=w.id=="mounts" or w.id=="qlog" or w.id=="economy" or w.id=="accountItems" or w.id=="professionOverview"
         local headingCaption=spec.accountCaption or "Rastreando"
         local slotWidth=spec.slotWidth or (emblems[w.id] and iw*.2 or 0)
         local headingScale=sizes.winStatNote/9.52
@@ -2148,6 +2148,15 @@ function Window.New(parent,options)
     end
     -- Roda do mouse na tela rolável do corpo (só quando a composição não cabe). listRight: a borda direita da lista da
     -- janela (unidades do corpo); sobre ela, a roda continua rolando a lista. Devolve true quando rolou a página.
+    function w.CanvasHeight(height)
+        if not ui.bodyView then return end
+        local visible=ui.bodyView:GetHeight()
+        local canvas=math.max(visible,height)
+        body:SetHeight(canvas)
+        w.canvasOverflow=canvas-visible
+        st.canvasOffset=math.min(st.canvasOffset or 0,w.canvasOverflow)
+        ui.bodyView:SetVerticalScroll(st.canvasOffset)
+    end
     function w.CanvasWheel(delta,listRight)
         if not ui.bodyView or (w.canvasOverflow or 0)<=0 then return false end
         if listRight and GetCursorPosition and body.GetLeft and body:GetLeft() then

@@ -36,29 +36,31 @@ function V.Refresh(view,model,query)
     view.rows,view.counts,view.total,view.stateCounts={}, {all=0},0,{}
     if not model then return end
     local rows,groups,ordered={}, {},{}
-    rows[#rows+1]={kind="shop",key="shop"}
+    if not view.base then rows[#rows+1]={kind="shop",key="shop"} end
     -- O cabeçalho é da profissão base; cada receita continua ligada à sua própria expansão.
     for _,g in ipairs(model.groups) do
-        local key=g.guid..":"..g.base
-        local parent=groups[key]
-        if not parent then
-            parent={guid=g.guid,base=g.base,id=g.id,name=g.name,character=g.character,class=g.class,kind=g.kind,icon=g.icon,
-                order=g.order,rank=g.rank,max=g.max,expansion=g.expansion,skills={},rows={},filtered={},registered=false}
-            groups[key]=parent; ordered[#ordered+1]=parent
-        end
-        if g.id>=parent.id then
-            parent.id,parent.rank,parent.max,parent.expansion=g.id,g.rank,g.max,g.expansion
-        end
-        parent.skills[#parent.skills+1]=g
-        parent.registered=parent.registered or g.registered
-        for _,row in ipairs(g.rows) do
-            parent.rows[#parent.rows+1]=row
-            if matches(row,query) then
-                view.counts.all=view.counts.all+1
-                view.counts[g.guid]=(view.counts[g.guid] or 0)+1
-                if view.who=="all" or view.who==g.guid then
-                    for _,state in ipairs(states) do if stateMatch(row,state[1]) then view.stateCounts[state[1]]=(view.stateCounts[state[1]] or 0)+1 end end
-                    if stateMatch(row,view.state) then parent.filtered[#parent.filtered+1]=row end
+        if not view.base or g.base==view.base then
+            local key=g.guid..":"..g.base
+            local parent=groups[key]
+            if not parent then
+                parent={guid=g.guid,base=g.base,id=g.id,name=g.name,character=g.character,class=g.class,kind=g.kind,icon=g.icon,
+                    order=g.order,rank=g.rank,max=g.max,expansion=g.expansion,skills={},rows={},filtered={},registered=false}
+                groups[key]=parent; ordered[#ordered+1]=parent
+            end
+            if g.id>=parent.id then
+                parent.id,parent.rank,parent.max,parent.expansion=g.id,g.rank,g.max,g.expansion
+            end
+            parent.skills[#parent.skills+1]=g
+            parent.registered=parent.registered or g.registered
+            for _,row in ipairs(g.rows) do
+                parent.rows[#parent.rows+1]=row
+                if matches(row,query) then
+                    view.counts.all=view.counts.all+1
+                    view.counts[g.guid]=(view.counts[g.guid] or 0)+1
+                    if view.who=="all" or view.who==g.guid then
+                        for _,state in ipairs(states) do if stateMatch(row,state[1]) then view.stateCounts[state[1]]=(view.stateCounts[state[1]] or 0)+1 end end
+                        if stateMatch(row,view.state) then parent.filtered[#parent.filtered+1]=row end
+                    end
                 end
             end
         end
@@ -318,6 +320,17 @@ function V.Render(ctx)
     local note=st.profOpenNote or (not canOpen and ("Em breve · "..API.OpenReason(group)) or "")
     if note~="" then open.description=open.description.." · "..note end
     y=y+g.chip+g.rowGap
+    if addon.ProfessionWindow and not st.fixture then
+        parts.action("Visão geral de profissões",p,y,openWidth,g.chip,not st.fixture and function()
+            if addon.ProfessionWindow.Toggle(true) then addon.BagsWindowUI.Toggle(false) end
+        end or nil,false,"icon_i_mm_prof")
+        if v.base then
+            parts.action("Limpar filtro de profissão",p+openWidth+g.rowGap,y,openWidth,g.chip,function()
+                v.base=nil; v.offset=0; ctx.refresh()
+            end)
+        end
+        y=y+g.chip+g.rowGap
+    end
     label(v.model and (v.total.." receitas") or "Calculando receitas…",p,y,w,"winRowNote",st.theme.inkSoft)
     local top=y+r*.8
     local bottom=g.height-r*.55

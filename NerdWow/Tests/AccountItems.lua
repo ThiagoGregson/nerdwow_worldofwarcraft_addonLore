@@ -1536,3 +1536,79 @@ test("bolsas e profissões: filtros salvos da aba Itens abrem, salvam e apagam p
     for _,entry in ipairs(s.records or {}) do assert(entry.code~="bags_window_failed",entry.message) end
     W.Toggle(false); W.UseFixture(nil)
 end)
+
+test("visão de profissões: legado, secundárias, expansões e receitas registradas",function()
+    local n=t.core()
+    local store,root=n.AccountInventory.Open(nil)
+    local P=n.Professions
+    local function overview()
+        return P.Overview(store.ProfessionData(true),"Player-1-AAA",function(id)
+            return {name=id==171 and "Alquimia" or nil,expansion=id==2871 and "Expansão de exemplo" or nil}
+        end)
+    end
+    equal(#overview().characters,0)
+    store.SetCharacter("Player-1-AAA",{name="Ágata"},1)
+    store.SetCharacter("Player-1-BBB",{name="Jade"},1)
+    assert(store.SetProfessionMetadata("Player-1-AAA",{[171]={base=171,rank=50,max=100,kind=1},
+        [2871]={base=171,rank=12,max=100,kind=1},[185]={base=185,rank=8,max=100,kind=3}}))
+    assert(store.SetProfessionMetadata("Player-1-BBB",{},true,123))
+    local account=overview()
+    local legacy,empty
+    for _,c in ipairs(account.characters) do if c.guid==account.current then legacy=c else empty=c end end
+    equal(legacy.read,false); equal(legacy.at,nil)
+    equal(empty.read,true); equal(empty.at,123); equal(#empty.cards,3)
+    local card=legacy.cards[1]
+    equal(card.count,nil); equal(card.latest.id,2871); equal(#card.skills,2)
+    equal(card.latest.expansion,"Expansão de exemplo")
+    assert(store.RecordProfession(legacy.guid,171,{
+        [171]={base=171,rank=50,max=100,kind=1,recipes="42,-43"},
+        [2871]={base=171,rank=12,max=100,kind=1,recipes="42,44"},
+    },{}))
+    for _,c in ipairs(overview().characters) do if c.guid==legacy.guid then equal(c.cards[1].count,2) end end
+    equal(root.chars[legacy.guid].professionAt,nil)
+end)
+
+test("visão de profissões: janela, busca, paginação, filtro e combate",function()
+    local s=scene(1920,1080)
+    local n,e=s.n,s.r.env
+    t.loadModule("Integration/ProfessionWindow.lua",n,e)
+    local ui=n.ProfessionWindow
+    ui.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
+    local queries=0
+    e.GetProfessions=function() queries=queries+1; error("leitura indevida") end
+    ui.UseFixture(n.SelfTestFixtures.ProfessionOverview("muitos"))
+    s.combat=true
+    assert(not ui.Toggle(true))
+    s.combat=false
+    assert(ui.Toggle(true))
+    assert(ui.IsShown())
+    local v=ui.Surface()
+    assert(v.frame and v.character and v.card and v.maxOffset>0,t.serialize(s.records))
+    equal(v.character.guid,"sample-1")
+    ui.Scroll(4); equal(ui.Surface().offset,4)
+    v.search:SetText("agata")
+    v.search.scripts.OnTextChanged(v.search,true)
+    equal(ui.Surface().matches,1)
+    equal(ui.Surface().offset,0)
+    s.r.advance(2)
+    equal(queries,0)
+    ui.Toggle(false); ui.UseFixture(nil)
+    local bags=n.BagsWindowUI
+    assert(bags.OpenProfession("Player-1-AAA",171))
+    equal(bags.Tab(),"professions")
+    equal(bags.Surface().professions.who,"Player-1-AAA")
+    equal(bags.Surface().professions.base,171)
+    local view=bags.Surface().professions
+    local groups={
+        {guid="Player-1-AAA",base=171,id=171,order=1,kind=1,name="Alquimia",rows={}},
+        {guid="Player-1-AAA",base=185,id=185,order=1,kind=3,name="Culinária",rows={}},
+        {guid="Player-1-BBB",base=171,id=171,order=2,kind=1,name="Alquimia",rows={}},
+    }
+    n.ProfessionsView.Refresh(view,{groups=groups},"")
+    equal(#view.rows,1)
+    equal(view.rows[1].group.base,171)
+    equal(view.rows[1].group.guid,"Player-1-AAA")
+    s.combat=true
+    assert(not bags.OpenProfession("Player-1-BBB",185))
+    equal(bags.Surface().professions.base,171)
+end)

@@ -14,7 +14,7 @@ function F.New(spec)
     local native,code,option=spec.native,spec.code,spec.option
     local modeNotice
     local listener,settings,entered,ready,pending,restoreLayer,simulatedCombat,blockKey
-    local testing,visible,failed,ask
+    local testing,visible,failed,choice
 
     function c.Guard(stage,fn)
         local ok,fault=addon.DiagnosticAPI.Try(fn,c)
@@ -121,12 +121,12 @@ function F.New(spec)
             if ready then disable() end
             return
         end
-        if not testing and not settings.Read(option) and ready then
-            if ask then addon.Wow.RequestUnitReload(); ask=false end
+        if not testing and not settings.Read(option) and native().Active() then
+            if choice then addon.Wow.RequestUnitReload() end
         end
         if not testing and not settings.Read(option) and not native().Active() then disable(); return end
         if mismatch() and not testing and settings.Read(option) then
-            if not modeNotice then addon.Wow.RequestUnitReload(); modeNotice=true end
+            if choice and not modeNotice then addon.Wow.RequestUnitReload(); modeNotice=true end
         else modeNotice=nil end
         if failed then pending=false; return end
         if not ready then
@@ -152,9 +152,21 @@ function F.New(spec)
             if addon.CenterFade and not addon.ActionBarsUI.Surface() then addon.CenterFade.Refresh() end
         end
     end
+    local function activationFailed(stage,fault)
+        if failed then return end
+        failed,pending=true,false
+        addon.DiagnosticAPI.Record("interface",code.."_frame_failed",fault,{stage=stage})
+        if native().Active() then
+            ready=true
+        else
+            addon.DiagnosticAPI.Try(disable)
+        end
+        addon.Wow.Print("Falha ao ajustar a "..spec.title..". Consulte o diagnóstico do NerdWow.")
+    end
     function UI.Layout(notify)
         if not settings or not (notify or ready or pending) then return end
-        if notify and not testing then ask=not settings.Read(option) end
+        if failed and not native().Active() then return end
+        if notify and not testing then choice=true end
         if InCombatLockdown() or simulatedCombat then
             pending=true
             listener:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -162,24 +174,17 @@ function F.New(spec)
             return
         end
         local ok,fault=addon.DiagnosticAPI.Try(apply)
+        choice=false
         if ok then return end
         if fault.message=="font_pending" then
             pending=true
             addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,code.."_frame"); UI.Layout() end,code.."_frame")
             return
         end
-        addon.DiagnosticAPI.Record("interface",code.."_frame_failed",fault,{stage="layout"})
-        if native().Active() then
-            ready,failed,pending=true,true,false
-            addon.Wow.Print("Falha ao ajustar a "..spec.title..": recarregue a interface para recuperar os quadros.")
-            addon.Wow.RequestUnitReload()
-        else
-            addon.DiagnosticAPI.Try(disable)
-            addon.Wow.Print("Falha ao ajustar a "..spec.title..": o quadro do jogo continua ativo.")
-        end
+        activationFailed("layout",fault)
     end
     function UI.ReloadNeeded()
-        return failed or native().Active() and not settings.Read(option) or mismatch()
+        return native().Active() and not settings.Read(option) or mismatch()
     end
     -- O autoteste só alterna o desenho das janelas já ativas nesta sessão.
     function UI.TestVisible(value)
@@ -189,20 +194,17 @@ function F.New(spec)
     end
     -- O bloco mudou de lugar ou de tamanho, ou as barras foram ligadas ou desligadas.
     function UI.Follow()
-        if not ready then return end
+        if not ready or failed then return end
         local b,joined=block()
         if blockKey~=keyOf(b,joined) then UI.Layout() end
     end
 
     local function event(_,name,...)
         if name=="PLAYER_ENTERING_WORLD" then entered=true end
-        if (name=="PLAYER_REGEN_ENABLED" or name=="PLAYER_ENTERING_WORLD" and ready) and not failed then
+        if (name=="PLAYER_REGEN_ENABLED" or name=="PLAYER_ENTERING_WORLD" and ready) and not failed and not InCombatLockdown() then
             local ok,fault=addon.DiagnosticAPI.Try(native().Resume)
             if not ok then
-                failed=true
-                addon.DiagnosticAPI.Record("interface",code.."_frame_failed",fault,{stage="resume"})
-                addon.Wow.Print("Falha ao ajustar a "..spec.title..": recarregue a interface para recuperar os quadros.")
-                addon.Wow.RequestUnitReload()
+                activationFailed("resume",fault)
                 return
             end
         end

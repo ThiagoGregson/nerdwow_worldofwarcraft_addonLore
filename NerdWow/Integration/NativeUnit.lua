@@ -48,11 +48,15 @@ function N.PlanMove(frame,parent,keepPoints)
 end
 
 -- Se uma troca de pai falhar, desfaz as anteriores antes de chegar às inscrições.
-function N.MoveAll(moves)
+function N.MoveAll(moves,onIncomplete)
     for index,move in ipairs(moves) do
         local ok,why=pcall(move)
         if not ok then
-            for i=index,1,-1 do pcall(moves[i],true) end
+            local restored=true
+            for i=index,1,-1 do
+                if not pcall(moves[i],true) then restored=false end
+            end
+            if not restored and onIncomplete then onIncomplete() end
             error(why,0)
         end
     end

@@ -243,6 +243,85 @@ t.test("janela do alvo: efeitos pelo contêiner do cliente, em uma linha e com o
     equal(bare.alvo.Surface().view.name.text,"Arcturis"); equal(bare.nativeTarget,false)
 end)
 
+t.test("janela do alvo e do jogador: entrada, recarga e falhas persistentes",function()
+    for _,full in ipairs({false,true}) do
+        for _,player in ipairs({false,true}) do
+            for _,target in ipairs({false,true}) do
+                for _,stage in ipairs({"layout","resume"}) do
+                    for session=1,2 do
+                        local s=targetScene(1920,1080,{player=player,target=target,extras=full})
+                        local warnings={}
+                        s.n.Wow.Print=function(text) warnings[#warnings+1]=text end
+                        local function fail() error("falha persistente") end
+                        if stage=="layout" then
+                            s.n.PlayerView.Layout=fail
+                            s.n.TargetView.Layout=fail
+                        else
+                            s.n.NativePlayer.Resume=fail
+                            s.n.NativeTarget.Resume=fail
+                        end
+                        for entry=1,2 do
+                            if player then s.event("PLAYER_ENTERING_WORLD") end
+                            if target then s.aim("PLAYER_ENTERING_WORLD") end
+                        end
+                        equal(s.prompts,nil)
+                        equal(#warnings,(player and 1 or 0)+(target and 1 or 0))
+                        equal(#s.faults,#warnings)
+                        for _,fault in ipairs(s.faults) do assert(fault:find("/"..stage)) end
+                        for _,warning in ipairs(warnings) do assert(not warning:find("recarreg")) end
+                        assert(player and s.player.Surface().root.shown or not player and s.native)
+                        assert(target and s.alvo.Surface().root.shown or not target and s.nativeTarget)
+                        if target then
+                            equal(s.full,full)
+                            assert(not s.alvo.ReloadNeeded())
+                            s.settings.Set("targetExtras",not full)
+                            equal(s.prompts,1)
+                            assert(s.alvo.ReloadNeeded())
+                        end
+                        if player then
+                            s.settings.Set("playerFrameEnabled",false)
+                            equal(s.prompts,target and 2 or 1)
+                            assert(s.player.ReloadNeeded())
+                        end
+                        if target then
+                            s.settings.Set("targetFrameEnabled",false)
+                            equal(s.prompts,player and 3 or 2)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+t.test("janela do alvo: escolha por perfil e recarga das duas opções",function()
+    local s=targetScene(1920,1080)
+    local initial=s.profiles.Active()
+    s.full=true
+    s.aim("PLAYER_ENTERING_WORLD")
+    equal(s.prompts,nil)
+    s.full=false
+    s.settings.Set("targetExtras",true)
+    equal(s.prompts,1)
+    s.profiles.Create("Outro")
+    assert(not s.settings.Read("targetExtras"))
+    s.profiles.Use(initial)
+    assert(s.settings.Read("targetExtras"))
+    s.settings.Set("playerFrameEnabled",false)
+    s.settings.Set("targetFrameEnabled",false)
+    s.profiles.Use("Outro")
+    s.profiles.Use(initial)
+    local settings=s.n.Settings.Open(s.root)
+    assert(not settings.Read("playerFrameEnabled") and not settings.Read("targetFrameEnabled"))
+    assert(settings.Read("targetExtras"))
+    local reloaded=targetScene(1920,1080,{extras=settings.Read("targetExtras")})
+    assert(reloaded.full and reloaded.alvo.Surface().extras.active)
+    equal(reloaded.prompts,nil)
+    local fresh=targetScene(1920,1080,{player=false,target=false,extras=true})
+    assert(fresh.native and fresh.nativeTarget and not fresh.player.Surface() and not fresh.alvo.Surface())
+    equal(fresh.prompts,nil)
+end)
+
 t.test("janela do alvo: opção em combate espera, mantém a janela até a recarga",function()
     local s=targetScene(1920,1080)
     local ui=s.alvo
@@ -261,7 +340,7 @@ t.test("janela do alvo: opção em combate espera, mantém a janela até a recar
     assert(not ui.ReloadNeeded() and root.shown)
     s.n.TargetView.Layout=function() error("desenho inválido") end
     ui.Layout()
-    assert(not s.nativeTarget and ui.Surface() and root.shown and ui.ReloadNeeded() and s.prompts==2 and s.player.Surface()); assert(s.faults[1]:find("target_frame_failed/layout"))
+    assert(not s.nativeTarget and ui.Surface() and root.shown and not ui.ReloadNeeded() and s.prompts==1 and s.player.Surface()); assert(s.faults[1]:find("target_frame_failed/layout"))
 end)
 
 t.test("janela do alvo: contorno espelhado, texto, saída do veículo e área livre em três tamanhos",function()
@@ -571,8 +650,12 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
         assert(not pcall(N.Disable) and not N.Active())
         assert(threat.parent==content.TargetFrameContentContextual and content.parent==target and target.bar:IsVisible())
         content.GetPoint=anchor
-        content.SetParent=function() error("pai recusado") end
-        assert(not pcall(N.Disable) and N.Active())
+        local setParent=content.SetParent
+        content.SetParent=function(self,parent)
+            if parent~=target then error("pai recusado") end
+            setParent(self,parent)
+        end
+        assert(not pcall(N.Disable) and not N.Active())
         assert(threat.parent==content.TargetFrameContentContextual and target.TargetFrameContainer.parent==target)
         assert(content.parent==target and target.bar:IsVisible())
         s=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})

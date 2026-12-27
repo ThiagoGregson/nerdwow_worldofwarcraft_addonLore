@@ -192,7 +192,7 @@ t.test("janela do jogador: opção em combate espera, mantém a janela até a re
     s.clean()
     s.n.PlayerView.Layout=function() error("desenho inválido") end
     s.player.Layout()
-    assert(not s.native and ui.Surface() and root.shown and ui.ReloadNeeded() and s.prompts==2); assert(s.faults[1]:find("player_frame_failed/layout"))
+    assert(not s.native and ui.Surface() and root.shown and not ui.ReloadNeeded() and s.prompts==1); assert(s.faults[1]:find("player_frame_failed/layout"))
 end)
 
 t.test("janela do jogador: contorno único, texto e área livre em três tamanhos",function()

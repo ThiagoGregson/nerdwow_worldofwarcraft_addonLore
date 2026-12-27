@@ -53,8 +53,8 @@ function N.Disable(full)
         U.Collect(frame,plan.frames,function(child) return child==threat end,"filho do TargetFrame")
         moves[#moves+1]=U.PlanMove(frame,hidden)
     end
+    U.MoveAll(moves,function() owned=plan end)
     owned=plan
-    U.MoveAll(moves)
     U.Mute(plan.frames,events,keep,TargetFrame)
     U.Deafen(plan.frames,TargetFrame)
 end

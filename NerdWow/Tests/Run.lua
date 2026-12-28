@@ -598,6 +598,16 @@ local function client(saved, settings, absentSettings)
         state.messages[#state.messages + 1] = message
     end
     env.CreateFrame = function(frameType, name, parent)
+        if name=="NerdWowChatEvents" then
+            local listener={events={}}
+            function listener:RegisterEvent(event) self.events[event]=true end
+            function listener:SetScript(event,callback)
+                equal(event,"OnEvent")
+                self.callback=callback
+            end
+            state.chatEvents=listener
+            return listener
+        end
         if frameType=="Frame" and parent==env.UIParent then
             local frame={shown=true}
             function frame:Hide() self.shown=false end
@@ -707,6 +717,8 @@ local function client(saved, settings, absentSettings)
     state.fire = function(name, ...)
         assert(state.registered[name], "Evento não registrado: " .. name)
         state.callback(state.frame, name, ...)
+        local listener=state.chatEvents
+        if listener and listener.events[name] then listener.callback(listener,name,...) end
     end
     state.command = function(argument) env.SlashCmdList.NERDWOW(argument or "") end
     state.compartment = function(button)
@@ -764,7 +776,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.79.0")
+    equal(metadata.Version, "0.79.1")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 136) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -817,7 +829,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.79.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.79.1 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1540,7 +1552,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.79.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.79.1", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1639,7 +1651,7 @@ local windowSuite=assert(loadstring(sources["Tests/Window.lua"],"@Tests/Window.l
 windowSuite({test=test,equal=equal,core=core,configuration=configurationFixtures})
 local cornersSuite=assert(loadstring(sources["Tests/Corners.lua"],"@Tests/Corners.lua"))
 cornersSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
-assert(loadstring(sources["Tests/Chat.lua"],"@Tests/Chat.lua"))({test=test,equal=equal,core=core,
+local chatScene=assert(loadstring(sources["Tests/Chat.lua"],"@Tests/Chat.lua"))({test=test,equal=equal,core=core,
     configuration=configurationFixtures,loadModule=loadModule,client=client,serialize=serialize})
 local statusSuite=assert(loadstring(sources["Tests/StatusBars.lua"],"@Tests/StatusBars.lua"))
 statusSuite({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
@@ -1683,7 +1695,7 @@ local bagSuite=assert(loadstring(sources["Tests/Bag.lua"],"@Tests/Bag.lua"))
 bagSuite({test=test,equal=equal,core=core,loadModule=loadModule,roundtrip=roundtrip,A=A,TIME=TIME})
 local selfTestSuite=assert(loadstring(sources["Tests/SelfTest.lua"],"@Tests/SelfTest.lua"))
 selfTestSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,serialize=serialize,roundtrip=roundtrip,
-    surfaces=surfaces,parchment=parchmentFixtures,merchant=merchantFixtures,metadata=metadata})
+    surfaces=surfaces,parchment=parchmentFixtures,merchant=merchantFixtures,metadata=metadata,chatScene=chatScene})
 local sentinelSuite=assert(loadstring(sources["Tests/Sentinel.lua"],"@Tests/Sentinel.lua"))
 local sentinelCost=sentinelSuite({test=test,equal=equal,core=core,client=client,loadModule=loadModule,roundtrip=roundtrip})
 local geometrySuite=assert(loadstring(sources["Tests/Geometry.lua"],"@Tests/Geometry.lua"))

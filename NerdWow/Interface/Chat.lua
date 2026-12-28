@@ -60,10 +60,10 @@ function Chat.New()
         if row.protected then
             if tab.protected then return end
             tab.protected = true
-        else
+        elseif not row.censored then
             local text = fold(plain(row.text))
-            row.key = fold(row.sender).." "..text
-            row.mention = player and player ~= "" and (" "..text.." "):find(
+            row.key = (row.battleNetToken and "" or fold(row.sender).." ")..text
+            row.mention = not row.own and player and player ~= "" and (" "..text.." "):find(
                 "[^%w\128-\255]"..player:gsub("(%W)","%%%1").."[^%w\128-\255]") ~= nil
         end
         local rows = tab.rows
@@ -73,7 +73,7 @@ function Chat.New()
         end
         rows[#rows+1] = row
         local current = model.visible and model.active == index
-        if not current or not model.bottom or model.query ~= "" then
+        if not row.own and (not current or not model.bottom or model.query ~= "") then
             tab.unread = math.min(Chat.LIMIT, tab.unread+1)
         end
         return current and model.Matches(row)

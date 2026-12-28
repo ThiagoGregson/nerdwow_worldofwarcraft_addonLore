@@ -107,6 +107,92 @@ local function scene()
     return s
 end
 
+test("chat regressão: mensagens próprias e destinatários não somam não lidas",function()
+    local s=scene()
+    local ui=s.uiChat
+    s.r.env.UnitGUID=function() return "Player-1" end
+    s.r.env.GetNormalizedRealmName=function() return "Reino" end
+    ui.Receive("CHAT_MSG_SAY","Teste","Aurora")
+    ui.Receive("CHAT_MSG_PARTY","Teste","Aurora-Reino")
+    ui.Receive("CHAT_MSG_GUILD","Teste","Aurora-Reino",nil,nil,nil,nil,nil,nil,nil,nil,nil,"Player-1")
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Teste","Outro")
+    ui.Receive("CHAT_MSG_BN_WHISPER_INFORM","Teste","|Kq2|k")
+    equal(ui.Unread(),0)
+    local secret={}
+    s.r.env.issecretvalue=function(value) return value==secret end
+    ui.Receive("CHAT_MSG_WHISPER_INFORM",secret,secret)
+    equal(ui.Unread(),0)
+    ui.Receive("CHAT_MSG_SAY","Teste","Aurora",nil,nil,nil,nil,nil,nil,nil,nil,nil,"Player-2")
+    ui.Receive("CHAT_MSG_WHISPER","Teste","Aurora")
+    equal(ui.Unread(),2)
+    ui.Toggle(true)
+    equal(#s.log.rows,2)
+    s.log.scripts.OnMouseWheel(s.log,1)
+    ui.Receive("CHAT_MSG_SAY","Teste","Aurora")
+    equal(ui.Unread(),1)
+end)
+
+test("chat regressão: emote textual não repete o remetente",function()
+    local s=scene()
+    s.uiChat.Toggle(true)
+    s.uiChat.Receive("CHAT_MSG_TEXT_EMOTE","Luz acena.","Luz")
+    assert(s.log.rows[1]:find("Luz acena.",1,true))
+    equal(select(2,s.log.rows[1]:gsub("Luz","")),1)
+end)
+
+test("chat regressão: emote livre usa espaço sem dois-pontos",function()
+    local s=scene()
+    s.uiChat.Toggle(true)
+    s.uiChat.Receive("CHAT_MSG_EMOTE","acena.","Luz")
+    assert(s.log.rows[1]:find("Luz acena.",1,true))
+end)
+
+test("chat regressão: Battle.net preserva somente o identificador completo nos dois sentidos",function()
+    local s=scene()
+    s.uiChat.Toggle(true)
+    s.button("Sussurros").scripts.OnClick()
+    for _,event in ipairs({"CHAT_MSG_BN_WHISPER","CHAT_MSG_BN_WHISPER_INFORM"}) do
+        s.uiChat.Receive(event,"Teste","|Kq2|k")
+        local line=s.log.rows[#s.log.rows]
+        assert(line:find("] |Kq2|k: ",1,true))
+    end
+    s.uiChat.Receive("CHAT_MSG_BN_WHISPER","Teste","|Kq2|k|Hitem:1|hX|h")
+    assert(s.log.rows[3]:find("||Kq2||k||Hitem:1||hX||h",1,true))
+    s.uiChat.Receive("CHAT_MSG_WHISPER","Teste","|Kq2|k")
+    assert(s.log.rows[4]:find("||Kq2||k",1,true))
+end)
+
+test("chat regressão: linha censurada preserva o texto sem indexar nem destacar",function()
+    local s=scene()
+    local env=s.r.env
+    local calls=0
+    env.C_ChatInfo={IsChatLineCensored=function(id) calls=calls+1; return id==42 end}
+    s.uiChat.Toggle(true)
+    s.uiChat.Receive("CHAT_MSG_SAY","Aurora teste","Luz",nil,nil,nil,nil,nil,nil,nil,nil,42)
+    equal(calls,1)
+    local line=s.log.rows[1]
+    assert(line:find("Aurora teste",1,true) and not line:find("! ",1,true))
+    local search
+    for _,f in ipairs(s.r.frames) do
+        if f.kind=="EditBox" and f.parent==s.log.parent then search=f end
+    end
+    assert(search)
+    search:SetText("teste")
+    search.scripts.OnTextChanged(search)
+    equal(#s.log.rows,0)
+    local secret={}
+    env.issecretvalue=function(value) return value==secret end
+    s.uiChat.Receive("CHAT_MSG_SAY",secret,"Luz",nil,nil,nil,nil,nil,nil,nil,nil,42)
+    s.uiChat.Receive("CHAT_MSG_SAY","Teste","Luz",nil,nil,nil,nil,nil,nil,nil,nil,secret)
+    equal(calls,1)
+    env.C_ChatInfo.IsChatLineCensored=function() return secret end
+    s.uiChat.Receive("CHAT_MSG_SAY","Teste","Luz",nil,nil,nil,nil,nil,nil,nil,nil,43)
+    equal(#s.log.rows,0)
+    env.C_ChatInfo.IsChatLineCensored=function() return false end
+    s.uiChat.Receive("CHAT_MSG_SAY","Teste","Luz",nil,nil,nil,nil,nil,nil,nil,nil,44)
+    equal(#s.log.rows,1)
+end)
+
 test("chat: canto, rolagem, busca, combate e janela fechada sem redesenho",function()
     local s=scene()
     local ui=s.uiChat
@@ -194,3 +280,5 @@ test("chat: perfil, alfinete, classe, isolamento dos exemplos e conteúdo fora d
     local saved=t.serialize(s.root)
     assert(not saved:find("Remetente",1,true) and not saved:find("Privado",1,true))
 end)
+
+return scene

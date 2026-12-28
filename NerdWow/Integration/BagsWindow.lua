@@ -1270,7 +1270,45 @@ local function renderBags()
     summaryBags(p+left+p,top,w-left-p,bottom)
 end
 
+local function renderItemRows()
+    local g,viewport=st.geometry,st.itemViewport
+    local p,top,left,rowH=g.pad,viewport.top,viewport.left,g.rowHeight
+    -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): lista virtual. Só as linhas visíveis existem, num pool de
+    -- st.visible posições; o item n fica sempre na posição (n-1) % st.visible + 1, então rolar a roda move as linhas
+    -- que continuam na tela (mesmo texto, nada é medido de novo) e refaz só as que entram.
+    local cap=st.visible
+    local used={}
+    for i=1,cap do
+        local n=st.offset+i
+        local row=st.rows[n]
+        if row then
+            local item=row.item
+            local typeKey=S.Type(item) or "diversos"
+            local subtitle=(item.appearance=="faltando" and "Aparência nova · " or "")..M.TypeName(typeKey).." · "..M.ExpName(item.expansion,true)
+            local rowKey=row.key
+            local pickRow,hoverRow=dwellPick("item:"..tostring(rowKey),function()
+                for index,r in ipairs(st.rows) do if r.key==rowKey then st.selected,st.itemKey=index,rowKey end end
+                st.tooltipOpen=nil; st.gatherNote=nil; UI.Render()
+            end)
+            local slot=(n-1)%cap+1
+            used[slot]=true
+            st.nextButtons={ui.objectAt("rowButton",slot),ui.objectAt("rowStar",slot)}
+            parts.row({title=item.name or "Carregando…",subtitle=subtitle,icon=item.icon or BAG_ICON,value="×"..count(row.total),
+                color=qualityColor(item.quality),fraction=0,tracked=isTracked(item.itemID),selected=n==st.selected,
+                select=pickRow,hover=hoverRow,
+                track=function() toggleTrack(item.itemID) end},p,top+(i-1)*(rowH+g.rowGap),left,rowH)
+            st.nextButtons=nil
+        end
+    end
+    for _,kind in ipairs({"rowButton","rowStar"}) do
+        local list=ui.objects[kind] or {}
+        for slot,o in ipairs(list) do if not used[slot] then o:Hide() end end
+        ui.used[kind]=#list
+    end
+end
+
 local function renderItems()
+    st.itemViewport=nil
     local g=st.geometry
     local p,w,r=g.pad,g.w,g.row
     ui.gridScroll:Hide()
@@ -1352,38 +1390,8 @@ local function renderItems()
     elseif #st.rows==0 then
         parts.empty("Nenhum item com estes filtros.",p,top+p,left,"rows")
     else
-        -- 0.54.0 (Dev/Medição-de-desempenho.md, "Bolsa"): lista virtual. Só as linhas visíveis existem, num pool de
-        -- st.visible posições; o item n fica sempre na posição (n-1) % st.visible + 1, então rolar a roda move as linhas
-        -- que continuam na tela (mesmo texto, nada é medido de novo) e refaz só as que entram.
-        local cap=st.visible
-        local used={}
-        for i=1,cap do
-            local n=st.offset+i
-            local row=st.rows[n]
-            if row then
-                local item=row.item
-                local typeKey=S.Type(item) or "diversos"
-                local subtitle=(item.appearance=="faltando" and "Aparência nova · " or "")..M.TypeName(typeKey).." · "..M.ExpName(item.expansion,true)
-                local rowKey=row.key
-                local pickRow,hoverRow=dwellPick("item:"..tostring(rowKey),function()
-                    for index,r in ipairs(st.rows) do if r.key==rowKey then st.selected,st.itemKey=index,rowKey end end
-                    st.tooltipOpen=nil; st.gatherNote=nil; UI.Render()
-                end)
-                local slot=(n-1)%cap+1
-                used[slot]=true
-                st.nextButtons={ui.objectAt("rowButton",slot),ui.objectAt("rowStar",slot)}
-                parts.row({title=item.name or "Carregando…",subtitle=subtitle,icon=item.icon or BAG_ICON,value="×"..count(row.total),
-                    color=qualityColor(item.quality),fraction=0,tracked=isTracked(item.itemID),selected=n==st.selected,
-                    select=pickRow,hover=hoverRow,
-                    track=function() toggleTrack(item.itemID) end},p,top+(i-1)*(rowH+g.rowGap),left,rowH)
-                st.nextButtons=nil
-            end
-        end
-        for _,kind in ipairs({"rowButton","rowStar"}) do
-            local list=ui.objects[kind] or {}
-            for slot,o in ipairs(list) do if not used[slot] then o:Hide() end end
-            ui.used[kind]=#list
-        end
+        st.itemViewport={top=top,left=left,first=#st.controls+1}
+        renderItemRows()
     end
     summaryItems(p+left+p,top,w-left-p,bottom)
 end
@@ -1576,7 +1584,19 @@ function UI.Scroll(delta)
     local offset=math.max(0,math.min(last,st.offset+delta))
     if offset==st.offset then return end
     st.offset=offset
-    UI.Render()
+    local viewport=st.itemViewport
+    if not viewport or st.deferred or not UI.IsShown() then UI.Render(); return end
+    -- O deslocamento não troca a seleção. Conservar filtros e detalhes, inclusive
+    -- os botões após a lista, e recompor a ordem de teclado do pool circular.
+    local first=viewport.first
+    local last=first+2*st.visible-1
+    local tail={}
+    for i=last+1,#st.controls do tail[#tail+1]=st.controls[i] end
+    for i=#st.controls,first,-1 do st.controls[i]=nil end
+    ui.win.accountRegions.rows=nil
+    renderItemRows()
+    for i=last+1,last+#tail do st.controls[i]=tail[i-last] end
+    paintFocus(false,first,last)
 end
 -- Teclado (setas e páginas): move a seleção e rola o necessário para mostrá-la.
 function UI.Move(delta)

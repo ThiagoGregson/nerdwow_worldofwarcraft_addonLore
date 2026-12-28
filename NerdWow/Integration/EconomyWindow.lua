@@ -300,10 +300,11 @@ function addon.Window.AccountControls(UI, st, ui, safe, speak, stage)
         return b
     end
 
-    local function paintFocus(announce)
+    local function paintFocus(announce, first, last)
         ui.win.controls=st.controls
         st.focus = math.min(st.focus, #st.controls)
-        for index, b in ipairs(st.controls) do
+        for index = first or 1, last or #st.controls do
+            local b = st.controls[index]
             local focused = index == st.focus and st.keyboard
             paint(b, focused)
             if focused and announce then speak(b.description) end

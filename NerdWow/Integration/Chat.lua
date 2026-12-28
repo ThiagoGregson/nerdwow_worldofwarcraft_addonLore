@@ -44,10 +44,16 @@ local function append(row)
         return
     end
     local color = ChatTypeInfo and ChatTypeInfo[row.kind]
-    local name = row.sender:gsub("|","||")
+    local name = row.battleNetToken and row.sender or row.sender:gsub("|","||")
     if row.color then name = "|cff"..row.color..name.."|r" end
     local prefix = "|cffb5acbf"..row.time.."|r ["..row.channel.."] "
-    local text = prefix..name..": "..row.text
+    local text
+    if row.kind=="TEXT_EMOTE" then
+        text=prefix..row.text
+    else
+        local separator=row.kind=="EMOTE" and " " or ": "
+        text=prefix..name..separator..row.text
+    end
     if row.mention then
         view.log:AddMessage("|cffffd06b! |r"..text,1,.84,.52)
     else
@@ -257,14 +263,33 @@ function UI.Toggle(force)
     return true
 end
 
+local function ownMessage(kind,sender,guid,player)
+    if kind=="WHISPER_INFORM" or kind=="BN_WHISPER_INFORM" then return true end
+    if kind=="WHISPER" or kind=="BN_WHISPER" then return false end
+    local selfGUID=UnitGUID and readable(UnitGUID("player"))
+    if type(guid)=="string" and guid~="" and type(selfGUID)=="string" and selfGUID~="" then return guid==selfGUID end
+    if type(player)~="string" or player=="" then return false end
+    if sender==player then return true end
+    local getRealm=rawget(_G,"GetNormalizedRealmName")
+    local realm=getRealm and readable(getRealm())
+    return type(realm)=="string" and realm~="" and sender==player.."-"..realm
+end
+
+local function censored(lineID)
+    local api=rawget(_G,"C_ChatInfo")
+    if type(lineID)~="number" or not api or not api.IsChatLineCensored then return false end
+    local ok,value=pcall(api.IsChatLineCensored,lineID)
+    return not ok or secret(value) or value==true
+end
+
 -- Só o FontString recebe o valor secreto. A memória guarda um marcador sem conteúdo.
-function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,_,guid)
+function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
     local index,channel,kind=Chat.Route(event,readable(zone),readable(number))
     if not index then return end
     local protected=secret(text) or secret(sender)
-    local row
+    local row,player
     if protected then
-        row={protected=true}
+        row={protected=true,own=kind=="WHISPER_INFORM" or kind=="BN_WHISPER_INFORM"}
     else
         if type(text)~="string" or type(sender)~="string" then return end
         local class
@@ -274,15 +299,22 @@ function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,_,guid)
             if ok then class=readable(token) end
         end
         row={text=text,sender=sender,channel=channel,kind=kind,time=date("%H:%M"),color=K.classColor(class)}
+        player=readable(UnitName("player"))
+        row.own=ownMessage(kind,sender,guid,player)
+        row.censored=secret(lineID) or censored(lineID)
+        row.battleNetToken=(kind=="BN_WHISPER" or kind=="BN_WHISPER_INFORM") and sender:match("^|Kq%d+|k$")~=nil
     end
-    local player=not protected and readable(UnitName("player"))
     local show=live.Add(index,row,player and addon.Corners.Fold(player))
     if show==nil and not live.visible then return end
     if fixture then return end
     if show then
         view.empty:Hide()
         append(row)
-        if live.bottom then view.log:ScrollToBottom() end
+        if live.bottom or row.own then
+            view.log:ScrollToBottom()
+            live.bottom=true
+            live.Read()
+        end
     end
     if protected and live.visible and live.active==index and live.query=="" and live.bottom then
         -- Falhas de exibição conservam apenas o aviso já presente no histórico.
@@ -337,7 +369,7 @@ function UI.Initialize(handle,profile)
     settings,profiles=handle,profile
     live.Select(settings.Read("chatTab"),"")
     if not UIParent then return end
-    local frame=CreateFrame("Frame")
+    local frame=CreateFrame("Frame","NerdWowChatEvents")
     for _,event in ipairs(Chat.Events) do frame:RegisterEvent(event) end
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
     frame:RegisterEvent("DISPLAY_SIZE_CHANGED")

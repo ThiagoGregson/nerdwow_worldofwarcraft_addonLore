@@ -935,7 +935,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.79.0")
+    equal(run.version,"0.79.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1530,6 +1530,17 @@ local function scaleClient(use,scale,options)
     -- O dublê do UIParent é um valor simples: este lê a escala. (Escala da interface: c.settings().interfaceScale.)
     local parent=c.env.UIParent
     if type(parent)~="table" then parent={}; c.env.UIParent=parent end
+    -- A cena de chat exige o renderizador de mensagens, além do quadro de escala.
+    local chat=t.chatScene()
+    local real=c.namespace.ChatUI
+    local fixture=chat.uiChat
+    real.UseFixture=function(index)
+        chat.settings.Set("textSize",c.settings().textSize)
+        chat.settings.Set("interfaceScale",c.settings().interfaceScale)
+        return fixture.UseFixture(index)
+    end
+    real.Fixture=fixture.Fixture
+    real.Unread=fixture.Unread
     parent.GetEffectiveScale=function()
         if c.cvar.useUiScale=="1" then return tonumber(c.cvar.uiScale) end
         return 768/1440
@@ -1546,6 +1557,11 @@ test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, 
     local run=c.root().runs[1]
     equal(run.shotScale,.64); equal(run.scaleControl,"applied"); equal(run.shotInterfaceScale,80)
     assert(#run.shots>0,"nenhum print")
+    local chatShots=0
+    for _,entry in ipairs(run.shots) do
+        if entry.scene:find("^chat_") then chatShots=chatShots+1 end
+    end
+    equal(chatShots,15)
     -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
     for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)

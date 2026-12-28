@@ -690,7 +690,24 @@ test("bolsas e profissões: milhares de itens na aba Itens rolam sem criar quadr
     assert(scroll*1000<2,string.format("rolagem da aba Itens: %.2f ms por passo (meta: menos de 2 ms)",scroll*1000))
     -- A roda só rola: a seleção fica onde estava. As setas movem a seleção.
     local before=W.Surface().selected
+    local controls=W.Surface().controls
+    local count=#controls
+    local detail=controls[count]
+    local action=detail.action
     W.Scroll(7); equal(W.Surface().selected,before,"a roda mudou a seleção")
+    local moved=W.Surface()
+    equal(#moved.controls,count)
+    equal(moved.controls[count],detail)
+    equal(detail.action,action,"a roda refez os controles do painel de detalhes")
+    for i,button in ipairs(moved.controls) do equal(button.index,i) end
+    local visible=0
+    for _,row in ipairs(moved.controls) do
+        if row.row then
+            visible=visible+1
+            assert(row.description:find(moved.rows[moved.offset+visible].item.name,1,true))
+        end
+    end
+    equal(visible,moved.visible)
     local root=W.Surface().root
     root.scripts.OnKeyDown(root,"DOWN"); equal(W.Surface().selected,before+1,"seta para baixo")
     started=os.clock(); W.Query("q:raro -item 1-"); local query=os.clock()-started

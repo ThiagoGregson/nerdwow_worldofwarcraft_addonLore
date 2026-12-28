@@ -12,15 +12,15 @@ test("catálogo dos cantos só põe botões prontos e registra os que aguardam a
         assert(spec.status=="ready" or spec.status=="waiting")
         if spec.kind=="click" then assert(spec.target:find("MicroButton$"),"botão seguro sem micro botão: "..spec.id) end
     end
-    equal(table.concat(ready,","),"menu,about,bags,quests,collections,economy,achievements")
-    equal(table.concat(waiting,","),"chat,bars")
-    equal(table.concat(C.Waiting(),","),"chat,bars")
+    equal(table.concat(ready,","),"menu,chat,about,bags,quests,collections,economy,achievements")
+    equal(table.concat(waiting,","),"bars")
+    equal(table.concat(C.Waiting(),","),"bars")
     -- Padrões: mantém as posições dos botões existentes e acrescenta Economia no quinto espaço.
-    equal(table.concat(C.DEFAULTS.left,","),"menu,about"); equal(table.concat(C.DEFAULTS.right,","),"bags,quests,collections,achievements,economy")
-    local choices=C.Choices(); equal(#choices,8); equal(choices[1].value,"none"); equal(choices[1].text,"Vazio")
+    equal(table.concat(C.DEFAULTS.left,","),"menu,chat,about"); equal(table.concat(C.DEFAULTS.right,","),"bags,quests,collections,achievements,economy")
+    local choices=C.Choices(); equal(#choices,9); equal(choices[1].value,"none"); equal(choices[1].text,"Vazio")
     for _,choice in ipairs(choices) do assert(choice.value=="none" or C.Ready(choice.value)) end
     equal(C.Field("left",1),"cornerLeft1"); equal(C.Field("right",5),"cornerRight5")
-    equal(C.Default("left",3),"none"); equal(C.Default("right",4),"achievements")
+    equal(C.Default("left",3),"about"); equal(C.Default("right",4),"achievements")
 end)
 
 test("posições resolvem ordem, pulam vazio desconhecido e aguardando e não repetem botão",function()
@@ -28,9 +28,9 @@ test("posições resolvem ordem, pulam vazio desconhecido e aguardando e não re
     local saved={cornerLeft1="about",cornerLeft2="chat",cornerLeft3="menu",cornerLeft4="xyz",cornerLeft5="none",
         cornerRight1="menu",cornerRight2="achievements",cornerRight3="bags",cornerRight4="none",cornerRight5="quests"}
     local lists=C.Resolve(function(field) return saved[field] end)
-    equal(table.concat(lists.left,","),"about,menu")
+    equal(table.concat(lists.left,","),"about,chat,menu")
     equal(table.concat(lists.right,","),"achievements,bags,quests")
-    assert(C.Same(lists,{left={"about","menu"},right={"achievements","bags","quests"}}))
+    assert(C.Same(lists,{left={"about","chat","menu"},right={"achievements","bags","quests"}}))
     assert(not C.Same(lists,{left={"menu","about"},right={"achievements","bags","quests"}}))
     -- Geometria do canto: 2·.62u de moldura, 2,02u por botão e .16u entre eles.
     local w,h=C.Size(4); assert(math.abs(w-(1.24+4*2.02+3*.16))<1e-9); assert(math.abs(h-(1.24+2.02))<1e-9)
@@ -238,6 +238,7 @@ local function scene(width,height,options)
     if not options or options.chat~=false then chatFrames(env,width or 1920,height or 1080,r.parent) end
     -- 0.53.0: o botão de bolsas alterna a aba Bolsas pela BagWindow (também com a troca da bolsa desligada).
     s.n.BagWindow={Toggle=function() s.clicks[#s.clicks+1]="toggle"; return true end}
+    t.loadModule("Integration/Chat.lua",s.n,env)
     t.loadModule("Integration/Corners.lua",s.n,env)
     local ui=s.n.CornersUI
     ui.Initialize(s.settings,{Pieces=function() return s.profiles.Pieces() end})
@@ -268,7 +269,7 @@ test("cantos montam os botões padrão com botões seguros para as janelas da Bl
     local s=scene()
     local surface=s.ui.Surface()
     equal(surface.left:IsShown(),true); equal(surface.right:IsShown(),true)
-    equal(table.concat(surface.lists.left,","),"menu,about"); equal(table.concat(surface.lists.right,","),"bags,quests,collections,achievements,economy")
+    equal(table.concat(surface.lists.left,","),"menu,chat,about"); equal(table.concat(surface.lists.right,","),"bags,quests,collections,achievements,economy")
     -- Missões, Coleções e Conquistas: SecureActionButtonTemplate, type1 click e clickbutton = micro botão.
     for id,target in pairs({achievements="AchievementMicroButton"}) do
         local b=surface.buttons[id]; equal(b.template,"SecureActionButtonTemplate")
@@ -460,7 +461,7 @@ test("economia: migra todos os perfis, avisa se lotado e respeita botão removid
     local settings,root=n.Settings.Open(db)
     local p=n.Profiles.Open(root,settings)
     assert(p.Bind("Player-1","Exemplo"))
-    equal(settings.Read("cornerRight5"),"economy"); equal(settings.Read("cornerLeft2"),"none")
+    equal(settings.Read("cornerRight5"),"economy"); equal(settings.Read("cornerLeft2"),"chat")
     equal(root.profiles.Vaga.values.cornerRight2,"economy"); equal(root.profiles.Vaga.values.cornerRight5,"none")
     assert(p.Use("Novo")); equal(settings.Read("cornerRight5"),"economy")
     assert(p.Use("Lotado")); equal(settings.Read("cornerRight5"),"about")
@@ -554,10 +555,10 @@ test("menus de contexto em clique direito e nada protegido muda em combate",func
     -- No jogo, PLAYER_REGEN_DISABLED chega antes do bloqueio: o NerdWow ainda pode tirar o teclado e os atalhos.
     s.fire("PLAYER_REGEN_DISABLED"); s.combat=true
     assert(s.settings.Set("cornerLeft2","none"))
-    equal(s.ui.Surface().pending,true); equal(table.concat(s.ui.Surface().lists.left,","),"menu,about")
+    equal(s.ui.Surface().pending,true); equal(table.concat(s.ui.Surface().lists.left,","),"menu,chat,about")
     bags.scripts.OnClick(bags,"RightButton"); equal(ctx:IsShown(),false)
     s.combat=false; s.fire("PLAYER_REGEN_ENABLED")
-    equal(s.ui.Surface().pending,false); equal(table.concat(s.ui.Surface().lists.left,","),"menu")
+    equal(s.ui.Surface().pending,false); equal(table.concat(s.ui.Surface().lists.left,","),"menu,about")
 end)
 
 test("olho do Localizador aparece no canto com o tempo na fila e só abre o Localizador por botão seguro",function()

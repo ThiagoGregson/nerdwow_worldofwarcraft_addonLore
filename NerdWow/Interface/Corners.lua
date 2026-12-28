@@ -12,8 +12,8 @@ addon.Corners = Corners
 Corners.BUTTONS = {
     { id = "menu", title = "Menu", icon = "icon_i_mm_menu", side = "left", status = "ready", kind = "menu",
         description = "Personagem, profissões, talentos, conquistas, missões, guilda, coleções e mais." },
-    { id = "chat", title = "Chat", icon = "icon_i_mm_chat", side = "left", status = "waiting",
-        description = "Aguardando a peça do chat." },
+    { id = "chat", title = "Chat", icon = "icon_i_mm_chat", side = "left", status = "ready", kind = "chat",
+        binding = {"NERDWOW_CHAT"}, description = "Abre ou fecha o chat do NerdWow." },
     { id = "bars", title = "Barras de ação 4, 5 e 6", icon = "icon_i_mm_bars", side = "left", status = "waiting",
         description = "Aguardando a peça das barras extras." },
     { id = "about", title = "Sobre o NerdWow", icon = "icon_i_nd_star", side = "left", status = "ready", kind = "about",
@@ -32,7 +32,7 @@ Corners.BUTTONS = {
         description = "Conquistas, estatísticas e feitos de armas." },
 }
 -- Ordem padrão de cada canto (a do mockup, só com os botões prontos).
-Corners.DEFAULTS = { left = { "menu", "about" }, right = { "bags", "quests", "collections", "achievements", "economy" } }
+Corners.DEFAULTS = { left = { "menu", "chat", "about" }, right = { "bags", "quests", "collections", "achievements", "economy" } }
 
 local byId = {}
 for index, spec in ipairs(Corners.BUTTONS) do spec.order = index; byId[spec.id] = spec end
@@ -58,6 +58,10 @@ local previouslyReady = { menu=true, about=true, bags=true, quests=true, collect
 
 -- Modifica somente posições livres. Devolve os vistos e os avisos ainda não entregues do perfil.
 function Corners.Introduce(values, savedSeen, savedPending)
+    if not (type(savedSeen)=="table" and savedSeen.chat) and values.cornerLeft2 == "about"
+        and (values.cornerLeft3 == nil or values.cornerLeft3 == Corners.NONE) then
+        values.cornerLeft2, values.cornerLeft3 = "chat", "about"
+    end
     local seen, pending, present = {}, {}, {}
     local legacy = type(savedSeen) ~= "table"
     for _, spec in ipairs(Corners.BUTTONS) do

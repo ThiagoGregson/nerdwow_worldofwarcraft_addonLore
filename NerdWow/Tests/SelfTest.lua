@@ -935,7 +935,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.78.0")
+    equal(run.version,"0.79.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1584,7 +1584,7 @@ end)
 local PRIVATE_CVARS={UnitNameFriendlyPlayerName="1",UnitNameEnemyPlayerName="1",UnitNameFriendlyMinionName="0",
     UnitNameEnemyMinionName="1",UnitNamePlayerGuild="1",nameplateShowFriendlyPlayers="1",nameplateShowEnemies="1",
     chatBubbles="1",chatBubblesParty="0"}
-local PRIVATE_FRAMES={"ChatFrame1","ChatFrame1Tab","ChatFrame1EditBox","ChatFrame2","ChatFrame2Tab","ChatFrame2EditBox",
+local PRIVATE_FRAMES={"NerdWowChat","ChatFrame1","ChatFrame1Tab","ChatFrame1EditBox","ChatFrame2","ChatFrame2Tab","ChatFrame2EditBox",
     "ChatFrame11","ChatFrame11Tab","ChatFrame11EditBox","GeneralDockManager","ChatFrameMenuButton","ChatFrameChannelButton",
     "QuickJoinToastButton","ChatAlertFrame","RaidWarningFrame","RaidBossEmoteFrame","UIErrorsFrame","PartyFrame","TargetFrame","FriendsFrame"}
 local function privacyClient(options)

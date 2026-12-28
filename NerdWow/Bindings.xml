@@ -24,4 +24,7 @@
 	<Binding name="NERDWOW_PROFESSIONS" category="BINDING_HEADER_NERDWOW">
 		NerdWow_ToggleProfessions()
 	</Binding>
+	<Binding name="NERDWOW_CHAT" category="BINDING_HEADER_NERDWOW">
+		NerdWow_ToggleChat()
+	</Binding>
 </Bindings>

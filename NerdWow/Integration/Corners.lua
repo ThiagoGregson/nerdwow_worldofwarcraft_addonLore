@@ -229,7 +229,23 @@ local function decorate(button)
     button:SetScript("OnEnter",function(self) self.hover=true; UI.Paint(self); UI.Tip(self) end)
     button:SetScript("OnLeave",function(self) self.hover=false; UI.Paint(self); if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
 end
+function UI.ChatCount()
+    for _,b in pairs(ui.buttons) do
+        if b.unread then
+            local total=addon.ChatUI.Unread()
+            if b.lastUnread~=total then
+                b.unread:SetText(total>0 and tostring(total) or "")
+                b.lastUnread=total
+            end
+        end
+    end
+end
 function UI.Paint(button)
+    if button.unread then
+        font(button.unread,"winBadge",button.size*.36,"ffdc83")
+        button.unread:SetShadowOffset(1,-1)
+        UI.ChatCount()
+    end
     if button.eye then if UI.PaintEye and button.size then UI.PaintEye(button,button.size) end; return end
     local t,size=st.theme,button.size
     if not t or not size then return end
@@ -1491,7 +1507,7 @@ local function cornerButton(side,id)
     local name="NerdWowCorner_"..id
     local template="SecureActionButtonTemplate"
     if spec.kind=="menu" then template="SecureHandlerClickTemplate" end
-    if spec.kind=="economy" then template=nil end
+    if spec.kind=="economy" or spec.kind=="chat" then template=nil end
     b=CreateFrame("Button",name,ui.corners[side],template)
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b.spec=id; b.cornerSide=side
@@ -1517,6 +1533,12 @@ local function cornerButton(side,id)
             if button=="RightButton" then UI.OpenContext(self,CONTEXT.bags) else UI.Bags() end end))
     elseif spec.kind=="about" then
         b:HookScript("OnClick",addon.Performance.Wrap("Corners.OnClick5",function() UI.ToggleAbout(nil,false) end))
+    elseif spec.kind=="chat" then
+        b.unread=Kit.label(b,"OVERLAY")
+        b.unread:SetPoint("TOPRIGHT",b,"TOPRIGHT",2,2)
+        b:SetScript("OnClick",function(_,button)
+            if button=="LeftButton" then addon.ChatUI.Toggle() end
+        end)
     elseif spec.kind=="economy" then
         b:SetScript("OnClick",function(_,button)
             if button=="LeftButton" and not combat() then addon.EconomyUI.Toggle() end

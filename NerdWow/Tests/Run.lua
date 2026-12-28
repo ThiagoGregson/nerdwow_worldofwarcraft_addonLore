@@ -43,6 +43,7 @@ local function core()
     loadModule("Interface/Dwell.lua", namespace, environment)
     loadModule("Interface/Pieces.lua", namespace, environment)
     loadModule("Interface/Corners.lua", namespace, environment)
+    loadModule("Interface/Chat.lua", namespace, environment)
     loadModule("Interface/Notifications.lua", namespace, environment)
     loadModule("Interface/MinimapFrame.lua", namespace, environment)
     loadModule("Dialogue/Quest.lua", namespace, environment)
@@ -763,9 +764,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.78.0")
+    equal(metadata.Version, "0.79.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 134) -- Arquivos Lua do TOC.
+    equal(#order, 136) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -816,7 +817,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.78.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.79.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -998,7 +999,7 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     local bindings = {}
     for attributes, body in xml:gmatch("<Binding%s+([^>]*)>(.-)</Binding>") do bindings[#bindings + 1] = { attributes = attributes, body = body } end
     -- 0.27.0: o segundo atalho abre os itens da conta, também sem tecla padrão. 0.33.0: o terceiro, o organizador dos bancos.
-    equal(#bindings, 7)
+    equal(#bindings, 8)
     local organizer = bindings[3]
     equal(organizer.attributes:match('name="([^"]+)"'), "NERDWOW_BANK_ORGANIZER")
     equal(organizer.attributes:find("default", 1, true), nil)
@@ -1060,6 +1061,11 @@ test("Bindings.xml declara o atalho do menu do addon sem tecla padrão e alterna
     c.namespace.ProfessionWindow.Toggle=function() calls=calls+1 end
     toggle=assert(loadstring(bindings[7].body)); setfenv(toggle,c.env)
     toggle(); equal(calls,5)
+    assert(bindings[8].attributes:find("NERDWOW_CHAT",1,true))
+    assert(not bindings[8].attributes:find("default"))
+    c.namespace.ChatUI.Toggle=function() calls=calls+1 end
+    toggle=assert(loadstring(bindings[8].body)); setfenv(toggle,c.env)
+    toggle(); equal(calls,6)
 end)
 
 test("TOC resolve callback do compartimento para a mesma confirmação", function()
@@ -1232,7 +1238,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         -- 0.28.0: organizar os bancos (grupos prontos quando orgGroups é vazio).
         orgGroups="",orgTabs="",orgCats="",orgGuildModes="",orgOrder="",orgCarry="bolsas",orgGather="",orgSpeak=false,orgStepMode="auto",orgButton=true,orgTabLook=false,orgTabLookBlocked="",orgPace=.35,orgPaceGuild=.8,
         -- 0.55.0: estado lembrado das janelas (Integration/Window.lua, Window.Keep).
-        winState="",
+        winState="",chatTab=1,chatPinned=false,
         actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",
         actionRow1Scale=100,actionRow1Gap=100,actionRow1Keys=true,actionRow1Empty="game",actionRow1Fade="follow",
         actionRow2Scale=100,actionRow2Gap=100,actionRow2Keys=true,actionRow2Empty="game",actionRow2Fade="follow",
@@ -1534,7 +1540,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.78.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.79.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1633,6 +1639,8 @@ local windowSuite=assert(loadstring(sources["Tests/Window.lua"],"@Tests/Window.l
 windowSuite({test=test,equal=equal,core=core,configuration=configurationFixtures})
 local cornersSuite=assert(loadstring(sources["Tests/Corners.lua"],"@Tests/Corners.lua"))
 cornersSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
+assert(loadstring(sources["Tests/Chat.lua"],"@Tests/Chat.lua"))({test=test,equal=equal,core=core,
+    configuration=configurationFixtures,loadModule=loadModule,client=client,serialize=serialize})
 local statusSuite=assert(loadstring(sources["Tests/StatusBars.lua"],"@Tests/StatusBars.lua"))
 statusSuite({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
 assert(loadstring(sources["Tests/ActionBars.lua"],"@Tests/ActionBars.lua"))({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule})

@@ -550,6 +550,7 @@ Wow.Listen(function(event, loadedName, experience, money)
             GetTooltip = tooltip, OnClick = Wow.RequestSync, OnRightClick=addon.ConfigurationUI.Open })
         addon.BagWindow.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         -- 0.23.0: cantos inferiores, menu do jogo e janela Sobre (Integration/Corners.lua).
+        addon.ChatUI.Initialize(settings, profiles)
         addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         addon.StatusBarsUI.Initialize(settings)
         addon.ActionBarsUI.Initialize(settings)

@@ -4,6 +4,8 @@ addon.GeneralOptions={Register=function(r)
     s.Register("minimapHidden",{type="boolean",default=false})
     s.Register("minimapAngle",{type="number",default=225,min=0,max=360,exclusiveMax=true})
     -- Campos de interface (profile=true) moram nos perfis (Peças-e-Perfis.md).
+    s.Register("chatTab",{type="number",default=1,min=1,max=#addon.Chat.Tabs,step=1,profile=true})
+    s.Register("chatPinned",{type="boolean",default=false,profile=true})
     s.Register("textSize",{type="number",default=100,min=85,max=130,step=5,profile=true})
     -- Tema: chave "Tema automático" (zona > facção do NPC > Neutro) e escolha manual dos sete temas, na ordem dos
     -- cartões da Tela 2 (Themes.ORDER: Nerdistórias, Neutro, Quel'Thalas, Aliança, Horda, Druida, Caçador).

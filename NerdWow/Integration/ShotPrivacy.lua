@@ -158,6 +158,8 @@ local function targets(options)
     for _,name in ipairs(P.GROUP) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.PANELS) do if call(G(name),"IsShown")==true then add(name) end end
     for _,name in ipairs(P.WINDOWS) do if call(G(name),"IsShown")==true then add(name) end end
+    local chat=addon.ChatUI
+    if chat and not chat.Fixture() then add(chat.ROOT) end
     local overview=addon.ProfessionWindow
     if overview and overview.IsShown() and not overview.Fixture() then add(overview.ROOT) end
     if options and options.hideTracker then

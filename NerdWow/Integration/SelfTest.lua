@@ -1081,6 +1081,7 @@ local function cleanup()
     end
     if run.controller then pcall(run.controller.Close) end
     if run.ownsNativeBags then pcall(function() NerdWowSelfTestCloseNativeBags() end) end
+    if addon.ChatUI and addon.ChatUI.Fixture() then addon.ChatUI.UseFixture(nil) end
     if run.professionOpened then
         pcall(run.professionOpened.Toggle,false)
         run.professionOpened.UseFixture(nil)
@@ -1528,7 +1529,7 @@ local function measure(scene, size, root, paper, expect, window, scrollTargets)
     end
     if #failures == 0 then result({ scene = scene, textSize = size, check = "layout", passed = true }) end
     if expect then expect(records) end
-    if scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
+    if scene:find("^chat_") or scene=="organizador_mapa" or scene=="organizador_categorias" or scene=="missoes_registro" or scene=="colecoes_montarias"
         or scene=="missoes_historias" or scene=="missoes_conta"
         or scene=="economia_personagem" or scene:find("^bolsas_") or scene=="itens_lista" or scene=="profissoes_lista" then
         local active,owners=0,{}
@@ -2956,6 +2957,25 @@ local function bagsLive(record)
     end
     record(nil, nil, "bag_functions_secure", type(secure) == "function" and #tainted == 0, "contaminadas: " .. table.concat(tainted, ", "))
 end
+local function chatScene()
+    local ui=addon.ChatUI
+    if not ui or not UIParent then return end
+    local names={"geral","guilda","grupo","sussurros","comercio"}
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        run.deps.Settings.Set("textSize",size)
+        for i,name in ipairs(names) do
+            local scene="chat_"..name
+            local frame,tab,notice=ui.UseFixture(i)
+            wait(API.SETTLE)
+            local ok=frame:IsShown() and ui.Unread()>0 and (i~=1 or #tab.rows==addon.Chat.LIMIT and notice)
+                and (i~=4 or tab.protected)
+            result({scene=scene,textSize=size,check="chat_state",passed=ok})
+            measure(scene,size,frame)
+            shot(scene,size,frame)
+        end
+    end
+    ui.UseFixture(nil)
+end
 local function bagsScene(scene)
     local deps, UI = run.deps, addon.BagsWindowUI
     local function record(id, size, check, passed, detail)
@@ -3664,6 +3684,7 @@ local function runScene(id, kind, fn, ...)
     -- Interrompido no meio da cena (jogador, combate): finish já devolveu tudo e encerrou o relatório.
     if not run or run.done then return end
     if not ok then
+        if kind=="chat" then addon.ChatUI.UseFixture(nil) end
         addon.DiagnosticAPI.Record("interface", "self_test_failed", addon.DiagnosticAPI.Capture(fault), { stage = "self_test", scene = id })
         result({ scene = id, check = "internal_error", passed = false, detail = type(fault) == "string" and fault or "erro interno" })
     end
@@ -4329,7 +4350,8 @@ local function body()
         else runScene(scene.id, "view", viewScene, scene) end
         if not run then return end
     end
-    runScene("barras_status","status",statusScenes)
+    runScene("chat","chat",chatScene)
+    if run then runScene("barras_status","status",statusScenes) end
     if run then runScene("desempenho","performance",performanceScene) end
 end
 

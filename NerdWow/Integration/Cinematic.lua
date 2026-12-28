@@ -296,6 +296,7 @@ function Integration.New(options)
         end
     end
     function v.Enter(input)
+        if addon.ChatUI then addon.ChatUI.ReleaseFocus() end
         -- A exceção das bolsas vale só no comércio com a bolsa desligada, inclusive quando a conversa
         -- já aberta leva ao vendedor (a cena continua; o batimento do HUD aplica a exceção).
         keepBags=type(input)=="table" and input.kind=="merchant" and input.nativeBags==true

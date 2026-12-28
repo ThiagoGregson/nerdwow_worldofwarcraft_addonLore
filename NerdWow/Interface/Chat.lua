@@ -30,10 +30,64 @@ function Chat.Route(event, zone, number)
     return route[1], route[2], kind
 end
 
+
+Chat.LIMIT_BYTES = 255
+Chat.Commands = {
+    s="SAY", dizer="SAY", y="YELL", gritar="YELL", p="PARTY", grupo="PARTY",
+    g="GUILD", guilda="GUILD", o="OFFICER", oficial="OFFICER", ra="RAID", raide="RAID",
+    i="INSTANCE_CHAT", rw="RAID_WARNING", e="EMOTE", me="EMOTE",
+}
+Chat.Names = {SAY="Dizer",YELL="Gritar",PARTY="Grupo",RAID="Raide",INSTANCE_CHAT="Instância",
+    GUILD="Guilda",OFFICER="Oficial",EMOTE="Emote",RAID_WARNING="Aviso",WHISPER="Sussurro"}
+
+function Chat.Parse(raw,channel,target,last)
+    local text=raw:match("^%s*(.-)%s*$")
+    if text=="" then return nil,"Digite uma mensagem." end
+    if #raw>Chat.LIMIT_BYTES then return nil,"A mensagem excede o limite de 255 bytes." end
+    if text:sub(1,1)=="/" then
+        local command,rest=text:match("^/(%S+)%s*(.*)$")
+        command=(command or ""):lower()
+        target=nil
+        if command=="w" or command=="t" or command=="sussurrar" then
+            channel="WHISPER"
+            target,text=rest:match("^(%S+)%s*(.*)$")
+        elseif command=="r" then
+            channel,target,text="WHISPER",last,rest
+        elseif command:match("^%d+$") then
+            channel,target,text="CHANNEL",tonumber(command),rest
+        elseif Chat.Commands[command] then
+            channel,text=Chat.Commands[command],rest
+        else return nil,"Use esse comando no chat do jogo." end
+    end
+    if channel=="WHISPER" and (not target or target=="" or target:find("[%s%c|/]")) then
+        return nil,"Informe um destinatário com /w Nome."
+    end
+    return {kind=channel,target=target,text=text}
+end
+
+function Chat.History()
+    local items,position,draft={},1,""
+    local history={}
+    function history.Add(text)
+        if #items==30 then table.remove(items,1) end
+        items[#items+1]=text
+        position=#items+1
+    end
+    function history.Move(delta,current)
+        if position==#items+1 then draft=current end
+        position=math.max(1,math.min(#items+1,position+delta))
+        return items[position] or draft
+    end
+    return history
+end
+
 function Chat.New()
     local model = {tabs={}, active=1, query="", visible=false, bottom=true}
     for i in ipairs(Chat.Tabs) do model.tabs[i] = {rows={}, unread=0} end
 
+    model.people={}
+    model.history=Chat.History()
+    model.channel="SAY"
     function model.Total()
         local total = 0
         for _, tab in ipairs(model.tabs) do total = total + tab.unread end
@@ -42,6 +96,20 @@ function Chat.New()
 
     function model.Read()
         if model.visible and model.bottom and model.query == "" then
+            if model.active==4 then
+                local tab = model.tabs[4]
+                for _, row in ipairs(tab.rows) do
+                    if row.unread and row.person == model.conversation then
+                        row.unread = nil
+                        tab.unread = tab.unread - 1
+                        if row.person then
+                            local person = model.people[row.person]
+                            person.unread = person.unread - 1
+                        end
+                    end
+                end
+                return
+            end
             model.tabs[model.active].unread = 0
         end
     end
@@ -52,6 +120,7 @@ function Chat.New()
     end
 
     function model.Matches(row)
+        if model.active==4 and model.conversation and row.person~=model.conversation then return false end
         return model.query == "" or (row.key and row.key:find(model.query,1,true) ~= nil)
     end
 
@@ -66,14 +135,40 @@ function Chat.New()
             row.mention = not row.own and player and player ~= "" and (" "..text.." "):find(
                 "[^%w\128-\255]"..player:gsub("(%W)","%%%1").."[^%w\128-\255]") ~= nil
         end
+        if index==4 and not row.censored and not row.protected and not row.battleNetToken
+            and (row.kind=="WHISPER" or row.kind=="WHISPER_INFORM") and row.sender~="" then
+            row.person=row.sender
+            if not row.own then model.last=row.sender end
+            local person=model.people[row.sender] or {unread=0}
+            model.people[row.sender]=person
+            person.closed=false
+        end
         local rows = tab.rows
         if #rows == Chat.LIMIT then
             local old = table.remove(rows,1)
             if old.protected then tab.protected = false end
+            if old.unread then
+                tab.unread = tab.unread - 1
+                if old.person then
+                    local person = model.people[old.person]
+                    person.unread = person.unread - 1
+                end
+            end
+            if old.person then
+                local keep=false
+                for _,entry in ipairs(rows) do if entry.person==old.person then keep=true; break end end
+                if not keep and old.person~=row.person then model.people[old.person]=nil end
+            end
         end
         rows[#rows+1] = row
         local current = model.visible and model.active == index
-        if not row.own and (not current or not model.bottom or model.query ~= "") then
+        if not row.own and (not current or not model.bottom or model.query ~= "" or not model.Matches(row)
+            or (row.person and row.person~=model.conversation)) then
+            if index == 4 then row.unread = true end
+            if row.person then
+                local person=model.people[row.person]
+                person.unread=math.min(Chat.LIMIT,person.unread+1)
+            end
             tab.unread = math.min(Chat.LIMIT, tab.unread+1)
         end
         return current and model.Matches(row)

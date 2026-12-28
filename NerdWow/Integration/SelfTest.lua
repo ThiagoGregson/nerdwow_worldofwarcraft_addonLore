@@ -2960,7 +2960,7 @@ end
 local function chatScene()
     local ui=addon.ChatUI
     if not ui or not UIParent then return end
-    local names={"geral","guilda","grupo","sussurros","comercio"}
+    local names={"geral","guilda","grupo","sussurros","comercio","escrita","canal","recusa","conversas"}
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         run.deps.Settings.Set("textSize",size)
         for i,name in ipairs(names) do

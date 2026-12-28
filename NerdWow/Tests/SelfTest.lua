@@ -226,6 +226,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     equal(cut.Finish("combat",500),"interrupted"); equal(root.runs[1].failures[1].check,"shots_recorded")
     -- 0.55.1: a 0.55.0 tirou 169 prints com limite 160. ShotRoom é consultado antes de cada print: sem lugar, o print não
     -- é tirado (nenhum arquivo fica sem registro) e shots_recorded reprova com a recusa; com lugar, shots_recorded aprova.
+    assert(S.MAX_SHOTS>=398,"capacidade insuficiente para as cenas do Retail e de escrita")
     assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
     local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
     roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",confirmed="121926_193357",at=1797719636,rect={left=1,top=2,width=3,height=4}})
@@ -935,7 +936,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.79.1")
+    equal(run.version,"0.80.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1534,10 +1535,26 @@ local function scaleClient(use,scale,options)
     local chat=t.chatScene()
     local real=c.namespace.ChatUI
     local fixture=chat.uiChat
+    local sends=0
+    chat.r.env.C_ChatInfo={
+        InChatMessagingLockdown=function() return false end,
+        SendChatMessage=function() sends=sends+1 end,
+    }
     real.UseFixture=function(index)
+        equal(sends,0)
         chat.settings.Set("textSize",c.settings().textSize)
         chat.settings.Set("interfaceScale",c.settings().interfaceScale)
-        return fixture.UseFixture(index)
+        local frame,tab,notice=fixture.UseFixture(index)
+        if index then
+            for _,widget in ipairs(chat.r.frames) do
+                if widget.kind=="EditBox" and widget.maxLetters==255 then
+                    widget.scripts.OnEnterPressed(widget)
+                end
+            end
+            chat.button("Enviar").scripts.OnClick()
+            equal(sends,0)
+        end
+        return frame,tab,notice
     end
     real.Fixture=fixture.Fixture
     real.Unread=fixture.Unread
@@ -1561,7 +1578,7 @@ test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, 
     for _,entry in ipairs(run.shots) do
         if entry.scene:find("^chat_") then chatShots=chatShots+1 end
     end
-    equal(chatShots,15)
+    equal(chatShots,27)
     -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
     for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)

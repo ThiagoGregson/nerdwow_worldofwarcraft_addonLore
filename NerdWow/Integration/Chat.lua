@@ -48,7 +48,7 @@ local function append(row)
     if row.color then name = "|cff"..row.color..name.."|r" end
     local prefix = "|cffb5acbf"..row.time.."|r ["..row.channel.."] "
     local text
-    if row.kind=="TEXT_EMOTE" then
+    if row.censored or row.kind=="TEXT_EMOTE" then
         text=prefix..row.text
     else
         local separator=row.kind=="EMOTE" and " " or ": "
@@ -76,9 +76,11 @@ local function render()
     updateCounts()
 end
 
+local layout
 local function selectTab(index,query)
     model().Select(index,query)
     if not fixture then settings.Set("chatTab",index) end
+    if view.input then layout() end
     render()
 end
 
@@ -89,7 +91,259 @@ local function onScroll()
     updateCounts()
 end
 
-local function layout()
+local function channels()
+    local list={}
+    local function add(kind,target,label)
+        list[#list+1]={kind=kind,target=target,label=label or Chat.Names[kind]}
+    end
+    add("SAY")
+    add("YELL")
+    if fixture then
+        add("PARTY"); add("GUILD"); add("CHANNEL",1,"1. Geral")
+        return list
+    end
+    local function allowed(name,...)
+        local fn=rawget(_G,name)
+        return fn and readable(fn(...))==true
+    end
+    if allowed("IsInGroup") and not allowed("IsInRaid") then add("PARTY") end
+    if allowed("IsInRaid") then add("RAID") end
+    local instance=rawget(_G,"LE_PARTY_CATEGORY_INSTANCE")
+    if instance and allowed("IsInGroup",instance) then add("INSTANCE_CHAT") end
+    if allowed("IsInGuild") then
+        add("GUILD")
+        local guild=rawget(_G,"C_GuildInfo")
+        if allowed("IsGuildLeader") or (guild and guild.IsGuildOfficer and readable(guild.IsGuildOfficer())==true) then
+            add("OFFICER")
+        end
+    end
+    local get=rawget(_G,"GetChannelList")
+    local values=get and {get()} or {}
+    for i=1,#values,3 do
+        local number,name,disabled=readable(values[i]),readable(values[i+1]),readable(values[i+2])
+        if type(number)=="number" and number>0 and type(name)=="string" and not disabled then
+            add("CHANNEL",number,tostring(number)..". "..name:gsub("|","||"))
+        end
+    end
+    return list
+end
+
+local function available(kind,target,list)
+    if kind=="WHISPER" or kind=="EMOTE" then return true end
+    if kind=="RAID_WARNING" then
+        local leader,assistant=rawget(_G,"UnitIsGroupLeader"),rawget(_G,"UnitIsGroupAssistant")
+        if not ((leader and readable(leader("player"))) or (assistant and readable(assistant("player")))) then return false end
+        kind="RAID"
+    end
+    for _,item in ipairs(list) do
+        if item.kind==kind and item.target==target then return true end
+    end
+    return false
+end
+
+local function choose(kind,target)
+    local m=model()
+    local previous = m.conversation
+    m.conversation = kind == "WHISPER" and target or nil
+    m.channel,m.target=kind,target
+    m.pending=nil
+    view.status:SetText("")
+    if previous ~= m.conversation then
+        m.bottom = true
+        m.Read()
+        render()
+    end
+    layout()
+end
+
+local function send()
+    if fixture or not UI.IsShown() or (addon.SelfTestAPI and addon.SelfTestAPI.Running()) then return end
+    local m=model()
+    local raw=readable(view.input:GetText())
+    if type(raw)~="string" then return end
+    local entry,errorText=Chat.Parse(raw,m.channel,m.target,m.last)
+    local function refuse(reason) view.status:SetText(reason) end
+    if not entry then return refuse(errorText) end
+    if not available(entry.kind,entry.target,channels()) then
+        layout()
+        return refuse("Este canal não está disponível.")
+    end
+    choose(entry.kind,entry.target)
+    if entry.text=="" then view.input:SetText(""); return end
+    local api=rawget(_G,"C_ChatInfo")
+    local combat = InCombatLockdown and InCombatLockdown()
+    if secret(combat) or combat then return refuse("Espere o fim do combate para enviar.") end
+    if not api or not api.SendChatMessage or not api.InChatMessagingLockdown then
+        return refuse("O envio está indisponível neste cliente.")
+    end
+    local ok,locked=pcall(api.InChatMessagingLockdown)
+    if not ok or secret(locked) or locked~=false then return refuse("O jogo bloqueou o envio neste momento.") end
+    local target=entry.target and tostring(entry.target)
+    local sent,result=pcall(api.SendChatMessage,entry.text,entry.kind,nil,target)
+    if not sent or secret(result) or result==false then return refuse("O jogo recusou a mensagem.") end
+    m.pending={raw=raw,kind=entry.kind,target=entry.target,text=entry.text}
+    view.status:SetText("Aguardando confirmação do jogo.")
+end
+
+function UI.ReleaseFocus()
+    if view then view.input:ClearFocus(); view.search:ClearFocus() end
+end
+
+local function conversation(name)
+    local m=model()
+    if name then
+        choose("WHISPER",name)
+    elseif m.channel=="WHISPER" then
+        choose("SAY")
+    end
+end
+
+local function cycle(list,current,delta)
+    local index=0
+    for i,item in ipairs(list) do if item==current then index=i end end
+    return list[(index-1+delta)%#list+1]
+end
+
+local function names()
+    local list={}
+    for name,person in pairs(model().people) do if not person.closed then list[#list+1]=name end end
+    table.sort(list)
+    return list
+end
+
+local function selectPerson(delta)
+    local list=names()
+    if #list>0 then conversation(cycle(list,model().conversation,delta)) end
+end
+
+local function closePerson()
+    local m=model()
+    if m.conversation then
+        if m.people[m.conversation] then m.people[m.conversation].closed=true end
+        conversation(nil)
+    end
+end
+
+local function controls(button)
+    local f=view.frame
+    view.input=CreateFrame("EditBox",nil,f)
+    local input=view.input
+    input:SetAutoFocus(false)
+    input:SetFontObject(GameFontNormal)
+    input:SetMaxLetters(Chat.LIMIT_BYTES)
+    if input.SetMaxBytes then input:SetMaxBytes(Chat.LIMIT_BYTES) end
+    input:SetTextInsets(6,6,0,0)
+    input:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    input:SetScript("OnEnterPressed",send)
+    input:SetScript("OnArrowPressed",function(self,key)
+        if key=="UP" or key=="DOWN" then
+            self:SetText(model().history.Move(key=="UP" and -1 or 1,self:GetText()))
+        end
+    end)
+    input:SetScript("OnTextChanged",function(self,user)
+        if user then model().pending=nil; view.status:SetText("") end
+    end)
+    view.inputBg=K.texture(input,"BACKGROUND")
+    view.inputBg:SetAllPoints()
+    view.status=K.label(f)
+    view.send=button("Enviar",send)
+    view.selector=button("",function()
+        local list=channels()
+        local current
+        for _,item in ipairs(list) do
+            if item.kind==model().channel and item.target==model().target then current=item end
+        end
+        local nextItem=cycle(list,current,1)
+        choose(nextItem.kind,nextItem.target)
+    end)
+    view.channelButtons={}
+    view.people={}
+    view.previous=button("<",function() selectPerson(-1) end)
+    view.next=button(">",function() selectPerson(1) end)
+    view.dismiss=button("×",closePerson)
+    view.all=button("Todas",function() conversation(nil) end)
+    view.button=button
+end
+
+local function placeControls(w,h,pad,line,font)
+    local m,f=model(),view.theme
+    local width=w-2*pad
+    local function place(b,x,y,span)
+        K.anchor(b,view.frame,x,y,span,line)
+        font(b.label,"winBadge",f.ink)
+        b.label:SetWidth(span-4)
+        b.label:SetWordWrap(false)
+        b.label:SetJustifyH("CENTER")
+    end
+    local list=channels()
+    local label=Chat.Names[m.channel] or tostring(m.target)
+    if not available(m.channel,m.target,list) then label="Indisponível" end
+    local size=math.max(1,math.floor(width/(line*3.2)))
+    local rows=math.ceil(#list/size)
+    for i,item in ipairs(list) do
+        local b=view.channelButtons[i]
+        if not b then
+            b=view.button("",function(self) choose(self.item.kind,self.item.target) end)
+            view.channelButtons[i]=b
+        end
+        b.item=item
+        b.label:SetText(item.label)
+        place(b,pad+((i-1)%size)*width/size,h-pad-line*(2+rows-math.floor((i-1)/size)),width/size)
+        local active=item.kind==m.channel and item.target==m.target
+        if active then label=item.label end
+        K.ink(b.label,active and f.glow or f.inkSoft)
+        b:Show()
+    end
+    for i=#list+1,#view.channelButtons do view.channelButtons[i]:Hide() end
+    if m.channel=="WHISPER" then label=m.target:gsub("|","||") end
+    local y=h-pad-line
+    place(view.selector,pad,y,width*.28)
+    view.selector.label:SetText(label)
+    local color=ChatTypeInfo and ChatTypeInfo[m.channel]
+    if color then view.selector.label:SetTextColor(color.r,color.g,color.b) end
+    place(view.send,pad+width*.84,y,width*.16)
+    K.anchor(view.input,view.frame,pad+width*.28,y,width*.56,line)
+    K.tint(view.inputBg,f.cover2)
+    font(view.input,"winRowNote",f.ink)
+    K.anchor(view.status,view.frame,pad,y-line,width,line)
+    font(view.status,"winRowNote",f.inkSoft)
+    local top=pad+line*3+4
+    local people=names()
+    local show=m.active==4 and #people>0
+    local slots=math.min(3,#people)
+    local first=1
+    for i,name in ipairs(people) do if name==m.conversation then first=math.max(1,i-slots+1) end end
+    for i=1,3 do
+        local b=view.people[i]
+        if not b then
+            b=view.button("",function(self) conversation(self.person) end)
+            view.people[i]=b
+        end
+        local name=people[first+i-1]
+        b:SetShown(show and name~=nil)
+        if show and name then
+            b.person=name
+            local unread=m.people[name].unread
+            b.label:SetText(name:gsub("|","||")..(unread>0 and " "..unread or ""))
+            place(b,pad+line*3+(i-1)*(width-line*5)/3,top,(width-line*5)/3)
+            if name==m.conversation then K.ink(b.label,f.glow) end
+        end
+    end
+    view.all:SetShown(show)
+    view.previous:SetShown(show and #people>3)
+    view.next:SetShown(show and #people>3)
+    view.dismiss:SetShown(show and m.conversation~=nil and m.people[m.conversation]~=nil)
+    if show then
+        place(view.all,pad,top,line*2)
+        place(view.previous,pad+line*2,top,line)
+        place(view.next,pad+width-line*2,top,line)
+        place(view.dismiss,pad+width-line,top,line)
+        top=top+line
+    end
+    return top,h-pad-line*(rows+3)
+end
+
+layout=function()
     if not UI.IsShown() then return end
     local sizes = addon.FontAPI.Scale(settings.Read("textSize"))
     local screenW,screenH = UIParent:GetWidth(), UIParent:GetHeight()
@@ -137,14 +391,15 @@ local function layout()
     font(view.search,"winRowNote",t.ink)
     font(view.hint,"winRowNote",t.inkSoft)
     K.tint(view.searchBg,t.cover2)
-    K.anchor(view.log,f,pad,pad+line*3+4,w-pad*2,h-pad*2-line*4-4)
+    local top,bottom=placeControls(w,h,pad,line,font)
+    K.anchor(view.log,f,pad,top,w-pad*2,math.max(line,bottom-top))
     font(view.log,"winRowNote")
     font(view.empty,"winRowNote",t.inkSoft)
-    K.anchor(view.author,f,pad,h-pad-line,w*.27,line)
+    K.anchor(view.author,f,pad,bottom,w*.27,line)
     font(view.author,"winRowNote",t.metalHi or t.metal)
-    K.anchor(view.protected,f,pad+w*.29,h-pad-line,w*.71-pad*2,line)
+    K.anchor(view.protected,f,pad+w*.29,bottom,w*.71-pad*2,line)
     font(view.protected,"winRowNote",t.ink)
-    K.anchor(view.latest,f,w-pad-em*10,h-pad-line,em*10,line)
+    K.anchor(view.latest,f,w-pad-em*10,bottom,em*10,line)
     font(view.latest.label,"winBadge",t.glow)
     view.window.PlaceGrips(w,h)
     updateCounts()
@@ -172,6 +427,7 @@ local function build()
         b:SetScript("OnClick",action)
         return b
     end
+    controls(button)
     view.close=button("×",function() UI.Toggle(false) end)
     view.pin=button("Fixar",function()
         if not fixture then settings.Toggle("chatPinned") end
@@ -236,7 +492,10 @@ local function build()
     view.latest=button("",function() log:ScrollToBottom(); onScroll() end)
     f:SetScript("OnHide",function()
         model().visible=false
-        search:ClearFocus()
+        UI.ReleaseFocus()
+        model().draft=readable(view.input:GetText())
+        view.input:SetText("")
+        view.status:SetText("")
         search:SetText("")
         log:Clear()
         view.protected:SetText("")
@@ -245,6 +504,7 @@ local function build()
     end)
     f:SetScript("OnShow",function()
         model().visible=true
+        view.input:SetText(model().draft or "")
         layout()
         selectTab(model().active,"")
     end)
@@ -302,11 +562,28 @@ function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
         player=readable(UnitName("player"))
         row.own=ownMessage(kind,sender,guid,player)
         row.censored=secret(lineID) or censored(lineID)
+        if row.censored then row.sender="" end
         row.battleNetToken=(kind=="BN_WHISPER" or kind=="BN_WHISPER_INFORM") and sender:match("^|Kq%d+|k$")~=nil
     end
     local show=live.Add(index,row,player and addon.Corners.Fold(player))
     if show==nil and not live.visible then return end
+    local pending=live.pending
+    if pending and row.own and not row.protected and not row.censored and pending.text==row.text
+        and (pending.kind==kind or pending.kind=="WHISPER" and kind=="WHISPER_INFORM"
+            or pending.kind=="PARTY" and kind=="PARTY_LEADER" or pending.kind=="RAID" and kind=="RAID_LEADER"
+            or pending.kind=="INSTANCE_CHAT" and kind=="INSTANCE_CHAT_LEADER")
+        and (pending.kind~="WHISPER" or pending.target==row.sender)
+        and (pending.kind~="CHANNEL" or pending.target==readable(number)) then
+        live.history.Add(pending.raw)
+        live.pending=nil
+        if live.draft==pending.raw then live.draft="" end
+        if not fixture and UI.IsShown() and readable(view.input:GetText())==pending.raw then
+            view.input:SetText("")
+            view.status:SetText("")
+        end
+    end
     if fixture then return end
+    if live.visible and index==4 and live.active==4 then layout() end
     if show then
         view.empty:Hide()
         append(row)
@@ -316,9 +593,10 @@ function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
             live.Read()
         end
     end
-    if protected and live.visible and live.active==index and live.query=="" and live.bottom then
+    if protected and live.visible and live.active==index and (index~=4 or not live.conversation) and live.query=="" and live.bottom then
         -- Falhas de exibição conservam apenas o aviso já presente no histórico.
-        if not pcall(view.author.SetText,view.author,sender) or not pcall(view.protected.SetText,view.protected,text) then
+        view.author:SetText("")
+        if not pcall(view.protected.SetText,view.protected,text) then
             view.author:SetText("")
             view.protected:SetText("")
         end
@@ -349,9 +627,24 @@ function UI.UseFixture(index)
         end
     end
     fixture.Add(4,{protected=true})
-    fixture.Select(index,"")
+    if index==9 then
+        for _,name in ipairs({"Aurora-Reino","Aurora-Vale"}) do
+            fixture.Add(4,{kind="WHISPER",sender=name,channel="De",text="Tudo pronto?",time="18:42"})
+        end
+    end
+    fixture.Select(index==9 and 4 or index>5 and 1 or index,"")
     UI.Toggle(true)
-    if index==2 then
+    if index==6 then
+        view.input:SetText("Expedição ao amanhecer")
+    elseif index==7 then
+        choose("CHANNEL",1)
+    elseif index==8 then
+        view.input:SetText("Encontro na praça")
+        view.status:SetText("O jogo bloqueou o envio neste momento.")
+    elseif index==9 then
+        conversation("Aurora-Reino")
+        view.input:SetText("Até amanhã!")
+    elseif index==2 then
         view.search:SetText("expedicao 1")
         selectTab(index,"expedicao 1")
     elseif index==1 then
@@ -362,7 +655,7 @@ function UI.UseFixture(index)
         end
         updateCounts()
     end
-    return view.frame,fixture.tabs[index],view.latest:IsShown()
+    return view.frame,fixture.tabs[fixture.active],view.latest:IsShown()
 end
 
 function UI.Initialize(handle,profile)
@@ -374,16 +667,23 @@ function UI.Initialize(handle,profile)
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
     frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
     frame:RegisterEvent("UI_SCALE_CHANGED")
+    for _,event in ipairs({"GROUP_ROSTER_UPDATE","PLAYER_GUILD_UPDATE","CHANNEL_UI_UPDATE","CINEMATIC_START","PLAY_MOVIE"}) do
+        frame:RegisterEvent(event)
+    end
     frame:SetScript("OnEvent",function(_,event,...)
         if event=="PLAYER_ENTERING_WORLD" then
             if settings.Read("chatPinned") and not fixture then UI.Toggle(true) end
-        elseif event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" then layout()
+        elseif event=="CINEMATIC_START" or event=="PLAY_MOVIE" then UI.ReleaseFocus()
+        elseif event:sub(1,9)~="CHAT_MSG_" then layout()
         else UI.Receive(event,...) end
     end)
     settings.Subscribe(function(keys)
         for _,key in ipairs(keys) do
             if key=="profile" and not fixture then
                 if view then view.frame:Hide() end
+                live.pending,live.draft,live.conversation,live.target=nil,nil,nil,nil
+                live.channel="SAY"
+                live.history=Chat.History()
                 live.Select(settings.Read("chatTab"),"")
                 if settings.Read("chatPinned") then UI.Toggle(true) end
                 return

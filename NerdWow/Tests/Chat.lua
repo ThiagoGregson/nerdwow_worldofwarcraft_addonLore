@@ -77,6 +77,9 @@ local function scene()
     local create=env.CreateFrame
     env.CreateFrame=function(kind,...)
         local f=create(kind,...)
+        if kind=="EditBox" then
+            function f:SetMaxBytes(value) self.maxBytes=value end
+        end
         if kind=="ScrollingMessageFrame" then
             s.log=f
             f.rows={}
@@ -174,7 +177,7 @@ test("chat regressão: linha censurada preserva o texto sem indexar nem destacar
     assert(line:find("Aurora teste",1,true) and not line:find("! ",1,true))
     local search
     for _,f in ipairs(s.r.frames) do
-        if f.kind=="EditBox" and f.parent==s.log.parent then search=f end
+        if f.kind=="EditBox" and f.parent==s.log.parent and f.maxLetters==80 then search=f end
     end
     assert(search)
     search:SetText("teste")
@@ -238,7 +241,7 @@ test("chat: canto, rolagem, busca, combate e janela fechada sem redesenho",funct
     ui.Receive("CHAT_MSG_SAY",secret,"Nome")
     assert(s.region(secret))
     ui.Receive("CHAT_MSG_SAY","Texto legível",secret)
-    assert(s.region("Texto legível") and s.region(secret))
+    assert(s.region("Texto legível") and not s.region(secret))
     local protected=0
     for _,row in ipairs(log.rows) do
         if row=="Mensagem protegida pelo jogo." then protected=protected+1 end
@@ -279,6 +282,243 @@ test("chat: perfil, alfinete, classe, isolamento dos exemplos e conteúdo fora d
     equal(s.profiles.Pieces().chatWindow.w,55)
     local saved=t.serialize(s.root)
     assert(not saved:find("Remetente",1,true) and not saved:find("Privado",1,true))
+end)
+
+
+test("chat escrita: comandos, limites e histórico em memória",function()
+    local chat=t.core().Chat
+    for command,kind in pairs(chat.Commands) do
+        local result=assert(chat.Parse("/"..command.." teste","SAY"))
+        equal(result.kind,kind); equal(result.text,"teste")
+    end
+    for _,command in ipairs({"w","t","sussurrar"}) do
+        local result=assert(chat.Parse("/"..command.." Luz-Reino teste","SAY"))
+        equal(result.target,"Luz-Reino"); equal(result.kind,"WHISPER")
+    end
+    equal(chat.Parse("/r oi","SAY",nil,"Luz").target,"Luz")
+    equal(chat.Parse("/7 oi","SAY").target,7)
+    for _,text in ipairs({"","   ","/w","/r","/w |Hitem:1 teste","/convite Luz",string.rep("a",256)}) do
+        equal(chat.Parse(text,"SAY"),nil)
+    end
+    assert(chat.Parse(string.rep("a",255),"SAY"))
+    local history=chat.History()
+    for i=1,35 do history.Add(tostring(i)) end
+    equal(history.Move(-1,"rascunho"),"35")
+    equal(history.Move(-40,"35"),"6")
+    equal(history.Move(40,"6"),"rascunho")
+end)
+
+local function writing()
+    local s=scene()
+    local env=s.r.env
+    local calls={}
+    env.C_ChatInfo={
+        InChatMessagingLockdown=function() return s.locked==true end,
+        SendChatMessage=function(text,kind,language,target)
+            calls[#calls+1]={text=text,kind=kind,target=target}
+            return s.result
+        end
+    }
+    env.IsInGuild=function() return true end
+    env.C_GuildInfo={IsGuildOfficer=function() return true end}
+    env.LE_PARTY_CATEGORY_INSTANCE=2
+    env.IsInGroup=function() return true end
+    env.IsInRaid=function() return s.raid end
+    env.GetChannelList=function() return 7,"Geral",false,8,"Fora",true end
+    s.uiChat.Toggle(true)
+    local input
+    for _,f in ipairs(s.r.frames) do
+        if f.kind=="EditBox" and f.maxLetters==255 then input=f end
+    end
+    assert(input)
+    equal(input.maxBytes,255)
+    return s,input,calls
+end
+
+test("chat escrita: ação direta, confirmação, recusa e canal removido",function()
+    local s,input,calls=writing()
+    local function enter(text)
+        input:SetText(text)
+        input.scripts.OnEnterPressed(input)
+    end
+    for _,name in ipairs({"Dizer","Gritar","Grupo","Instância","Guilda","Oficial","7. Geral"}) do
+        assert(s.button(name),name)
+    end
+    assert(not s.button("8. Fora"))
+    enter("/g")
+    equal(#calls,0)
+    enter("Mensagem")
+    equal(calls[1].kind,"GUILD")
+    equal(#s.log.rows,0)
+    equal(input:GetText(),"Mensagem")
+    s.uiChat.Receive("CHAT_MSG_GUILD","Mensagem","Aurora")
+    equal(input:GetText(),"")
+    input.scripts.OnArrowPressed(input,"UP")
+    equal(input:GetText(),"Mensagem")
+    input.scripts.OnArrowPressed(input,"DOWN")
+    equal(input:GetText(),"")
+    s.locked=true
+    enter("Bloqueada")
+    equal(input:GetText(),"Bloqueada")
+    s.locked=false
+    s.combat=true
+    enter("Combate")
+    equal(#calls,1)
+    s.combat=false
+    enter("/comando teste")
+    equal(input:GetText(),"/comando teste")
+    enter("/7")
+    s.r.env.GetChannelList=function() end
+    enter("Fora")
+    equal(#calls,1)
+    equal(input:GetText(),"Fora")
+    assert(not s.button("7. Geral"))
+    s.result=false
+    enter("/s teste")
+    equal(input:GetText(),"/s teste")
+    equal(#calls,2)
+    s.result=nil
+    s.raid=true
+    enter("/ra teste")
+    equal(calls[3].kind,"RAID")
+    input:SetText("/w Luz-Reino oi")
+    s.button("Enviar").scripts.OnClick()
+    equal(calls[4].target,"Luz-Reino")
+    equal(calls[4].kind,"WHISPER")
+    input:SetFocus()
+    input.scripts.OnEscapePressed(input)
+    assert(not input:HasFocus())
+    input:SetFocus()
+    s.uiChat.ReleaseFocus()
+    assert(not input:HasFocus())
+    input:SetFocus()
+    s.uiChat.Toggle(false)
+    assert(not input:HasFocus())
+    assert(not t.serialize(s.root):find("Luz%-Reino"))
+    s.uiChat.Toggle(true)
+    equal(input:GetText(),"/w Luz-Reino oi")
+    assert(s.profiles.Create("Outro"))
+    s.uiChat.Toggle(true)
+    equal(input:GetText(),"")
+    equal(#calls,4)
+end)
+
+test("chat escrita: destinos disponíveis, limite e falhas do cliente",function()
+    local s,input,calls=writing()
+    for _,command in ipairs({"s","y","p","i","g","o","7","e"}) do
+        input:SetText("/"..command.." teste")
+        input.scripts.OnEnterPressed(input)
+    end
+    equal(#calls,8)
+    for i,kind in ipairs({"SAY","YELL","PARTY","INSTANCE_CHAT","GUILD","OFFICER","CHANNEL","EMOTE"}) do
+        equal(calls[i].kind,kind)
+    end
+    equal(calls[7].target,"7")
+    equal(calls[7].kind,"CHANNEL")
+    input:SetText(string.rep("a",255))
+    input.scripts.OnEnterPressed(input)
+    equal(#calls[9].text,255)
+    s.r.env.C_ChatInfo.SendChatMessage=function() error("recusa") end
+    input:SetText("Rascunho")
+    input.scripts.OnEnterPressed(input)
+    equal(input:GetText(),"Rascunho")
+    assert(s.region("O jogo recusou a mensagem."))
+    s.r.env.C_ChatInfo.InChatMessagingLockdown=function() return true end
+    input.scripts.OnEnterPressed(input)
+    equal(input:GetText(),"Rascunho")
+    assert(s.region("O jogo bloqueou o envio neste momento."))
+    s.r.env.C_ChatInfo.InChatMessagingLockdown=function() return false end
+    s.r.env.C_ChatInfo.SendChatMessage=function(_,kind) equal(kind,"RAID_WARNING") end
+    s.raid=true
+    s.r.env.UnitIsGroupLeader=function() return true end
+    input:SetText("/rw teste")
+    input.scripts.OnEnterPressed(input)
+    assert(s.region("Aguardando confirmação do jogo."))
+    s.r.env.UnitIsGroupLeader=function() return false end
+    input.scripts.OnEnterPressed(input)
+    assert(s.region("Este canal não está disponível."))
+end)
+
+test("chat escrita: conversas, reinos e cenas sem envio",function()
+    local s,input,calls=writing()
+    local ui=s.uiChat
+    ui.Receive("CHAT_MSG_WHISPER","Mensagem","Luz-Reino")
+    ui.Receive("CHAT_MSG_WHISPER","Outra","Luz-Vale")
+    ui.Receive("CHAT_MSG_BN_WHISPER","Teste","|Kq2|k")
+    local secret={}
+    s.r.env.issecretvalue=function(v) return v==secret end
+    ui.Receive("CHAT_MSG_WHISPER",secret,"Oculto")
+    s.r.env.C_ChatInfo.IsChatLineCensored=function() return true end
+    ui.Receive("CHAT_MSG_WHISPER","Teste","Censurado",nil,nil,nil,nil,nil,nil,nil,nil,42)
+    s.button("Sussurros 5").scripts.OnClick()
+    assert(not s.button("Oculto 1") and not s.button("Censurado 1"))
+    local person=assert(s.button("Luz-Reino 1"))
+    person.scripts.OnClick(person)
+    equal(#s.log.rows,1)
+    equal(ui.Unread(),1)
+    assert(s.button("Luz-Vale 1"))
+    input:SetText("Resposta")
+    input.scripts.OnEnterPressed(input)
+    equal(calls[1].target,"Luz-Reino")
+    local other=assert(s.button("Luz-Vale 1"))
+    other.scripts.OnClick(other)
+    equal(#s.log.rows,1)
+    local dismiss=assert(s.button("×"))
+    dismiss.scripts.OnClick(dismiss)
+    assert(ui.IsShown() and not s.button("Luz-Vale"))
+    equal(#s.log.rows,5)
+    equal(ui.Unread(),0)
+    for i=1,9 do
+        local frame=ui.UseFixture(i)
+        assert(frame:IsShown())
+        input.scripts.OnEnterPressed(input)
+        s.button("Enviar").scripts.OnClick()
+    end
+    ui.UseFixture(nil)
+    equal(#calls,1)
+    assert(not t.serialize(s.root):find("Resposta",1,true))
+end)
+
+test("chat escrita: troca de destino, resposta e limites das conversas",function()
+    local s,input,calls=writing()
+    local ui=s.uiChat
+    ui.Receive("CHAT_MSG_WHISPER","Primeira","Luz-Reino")
+    ui.Receive("CHAT_MSG_WHISPER","Segunda","Luz-Vale")
+    s.button("Sussurros 2").scripts.OnClick()
+    input:SetText("/r")
+    input.scripts.OnEnterPressed(input)
+    equal(#calls,0)
+    equal(ui.Unread(),1)
+    equal(#s.log.rows,1)
+    assert(s.button("Luz-Vale"))
+    input:SetText("Resposta")
+    input.scripts.OnEnterPressed(input)
+    equal(calls[1].target,"Luz-Vale")
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Resposta","Luz-Reino")
+    equal(input:GetText(),"Resposta")
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Resposta","Luz-Vale")
+    equal(input:GetText(),"")
+    input:SetText("/s")
+    input.scripts.OnEnterPressed(input)
+    equal(#s.log.rows,4)
+    equal(ui.Unread(),1)
+    local unread=assert(s.button("Luz-Reino 1"))
+    unread.scripts.OnClick(unread)
+    equal(ui.Unread(),0)
+    local m=s.n.Chat.New()
+    for i=1,251 do
+        m.Add(4,{kind="WHISPER",sender="Luz-Reino",text="Teste"})
+    end
+    equal(m.people["Luz-Reino"].unread,250)
+    equal(m.Total(),250)
+    m.Add(4,{kind="BN_WHISPER",sender="|Kq1|k",text="Teste"})
+    m.visible=true
+    m.conversation="Luz-Reino"
+    m.Select(4,"")
+    equal(m.Total(),1)
+    m.conversation=nil
+    m.Read()
+    equal(m.Total(),0)
 end)
 
 return scene

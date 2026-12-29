@@ -38,34 +38,80 @@ local function updateCounts()
     view.latest.label:SetText(unread==1 and "1 nova" or unread.." novas")
 end
 
+local function options()
+    local values={}
+    for key,default in pairs(Chat.Defaults) do
+        if fixture then values[key]=default else values[key]=settings.Read(key) end
+    end
+    if fixture and fixture.appearance then
+        for key,value in pairs(fixture.appearance) do values[key]=value end
+    end
+    values.words=Chat.Words(values.chatWords)
+    return values
+end
+
+local function displayName(name)
+    if view.appearance.chatRealm then name=model().DisplayName(name) end
+    return name:gsub("|","||")
+end
+
 local function append(row)
     if row.protected then
         view.log:AddMessage("Mensagem protegida pelo jogo.",1,.8,.4)
         return
     end
     local color = ChatTypeInfo and ChatTypeInfo[row.kind]
-    local name = row.battleNetToken and row.sender or row.sender:gsub("|","||")
-    if row.color then name = "|cff"..row.color..name.."|r" end
-    local prefix = "|cffb5acbf"..row.time.."|r ["..row.channel.."] "
-    local text
-    if row.censored or row.kind=="TEXT_EMOTE" then
-        text=prefix..row.text
+    local red,green,blue=color and color.r or .91,color and color.g or .87,color and color.b or .96
+    if row.censored then
+        view.log:AddMessage("|cffb5acbf"..row.time:sub(1,5).."|r ["..row.channel.."] "..row.text,red,green,blue)
+        return
+    end
+    local style=view.appearance
+    local prefix=""
+    if style.chatTs~="off" then
+        local clock=style.chatTs=="hms" and row.time or row.time:sub(1,5)
+        prefix="|cffb5acbf"..clock.."|r "
+    end
+    local channel=style.chatAbbr and row.channel or Chat.ChannelName(row)
+    if style.chatTagStyle=="pill" then
+        local hex=string.format("%02x%02x%02x",math.floor(red*255),math.floor(green*255),math.floor(blue*255))
+        prefix=prefix.."|cff"..hex.."‹"..channel.."›|r "
     else
+        prefix=prefix.."["..channel.."] "
+    end
+    local text=prefix..row.text
+    if row.kind~="TEXT_EMOTE" then
+        local name=row.battleNetToken and row.sender or displayName(row.sender)
+        if style.chatBrackets then name="["..name.."]" end
+        if style.chatClass and row.color then
+            local hex=row.color
+            if style.chatBright then
+                local r,g,b=K.rgb(hex)
+                if .2126*r+.7152*g+.0722*b<.55 then hex=K.mix(hex,.4,"ffffff") end
+            end
+            name="|cff"..hex..name.."|r"
+        end
         local separator=row.kind=="EMOTE" and " " or ": "
         text=prefix..name..separator..row.text
     end
-    if row.mention then
+    if Chat.Highlight(row,style.chatMention,style.words) then
         view.log:AddMessage("|cffffd06b! |r"..text,1,.84,.52)
     else
-        view.log:AddMessage(text,color and color.r or .91,color and color.g or .87,color and color.b or .96)
+        if style.chatText=="white" then red,green,blue=1,1,1
+        elseif style.chatText=="soft" then
+            red,green,blue=red*.65+.35,green*.65+.35,blue*.65+.35
+        end
+        view.log:AddMessage(text,red,green,blue)
     end
 end
 
-local function render()
+local function render(preserve,offset)
     local m = model()
     view.log:Clear()
-    view.protected:SetText("")
-    view.author:SetText("")
+    if not preserve then
+        view.protected:SetText("")
+        view.author:SetText("")
+    end
     local count = 0
     for _,row in ipairs(m.tabs[m.active].rows) do
         if m.Matches(row) then append(row); count=count+1 end
@@ -73,6 +119,7 @@ local function render()
     view.empty:SetText(m.query=="" and "Nenhuma mensagem nesta aba ainda." or "Nada encontrado.")
     view.empty:SetShown(count==0)
     view.log:ScrollToBottom()
+    if type(offset)=="number" and view.log.SetScrollOffset then view.log:SetScrollOffset(offset) end
     updateCounts()
 end
 
@@ -341,7 +388,7 @@ local function placeControls(w,h,pad,line,font)
         b:Show()
     end
     for i=#list+1,#view.channelButtons do view.channelButtons[i]:Hide() end
-    if m.channel=="WHISPER" then label=m.target:gsub("|","||") end
+    if m.channel=="WHISPER" then label=displayName(m.target) end
     local y=h-pad-line
     place(view.selector,pad,y,width*.28)
     view.selector.label:SetText(label)
@@ -370,7 +417,7 @@ local function placeControls(w,h,pad,line,font)
         if show and name then
             b.person=name
             local unread=m.people[name].unread
-            b.label:SetText(name:gsub("|","||")..(unread>0 and " "..unread or ""))
+            b.label:SetText(displayName(name)..(unread>0 and " "..unread or ""))
             place(b,pad+line*3+(i-1)*(width-line*5)/3,top,(width-line*5)/3)
             if name==m.conversation then K.ink(b.label,f.glow) end
         end
@@ -391,6 +438,8 @@ end
 
 layout=function()
     if not UI.IsShown() then return end
+    view.appearance=options()
+    local style=view.appearance
     local sizes = addon.FontAPI.Scale(settings.Read("textSize"))
     local screenW,screenH = UIParent:GetWidth(), UIParent:GetHeight()
     local pos = addon.Pieces.Place(id,screenW,screenH,sizes,fixture and {} or W.Effective(profiles.Pieces()),
@@ -407,20 +456,22 @@ layout=function()
     end
     local f, k = view.frame, pos.scale
     local w,h = pos.width/k,pos.height/k
-    local t = addon.DialogueThemes.Resolve(nil,nil,addon.DialogueThemes.Fixed(settings.Get()))
+    local t = addon.DialogueThemes.Resolve(nil,nil,addon.DialogueThemes.Fixed({
+        theme=settings.Read("theme"),themeAuto=settings.Read("themeAuto")}))
+
     view.theme=t
     f:SetScale(k)
     K.anchor(f,UIParent,pos.left/k,pos.top/k,w,h)
     local em = sizes.winRow
     local pad, line = em*.85, em*2
     local function font(object,role,color)
-        addon.FontAPI.Apply(object,role,sizes[role])
+        addon.FontAPI.Apply(object,role,math.floor(sizes[role]*style.chatSize/100+.5))
         if color then K.ink(object,color) end
     end
     view.bg.Place(0,0,w,h,pad)
     view.bg.Color(t.cover1,.97,t.cover2,.99)
     view.edge.Place(0,0,w,h,pad,2)
-    view.edge.Color(t.metal,.86)
+    view.edge.Color(t.metal,.86*style.chatFrameA/100)
     K.anchor(view.head,f,pad,pad,w-pad*2-line*3,line)
     font(view.title,"winRow",t.metalHi or t.metal)
     K.anchor(view.pin,f,w-pad-line*3,pad,line*2,line)
@@ -440,6 +491,16 @@ layout=function()
     local top,bottom=placeControls(w,h,pad,line,font)
     K.anchor(view.log,f,pad,top,w-pad*2,math.max(line,bottom-top))
     font(view.log,"winRowNote")
+    K.anchor(view.logBg,f,pad,top,w-pad*2,math.max(line,bottom-top))
+    K.tint(view.logBg,"000000",style.chatBgA/100)
+    if view.log.SetSpacing then
+        local spacing=style.chatDensity=="compact" and 0 or style.chatDensity=="wide" and view.spacing+4 or view.spacing
+        view.log:SetSpacing(spacing)
+    end
+    if view.log.SetShadowColor then
+        local shadow=view.shadow
+        view.log:SetShadowColor(shadow[1],shadow[2],shadow[3],style.chatShadow and shadow[4] or 0)
+    end
     font(view.empty,"winRowNote",t.inkSoft)
     K.anchor(view.author,f,pad,bottom,w*.27,line)
     font(view.author,"winRowNote",t.metalHi or t.metal)
@@ -511,7 +572,12 @@ local function build()
     end)
     local log=CreateFrame("ScrollingMessageFrame",nil,f)
     view.log=log
+    view.logBg=K.texture(f,"BACKGROUND",2)
     log:SetFontObject(GameFontNormal)
+    view.spacing=log.GetSpacing and readable(log:GetSpacing()) or 2
+    local r,g,b,a
+    if log.GetShadowColor then r,g,b,a=log:GetShadowColor() end
+    view.shadow={readable(r) or 0,readable(g) or 0,readable(b) or 0,readable(a) or 1}
     log:SetMaxLines(Chat.LIMIT)
     log:SetFading(false)
     log:SetHyperlinksEnabled(true)
@@ -589,7 +655,7 @@ local function censored(lineID)
 end
 
 -- Só o FontString recebe o valor secreto. A memória guarda um marcador sem conteúdo.
-function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
+function UI.Receive(event,text,sender,_,channelName,_,_,zone,number,baseName,_,lineID,guid)
     local index,channel,kind=Chat.Route(event,readable(zone),readable(number))
     if not index then return end
     local protected=secret(text) or secret(sender)
@@ -604,11 +670,16 @@ function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
             local ok,_,token=pcall(GetPlayerInfoByGUID,guid)
             if ok then class=readable(token) end
         end
-        row={text=text,sender=sender,channel=channel,kind=kind,time=date("%H:%M"),color=K.classColor(class)}
+        row={text=text,sender=sender,channel=channel,kind=kind,time=date("%H:%M:%S"),color=K.classColor(class)}
         player=readable(UnitName("player"))
         row.own=ownMessage(kind,sender,guid,player)
         row.censored=secret(lineID) or censored(lineID)
         if row.censored then row.sender="" end
+        if not row.censored and kind=="CHANNEL" then
+            local full=readable(channelName)
+            if type(full)~="string" or full=="" then full=readable(baseName) end
+            if type(full)=="string" and full~="" then row.fullChannel=full:gsub("|","||") end
+        end
         row.battleNetToken=(kind=="BN_WHISPER" or kind=="BN_WHISPER_INFORM") and sender:match("^|Kq%d+|k$")~=nil
     end
     local changed = false
@@ -682,12 +753,19 @@ function UI.UseFixture(index)
     if not fixture then reopen=UI.IsShown() end
     if view then view.frame:Hide() end
     fixture=Chat.New()
+    if index==10 then
+        fixture.appearance={chatTs="hms",chatTagStyle="pill",chatAbbr=false,chatBrackets=true,
+            chatText="white",chatBgA=75,chatDensity="wide",chatWords="expedição",chatMention=false}
+    elseif index==11 then
+        fixture.appearance={chatTs="off",chatClass=false,chatRealm=true,chatText="soft",
+            chatFrameA=35,chatDensity="compact",chatShadow=false,chatSize=110}
+    end
     for i in ipairs(Chat.Tabs) do
         local label=Chat.Tabs[i]
         local total=i==1 and 270 or 8
         for n=1,total do
             fixture.Add(i,{text="Expedição "..n.." com Aurora",sender="Ventobravo-ReinoDasMontanhas",
-                channel=label:sub(1,2),kind="GUILD",color="69ccf0",time="18:42"},"aurora")
+                channel=label:sub(1,2),kind="GUILD",color="69ccf0",time="18:42:33"},"aurora")
         end
     end
     fixture.Add(4,{protected=true})
@@ -696,7 +774,7 @@ function UI.UseFixture(index)
             fixture.Add(4,{kind="WHISPER",sender=name,channel="De",text="Tudo pronto?",time="18:42"})
         end
     end
-    fixture.Select(index==9 and 4 or index>5 and 1 or index,"")
+    fixture.Select(index==9 and 4 or index==10 and 2 or index>5 and 1 or index,"")
     UI.Toggle(true)
     if index==6 then
         view.input:SetText("Expedição ao amanhecer")
@@ -753,10 +831,17 @@ function UI.Initialize(handle,profile)
                 return
             end
         end
+        local redraw,relayout=false,false
         for _,key in ipairs(keys) do
+            if Chat.Defaults[key]~=nil and not fixture then redraw=true end
             if key=="textSize" or key=="theme" or key=="themeAuto" or key=="pieces"
-                or key=="chatPinned" or key=="interfaceScale" then layout(); return end
+                or key=="chatPinned" or key=="interfaceScale" then relayout=true end
         end
+        if redraw and UI.IsShown() then
+            local offset=not live.bottom and view.log.GetScrollOffset and readable(view.log:GetScrollOffset())
+            layout()
+            render(true,offset)
+        elseif relayout then layout() end
     end)
 end
 

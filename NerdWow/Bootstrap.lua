@@ -559,6 +559,7 @@ Wow.Listen(function(event, loadedName, experience, money)
         addon.CornersUI.Initialize(settings,{Pieces=function() return profiles and addon.Window.Effective(profiles.Pieces()) or {} end})
         addon.StatusBarsUI.Initialize(settings)
         addon.ActionBarsUI.Initialize(settings)
+        if profiles then addon.UnitFrame.WaitForProfile() end
         addon.PlayerFrameUI.Initialize(settings)
         addon.TargetFrameUI.Initialize(settings)
         addon.CenterFade.Initialize(settings)
@@ -636,8 +637,9 @@ Wow.Listen(function(event, loadedName, experience, money)
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then bindProfile() end
         if profileBound and (event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED"
             or event=="PLAYER_TALENT_UPDATE" or event=="PLAYER_SPECIALIZATION_CHANGED" and loadedName=="player") then
-            local list,id=Wow.ReadSpecializations()
+            local list,id,ready=Wow.ReadSpecializations()
             profiles.ObserveSpecs(list,id)
+            if ready or not profiles.SpecState().enabled then addon.UnitFrame.ProfileReady() end
             if addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
         end
         -- Brasões recusados no ADDON_LOADED têm uma segunda tentativa depois da tela de carregamento.

@@ -327,6 +327,7 @@ function UI.Initialize(options)
     }
     book=addon.ConfigurationBook.New({Registry=addon.ConfigurationCatalog,Settings=options.Settings,
         CanAct=function() return not InCombatLockdown() end,
+        IsTest=function() return specFixture~=nil or addon.SelfTestAPI and addon.SelfTestAPI.Running() end,
         IsVisible=function(key) return flags[key]==true end,
         ReadInfo=function(key)
             if key=="diagnostics.records" then return diagnosticText() end

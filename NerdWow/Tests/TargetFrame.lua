@@ -145,6 +145,7 @@ local function targetScene(width,height,options)
     function s.aim(name,...) listener.scripts.OnEvent(listener,name,...) end
     if options and options.target==false then s.settings.Set("targetFrameEnabled",false) end
     if options.extras then s.settings.Set("targetExtras",true) end
+    if options.beforeEntry then options.beforeEntry(s) end
     s.aim("PLAYER_ENTERING_WORLD")
     return s
 end
@@ -295,6 +296,29 @@ t.test("janela do alvo e do jogador: entrada, recarga e falhas persistentes",fun
                 end
             end
         end
+    end
+end)
+
+t.test("recarga: entrada com perfil tardio e escolha diferente da anterior",function()
+    for _,combat in ipairs({false,true}) do
+        local fresh=targetScene(1920,1080,{beforeEntry=function(s)
+            s.n.UnitFrame.WaitForProfile()
+            assert(s.profiles.Bind("Player-2"))
+            assert(s.profiles.Create("Sem janela"))
+            assert(s.settings.Set("targetFrameEnabled",false))
+            assert(s.profiles.Bind("Player-1"))
+            s.combat=combat
+            s.prompts=0
+        end})
+        assert(fresh.nativeTarget)
+        if combat then
+            fresh.combat=false
+            fresh.aim("PLAYER_REGEN_ENABLED")
+        end
+        assert(fresh.profiles.Bind("Player-2"))
+        fresh.n.UnitFrame.ProfileReady()
+        equal(fresh.prompts,0)
+        assert(fresh.nativeTarget)
     end
 end)
 

@@ -40,6 +40,13 @@ Chat.Commands = {
 Chat.Names = {SAY="Dizer",YELL="Gritar",PARTY="Grupo",RAID="Raide",INSTANCE_CHAT="Instância",
     GUILD="Guilda",OFFICER="Oficial",EMOTE="Emote",RAID_WARNING="Aviso",WHISPER="Sussurro"}
 
+local fullChannels={PARTY_LEADER="Líder do grupo",RAID_LEADER="Líder da raide",
+    INSTANCE_CHAT_LEADER="Líder da instância",WHISPER_INFORM="Para",BN_WHISPER="Battle.net",
+    BN_WHISPER_INFORM="Para Battle.net",TEXT_EMOTE="Emote"}
+function Chat.ChannelName(row)
+    return row.fullChannel or fullChannels[row.kind] or Chat.Names[row.kind] or row.channel
+end
+
 function Chat.Parse(raw,channel,target,last)
     local text=raw:match("^%s*(.-)%s*$")
     if text=="" then return nil,"Digite uma mensagem." end
@@ -81,11 +88,46 @@ function Chat.History()
     return history
 end
 
+local function contains(text,word)
+    return word and word~="" and (" "..text.." "):find(
+        "[^%w\128-\255]"..word:gsub("(%W)","%%%1").."[^%w\128-\255]")~=nil
+end
+
+function Chat.Words(value)
+    local result={}
+    for part in value:gmatch("[^,]+") do
+        local word=fold(part:match("^%s*(.-)%s*$"))
+        if word~="" then result[#result+1]=word end
+    end
+    return result
+end
+
+function Chat.Highlight(row,mention,words)
+    if row.protected or row.censored or row.own or not row.messageKey then return false end
+    if mention and row.mention then return true end
+    for _,word in ipairs(words) do
+        if contains(row.messageKey,word) then return true end
+    end
+    return false
+end
+
 function Chat.New()
     local model = {tabs={}, active=1, query="", visible=false, bottom=true}
     for i in ipairs(Chat.Tabs) do model.tabs[i] = {rows={}, unread=0} end
 
     model.people={}
+    local aliases={}
+    function model.DisplayName(name)
+        local base=name:match("^([^-]+)%-")
+        if not base then return name end
+        local names=aliases[base]
+        if not names then names={}; aliases[base]=names end
+        for index,full in ipairs(names) do
+            if full==name then return base.."*"..(index==1 and "" or index) end
+        end
+        names[#names+1]=name
+        return base.."*"..(#names==1 and "" or #names)
+    end
     model.pending={}
     model.history=Chat.History()
     model.channel="SAY"
@@ -133,8 +175,8 @@ function Chat.New()
         elseif not row.censored then
             local text = fold(plain(row.text))
             row.key = (row.battleNetToken and "" or fold(row.sender).." ")..text
-            row.mention = not row.own and player and player ~= "" and (" "..text.." "):find(
-                "[^%w\128-\255]"..player:gsub("(%W)","%%%1").."[^%w\128-\255]") ~= nil
+            row.messageKey=text
+            row.mention=not row.own and contains(text,player)
         end
         if index==4 and not row.censored and not row.protected and not row.battleNetToken
             and (row.kind=="WHISPER" or row.kind=="WHISPER_INFORM") and row.sender~="" then

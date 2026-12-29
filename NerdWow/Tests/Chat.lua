@@ -92,9 +92,12 @@ local function scene()
                 if #self.rows>self.limit then table.remove(self.rows,1) end
             end
             function f:AtBottom() return self.bottom end
-            function f:ScrollToBottom() self.bottom=true end
-            function f:ScrollUp() self.bottom=false end
-            function f:ScrollDown() self.bottom=true end
+            function f:ScrollToBottom() self.bottom=true; self.offset=0 end
+            function f:ScrollUp() self.bottom=false; self.offset=(self.offset or 0)+1 end
+            function f:ScrollDown() self.bottom=true; self.offset=0 end
+            function f:GetScrollOffset() return self.offset end
+            function f:SetScrollOffset(value) self.offset=value; self.bottom=value==0 end
+            function f:GetSpacing() return 2 end
             local set=f.SetFont
             function f:SetFont(...)
                 self.kind="FontString"
@@ -564,6 +567,85 @@ test("chat escrita: reino local, maiúsculas, duplicata e saída manual",functio
     ui.Receive("CHAT_MSG_WHISPER_INFORM","Nova","Luz-ReinoLocal")
     equal(input:GetText(),"")
     assert(not t.serialize(s.root):find("ReinoLocal",1,true))
+end)
+
+test("chat opções: aplicar ao vivo sem perder posição e excluir palavras do layout",function()
+    local s,input=writing()
+    local ui,h=s.uiChat,s.settings
+    local log=s.log
+    s.r.env.date=function() return "21:04:33" end
+    ui.Receive("CHAT_MSG_CHANNEL","Ação em grupo","Luz-Reino",nil,"7. Geral - Cidade",nil,nil,1,7)
+    assert(log.rows[1]:find("21:04|r [7] Luz-Reino: Ação em grupo",1,true))
+    input:SetText("Rascunho")
+    log.scripts.OnMouseWheel(log,1)
+    ui.Receive("CHAT_MSG_SAY","Outra","Luz-Vale")
+    equal(ui.Unread(),1)
+    assert(h.Apply({chatTs="hms",chatAbbr=false,chatTagStyle="pill",chatBrackets=true,
+        chatRealm=true,chatMention=false,chatWords="  ACAO, cura ",chatDensity="wide",chatSize=125,
+        chatShadow=false,chatFrameA=50,chatBgA=75,chatText="white"}))
+    equal(log:GetScrollOffset(),1)
+    equal(ui.Unread(),1)
+    equal(input:GetText(),"Rascunho")
+    assert(log.rows[1]:find("21:04:33",1,true))
+    assert(log.rows[1]:find("7. Geral - Cidade",1,true))
+    assert(log.rows[1]:find("[Luz*]",1,true))
+    assert(log.rows[2]:find("[Luz*2]",1,true))
+    assert(log.rows[1]:find("! ",1,true))
+    equal(log.spacing,6)
+    equal(log.shadow[4],0)
+    assert(h.Set("chatWords","privada"))
+    local code=s.profiles.Export()
+    assert(not code:find("chatWords",1,true) and not code:find("privada",1,true))
+    ui.UseFixture(10)
+    for _,line in ipairs(log.rows) do assert(not line:find("privada",1,true)) end
+    ui.UseFixture(nil)
+    equal(h.Read("chatWords"),"privada")
+end)
+
+test("chat opções: perfil antigo recebe padrões e troca com a janela aberta",function()
+    local s,input=writing()
+    assert(s.profiles.Create("Outro"))
+    assert(s.settings.Apply({chatTs="off",chatWords="exemplo",chatPinned=true}))
+    assert(s.uiChat.Toggle(true))
+    s.uiChat.Receive("CHAT_MSG_SAY","Uma linha","Luz")
+    assert(not s.log.rows[1]:find("12:34",1,true))
+    assert(s.profiles.Shared())
+    equal(s.settings.Read("chatTs"),"hm")
+    equal(s.settings.Read("chatWords"),"")
+    assert(s.profiles.Use("Outro"))
+    assert(s.uiChat.IsShown())
+    equal(s.settings.Read("chatTs"),"off")
+    equal(s.settings.Read("chatWords"),"exemplo")
+    local n=t.core()
+    local h,root=n.Settings.Open({schemaVersion=1,profiles={Antigo={values={chatPinned=true},pieces={}}}})
+    local old=n.Profiles.Open(root,h)
+    assert(old.Use("Antigo"))
+    equal(h.Read("chatPinned"),true)
+    for key,value in pairs(n.Chat.Defaults) do equal(h.Read(key),value,key) end
+end)
+
+test("chat opções: resposta com reino oculto e mensagens censuradas",function()
+    local s,input,calls=writing()
+    local ui=s.uiChat
+    ui.Receive("CHAT_MSG_WHISPER","Ação","Luz-Reino")
+    ui.Receive("CHAT_MSG_WHISPER","Outra","Luz-Vale")
+    s.button("Sussurros 2").scripts.OnClick()
+    local button=assert(s.button("Luz-Reino 1"))
+    button.scripts.OnClick(button)
+    input:SetText("Resposta")
+    assert(s.settings.Apply({chatRealm=true,chatTs="off",chatWords="acao"}))
+    equal(#s.log.rows,1)
+    assert(s.log.rows[1]:find("! ",1,true))
+    equal(input:GetText(),"Resposta")
+    input.scripts.OnEnterPressed(input)
+    equal(calls[1].target,"Luz-Reino")
+    s.r.env.C_ChatInfo.IsChatLineCensored=function() return true end
+    ui.Receive("CHAT_MSG_SAY","Ação","Oculto",nil,nil,nil,nil,nil,nil,nil,nil,42)
+    s.button("Geral 1").scripts.OnClick()
+    local line=s.log.rows[1]
+    assert(not line:find("Oculto",1,true) and not line:find("! ",1,true))
+    assert(s.settings.Set("chatTs","hms"))
+    equal(s.log.rows[1],line)
 end)
 
 return scene

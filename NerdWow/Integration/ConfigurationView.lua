@@ -15,7 +15,7 @@ local WHITE=Kit.WHITE
 local UPPER={["á"]="Á",["à"]="À",["â"]="Â",["ã"]="Ã",["é"]="É",["ê"]="Ê",["í"]="Í",["ó"]="Ó",["ô"]="Ô",["õ"]="Õ",["ú"]="Ú",["ç"]="Ç"}
 local function upper(text) return (text:upper():gsub("\195[\128-\191]",function(c) return UPPER[c] or c end)) end
 -- Ícone de cada capítulo no índice: símbolos da própria Tela 2 (Art/icon_*, gerados por Build-NerdWowArt.py).
-local ICONS={general="icon_n_cog",cards="icon_n_user",center="icon_n_bars",map="icon_i_mmap",party="icon_i_mm_lfg",
+local ICONS={general="icon_n_cog",chat="icon_i_mm_chat",cards="icon_n_user",center="icon_n_bars",map="icon_i_mmap",party="icon_i_mm_lfg",
     notifications="icon_i_bell",tooltip="icon_i_tip",bag="icon_i_ck_bag",dialogue="icon_i_dialog",camera="icon_i_eye",
     character="icon_i_rg",journal="icon_i_ck_scroll",themes="icon_n_palette",profiles="icon_n_profile",advanced="icon_i_mm_cog",
     about="icon_i_mm_ej"}

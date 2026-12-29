@@ -1805,7 +1805,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "visibility" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "visibility", "chat" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -2979,7 +2979,7 @@ end
 local function chatScene()
     local ui=addon.ChatUI
     if not ui or not UIParent then return end
-    local names={"geral","guilda","grupo","sussurros","comercio","escrita","canal","recusa","conversas"}
+    local names={"geral","guilda","grupo","sussurros","comercio","escrita","canal","recusa","conversas","etiquetas","compacto"}
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         run.deps.Settings.Set("textSize",size)
         for i,name in ipairs(names) do
@@ -3802,6 +3802,23 @@ function API.CheckFadeArtwork(initial,factor)
     return true
 end
 
+function API.ActionStates(buttons)
+    if not buttons[3].glow:IsShown() or not buttons[6].glow:IsShown() or not buttons[12].grid:IsShown() then
+        return false,"brilho ou grade"
+    end
+    local missing=false
+    for _,item in ipairs({{buttons[7].count,"2"},{buttons[8].count,"18"},{buttons[9].seconds,"7"}}) do
+        local ok,value=pcall(item[1].GetText,item[1])
+        if not ok or (issecretvalue and issecretvalue(value)) then
+            missing=true
+        elseif value~=item[2] then
+            return false,"contagem ou recarga divergente"
+        end
+    end
+    if missing then return nil,"texto de contagem ou recarga indisponível" end
+    return true
+end
+
 function API.ActionRowsCheck(rows)
     local a,b,c=rows[1],rows[2],rows[3]
     local first,second,third=a.buttons[1],b.buttons[1],c.buttons[1]
@@ -3920,8 +3937,9 @@ local function actionScenes(settings,samples)
                     and math.abs(b[2].arrow:GetTop()-b[2].frame:GetTop())<1)
                 data=addon.SelfTestFixtures.Actions()
             end
-            check("action_states",b[3].glow:IsShown() and b[6].glow:IsShown() and b[7].count:GetText()=="2"
-                and b[8].count:GetText()=="18" and b[9].seconds:GetText()=="7" and b[12].grid:IsShown())
+            local states,why=API.ActionStates(b)
+            local entry={scene=scene,textSize=size,check="action_states",passed=states,detail=why}
+            if states==nil then run.writer.Skip(entry) else result(entry) end
             check("action_idle",not ui.Surface().ticking and not s.root:GetScript("OnUpdate"))
             shot(scene,size,s.root)
         end
@@ -4007,7 +4025,7 @@ local function playerScenes(settings,bars)
             table.sort(cut)
             check("player_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
             local shown=0
-            for i,pip in ipairs(v.pips) do if pip.off:IsShown() and (pip.on:GetAlpha()==1)==(i<=sample.points) then shown=shown+1 end end
+            for i,pip in ipairs(v.pips) do if pip.off:IsShown() and API.FadeAlpha(pip.on,i<=sample.points and 1 or 0) then shown=shown+1 end end
             check("player_points",shown==(sample.max or 0),shown.." pontos corretos")
             if sample.charged then
                 local correct=true

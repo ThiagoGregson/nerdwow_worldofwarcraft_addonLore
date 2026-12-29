@@ -56,7 +56,8 @@ function Book.New(options)
         spec.enabled=enabled(spec)
         spec.definition=spec.field and r.Describe(spec.field) or {min=spec.min,max=spec.max,step=spec.step,values=spec.values}
         if spec.choicesKey then spec.definition={values=options.ReadInfo(spec.choicesKey) or {}} end
-        if spec.field then spec.value=settings.Read(spec.field)
+        if spec.field=="chatWords" and options.IsTest and options.IsTest() then spec.value=""
+        elseif spec.field then spec.value=settings.Read(spec.field)
         elseif spec.valueKey then spec.value=options.ReadInfo(spec.valueKey) end
         if spec.inverted then spec.value=not spec.value end
         return spec
@@ -126,6 +127,7 @@ function Book.New(options)
             end
         end
         if not spec or spec.expandKey or not (spec.field or spec.writeKey) or not enabled(spec) then return nil,"option_disabled" end
+        if spec.field=="chatWords" and options.IsTest and options.IsTest() then return nil,"option_disabled" end
         if spec.writeKey then return options.WriteInfo(spec.writeKey,value) end
         if spec.inverted then if type(value)~="boolean" then return nil,"invalid_setting" end; value=not value end
         local ok,code=settings.Set(spec.field,value)

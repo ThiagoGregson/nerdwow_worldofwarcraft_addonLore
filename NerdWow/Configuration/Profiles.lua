@@ -131,6 +131,7 @@ function Profiles.Encode(values, pieces)
     local parts = {}
     for _, key in ipairs(addon.Settings.ProfileFields()) do
         local value = values[key]
+        if key=="chatWords" then value=nil end
         if type(value) == "boolean" then parts[#parts + 1] = key .. "=" .. (value and "1" or "0")
         elseif type(value) == "number" then parts[#parts + 1] = key .. "=" .. number(value)
         elseif type(value) == "string" and value:match("^[%w_]+$") then parts[#parts + 1] = key .. "=" .. value end
@@ -175,7 +176,7 @@ function Profiles.Decode(code)
                 if not key then return nil, "code_invalid" end
                 local spec = addon.Settings.Describe(key)
                 -- Campo desconhecido (de uma versão mais nova ou que saiu): ignorado, sem falhar.
-                if spec and spec.profile then
+                if spec and spec.profile and key~="chatWords" then
                     local value
                     if spec.type == "boolean" then
                         if raw == "1" then value = true elseif raw == "0" then value = false end

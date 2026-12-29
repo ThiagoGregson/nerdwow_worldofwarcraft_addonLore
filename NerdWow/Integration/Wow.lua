@@ -63,7 +63,7 @@ end
 -- Somente leitura. O índice é transitório, a associação usa o ID devolvido pelo cliente.
 function Wow.ReadSpecializations()
     local api=rawget(_G,"C_SpecializationInfo")
-    if not api or not api.GetSpecialization or not api.GetSpecializationInfo then return {} end
+    if not api or not api.GetSpecialization or not api.GetSpecializationInfo then return {},nil,true end
     local function read()
         if api.IsInitialized then
             local ready=api.IsInitialized()
@@ -75,9 +75,10 @@ function Wow.ReadSpecializations()
             if secret(classID) or type(classID)~="number" then return {} end
             count=api.GetNumSpecializationsForClassID(classID)
         elseif GetNumSpecializations then count=GetNumSpecializations() end
-        if secret(count) or type(count)~="number" or count<1 then return {} end
+        if secret(count) or type(count)~="number" then return {} end
+        if count==0 then return {},nil,true end
         local index=api.GetSpecialization()
-        if secret(index) then index=nil end
+        if secret(index) then return {} end
         local list,current={},nil
         for i=1,count do
             local id,name,_,icon=api.GetSpecializationInfo(i)
@@ -87,10 +88,10 @@ function Wow.ReadSpecializations()
                 if i==index then current=id end
             end
         end
-        return list,current
+        return list,current,index==nil or index==0 or current~=nil
     end
-    local ok,list,id=pcall(read)
-    if ok then return list,id end
+    local ok,list,id,ready=pcall(read)
+    if ok then return list,id,ready end
     return {}
 end
 

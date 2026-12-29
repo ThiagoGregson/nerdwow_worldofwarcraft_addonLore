@@ -182,20 +182,37 @@ test("registro ordena capítulos opções e entrega cópias com vínculos válid
     equal(r.RegisterOption("a",{id="missing",order=3,kind="switch",field="unknown",title="Ausente"}),nil)
     equal(r.RegisterOption("a",{id="missing",order=3,kind="action",title="Ação"}),nil)
 end)
-test("catálogo contém os dezoito capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("chat configurações: livro altera perfil e oculta palavras no autoteste",function()
+    local s=scene()
+    s.open(); s.select("Chat")
+    assert(s.region("Hora nas mensagens"))
+    s.select("21:04:33")
+    equal(s.settings.Read("chatTs"),"hms")
+    local words=assert(s.control("chatWords","EditBox"))
+    words:SetText("preferencia")
+    words.scripts.OnEnterPressed(words)
+    equal(s.settings.Read("chatWords"),"preferencia")
+    s.n.SelfTestAPI={Running=function() return true end}
+    s.n.ConfigurationUI.Refresh()
+    equal(words:GetText(),"")
+    equal(s.settings.Read("chatWords"),"preferencia")
+end)
+
+test("catálogo contém os dezenove capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
     -- 0.21.0: grupos do índice da Tela 2 (Interface, História, Aparência, Conta) e o capítulo Temas.
     -- 0.23.0: capítulo Cantos (Configuration/CornerOptions.lua), depois de Propriedades e antes de Bolsa.
-    local expected={"general","cards","center","visibility","map","party","notifications","tooltip","corners","bag","dialogue","camera","character",
+    local expected={"general","cards","center","visibility","map","party","chat","notifications","tooltip","corners","bag","dialogue","camera","character",
         "journal","themes","profiles","advanced","about"}
     equal(#chapters,#expected)
     for index,id in ipairs(expected) do equal(chapters[index].id,id) end
-    local parts={[1]="Interface",[11]="História",[15]="Aparência",[16]="Conta"}
+    local parts={[1]="Interface",[12]="História",[16]="Aparência",[17]="Conta"}
     for index,spec in ipairs(chapters) do equal(spec.part,parts[index]) end
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[13].title,"Personagem")
+    equal(chapters[14].title,"Personagem")
+    equal(#r.Options("chat"),16)
     for _,id in ipairs({"cards","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
@@ -261,7 +278,7 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     for _,id in ipairs({"playerFrameEnabled","targetFrameEnabled"}) do
         local own; for _,spec in ipairs(r.Options("center")) do if spec.id==id then own=spec end end
         equal(own.kind,"switch"); equal(own.soon,false)
-        equal(n.Settings.Describe(id).default,true); equal(n.Settings.Describe(id).profile,nil)
+        equal(n.Settings.Describe(id).default,true); equal(n.Settings.Describe(id).profile,true)
     end
     for _,spec in ipairs(r.Options("character")) do
         if spec.id=="name" or spec.id=="title" then equal(spec.soon,true); equal(spec.field,nil)
@@ -281,7 +298,7 @@ test("catálogo contém os dezoito capítulos e placeholders inativos sem campos
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,119)
+    local fields=r.Fields(); equal(#fields,135)
     local count=0
     for _,option in ipairs(r.Options("center")) do
         if option.field and option.field:match("^actionRow%d") then

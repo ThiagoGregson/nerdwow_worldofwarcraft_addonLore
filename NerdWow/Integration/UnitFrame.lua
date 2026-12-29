@@ -1,6 +1,13 @@
 local _,addon=...
 local F={list={}}
 addon.UnitFrame=F
+local waitingForProfile=false
+function F.WaitForProfile() waitingForProfile=true end
+function F.ProfileReady()
+    if not waitingForProfile then return end
+    waitingForProfile=false
+    for _,ui in ipairs(F.list) do ui.Layout() end
+end
 
 -- Controle comum das janelas do jogador e do alvo: quadro seguro, espera pelo fim do combate, lugar ao lado das barras,
 -- troca com o quadro do jogo e exemplos do autoteste. spec descreve o que muda entre elas; c é o estado visível a ela.
@@ -165,6 +172,10 @@ function F.New(spec)
     end
     function UI.Layout(notify)
         if not settings or not (notify or ready or pending) then return end
+        if waitingForProfile and not ready then
+            pending=true
+            return
+        end
         if failed and not native().Active() then return end
         if notify and not testing then choice=true end
         if InCombatLockdown() or simulatedCombat then

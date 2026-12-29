@@ -235,6 +235,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     -- é tirado (nenhum arquivo fica sem registro) e shots_recorded reprova com a recusa; com lugar, shots_recorded aprova.
     assert(S.MAX_SHOTS>=398,"capacidade insuficiente para as cenas do Retail e de escrita")
     assert(S.MAX_SHOTS>=407,"capacidade insuficiente para as cenas de especialização")
+    assert(S.MAX_SHOTS>=413,"capacidade insuficiente para as cenas do chat")
     assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
     local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
     roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",confirmed="121926_193357",at=1797719636,rect={left=1,top=2,width=3,height=4}})
@@ -725,6 +726,23 @@ local function collectorScene(secret)
     return n,node,env.UIParent
 end
 
+test("autoteste: estados das ações com texto secreto e divergência legível",function()
+    local secret="texto protegido"
+    local n=collectorScene(secret)
+    local function label(text) return {GetText=function() return text end} end
+    local shown={IsShown=function() return true end}
+    local buttons={[3]={glow=shown},[6]={glow=shown},[7]={count=label(secret)},
+        [8]={count=label("18")},[9]={seconds=label("7")},[12]={grid=shown}}
+    equal(n.SelfTestAPI.ActionStates(buttons),nil)
+    buttons[8].count=label("17")
+    equal(n.SelfTestAPI.ActionStates(buttons),false)
+    buttons[8].count=label("18")
+    buttons[7].count=label("2")
+    equal(n.SelfTestAPI.ActionStates(buttons),true)
+    buttons[12].grid={IsShown=function() return false end}
+    equal(n.SelfTestAPI.ActionStates(buttons),false)
+end)
+
 test("autoteste: alfa quantizado e linha sem texto do cliente",function()
     local n=collectorScene()
     local api=n.SelfTestAPI
@@ -1003,7 +1021,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.81.0")
+    equal(run.version,"0.82.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1318,7 +1336,7 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
             shots[entry.scene.."/"..entry.textSize]=true
         end
     end
-    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_profiles_on","livro_profiles_pending","livro_character","livro_center"}) do
+    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_profiles_on","livro_profiles_pending","livro_character","livro_center","livro_chat"}) do
         for _,size in ipairs({85,100,130}) do assert(shots[scene.."/"..size],"sem print: "..scene.." "..size) end
     end
     equal(shots["livro_fosco_leve/100"],true); equal(shots["livro_fosco_forte/100"],true)
@@ -1645,7 +1663,7 @@ test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, 
     for _,entry in ipairs(run.shots) do
         if entry.scene:find("^chat_") then chatShots=chatShots+1 end
     end
-    equal(chatShots,27)
+    equal(chatShots,33)
     -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
     for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)

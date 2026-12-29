@@ -184,6 +184,8 @@ end
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_DISABLED"
 dialogueEvents[#dialogueEvents + 1] = "QUEST_LOG_UPDATE"
 dialogueEvents[#dialogueEvents + 1] = "PLAYER_REGEN_ENABLED"
+dialogueEvents[#dialogueEvents + 1] = "PLAYER_SPECIALIZATION_CHANGED"
+dialogueEvents[#dialogueEvents + 1] = "PLAYER_TALENT_UPDATE"
 -- Prints do autoteste: o resultado do Screenshot() chega por evento (SelfTestAPI.Handle).
 dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_SUCCEEDED"
 dialogueEvents[#dialogueEvents + 1] = "SCREENSHOT_FAILED"
@@ -435,7 +437,7 @@ end
 
 -- Perfil do personagem: na primeira entrada no mundo, o personagem usa o perfil dele ou o Padrão da conta.
 local function bindProfile()
-    if not profiles or profileBound then return end
+    if not profiles or profileBound or InCombatLockdown() then return end
     local payload=Wow.ReadCharacter()
     if type(payload)~="table" or type(payload.guid)~="string" or type(payload.name)~="string" then return end
     local label=payload.name
@@ -511,7 +513,10 @@ Wow.Listen(function(event, loadedName, experience, money)
                 {message=string.format("Conflitos de regras de abas e modos resolvidos: %d.",conflicts)},{stage="organizer_migration"})
         end
         -- Perfis de interface: migração aditiva das configurações atuais para o perfil Padrão.
-        local profilesOK,opened=addon.DiagnosticAPI.Try(addon.Profiles.Open,settingsRoot,settings)
+        local profilesOK,opened=addon.DiagnosticAPI.Try(addon.Profiles.Open,settingsRoot,settings,{
+            Locked=InCombatLockdown,
+            Notify=function(name) Wow.Print("Perfil “"..name.."” carregado pela especialização.") end,
+        })
         if profilesOK then profiles=opened; addon.Window.profiles=opened
         else addon.DiagnosticAPI.Record("interface","profiles_open_failed",opened,{stage="profiles_open"}) end
         addon.EditMode.Initialize({Settings=settings,Profiles=profiles})
@@ -628,7 +633,13 @@ Wow.Listen(function(event, loadedName, experience, money)
         -- Eventos só do sentinela não seguem para as capturas (nem para a captura de lugar).
         if event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then return end
         if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then taintLogSession() end
-        if event=="PLAYER_ENTERING_WORLD" then bindProfile() end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED" then bindProfile() end
+        if profileBound and (event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED"
+            or event=="PLAYER_TALENT_UPDATE" or event=="PLAYER_SPECIALIZATION_CHANGED" and loadedName=="player") then
+            local list,id=Wow.ReadSpecializations()
+            profiles.ObserveSpecs(list,id)
+            if addon.ConfigurationUI.IsOpen() then addon.ConfigurationUI.Refresh() end
+        end
         -- Brasões recusados no ADDON_LOADED têm uma segunda tentativa depois da tela de carregamento.
         if event=="PLAYER_ENTERING_WORLD" and not artConfirmed then
             artConfirmed=true

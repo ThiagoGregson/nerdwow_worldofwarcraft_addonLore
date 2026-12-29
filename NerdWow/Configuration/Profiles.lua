@@ -71,6 +71,10 @@ function Profiles.Migrate(root)
                 clean[name] = { values = addon.OrganizerSettings.LegacyValues(profile.values,cleanValues(profile.values)),
                     pieces = addon.Pieces.Clean(profile.pieces) }
                 local current = clean[name]
+                -- Antes da 0.81.0 as duas janelas usavam uma escolha comum à conta.
+                for _,key in ipairs({"playerFrameEnabled","targetFrameEnabled"}) do
+                    if current.values[key]==nil and type(root[key])=="boolean" then current.values[key]=root[key] end
+                end
                 current.cornerSeen, current.cornerPending = addon.Corners.Introduce(current.values, profile.cornerSeen, profile.cornerPending)
             end
         end
@@ -90,6 +94,23 @@ function Profiles.Migrate(root)
         end
     end
     root.profileByCharacter = map
+    local bySpec = {}
+    if type(root.specByCharacter) == "table" then
+        for key,options in pairs(root.specByCharacter) do
+            if type(key)=="string" and type(options)=="table" then
+                local record = {enabled=options.enabled==true,notice=options.notice~=false,links={}}
+                if type(options.links)=="table" then
+                    for id,name in pairs(options.links) do
+                        if type(id)=="number" and id>0 and id%1==0 and clean[name] then
+                            record.links[id]=name
+                        end
+                    end
+                end
+                bySpec[key]=record
+            end
+        end
+    end
+    root.specByCharacter=bySpec
 end
 
 -- Soma de verificação do código: detecta colagem cortada ou alterada (não é segurança).
@@ -170,11 +191,23 @@ function Profiles.Decode(code)
 end
 
 -- handle: Settings handle aberto sobre `root` (já migrada por Profiles.Migrate).
-function Profiles.Open(root, handle)
+function Profiles.Open(root, handle, adapter)
     Profiles.Migrate(root)
     local active, character, characterName = Profiles.DEFAULT, nil, nil
     local applying = false
     local m = {}
+    local specs, currentID, pending = {}, nil, nil
+    adapter = adapter or {}
+    local function locked() return adapter.Locked and adapter.Locked() end
+    local function preferences() return root.specByCharacter[character] end
+    local function automatic()
+        local record = preferences()
+        return record and record.enabled or false
+    end
+    local function options()
+        if not preferences() then root.specByCharacter[character]={enabled=false,notice=true,links={}} end
+        return preferences()
+    end
     local function profile(name) return root.profiles[name] end
     local function count()
         local total = 0
@@ -197,7 +230,7 @@ function Profiles.Open(root, handle)
         active = name
         if character then root.profileByCharacter[character] = name end
         applying = true
-        local ok, code = handle.Apply(complete(current.values))
+        local ok, code = handle.Apply(complete(current.values),true)
         applying = false
         if not ok then return nil, code end
         current.values = addon.OrganizerSettings.LegacyValues(current.values,complete(current.values))
@@ -205,6 +238,50 @@ function Profiles.Open(root, handle)
         return true
     end
     function m.Active() return active end
+    function m.SpecState()
+        local record = preferences()
+        return {enabled=automatic(),notice=not record or record.notice,links=copy(record and record.links or {}),
+            specs=copy(specs),current=currentID,pending=pending,bound=character~=nil}
+    end
+
+    local function reconcile()
+        local record = preferences()
+        local destination = automatic() and currentID and record.links[currentID]
+        if not profile(destination) or destination == active then destination=nil end
+        local previous = pending
+        pending = locked() and destination or nil
+        if destination and not pending then
+            local ok,code = apply(destination)
+            if not ok then return nil,code end
+            if record.notice and adapter.Notify then adapter.Notify(destination) end
+        elseif previous ~= pending then
+            handle.Emit({"profileSpec"})
+        end
+        return true
+    end
+
+    function m.ObserveSpecs(list,id)
+        specs,currentID = list or {},id
+        return reconcile()
+    end
+    function m.SetAutomatic(value)
+        if not character or type(value)~="boolean" or locked() then return nil,"option_disabled" end
+        options().enabled=value
+        return reconcile()
+    end
+    function m.SetNotice(value)
+        if not character or type(value)~="boolean" or locked() then return nil,"option_disabled" end
+        options().notice=value
+        return true
+    end
+    function m.LinkSpec(id,name)
+        if not character or locked() or not automatic() then return nil,"option_disabled" end
+        local known=false
+        for _,spec in ipairs(specs) do if spec.id==id then known=true end end
+        if not known or (name~="" and not profile(name)) then return nil,"profile_unknown" end
+        options().links[id]=name~="" and name or nil
+        return reconcile()
+    end
     function m.AnnounceCorners(notify)
         local pending = profile(active).cornerPending
         for _, spec in ipairs(addon.Corners.BUTTONS) do
@@ -222,17 +299,21 @@ function Profiles.Open(root, handle)
     -- Liga o personagem (GUID e nome para exibição): aplica o perfil dele ou o Padrão da conta.
     function m.Bind(key, name)
         if type(key) ~= "string" or key == "" then return nil, "profile_character" end
+        if locked() then return nil,"option_disabled" end
+        specs,currentID,pending = {},nil,nil
         character, characterName = key, type(name) == "string" and name ~= "" and name or nil
         local mapped = root.profileByCharacter[key]
         return apply(mapped and profile(mapped) and mapped or Profiles.DEFAULT)
     end
     function m.Use(name)
+        if automatic() or locked() then return nil,"option_disabled" end
         if not profile(name) then return nil, "profile_unknown" end
         return apply(name)
     end
     -- Perfil próprio: um perfil com o nome do personagem, copiado do que está em uso.
     function m.IsOwn() return characterName ~= nil and active == characterName end
     function m.Own()
+        if automatic() or locked() then return nil,"option_disabled" end
         if not characterName then return nil, "profile_character" end
         local name = Profiles.ValidName(characterName)
         if not name then return nil, "profile_name_invalid" end
@@ -244,7 +325,7 @@ function Profiles.Open(root, handle)
         end
         return apply(name)
     end
-    function m.Shared() return apply(Profiles.DEFAULT) end
+    function m.Shared() return m.Use(Profiles.DEFAULT) end
     local function unique(base)
         local name, index = base, 2
         while profile(name) do
@@ -255,6 +336,7 @@ function Profiles.Open(root, handle)
     end
     -- Novo perfil com os padrões; nome livre ou "Perfil N".
     function m.Create(name)
+        if automatic() or locked() then return nil,"option_disabled" end
         if count() >= Profiles.MAX then return nil, "profile_limit" end
         local valid, code = Profiles.ValidName(name or "Perfil")
         if not valid then return nil, code end
@@ -265,6 +347,7 @@ function Profiles.Open(root, handle)
         return apply(valid)
     end
     function m.Copy(name)
+        if automatic() or locked() then return nil,"option_disabled" end
         if count() >= Profiles.MAX then return nil, "profile_limit" end
         local valid, code = Profiles.ValidName(name or (active .. " (cópia)"))
         if not valid then return nil, code end
@@ -282,6 +365,10 @@ function Profiles.Open(root, handle)
         if profile(valid) then return nil, "profile_exists" end
         root.profiles[valid], root.profiles[active] = root.profiles[active], nil
         for key, mapped in pairs(root.profileByCharacter) do if mapped == active then root.profileByCharacter[key] = valid end end
+        for _,record in pairs(root.specByCharacter) do
+            for id,mapped in pairs(record.links) do if mapped==active then record.links[id]=valid end end
+        end
+        if pending==active then pending=valid end
         if characterName == active then characterName = valid end
         active = valid
         handle.Emit({ "profile" })
@@ -289,14 +376,20 @@ function Profiles.Open(root, handle)
     end
     -- Apagar o perfil em uso: quem o usava volta ao Padrão. O Padrão não se apaga.
     function m.Delete()
+        if locked() then return nil,"option_disabled" end
         if active == Profiles.DEFAULT then return nil, "profile_default" end
         local removed = active
         root.profiles[removed] = nil
         for key, mapped in pairs(root.profileByCharacter) do if mapped == removed then root.profileByCharacter[key] = nil end end
+        for _,record in pairs(root.specByCharacter) do
+            for id,mapped in pairs(record.links) do if mapped==removed then record.links[id]=nil end end
+        end
+        if pending==removed then pending=nil end
         return apply(Profiles.DEFAULT)
     end
     -- Restaurar: o perfil em uso volta aos padrões, posições incluídas.
     function m.Restore()
+        if locked() then return nil,"option_disabled" end
         local current = profile(active)
         current.values, current.pieces = addon.OrganizerSettings.LegacyValues(current.values,defaults()), {}
         return apply(active)
@@ -314,6 +407,7 @@ function Profiles.Open(root, handle)
     end
     -- Perfil pronto: padrões do perfil (tema mantido) + chaves do pronto que existem; posições voltam.
     function m.Preset(id)
+        if locked() then return nil,"option_disabled" end
         for _, preset in ipairs(m.Presets()) do
             if preset.id == id then
                 if not preset.available then return nil, "profile_preset_soon" end
@@ -341,6 +435,7 @@ function Profiles.Open(root, handle)
     end
     -- Importar: valida tudo antes; só então aplica valores e posições ao perfil em uso.
     function m.Import(code)
+        if locked() then return nil,"option_disabled" end
         local values, pieces = Profiles.Decode(code)
         if not values then return nil, pieces end
         local current = profile(active)

@@ -8,20 +8,29 @@ addon.ProfileOptions={Register=function(r)
     r.RegisterChapter({id="profiles",order=13,part="Conta",title="Perfis",description="Perfis prontos e o código para levar o seu layout."})
     local order=0
     local function option(spec) order=order+1; spec.order=order; r.RegisterOption("profiles",spec) end
+    option({id="auto",group="Especialização",kind="switch",title="Trocar com a especialização",
+        valueKey="profiles.auto",writeKey="profiles.auto",availableKey="profiles.bound",protected=true,
+        description="Cada especialização pode usar um perfil. Em combate, a troca espera o fim da luta."})
+    option({id="specialization",group="Especialização",kind="select",title="Especialização",
+        expandKey="profiles.specs",valueKey="profiles.link",writeKey="profiles.link",choicesKey="profiles.links",
+        availableKey="profiles.auto",protected=true,description="Sem associação, mantém o perfil em uso."})
+    option({id="notice",group="Especialização",kind="switch",title="Avisar ao trocar de perfil",
+        valueKey="profiles.notice",writeKey="profiles.notice",availableKey="profiles.auto",protected=true})
     option({id="active",group="Perfil em uso",kind="select",title="Perfil em uso",valueKey="profiles.active",choicesKey="profiles.list",
-        writeKey="profiles.use",description="Os perfis ficam na conta: qualquer personagem pode usar qualquer um."})
+        writeKey="profiles.use",availableKey="profiles.manual",protected=true,
+        description="Para escolher manualmente, desligue Trocar com a especialização."})
     option({id="owner",group="Perfil em uso",kind="select",title="Este personagem usa",valueKey="profiles.owner",choicesKey="profiles.owners",
-        writeKey="profiles.owner",description="Um perfil próprio, com o nome do personagem, ou o Padrão compartilhado da conta."})
+        writeKey="profiles.owner",availableKey="profiles.manual",protected=true,description="Um perfil próprio, com o nome do personagem, ou o Padrão compartilhado da conta."})
     option({id="name",group="Perfil em uso",kind="text",title="Nome do perfil",valueKey="profiles.name",writeKey="profiles.rename",commit=true,
         availableKey="profiles.renamable",description="Escreva o nome novo e tecle Enter. O Padrão não muda de nome."})
-    option({id="create",group="Perfil em uso",kind="action",action="profiles.create",title="Novo perfil",button="Criar",
+    option({id="create",group="Perfil em uso",kind="action",action="profiles.create",availableKey="profiles.manual",protected=true,title="Novo perfil",button="Criar",
         description="Começa do jeito que o NerdWow vem."})
-    option({id="copy",group="Perfil em uso",kind="action",action="profiles.copy",title="Copiar perfil",button="Copiar",
+    option({id="copy",group="Perfil em uso",kind="action",action="profiles.copy",availableKey="profiles.manual",protected=true,title="Copiar perfil",button="Copiar",
         description="Duplica o perfil em uso para experimentar sem perder o original."})
     option({id="restore",group="Perfil em uso",kind="action",action="profiles.restore",title="Restaurar perfil",button="Restaurar",
         confirm="profileRestore",description="Volta o perfil em uso aos padrões, posições das peças incluídas."})
     option({id="delete",group="Perfil em uso",kind="action",action="profiles.delete",title="Apagar perfil",button="Apagar",
-        confirm="profileDelete",availableKey="profiles.deletable",description="Quem usava este perfil volta ao Padrão. O Padrão não pode ser apagado."})
+        confirm="profileDelete",protected=true,availableKey="profiles.deletable",description="Quem usava este perfil volta ao Padrão. O Padrão não pode ser apagado."})
     -- Perfis prontos do mockup: só as chaves que já existem; sem nenhuma, o cartão fica em breve.
     for _,preset in ipairs(addon.Profiles.PRESETS) do
         local known=preset.id=="default"

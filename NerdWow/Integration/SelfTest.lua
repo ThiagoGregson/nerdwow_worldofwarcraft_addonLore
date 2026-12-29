@@ -1099,6 +1099,7 @@ local function cleanup()
     if addon.EditMode.IsOpen() then pcall(addon.EditMode.Close) end
     pcall(addon.ConfigurationUI.Close)
     pcall(addon.ConfigurationUI.SetSampleProfileForTest, nil)
+    pcall(addon.ConfigurationUI.SetSpecFixture, nil)
     -- Posições das peças do perfil em uso voltam como estavam (0.58.0: depois de desligar a camada do autoteste).
     pcall(addon.Window.UseTestLayer, nil)
     if run.pieces and run.deps.Profiles then pcall(run.deps.Profiles.SetPieces, run.pieces) end
@@ -1843,6 +1844,7 @@ local function bookScene(scene)
     for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
         local theme = useTheme()
         deps.Settings.Set("textSize", size); deps.Settings.Set("themeAuto", false); deps.Settings.Set("theme", theme)
+        UI.SetSpecFixture("off")
         local opened = UI.Open() and waitFor(isOpen, 3)
         result({ scene = scene.id, textSize = size, check = "opened", passed = opened == true })
         if opened then
@@ -1858,6 +1860,20 @@ local function bookScene(scene)
                     result({scene=scene.id.."_"..chapter,textSize=size,check="screenshot",passed=false,detail="moldura indisponível"})
                 end
             end
+            for _,mode in ipairs({"on","pending"}) do
+                UI.SetSpecFixture(mode)
+                UI.Select("profiles")
+                wait(API.SETTLE * 3)
+                local window=bookWindow()
+                local id="livro_profiles_"..mode
+                measure(id,size,UI.Surface(),nil,nil,window)
+                if window and window.frame then
+                    shot(id,size,window.frame)
+                else
+                    result({scene=id,textSize=size,check="screenshot",passed=false,detail="moldura indisponível"})
+                end
+            end
+            UI.SetSpecFixture(nil)
             if size == 100 then
                 UI.SetSampleProfileForTest("Perfil de exemplo")
                 UI.Select("general"); wait(API.SETTLE * 3)
@@ -1867,6 +1883,7 @@ local function bookScene(scene)
             end
         end
         close(size)
+        UI.SetSpecFixture(nil)
     end
     -- Temas aguardando revisão: geometria sem print. Sem nenhuma abertura no tema aprovado, não há o que medir.
     if not openedOnce then
@@ -3762,6 +3779,29 @@ function API.FadeAlpha(object,expected)
     return math.abs(step-nearest) < .00001 and (nearest == math.floor(scaled) or nearest == math.ceil(scaled))
 end
 
+-- O suporte tem regiões com opacidades próprias e a moldura muda quando as janelas se unem.
+function API.FadeArtwork(root)
+    local initial = {}
+    for index,region in ipairs(list(root,"GetRegions")) do
+        local base = call(region,"GetAlpha")
+        if type(base) ~= "number" then return nil,"alfa inicial da região "..index end
+        initial[index] = {region=region,base=base}
+    end
+    if #initial == 0 then return nil,"suporte sem regiões" end
+    return initial
+end
+
+function API.CheckFadeArtwork(initial,factor)
+    if not initial then return false end
+    for index,item in ipairs(initial) do
+        local expected = item.base * factor
+        if not API.FadeAlpha(item.region,expected) then
+            return false,"região "..index.." • esperado "..expected.." • observado "..tostring(call(item.region,"GetAlpha"))
+        end
+    end
+    return true
+end
+
 function API.ActionRowsCheck(rows)
     local a,b,c=rows[1],rows[2],rows[3]
     local first,second,third=a.buttons[1],b.buttons[1],c.buttons[1]
@@ -4106,15 +4146,17 @@ local function targetScenes(settings,bars)
             check("target_text",#cut==0,"cortado ou escondido: "..table.concat(cut,", "))
             check("target_empty",v.empty:IsShown()==(sample.empty==true) and v.front:IsShown()~=v.empty:IsShown(),"emblema e conteúdo trocados")
             if sample.fade then
-                addon.CenterFade.Preview(sample.fade)
                 local block=bars.Surface()
+                local initial,why=API.FadeArtwork(block.root)
+                addon.CenterFade.Preview(sample.fade)
                 local alpha=API.FadeAlpha
                 local unit=sample.fade=="all" and .25 or 1
                 local row=sample.fade=="art" and 1 or .25
                 local art=sample.fade=="bars" and 1 or .25
                 local ownSurface=player and player.Surface()
+                local artwork,detail=API.CheckFadeArtwork(initial,art)
                 check("fade_scope",ownSurface and alpha(s.root,unit) and alpha(ownSurface.root,unit)
-                    and alpha(block.rows[1].frame,row) and alpha(block.root:GetRegions(),art),"alfa do bloco")
+                    and alpha(block.rows[1].frame,row) and artwork,why or detail or "alfa das janelas ou da linha")
             end
             check("target_idle",not s.root:GetScript("OnUpdate") and not v.health.status:GetScript("OnUpdate")
                 and not v.power.status:GetScript("OnUpdate"),"OnUpdate ativo em repouso")

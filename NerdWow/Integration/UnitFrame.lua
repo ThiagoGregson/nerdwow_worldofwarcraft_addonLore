@@ -122,11 +122,11 @@ function F.New(spec)
             return
         end
         if not testing and not settings.Read(option) and native().Active() then
-            if choice then addon.Wow.RequestUnitReload() end
+            if choice then settings.AfterProfile(addon.Wow.RequestUnitReload) end
         end
         if not testing and not settings.Read(option) and not native().Active() then disable(); return end
         if mismatch() and not testing and settings.Read(option) then
-            if choice and not modeNotice then addon.Wow.RequestUnitReload(); modeNotice=true end
+            if choice and not modeNotice then settings.AfterProfile(addon.Wow.RequestUnitReload); modeNotice=true end
         else modeNotice=nil end
         if failed then pending=false; return end
         if not ready then

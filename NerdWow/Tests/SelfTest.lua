@@ -234,6 +234,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     -- 0.55.1: a 0.55.0 tirou 169 prints com limite 160. ShotRoom é consultado antes de cada print: sem lugar, o print não
     -- é tirado (nenhum arquivo fica sem registro) e shots_recorded reprova com a recusa; com lugar, shots_recorded aprova.
     assert(S.MAX_SHOTS>=398,"capacidade insuficiente para as cenas do Retail e de escrita")
+    assert(S.MAX_SHOTS>=407,"capacidade insuficiente para as cenas de especialização")
     assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
     local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
     roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",confirmed="121926_193357",at=1797719636,rect={left=1,top=2,width=3,height=4}})
@@ -735,6 +736,12 @@ test("autoteste: alfa quantizado e linha sem texto do cliente",function()
     assert(not api.FadeAlpha(region(62/255),.25))
     assert(not api.FadeAlpha(region(254/255),1))
     assert(not api.FadeAlpha(region(nil),.25))
+    local first,second=region(.5),region(1)
+    local art=api.FadeArtwork({GetRegions=function() return first,second end})
+    first.GetAlpha=function() return .125 end
+    assert(not api.CheckFadeArtwork(art,.25))
+    second.GetAlpha=function() return 64/255 end
+    assert(api.CheckFadeArtwork(art,.25))
     local rows={}
     for i=1,3 do
         local row={buttons={}}
@@ -996,7 +1003,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.80.1")
+    equal(run.version,"0.81.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1311,7 +1318,7 @@ test("autoteste: livro fotografado no Nerdistórias e temas aguardando revisão 
             shots[entry.scene.."/"..entry.textSize]=true
         end
     end
-    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_character","livro_center"}) do
+    for _,scene in ipairs({"livro_general","livro_cards","livro_themes","livro_profiles","livro_profiles_on","livro_profiles_pending","livro_character","livro_center"}) do
         for _,size in ipairs({85,100,130}) do assert(shots[scene.."/"..size],"sem print: "..scene.." "..size) end
     end
     equal(shots["livro_fosco_leve/100"],true); equal(shots["livro_fosco_forte/100"],true)

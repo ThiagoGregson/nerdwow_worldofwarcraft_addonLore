@@ -35,10 +35,23 @@ end
 function UI.Surface() return view and view.Surface() end
 -- Inspeção do livro (autoteste e testes): peças, foco de teclado.
 function UI.View() return view end
+local specFixture
 function UI.SetSampleProfileForTest(value) sampleProfile=value; UI.Refresh() end
+function UI.SetSpecFixture(mode)
+    specFixture=mode and {
+        enabled=mode~="off",notice=true,bound=true,pending=mode=="pending" and "Grupo" or nil,
+        links={[62]="Grupo",[63]="Solo"},current=62,
+        specs={{id=62,name="Arcano",icon=135932},{id=63,name="Fogo",icon=135810},{id=64,name="Gélido",icon=135846}},
+    } or nil
+    UI.Refresh()
+end
 function UI.Refresh()
     if not UI.IsOpen() then return end
-    if InCombatLockdown() then view.SuspendProtected(); return end
+    if InCombatLockdown() then
+        view.SuspendProtected()
+        if services.Profiles then view.Pending(services.Profiles.SpecState().pending) end
+        return
+    end
     safe(function()
         local location,character=UI.Context()
         local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
@@ -48,7 +61,9 @@ function UI.Refresh()
         -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
         snapshot.selectCode=UI.TakeExport()
         -- Rodapé (perfil em uso) e preferências de movimento da janela (Animações e Pó de fada).
-        snapshot.profile=sampleProfile or (services.Profiles and services.Profiles.Active())
+        local state=specFixture or (services.Profiles and services.Profiles.SpecState())
+        snapshot.profile=specFixture and "Solo" or sampleProfile or (services.Profiles and services.Profiles.Active())
+        snapshot.pending=state and state.pending
         snapshot.motion=services.Settings.Read("reduceMotion")~=true
         snapshot.dust=services.Settings.Read("fairyDust")~=false
         local ready=view.Render(snapshot,theme)
@@ -206,23 +221,38 @@ end
 local function profileInfo(key)
     local profiles=services.Profiles
     if not profiles then return nil end
-    if key=="profiles.active" or key=="profiles.name" then return profiles.Active() end
-    if key=="profiles.list" then
+    local state=specFixture or profiles.SpecState()
+    if key=="profiles.auto" then return state.enabled end
+    if key=="profiles.notice" then return state.notice end
+    if key=="profiles.bound" then return state.bound end
+    if key=="profiles.manual" then return not state.enabled end
+    if key=="profiles.specs" then return state.specs end
+    local id=key:match("^profiles%.link%.(%d+)$")
+    if id then return state.links[tonumber(id)] or "" end
+    if key=="profiles.active" or key=="profiles.name" then return specFixture and "Solo" or profiles.Active() end
+    if key=="profiles.list" or key=="profiles.links" then
         local values={}
-        for _,name in ipairs(profiles.List()) do values[#values+1]={value=name,text=name} end
+        if key=="profiles.links" then values[1]={value="",text="Sem associação"} end
+        local names=specFixture and {"Padrão","Grupo","Solo"} or profiles.List()
+        for _,name in ipairs(names) do values[#values+1]={value=name,text=name} end
         return values
     end
-    if key=="profiles.owner" then return profiles.IsOwn() and "own" or "shared" end
+    if key=="profiles.owner" then return not specFixture and profiles.IsOwn() and "own" or "shared" end
     if key=="profiles.owners" then
         return {{value="own",text=addon.Text.profileOwners.own},{value="shared",text=addon.Text.profileOwners.shared}}
     end
     if key=="profiles.renamable" or key=="profiles.deletable" then return profiles.Active()~=addon.Profiles.DEFAULT end
-    if key=="profiles.code" then return profileState.code end
-    if key=="profiles.status" then return profileState.status end
+    if key=="profiles.code" then return specFixture and "" or profileState.code end
+    if key=="profiles.status" then return specFixture and "" or profileState.status end
 end
 local function profileWrite(key,value)
     local profiles=services.Profiles
     if not profiles then return nil,"profile_unknown" end
+    if specFixture then return nil,"option_disabled" end
+    if key=="profiles.auto" then return profiles.SetAutomatic(value) end
+    if key=="profiles.notice" then return profiles.SetNotice(value) end
+    local id=key:match("^profiles%.link%.(%d+)$")
+    if id then return profiles.LinkSpec(tonumber(id),value) end
     if key=="profiles.code" then
         if type(value)~="string" then return nil,"invalid_setting" end
         profileState.code=value; return true

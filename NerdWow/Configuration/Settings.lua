@@ -132,7 +132,11 @@ function Settings.Open(saved)
     end
     -- Várias chaves de uma vez (troca de perfil, perfil pronto, código importado): valida tudo antes,
     -- aplica e avisa uma vez só com as chaves que mudaram.
-    function handle.Apply(values)
+    local afterProfile
+    function handle.AfterProfile(callback)
+        if afterProfile then afterProfile[callback]=true else callback() end
+    end
+    function handle.Apply(values,profileChange)
         if type(values)~="table" then return nil,"invalid_fields" end
         for key,value in pairs(values) do
             local ok,code=Settings.Validate(key,value)
@@ -145,7 +149,14 @@ function Settings.Open(saved)
                 root[key]=values[key]
             end
         end
-        notify(changed); return true
+        if profileChange then afterProfile={} end
+        notify(changed)
+        if profileChange then
+            local callbacks=afterProfile
+            afterProfile=nil
+            for callback in pairs(callbacks) do callback() end
+        end
+        return true
     end
     -- Aviso de mudança em dado que não é campo (posições das peças, perfil em uso), pela mesma via.
     function handle.Emit(keys)

@@ -67,13 +67,34 @@ function Book.New(options)
         return Book.Plain(spec.title):find(needle,1,true) or Book.Plain(spec.description):find(needle,1,true)
             or Book.Plain(spec.group):find(needle,1,true)
     end
+    local function optionsFor(chapterID)
+        local result={}
+        for _,spec in ipairs(r.Options(chapterID)) do
+            if spec.expandKey then
+                local items=options.ReadInfo and options.ReadInfo(spec.expandKey)
+                for _,item in ipairs(type(items)=="table" and items or {}) do
+                    local row={}
+                    for key,value in pairs(spec) do row[key]=value end
+                    row.expandKey=nil
+                    row.id=spec.id.."."..item.id
+                    row.title,row.icon=item.name,item.icon
+                    row.valueKey=spec.valueKey.."."..item.id
+                    row.writeKey=spec.writeKey.."."..item.id
+                    result[#result+1]=row
+                end
+            else
+                result[#result+1]=spec
+            end
+        end
+        return result
+    end
     function book.Snapshot()
         local result={chapters=r.Chapters(),chapter=chapter,options={},textSize=settings.Read("textSize"),query=query}
         -- Contador do índice (.cw-nav em): opções com efeito no capítulo (as "em breve" não contam).
         for index,spec in ipairs(result.chapters) do
             spec.roman=Book.Roman(index); spec.page=index
             local count=0
-            for _,option in ipairs(r.Options(spec.id)) do if not option.soon and visible(option) then count=count+1 end end
+            for _,option in ipairs(optionsFor(spec.id)) do if not option.soon and visible(option) then count=count+1 end end
             spec.count=count
             if spec.id==chapter then result.header=spec end
         end
@@ -83,7 +104,7 @@ function Book.New(options)
             local needle=Book.Plain(query)
             result.searching=true
             for _,spec in ipairs(result.chapters) do
-                for _,option in ipairs(r.Options(spec.id)) do
+                for _,option in ipairs(optionsFor(spec.id)) do
                     if visible(option) and matches(option,needle) then
                         option.group=spec.title..(option.group and " · "..option.group or "")
                         result.options[#result.options+1]=prepare(option,spec.id)
@@ -92,14 +113,19 @@ function Book.New(options)
             end
             return result
         end
-        for _,spec in ipairs(r.Options(chapter)) do
+        for _,spec in ipairs(optionsFor(chapter)) do
             if visible(spec) then result.options[#result.options+1]=prepare(spec,chapter) end
         end
         return result
     end
     function book.Write(id,value,chapterID)
         local spec=r.Option(chapterID or chapter,id)
-        if not spec or not (spec.field or spec.writeKey) or not enabled(spec) then return nil,"option_disabled" end
+        if not spec then
+            for _,row in ipairs(optionsFor(chapterID or chapter)) do
+                if row.id==id then spec=row; break end
+            end
+        end
+        if not spec or spec.expandKey or not (spec.field or spec.writeKey) or not enabled(spec) then return nil,"option_disabled" end
         if spec.writeKey then return options.WriteInfo(spec.writeKey,value) end
         if spec.inverted then if type(value)~="boolean" then return nil,"invalid_setting" end; value=not value end
         local ok,code=settings.Set(spec.field,value)

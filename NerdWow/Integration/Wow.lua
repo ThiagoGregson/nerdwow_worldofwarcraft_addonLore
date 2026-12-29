@@ -60,6 +60,40 @@ function Wow.ReadCharacter()
     return readSafely(readCharacter)
 end
 
+-- Somente leitura. O índice é transitório, a associação usa o ID devolvido pelo cliente.
+function Wow.ReadSpecializations()
+    local api=rawget(_G,"C_SpecializationInfo")
+    if not api or not api.GetSpecialization or not api.GetSpecializationInfo then return {} end
+    local function read()
+        if api.IsInitialized then
+            local ready=api.IsInitialized()
+            if secret(ready) or not ready then return {} end
+        end
+        local count
+        if api.GetNumSpecializationsForClassID then
+            local _,_,classID=UnitClass("player")
+            if secret(classID) or type(classID)~="number" then return {} end
+            count=api.GetNumSpecializationsForClassID(classID)
+        elseif GetNumSpecializations then count=GetNumSpecializations() end
+        if secret(count) or type(count)~="number" or count<1 then return {} end
+        local index=api.GetSpecialization()
+        if secret(index) then index=nil end
+        local list,current={},nil
+        for i=1,count do
+            local id,name,_,icon=api.GetSpecializationInfo(i)
+            if not secret(id) and not secret(name) and type(id)=="number" and id>0 and type(name)=="string" then
+                if secret(icon) then icon=nil end
+                list[#list+1]={id=id,name=name,icon=icon}
+                if i==index then current=id end
+            end
+        end
+        return list,current
+    end
+    local ok,list,id=pcall(read)
+    if ok then return list,id end
+    return {}
+end
+
 function Wow.ReadLocation()
     return readSafely(readLocation)
 end

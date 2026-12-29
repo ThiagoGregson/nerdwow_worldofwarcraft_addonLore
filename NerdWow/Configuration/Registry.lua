@@ -50,7 +50,7 @@ function Registry.New(schema)
             or spec.style~=nil and spec.style~="card" or spec.multiline~=nil and type(spec.multiline)~="boolean"
             or spec.commit~=nil and type(spec.commit)~="boolean" or spec.swatches~=nil and type(spec.swatches)~="boolean"
             or spec.fullWidth~=nil and type(spec.fullWidth)~="boolean" then return nil,"invalid_option" end
-        if spec.writeKey and spec.kind~="select" and spec.kind~="text" or spec.choicesKey and spec.kind~="select"
+        if spec.writeKey and spec.kind~="select" and spec.kind~="text" and spec.kind~="switch" or spec.choicesKey and spec.kind~="select"
             or spec.style and spec.kind~="action" or spec.multiline and spec.kind~="text"
             or spec.swatches and spec.kind~="select" then return nil,"option_binding_conflict" end
         if options[chapter][spec.id] then return nil,"duplicate_option" end

@@ -675,8 +675,11 @@ function View.New(callbacks)
         if spec.kind=="info" and not below then textWidth=width-gap-math.min(width*.45,measure(display(spec.value),"winStatic")) end
         local padY=.5*u
         local titleHeight,titleNatural=0,0
+        local iconWidth=spec.icon and 1.4*t.winRow or 0
+        if spec.icon and not r.specIcon then r.specIcon=texture(r,"ARTWORK") end
+        if r.specIcon then r.specIcon:SetShown(spec.icon~=nil) end
         if not swatch then
-            titleHeight,titleNatural=ts.text(r.title,spec.title,"winRow",textWidth,1.3)
+            titleHeight,titleNatural=ts.text(r.title,spec.title,"winRow",textWidth-iconWidth,1.3)
             ink(r.title,spec.soon and theme.inkSoft or theme.ink)
         else r.title:Hide() end
         local badgeHeight,badgeInline=0,false
@@ -720,7 +723,11 @@ function View.New(callbacks)
         end
         if not swatch then
             local textTop=below and padY or (height-textHeight)/2
-            anchor(r.title,r,0,textTop)
+            anchor(r.title,r,iconWidth,textTop)
+            if spec.icon then
+                r.specIcon:SetTexture(spec.icon)
+                anchor(r.specIcon,r,0,textTop,t.winRow,t.winRow)
+            end
             if spec.description then anchor(r.description,r,0,textTop+titleHeight+badgeHeight+.06*u) end
             if spec.soon then
                 r.badge:Show()
@@ -1037,6 +1044,7 @@ function View.New(callbacks)
         f.icon=.6/.4*t.winSaved; f.iconGap=.35/.4*t.winSaved
         f.savedWidth=f.icon+f.iconGap+measure(st.note or addon.Text.configSaved,"winSaved")
         f.profileName=st.snapshot.profile or ""
+        if st.snapshot.pending then f.profileName=f.profileName.." · pendente" end
         f.profileIcon=.5/.38*t.winProfile; f.profileGap=.3/.38*t.winProfile
         f.profileWidth=f.profileName~="" and (.8*u+f.profileIcon+f.profileGap+measure(addon.Text.configProfile,"winProfile")+.25*t.winProfile+measure(f.profileName,"winProfileName")) or 0
         local inner=innerWidth-2*L.footX
@@ -1297,6 +1305,10 @@ function View.New(callbacks)
         return true
     end
     function v.IsOpen() return root:IsShown() end
+    function v.Pending(destination)
+        if not st.snapshot or not st.snapshot.profile then return end
+        ui.profileName:SetText(st.snapshot.profile..(destination and " · pendente" or ""))
+    end
     function v.SuspendProtected()
         menu:Hide()
         for _,row in ipairs(ui.rows) do

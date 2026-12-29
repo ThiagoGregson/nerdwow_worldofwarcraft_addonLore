@@ -776,7 +776,7 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.80.1")
+    equal(metadata.Version, "0.81.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
     equal(#order, 136) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
@@ -820,6 +820,50 @@ test("SavedVariables só abrem no ADDON_LOADED correto", function()
     equal(#c.saved().events, 2)
 end)
 
+test("perfis por especialização: leitura do cliente e eventos reais simulados",function()
+    local c=client()
+    local ready,index=false,1
+    c.env.C_SpecializationInfo={
+        IsInitialized=function() return ready end,
+        GetNumSpecializationsForClassID=function(id) equal(id,8); return 2 end,
+        GetSpecialization=function() return index end,
+        GetSpecializationInfo=function(i) return 61+i,"Especialização "..i,"",123+i end,
+    }
+    c.start()
+    local m=c.namespace.Window.profiles
+    equal(#m.SpecState().specs,0)
+    assert(m.Create("Grupo"))
+    assert(m.Shared())
+    ready=true
+    c.fire("PLAYER_TALENT_UPDATE")
+    equal(m.SpecState().specs[1].icon,124)
+    equal(m.SpecState().current,62)
+    assert(m.SetAutomatic(true))
+    assert(m.LinkSpec(63,"Grupo"))
+    index=2
+    c.fire("PLAYER_SPECIALIZATION_CHANGED","target")
+    equal(m.Active(),"Padrão")
+    c.inCombat=true
+    c.fire("PLAYER_SPECIALIZATION_CHANGED","player")
+    equal(m.SpecState().pending,"Grupo")
+    index=1
+    c.fire("PLAYER_SPECIALIZATION_CHANGED","player")
+    equal(m.SpecState().pending,nil)
+    index=2
+    c.fire("PLAYER_SPECIALIZATION_CHANGED","player")
+    equal(m.Active(),"Padrão")
+    c.inCombat=false
+    c.fire("PLAYER_REGEN_ENABLED")
+    equal(m.Active(),"Grupo")
+    equal(m.SpecState().pending,nil)
+    local notices=#c.messages
+    c.fire("PLAYER_SPECIALIZATION_CHANGED","player")
+    equal(#c.messages,notices)
+    ready=false
+    c.fire("PLAYER_TALENT_UPDATE")
+    equal(m.Active(),"Grupo")
+end)
+
 test("entrada, status pt-BR e ajuda", function()
     local c = client()
     c.start()
@@ -829,7 +873,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.80.1 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.81.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1552,7 +1596,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.80.1", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.81.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)

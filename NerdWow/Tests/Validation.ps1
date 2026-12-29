@@ -83,7 +83,7 @@ function Show-NwImpact($Suite) {
 ANÁLISE DE IMPACTO DA ENTREGA
 Controle do computador: NÃO | 0 interativos nesta fase | autorização dispensada | computador livre
 Selecionado: $Suite | 0 indeterminados | duração sem histórico suficiente
-Entrega: $version | $level | nível local FULL, sem seleção por impacto
+Entrega: $version | $level | escopo desta execução informado em Selecionado
 Áreas: $areas
 Regressão: $state
 Retail PENDENTE: só o usuário inicia /nerdwow autoteste. Usa foco, interface e capturas do jogo até terminar. Não use a sessão durante a rodada.

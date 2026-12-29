@@ -227,6 +227,10 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
     fire(listener,"ACTIONBAR_SHOWGRID")
     s.r.advance(.01)
     assert(empty.grid:IsShown())
+    ui.UseFixture({[1]={icon=135812,key="1"}},1)
+    assert(not empty.grid:IsShown())
+    ui.UseFixture(nil)
+    assert(empty.grid:IsShown())
     e.GetCursorInfo=function() return "spell",nil,nil,123 end
     A.SpellMatchesActionSpellTypeRestriction=function(spell,slot) return spell==123 and slot==12 end
     empty.frame.scripts.OnReceiveDrag(empty.frame)
@@ -274,6 +278,27 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
             equal(select(2,b.key:GetFont()),scale.number)
         end
     end
+    s.settings.Apply({actionRows="3",actionRow3Fade="pin"})
+    local page=ui.Surface().page
+    assert(page)
+    local function group()
+        return {SetToFinalAlpha=noop,CreateAnimation=noop,Stop=noop,IsPlaying=function() return false end}
+    end
+    for _,row in ipairs(view.rows) do row.frame.CreateAnimationGroup=group end
+    page.CreateAnimationGroup=group
+    view.root.GetRegions=function() return page end
+    n.UnitFrame={list={},Follow=noop}
+    t.loadModule("Integration/CenterFade.lua",n,e)
+    n.CenterFade.Initialize(s.settings)
+    n.CenterFade.Preview("all")
+    equal(page:GetAlpha(),1)
+    equal(view.rows[1].frame:GetAlpha(),.25)
+    equal(view.rows[3].frame:GetAlpha(),1)
+    n.CenterFade.Preview(nil)
+    s.settings.Set("actionRow3Fade","follow")
+    n.CenterFade.Preview("all")
+    equal(page:GetAlpha(),.25)
+    n.CenterFade.Preview(nil)
     s.combat=true
     s.settings.Set("actionRows","1"); fire(listener,"UPDATE_BINDINGS")
     assert(ui.Surface().pending and view.rows[3].frame:IsShown())

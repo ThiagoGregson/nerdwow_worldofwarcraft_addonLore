@@ -850,6 +850,7 @@ local function fadeScene()
     local dock=object()
     function dock:GetFrameLevel() return 1 end
     function dock:GetRegions() return s.art end
+    function s.bar:IsShown() return not self.hidden end
     local rows={{frame=s.bar}}
     s.row=rows[1]
     n.ActionBarsUI={Surface=function() return {root=dock,rows=rows} end}

@@ -240,7 +240,8 @@ local function handle(root)
         info = type(info) == "table" and info or {}
         if not validBankKind(info.bankKind) then return nil, "invalid_bank_kind" end
         local run = { status = "running", counts = { checks = 0, passed = 0, failed = 0, skipped = 0 },
-            failures = {}, notes = {}, failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0, shotsRefused = 0,
+            failures = {}, notes = {}, failureGroups = {}, skipGroups = {},
+            failuresDropped = 0, notesDropped = 0, themesDropped = 0, shotsDropped = 0, shotsRefused = 0,
             version = text(info.version, 32), clientVersion = text(info.clientVersion, 32), clientBuild = text(info.clientBuild, 32),
             clientInterface = count(info.clientInterface) and info.clientInterface or nil,
             tocInterface = count(info.tocInterface) and info.tocInterface or nil,
@@ -262,11 +263,31 @@ local function handle(root)
                 detail = text(input.detail, SelfTest.MAX_TEXT), variant = text(input.variant, 16),
                 theme = text(input.theme, 16) }
         end
+        -- As linhas detalhadas são uma amostra. Os totais incluem também o excedente.
+        local failures, skips = {}, {}
+        local function accumulate(groups,lookup,input)
+            local check = text(input.check,48) or "sem verificação"
+            local piece = input.region or input.scene
+            if check == "native_unverifiable" and not input.region and type(input.detail) == "string" then
+                local frame = input.detail:gsub(" recusado$",""):match("^(.*) %S+$")
+                if frame then piece = frame:gsub("%.%x%x%x%x%x%x%x%x%x+%.",".") end
+            end
+            piece = text(piece,SelfTest.MAX_REGION) or "geral"
+            local key = check.."\0"..piece
+            local group = lookup[key]
+            if not group then
+                group = {check=check,piece=piece,count=0}
+                groups[#groups+1] = group
+                lookup[key] = group
+            end
+            group.count = group.count + 1
+        end
         function writer.Result(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.counts.checks = run.counts.checks + 1
             if input.passed == true then run.counts.passed = run.counts.passed + 1; return true end
             run.counts.failed = run.counts.failed + 1
+            accumulate(run.failureGroups,failures,input)
             if #run.failures < SelfTest.MAX_FAILURES then run.failures[#run.failures + 1] = entry(input)
             else run.failuresDropped = math.min(SAFE_INTEGER, run.failuresDropped + 1) end
             return true
@@ -329,6 +350,7 @@ local function handle(root)
         function writer.Skip(input)
             if run.status ~= "running" or type(input) ~= "table" then return false end
             run.counts.skipped = run.counts.skipped + 1
+            accumulate(run.skipGroups,skips,input)
             if #run.notes < SelfTest.MAX_NOTES then run.notes[#run.notes + 1] = entry(input)
             else run.notesDropped = math.min(SAFE_INTEGER, run.notesDropped + 1) end
             return true

@@ -141,12 +141,43 @@ local function available(kind,target,list)
     return false
 end
 
+-- A busca ignora acentos, mas a identidade de um personagem precisa preservá-los.
+local function identity(name)
+    local character,realm = name:match("^([^-]+)%-(.+)$")
+    if not character then
+        character = name
+        realm = GetNormalizedRealmName and readable(GetNormalizedRealmName())
+    end
+    local lower = strlower or string.lower
+    if type(realm) ~= "string" or realm == "" then return lower(character) end
+    return lower(character).."-"..lower((realm:gsub("[%s%-]","")))
+end
+
+local function contact(m,name)
+    local key = identity(name)
+    for person in pairs(m.people) do
+        if identity(person) == key then return person end
+    end
+    return name
+end
+
+local function sameTarget(a,b)
+    if a.kind ~= b.kind then return false end
+    if a.kind == "WHISPER" then return identity(a.target) == identity(b.target) end
+    return a.target == b.target
+end
+
+local function waiting(m,entry)
+    for i,pending in ipairs(m.pending) do
+        if pending.text == entry.text and sameTarget(pending,entry) then return i end
+    end
+end
+
 local function choose(kind,target)
     local m=model()
     local previous = m.conversation
     m.conversation = kind == "WHISPER" and target or nil
     m.channel,m.target=kind,target
-    m.pending=nil
     view.status:SetText("")
     if previous ~= m.conversation then
         m.bottom = true
@@ -168,8 +199,12 @@ local function send()
         layout()
         return refuse("Este canal não está disponível.")
     end
+    if entry.kind == "WHISPER" then entry.target = contact(m,entry.target) end
     choose(entry.kind,entry.target)
     if entry.text=="" then view.input:SetText(""); return end
+    if waiting(m,entry) then
+        return refuse("Aguardando confirmação. Confira o chat do jogo e use Esc para liberar a tentativa.")
+    end
     local api=rawget(_G,"C_ChatInfo")
     local combat = InCombatLockdown and InCombatLockdown()
     if secret(combat) or combat then return refuse("Espere o fim do combate para enviar.") end
@@ -181,8 +216,9 @@ local function send()
     local target=entry.target and tostring(entry.target)
     local sent,result=pcall(api.SendChatMessage,entry.text,entry.kind,nil,target)
     if not sent or secret(result) or result==false then return refuse("O jogo recusou a mensagem.") end
-    m.pending={raw=raw,kind=entry.kind,target=entry.target,text=entry.text}
-    view.status:SetText("Aguardando confirmação do jogo.")
+    entry.raw = raw
+    m.pending[#m.pending+1] = entry
+    view.status:SetText("Aguardando confirmação. Confira o chat do jogo e use Esc para liberar a tentativa.")
 end
 
 function UI.ReleaseFocus()
@@ -233,7 +269,17 @@ local function controls(button)
     input:SetMaxLetters(Chat.LIMIT_BYTES)
     if input.SetMaxBytes then input:SetMaxBytes(Chat.LIMIT_BYTES) end
     input:SetTextInsets(6,6,0,0)
-    input:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    input:SetScript("OnEscapePressed",function(self)
+        local m = model()
+        local raw = readable(self:GetText())
+        local entry = type(raw) == "string" and Chat.Parse(raw,m.channel,m.target,m.last)
+        local index = entry and waiting(m,entry)
+        if index then
+            table.remove(m.pending,index)
+            view.status:SetText("Confirmação encerrada. Confira o chat do jogo antes de enviar novamente.")
+        end
+        self:ClearFocus()
+    end)
     input:SetScript("OnEnterPressed",send)
     input:SetScript("OnArrowPressed",function(self,key)
         if key=="UP" or key=="DOWN" then
@@ -241,7 +287,7 @@ local function controls(button)
         end
     end)
     input:SetScript("OnTextChanged",function(self,user)
-        if user then model().pending=nil; view.status:SetText("") end
+        if user then view.status:SetText("") end
     end)
     view.inputBg=K.texture(input,"BACKGROUND")
     view.inputBg:SetAllPoints()
@@ -565,25 +611,43 @@ function UI.Receive(event,text,sender,_,_,_,_,zone,number,_,_,lineID,guid)
         if row.censored then row.sender="" end
         row.battleNetToken=(kind=="BN_WHISPER" or kind=="BN_WHISPER_INFORM") and sender:match("^|Kq%d+|k$")~=nil
     end
+    local changed = false
+    if not row.protected and not row.censored and (kind == "WHISPER" or kind == "WHISPER_INFORM") and sender ~= "" then
+        row.sender = contact(live,sender)
+        if live.conversation and identity(live.conversation) == identity(row.sender) then
+            changed = live.conversation ~= row.sender
+            live.conversation,live.target = row.sender,row.sender
+        end
+    end
     local show=live.Add(index,row,player and addon.Corners.Fold(player))
     if show==nil and not live.visible then return end
-    local pending=live.pending
-    if pending and row.own and not row.protected and not row.censored and pending.text==row.text
-        and (pending.kind==kind or pending.kind=="WHISPER" and kind=="WHISPER_INFORM"
-            or pending.kind=="PARTY" and kind=="PARTY_LEADER" or pending.kind=="RAID" and kind=="RAID_LEADER"
-            or pending.kind=="INSTANCE_CHAT" and kind=="INSTANCE_CHAT_LEADER")
-        and (pending.kind~="WHISPER" or pending.target==row.sender)
-        and (pending.kind~="CHANNEL" or pending.target==readable(number)) then
-        live.history.Add(pending.raw)
-        live.pending=nil
-        if live.draft==pending.raw then live.draft="" end
-        if not fixture and UI.IsShown() and readable(view.input:GetText())==pending.raw then
-            view.input:SetText("")
-            view.status:SetText("")
+    if row.own and not row.protected and not row.censored then
+        local sentKind = ({WHISPER_INFORM="WHISPER",PARTY_LEADER="PARTY",RAID_LEADER="RAID",
+            INSTANCE_CHAT_LEADER="INSTANCE_CHAT"})[kind] or kind
+        local target
+        if sentKind=="WHISPER" then target=row.sender
+        elseif sentKind=="CHANNEL" then target=readable(number) end
+        local match = waiting(live,{kind=sentKind,target=target,text=row.text})
+        if match then
+            local pending = table.remove(live.pending,match)
+            live.history.Add(pending.raw)
+            if not live.visible and live.draft==pending.raw then live.draft="" end
+            if not fixture and UI.IsShown() then
+                local raw = readable(view.input:GetText())
+                local current = type(raw)=="string" and Chat.Parse(raw,live.channel,live.target,live.last)
+                if current and current.text==pending.text and sameTarget(current,pending) then
+                    view.input:SetText("")
+                    view.status:SetText("")
+                end
+            end
         end
     end
     if fixture then return end
     if live.visible and index==4 and live.active==4 then layout() end
+    if changed and live.visible and live.active==4 then
+        render()
+        show = false
+    end
     if show then
         view.empty:Hide()
         append(row)
@@ -681,7 +745,7 @@ function UI.Initialize(handle,profile)
         for _,key in ipairs(keys) do
             if key=="profile" and not fixture then
                 if view then view.frame:Hide() end
-                live.pending,live.draft,live.conversation,live.target=nil,nil,nil,nil
+                live.pending,live.draft,live.conversation,live.target={},nil,nil,nil
                 live.channel="SAY"
                 live.history=Chat.History()
                 live.Select(settings.Read("chatTab"),"")

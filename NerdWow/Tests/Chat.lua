@@ -433,7 +433,7 @@ test("chat escrita: destinos disponíveis, limite e falhas do cliente",function(
     s.r.env.UnitIsGroupLeader=function() return true end
     input:SetText("/rw teste")
     input.scripts.OnEnterPressed(input)
-    assert(s.region("Aguardando confirmação do jogo."))
+    assert(s.region("Aguardando confirmação. Confira o chat do jogo e use Esc para liberar a tentativa."))
     s.r.env.UnitIsGroupLeader=function() return false end
     input.scripts.OnEnterPressed(input)
     assert(s.region("Este canal não está disponível."))
@@ -519,6 +519,51 @@ test("chat escrita: troca de destino, resposta e limites das conversas",function
     m.conversation=nil
     m.Read()
     equal(m.Total(),0)
+end)
+
+test("chat escrita: reino local, maiúsculas, duplicata e saída manual",function()
+    local s,input,calls=writing()
+    local ui=s.uiChat
+    s.r.env.GetNormalizedRealmName=function() return "ReinoLocal" end
+    local function enter(raw)
+        input:SetText(raw)
+        input.scripts.OnEnterPressed(input)
+    end
+    s.button("Sussurros").scripts.OnClick()
+    enter("/w luz Oi")
+    enter("/w LUZ-ReinoLocal Oi")
+    s.button("Enviar").scripts.OnClick()
+    equal(#calls,1)
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Oi","Luz-Outro")
+    equal(input:GetText(),"/w LUZ-ReinoLocal Oi")
+    equal(#s.log.rows,0)
+    local secret={}
+    s.r.env.issecretvalue=function(value) return value==secret end
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Oi",secret)
+    equal(input:GetText(),"/w LUZ-ReinoLocal Oi")
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Oi","Luz-ReinoLocal")
+    equal(input:GetText(),"")
+    equal(#s.log.rows,1)
+    assert(s.button("Luz-ReinoLocal"))
+    ui.Receive("CHAT_MSG_WHISPER","Retorno","LUZ")
+    equal(#s.log.rows,2)
+    enter("Outra")
+    enter("Outra")
+    equal(#calls,2)
+    input:SetFocus()
+    input.scripts.OnEscapePressed(input)
+    assert(not input:HasFocus())
+    equal(input:GetText(),"Outra")
+    equal(#calls,2)
+    enter("Outra")
+    equal(#calls,3)
+    enter("Nova")
+    equal(#calls,4)
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Outra","Luz-ReinoLocal")
+    equal(input:GetText(),"Nova")
+    ui.Receive("CHAT_MSG_WHISPER_INFORM","Nova","Luz-ReinoLocal")
+    equal(input:GetText(),"")
+    assert(not t.serialize(s.root):find("ReinoLocal",1,true))
 end)
 
 return scene

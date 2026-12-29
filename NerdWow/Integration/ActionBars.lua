@@ -128,7 +128,8 @@ local function refresh(onlyCooldown)
         dock.page:SetText(samplePage or rows[1].frame:GetAttribute("actionpage") or 1)
         for _,row in ipairs(rows) do
             if row.frame:IsShown() then
-                for _,b in ipairs(row.buttons) do guarded(b,"paint",update,b,grid>0 or row.always or fixture~=nil and row.fixtureGrid) end
+                local showGrid = fixture and row.fixtureGrid or not fixture and (grid>0 or row.always)
+                for _,b in ipairs(row.buttons) do guarded(b,"paint",update,b,showGrid) end
             end
         end
     end
@@ -363,7 +364,7 @@ end
 
 -- Medidas do último desenho, para a janela do jogador pousar ao lado do bloco.
 function UI.Block() return ready and dock.block or nil end
-function UI.Surface() return ready and {root=root,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil} end
+function UI.Surface() return ready and {root=root,page=dock.page,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil} end
 function UI.UseFixture(sample,page)
     if not ready then return end
     if InCombatLockdown() then

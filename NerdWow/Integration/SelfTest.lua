@@ -681,7 +681,9 @@ capture = function(scene, size, frame, scrolls)
         return
     end
     local notifications = scene:find("^notificacoes") ~= nil
-    local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{keepOwn=notifications,hideTracker=notifications or scene=="edicao",
+    -- O rastreador pode ficar atrás do menu translúcido conforme a posição dos cantos.
+    local hideTracker = notifications or scene=="edicao" or scene=="menu_contexto"
+    local session,why=addon.ShotPrivacy.Hide(run.deps.Store,{keepOwn=notifications,hideTracker=hideTracker,
         banks=run.deps.Banks,book=scene:find("^livro_")~=nil})
     if not session then
         result({ scene = scene, textSize = size, check = "shot_private", passed = false, detail = "não escondeu: " .. tostring(why) })
@@ -3749,6 +3751,39 @@ local function referenceScale()
             S.REFERENCE_UI_SCALE, outcome, tostring(scale)))
     end
 end
+-- GetAlpha devolve o valor pedido ou um dos dois passos físicos adjacentes.
+function API.FadeAlpha(object,expected)
+    local value = call(object,"GetAlpha")
+    if type(value) ~= "number" then return false end
+    local scaled = expected * 255
+    if value == expected then return true end
+    local step = value * 255
+    local nearest = math.floor(step + .5)
+    return math.abs(step-nearest) < .00001 and (nearest == math.floor(scaled) or nearest == math.ceil(scaled))
+end
+
+function API.ActionRowsCheck(rows)
+    local a,b,c=rows[1],rows[2],rows[3]
+    local first,second,third=a.buttons[1],b.buttons[1],c.buttons[1]
+    local w1,w2,w3=call(first.frame,"GetWidth"),call(second.frame,"GetWidth"),call(third.frame,"GetWidth")
+    if not (w1 and w2 and w3 and w1<w2 and w2<w3) then return false,"escala das linhas" end
+    local ok,key1=pcall(first.key.GetText,first.key)
+    local key2=call(second.key,"GetText")
+    if not ok or (issecretvalue and issecretvalue(key1)) or (key1 and key1~="") or not key2 or key2=="" then
+        return false,"atalhos das linhas 1 e 2"
+    end
+    if b.buttons[12].grid:IsShown() or not a.buttons[12].grid:IsShown() then return false,"grade das linhas 1 e 2" end
+    if not first.icon:IsVisible() or not second.icon:IsVisible() then return false,"ícones das linhas 1 e 2" end
+    for n,row in ipairs(rows) do
+        for i=2,12 do
+            local left=call(row.buttons[i].frame,"GetLeft")
+            local right=call(row.buttons[i-1].frame,"GetRight")
+            if not left or not right or left<right-.5 then return false,"posição da linha "..n..", botão "..i end
+        end
+    end
+    return true
+end
+
 local function actionScenes(settings,samples)
     local ui=addon.ActionBarsUI
     settings.Set("actionBarsEnabled",true)
@@ -3854,23 +3889,17 @@ local function actionScenes(settings,samples)
             actionRow3Scale=130,actionRow3Gap=300,actionRow1Keys=false,actionRow2Empty="hide",actionRow3Fade="pin"}
         settings.Apply(adjusted)
         ui.UseFixture(addon.SelfTestFixtures.Actions(),1)
+        wait(API.SETTLE)
         local a,b,c=unpack(s.rows)
-        local first,second,third=a.buttons[1],b.buttons[1],c.buttons[1]
         local scene="acoes_ajustes_por_linha"
-        local ok=first.frame:GetWidth()<second.frame:GetWidth() and second.frame:GetWidth()<third.frame:GetWidth()
-            and first.key:GetText()=="" and second.key:GetText()~="" and not b.buttons[12].grid:IsShown()
-            and a.buttons[12].grid:IsShown() and first.icon:IsVisible() and second.icon:IsVisible()
-        for _,row in ipairs(s.rows) do
-            for i=2,12 do
-                if row.buttons[i].frame:GetLeft()<row.buttons[i-1].frame:GetRight()-.5 then ok=false end
-            end
-        end
-        result({scene=scene,textSize=size,check="action_rows",passed=ok})
+        local ok,why=API.ActionRowsCheck(s.rows)
+        result({scene=scene,textSize=size,check="action_rows",passed=ok,detail=why})
         shot(scene,size,s.root)
         addon.CenterFade.Preview("all")
         scene="acoes_linha_fixa"
-        result({scene=scene,textSize=size,check="fade_scope",passed=a.frame:GetAlpha()==.25
-            and b.frame:GetAlpha()==.25 and c.frame:GetAlpha()==1 and c.leather.c[1]:IsVisible()})
+        result({scene=scene,textSize=size,check="fade_scope",passed=API.FadeAlpha(a.frame,.25)
+            and API.FadeAlpha(b.frame,.25) and API.FadeAlpha(c.frame,1) and c.leather.c[1]:IsVisible()
+            and API.FadeAlpha(s.page,1),detail="linhas 1 e 2 esmaecidas, linha 3 e página legíveis"})
         shot(scene,size,s.root)
         addon.CenterFade.Preview(nil)
         settings.Apply(defaults)
@@ -4079,10 +4108,7 @@ local function targetScenes(settings,bars)
             if sample.fade then
                 addon.CenterFade.Preview(sample.fade)
                 local block=bars.Surface()
-                local function alpha(object,expected)
-                    local value=call(object,"GetAlpha")
-                    return value==expected
-                end
+                local alpha=API.FadeAlpha
                 local unit=sample.fade=="all" and .25 or 1
                 local row=sample.fade=="art" and 1 or .25
                 local art=sample.fade=="bars" and 1 or .25

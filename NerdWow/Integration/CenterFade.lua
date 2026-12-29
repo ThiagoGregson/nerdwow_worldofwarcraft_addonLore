@@ -66,8 +66,15 @@ local function collect()
     local bars=addon.ActionBarsUI.Surface()
     if bars then
         if not preview and settings.Read("fadeHover") then protect(bars.root,track) end
-        for _,region in ipairs({bars.root:GetRegions()}) do protect(region,add,"art") end
-        for _,row in ipairs(bars.rows) do protect(row.frame,add,row.fixed and "fixed" or "bars") end
+        local fixed = false
+        for _,row in ipairs(bars.rows) do
+            if row.fixed and row.frame:IsShown() then fixed = true end
+            protect(row.frame,add,row.fixed and "fixed" or "bars")
+        end
+        -- A página identifica as ações que continuam visíveis na linha fixa.
+        for _,region in ipairs({bars.root:GetRegions()}) do
+            protect(region,add,fixed and region==bars.page and "fixed" or "art")
+        end
     end
     for _,ui in ipairs(addon.UnitFrame.list) do
         local surface=ui.Surface()

@@ -86,6 +86,7 @@ function Chat.New()
     for i in ipairs(Chat.Tabs) do model.tabs[i] = {rows={}, unread=0} end
 
     model.people={}
+    model.pending={}
     model.history=Chat.History()
     model.channel="SAY"
     function model.Total()

@@ -145,6 +145,10 @@ function N.Audit(plan,hidden,issues,unknown,owner)
         end
         for key in pairs(state.refused or {}) do
             unknown[#unknown+1]=name.." "..key.." recusado"
+            -- A recusa da escrita não impede uma leitura pública da inscrição.
+            if key:match("^[A-Z_]+$") and read(frame,"IsEventRegistered",key)==true then
+                issues[#issues+1]=name.." "..key.." ativo após recusa"
+            end
         end
         if plan.roots[frame] then verify("GetParent",hidden) end
         if frame~=plan.shell then verify("IsVisible",false) end

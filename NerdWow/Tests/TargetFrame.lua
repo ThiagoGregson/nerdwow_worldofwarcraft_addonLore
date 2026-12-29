@@ -740,6 +740,7 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
         assert(not passed and detail:find("UNIT_POWER_UPDATE"))
         local fresh=U.native("DRUID",{modules={"NativeUnit","NativeTarget"}})
         local other=targetTree(fresh)("TargetFrame")
+        other.bar:RegisterUnitEvent("UNIT_HEALTH","target")
         other.bar.UnregisterEvent=function() error("recusado") end
         local reports,warnings=0,0
         fresh.n.DiagnosticAPI={Record=function(_,code,fault)
@@ -750,6 +751,10 @@ t.test("janela do alvo: consultas protegidas, pré-validação e recusa de alter
         fresh.n.Wow={Print=function() warnings=warnings+1 end}
         fresh.n.NativeTarget.Disable()
         assert(fresh.n.NativeTarget.Active() and reports>0 and warnings==0)
+        local refusedIssues,refusedUnknown={},{}
+        fresh.n.NativeTarget.Audit(noop,refusedIssues,refusedUnknown)
+        assert(table.concat(refusedIssues):find("UNIT_HEALTH"))
+        assert(table.concat(refusedUnknown):find("recusado"))
         local count=reports
         fresh.n.NativeTarget.Disable()
         equal(reports,count)

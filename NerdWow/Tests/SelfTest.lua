@@ -201,6 +201,10 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     end
     w.Skip({scene="bolsa",check="bag_window",detail="desligada"})
     equal(#run.failures,S.MAX_FAILURES); equal(run.failuresDropped,5)
+    equal(#run.failureGroups,1)
+    equal(run.failureGroups[1].count,S.MAX_FAILURES+5)
+    equal(run.failureGroups[1].check,"overlap")
+    equal(run.skipGroups[1].piece,"bolsa")
     assert(#run.failures[1].region<=S.MAX_REGION); assert(#run.failures[1].detail<=S.MAX_TEXT)
     equal((run.failures[1].region:gsub("é","")),"")
     equal(run.counts.checks,S.MAX_FAILURES+6); equal(run.counts.passed,1); equal(run.counts.skipped,1)
@@ -217,9 +221,12 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     local fullRun=root.runs[1]
     equal(#fullRun.shots,S.MAX_SHOTS); equal(fullRun.shotsDropped,9); equal(fullRun.notesDropped,2); equal(fullRun.themesDropped,1)
     equal(fullRun.counts.failed,0)
+    equal(#fullRun.skipGroups,1)
+    equal(fullRun.skipGroups[1].count,S.MAX_NOTES+2)
     -- Print perdido reprova shots_recorded no fim, com o número de perdidos e o limite.
     equal(full.Finish(nil,400),"failed"); equal(fullRun.counts.failed,1)
     equal(fullRun.failures[1].check,"shots_recorded")
+    equal(fullRun.failureGroups[1].check,"shots_recorded")
     assert(fullRun.failures[1].detail:find("^9 print%(s%)") and fullRun.failures[1].detail:find(tostring(S.MAX_SHOTS),1,true),fullRun.failures[1].detail)
     -- Interrompida também reprova a verificação (o status continua interrupted).
     local cut=store.Begin({}); for _=1,S.MAX_SHOTS+1 do cut.Shot({outcome="ok"}) end
@@ -271,6 +278,27 @@ local function savedRun(at,kind)
     return {status="passed",startedAt=at,bankKind=kind,
         counts={checks=1,passed=1,failed=0,skipped=0},failures={},notes={}}
 end
+
+test("relatório do autoteste: grupos além das linhas e recusas repetidas",function()
+    local S=core().SelfTest
+    local store,root=S.Open(nil)
+    local writer=store.Begin({})
+    for i=1,S.MAX_FAILURES do writer.Result({check="layout",scene="janela",passed=false}) end
+    writer.Result({check="replaced_off",scene="alvo",region="TargetFrame",passed=false})
+    for i=1,13210 do
+        writer.Skip({check="native_unverifiable",scene="cena"..i,region="Auras",detail="UNIT_HEALTH recusado"})
+    end
+    equal(writer.Finish(nil),"failed")
+    local run=root.runs[1]
+    equal(run.failureGroups[2].piece,"TargetFrame")
+    equal(run.failureGroups[2].count,1)
+    equal(run.failuresDropped,1)
+    equal(run.counts.skipped,13210)
+    equal(#run.skipGroups,1)
+    equal(run.skipGroups[1].count,13210)
+    equal(#run.notes,S.MAX_NOTES)
+    equal(run.notesDropped,13210-S.MAX_NOTES)
+end)
 
 test("relatório do autoteste: cinco execuções da 0.38.1 abrem sem perda",function()
     local S=core().SelfTest
@@ -696,6 +724,38 @@ local function collectorScene(secret)
     return n,node,env.UIParent
 end
 
+test("autoteste: alfa quantizado e linha sem texto do cliente",function()
+    local n=collectorScene()
+    local api=n.SelfTestAPI
+    local function region(value)
+        return {GetAlpha=function() return value end}
+    end
+    assert(api.FadeAlpha(region(63/255),.25))
+    assert(api.FadeAlpha(region(64/255),.25))
+    assert(not api.FadeAlpha(region(62/255),.25))
+    assert(not api.FadeAlpha(region(254/255),1))
+    assert(not api.FadeAlpha(region(nil),.25))
+    local rows={}
+    for i=1,3 do
+        local row={buttons={}}
+        rows[i]=row
+        for k=1,12 do
+            row.buttons[k]={
+                frame={GetWidth=function() return i*20 end,
+                    GetLeft=function() return (k-1)*i*20 end,GetRight=function() return k*i*20 end},
+                key={GetText=function() if i~=1 then return "S1" end end},
+                icon={IsVisible=function() return true end},grid={IsShown=function() return i~=2 end},
+            }
+        end
+    end
+    assert(api.ActionRowsCheck(rows))
+    rows[2].buttons[12].grid.IsShown=function() return true end
+    assert(not api.ActionRowsCheck(rows))
+    rows[2].buttons[12].grid.IsShown=function() return false end
+    rows[1].buttons[1].key.GetText=function() return "1" end
+    assert(not api.ActionRowsCheck(rows))
+end)
+
 test("autoteste: texto das barras mantém a cena quando o recorte é secreto ou recusado",function()
     local secret=setmetatable({},{__eq=function() error("comparação secreta") end})
     local n,node,ui=collectorScene(secret)
@@ -936,7 +996,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.80.0")
+    equal(run.version,"0.80.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)

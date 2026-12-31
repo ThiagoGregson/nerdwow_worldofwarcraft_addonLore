@@ -60,7 +60,7 @@ local function scene(moment,async)
         Diagnose=function(fault,context) s.fault=fault; s.stage=context.stage end,
         Report=function() s.reports=s.reports+1 end})
     function s.root()
-        for _,f in ipairs(r.frames) do if f.strata=="DIALOG" then return f end end
+        for _,f in ipairs(r.frames) do if f.strata=="HIGH" then return f end end
     end
     function s.button(text)
         for _,region in ipairs(r.regions) do

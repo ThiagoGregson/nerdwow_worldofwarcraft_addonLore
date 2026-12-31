@@ -20,7 +20,7 @@ local function bounds(w,h,sizes)
     return {left=(w-width)/2,top=(h-height)/2,width=width,height=height}
 end
 addon.Pieces.Register({id=id,title=title,chapter="bag",anchor="CENTER",bounds=bounds,
-    area=addon.AccountItemsUI.Area,resizable=true,minSize=addon.Pieces.Least(bounds,.75,.6)})
+    area=addon.AccountItemsUI.Area,window=true,resizable=true,minSize=addon.Pieces.Least(bounds,.75,.6)})
 
 local function character()
     local list=st.data.characters
@@ -202,7 +202,7 @@ function UI.Key(self,key)
         if b and b.action and not b.accountDisabled then b.action() end
     else handled=false end
     if handled and self:IsShown() then st.keyboard=true; paintFocus(true) end
-    self:SetPropagateKeyboardInput(not handled)
+    W.PassKey(self,not handled)
 end
 function UI.Layout()
     if combat() or not ui.root or not ui.root:IsShown() then return end
@@ -240,8 +240,8 @@ local function watch()
     end
     events:SetScript("OnEvent",function(_,event)
         if not UI.IsShown() then return end
-        if event=="PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false); ui.search:ClearFocus()
-        else ui.root:EnableKeyboard(true); safe(UI.Layout) end
+        if event=="PLAYER_REGEN_DISABLED" then ui.search:ClearFocus()
+        else safe(UI.Layout) end
     end)
 end
 function UI.Toggle(force)
@@ -256,7 +256,7 @@ function UI.Toggle(force)
     st.who,st.selected,st.query,st.offset,st.focus,st.keyboard=nil,nil,"",0,1,false
     ui.search:SetText("")
     ui.root:Show(); ui.win.Show()
-    ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true)
+    W.Keyboard(ui.root,true)
     if not safe(UI.Layout) then
         addon.FontAPI.Watch(function() addon.FontAPI.Watch(nil,id); safe(UI.Layout) end,id)
     end

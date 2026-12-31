@@ -689,75 +689,44 @@ test("janela Sobre espera a fonte pendente sem registrar erro e abre quando ela 
     F.Watch=watch
 end)
 
-test("desvio de áreas escolhe o primeiro lugar livre e, sem nenhum, o que cobre menos",function()
-    local C=t.core().Corners
+-- ADR-020 (31/12/2026), que revoga o desvio do chat da 0.23.1: menu e janela abrem junto do botão, por cima do que
+-- estiver ali. Só a borda da tela muda o lugar.
+test("lugar do menu: junto do botão, alinhado à borda dele e preso à tela",function()
+    local P=t.core().Corners.Popup
     local screen={width=1000,height=600}
-    equal(C.Overlap({left=0,top=0,width=10,height=10},{left=5,top=5,width=10,height=10}),25)
-    equal(C.Overlap({left=0,top=0,width=10,height=10},{left=10,top=0,width=10,height=10}),0)
-    local chat={left=0,top=300,width=400,height=280}
-    -- Canto padrão sobre o chat: vai para o lado, na mesma linha.
-    local base={left=20,top=540,width=100,height=50}
-    local candidates=C.CornerCandidates(base,"left",chat,10)
-    local rect,index,cost=C.Pick(candidates,{chat},screen,10)
-    equal(index,2); equal(rect.left,410); equal(rect.top,540); equal(cost,0)
-    -- Com o lado ocupado (barras), sobe para cima do chat.
-    rect,index=C.Pick(candidates,{chat,{left=400,top=500,width=600,height=100}},screen,10)
-    equal(index,3); equal(rect.top,240)
-    -- Menu de 300×400 aberto do canto sobre o chat: acima e ao lado cobrem o chat; vai para o lado do chat.
     local opener={left=20,top=540,width=100,height=50}
-    rect,index=C.Pick(C.PopupCandidates(300,400,opener,"left",chat,8),{chat,opener},screen,10)
-    equal(rect.side,"chat"); equal(rect.left,408); equal(cost,0)
-    -- Nenhum lugar livre: fica o que cobre menos, dentro da tela.
-    rect=C.Pick({{left=0,top=0,width=500,height=500},{left=600,top=100,width=500,height=500}},{{left=0,top=0,width=1000,height=600}},screen,10)
-    equal(rect.left+rect.width<=990,true)
-    equal(C.Union({{left=0,top=10,width=10,height=10},{left=5,top=0,width=20,height=5}}).width,25)
-    equal(C.Union({}),nil)
+    local r=P(300,400,opener,"left",5,screen,6)
+    equal(r.left,20); equal(r.top+r.height,535); equal(r.side,"above")
+    r=P(300,400,{left=880,top=540,width=100,height=50},"right",5,screen,6)
+    equal(r.left+r.width,980); equal(r.top+r.height,535)
+    -- Sem espaço em cima e com espaço embaixo (canto movido para o alto): abre abaixo do botão.
+    r=P(300,400,{left=20,top=10,width=100,height=50},"left",5,screen,6)
+    equal(r.top,65); equal(r.side,"below")
+    -- Botão junto da borda: o menu só anda o bastante para ficar na tela.
+    r=P(300,400,{left=900,top=540,width=60,height=50},"left",5,screen,6)
+    equal(r.left,694); equal(r.top,135)
 end)
 
-test("bloco central: menu e Sobre sobem ao lado do chat quando a base está ocupada",function()
-    local s=scene(1280,720,{chat=false})
-    local chat={left=0,top=570,width=375,height=150}
-    local block={left=406,top=486,width=540,height=234}
-    s.ui.ChatRects=function() return {chat} end
-    s.r.env.NerdWowActionBars={IsVisible=function() return true end,
-        GetLeft=function() return block.left end,GetRight=function() return block.left+block.width end,
-        GetTop=function() return 720-block.top end,GetBottom=function() return 0 end,
-        GetEffectiveScale=function() return s.r.parent:GetEffectiveScale() end}
-    local C=t.core().Corners
-    local opener={left=14,top=653,width=86,height=46}
-    for _,w in ipairs({360,520}) do
-        local r=s.ui.PopupRect(w,430,opener,"left",opener)
-        equal(C.Overlap(r,chat),0); equal(C.Overlap(r,block),0)
-    end
-end)
-
-test("cantos, menu do jogo, menu de contexto e Sobre não cobrem o chat da Blizzard",function()
+test("menu, contexto e Sobre junto do canto, com o chat da Blizzard por baixo",function()
     for _,size in ipairs({{1920,1080},{1280,720},{3440,1440}}) do
         local s=scene(size[1],size[2])
-        local W,H=size[1],size[2]
-        local function hits(frame,label)
+        local u=math.min(size[1],size[2]*3440/1440)/100
+        local corner=s.box(s.ui.Surface().left)
+        assert(math.abs(corner.left-1.4*u)<.01 and math.abs(corner.top+corner.height-(size[2]-31/34.4*u))<.01,"canto fora do lugar do mockup")
+        local function beside(frame,label,gap)
             local r=s.box(frame)
-            for name in pairs(CHAT) do
-                local c=chatRect(name,W,H)
-                local o=t.core().Corners.Overlap(r,c)
-                assert(o<=1,label.." cobre "..name.." em "..W.."x"..H.." ("..string.format("%.0f",o)..")")
-            end
+            assert(math.abs(r.left-corner.left)<.01,label..": deslocado para o lado em "..size[1])
+            assert(math.abs(corner.top-r.top-r.height-gap)<.01,label..": vão diferente em "..size[1])
         end
-        local surface=s.ui.Surface()
-        hits(surface.left,"canto esquerdo"); hits(surface.right,"canto direito")
-        s.ui.OpenMenu(); hits(s.ui.Surface().menu,"menu do jogo"); s.ui.Key("ESCAPE")
-        local bags=surface.buttons.bags; bags.scripts.OnClick(bags,"RightButton"); hits(s.ui.Surface().context,"menu de contexto"); s.ui.Key("ESCAPE")
-        local about=surface.buttons.about; about.scripts.OnClick(about,"LeftButton")
-        hits(s.ui.Surface().aboutWindow.Parts().frame,"Sobre")
+        local gap=t.core().Corners.POPUP_GAP*u
+        s.ui.OpenMenu(); beside(s.ui.Surface().menu,"menu do jogo",gap); s.ui.Key("ESCAPE")
+        local about=s.ui.Surface().buttons.about; about.scripts.OnClick(about,"LeftButton")
+        beside(s.ui.Surface().aboutWindow.Parts().frame,"Sobre",gap)
     end
-    -- Sem o chat: o lugar do mockup (1,4u da borda esquerda).
-    local s=scene(1920,1080,{chat=false})
-    local u=math.min(1920,1080*3440/1440)/100
-    local box=s.box(s.ui.Surface().left)
-    assert(math.abs(box.left-1.4*u)<.01,"canto fora do lugar do mockup: "..box.left)
 end)
 
-test("livro de Configurações fica centrado acima do HUD e nunca mais alto que a Tela 2",function()
+-- ADR-020: antes o livro encolhia e subia conforme as barras reais (0.23.0).
+test("livro de Configurações fica no lugar do mockup e nunca mais alto que a Tela 2",function()
     local W=t.core().WindowLayout
     for _,size in ipairs({{1920,1080},{2560,1440},{3440,1440},{1280,720},{1024,768}}) do
         local L=assert(W.Window(size[1],size[2]))
@@ -765,12 +734,8 @@ test("livro de Configurações fica centrado acima do HUD e nunca mais alto que 
         -- Altura da .screen do mockup na mesma largura (3440/1440) − 15,4uo.
         local stage=math.min(size[2],units.uo*100*1440/3440)
         assert(L.height<=math.max(stage-15.4*units.uo,26.8*units.uo)+1e-6,"mais alta que a Tela 2 em "..size[1])
-        assert(L.top>=1.6*units.uo-1e-6 and L.top+L.height<=L.hudTop-1.6*units.uo+1e-6,"encosta no HUD em "..size[1])
-        -- Com o HUD medido no jogo: centrada no espaço entre 1,6uo do alto e 1,6uo acima dele.
-        local hud=size[2]*.8
-        local M=assert(W.Window(size[1],size[2],hud))
-        assert(M.top+M.height<=hud-1.6*units.uo+1e-6)
-        local free=hud-3.2*units.uo
-        if M.height<free then assert(math.abs((M.top-1.6*units.uo)-(hud-1.6*units.uo-M.top-M.height))<1e-6,"não centrada") end
+        assert(L.top>=1.6*units.uo-1e-6 and L.top+L.height<=L.hudTop+1e-6,"fora do lugar do mockup em "..size[1])
+        local free=L.hudTop-3.2*units.uo
+        if L.height<free then assert(math.abs((L.top-1.6*units.uo)-(L.hudTop-1.6*units.uo-L.top-L.height))<1e-6,"não centrada") end
     end
 end)

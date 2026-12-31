@@ -302,7 +302,7 @@ function P.UseFixture(sample)
 end
 function P.Surface()
     if not mode or mode=="hidden" then return nil end
-    return {tab=view.tab,lid=view.lid,row=view.row}
+    return {tab=view.tab,lid=view.lid,row=view.row,art=view.art,lidArt=view.lidArt}
 end
 function P.State() return {mode=mode,ticking=timer~=nil,fixture=fixture~=nil,view=view,stale=stale==true} end
 function P.Frames(list)

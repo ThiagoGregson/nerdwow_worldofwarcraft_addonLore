@@ -48,61 +48,11 @@ local function frameRect(frame,height)
     return {left=left*k,top=height-top*k,width=(right-left)*k,height=(top-bottom)*k}
 end
 
--- Chat da Blizzard (0.23.1): mensagens, caixa de digitação e abas. O jogador move e redimensiona o chat no Modo de
--- Edição: a posição é lida a cada leiaute. A caixa de digitação conta mesmo escondida (aparece ao digitar).
-UI.CHAT={"ChatFrame1","ChatFrame1EditBox","GeneralDockManager"}
-function UI.ChatRects(width,height)
-    local result={}
-    for _,name in ipairs(UI.CHAT) do
-        local frame=rawget(_G,name)
-        local shown=frame and frame.IsShown and (frame:IsShown() or name=="ChatFrame1EditBox")
-        local rect=shown and frameRect(frame,height)
-        if rect then rect.name=name; result[#result+1]=rect end
-    end
-    return result
-end
--- Barras da base (o mesmo HUD do livro) como retângulos: um canto deslocado não as cobre.
-local HUD={"NerdWowActionBars","NerdWowPetBar","NerdWowPlayerFrame","NerdWowTargetFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
-    "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","StatusTrackingBarManager"}
-local function hudRects(height)
-    local result={}
-    for _,name in ipairs(HUD) do
-        local frame=rawget(_G,name)
-        if frame and frame.IsVisible and frame:IsVisible() then local rect=frameRect(frame,height); if rect then result[#result+1]=rect end end
-    end
-    return result
-end
--- Obstáculos de um canto ou menu: chat e barras da base, mais `extra` (o próprio canto, para os menus).
-local function obstacles(width,height,extra)
-    local list=UI.ChatRects(width,height)
-    for _,rect in ipairs(hudRects(height)) do list[#list+1]=rect end
-    for _,rect in ipairs(extra or {}) do list[#list+1]=rect end
-    return list
-end
-
--- Lugar de um menu ou janela w×h aberto a partir de `opener` (botão ou canto, retângulo de UIParent): acima do canto,
--- como o mockup; se ali cobrir o chat ou as barras, para o lado livre (Corners.PopupCandidates e Corners.Pick).
-local function popupRect(w,h,opener,side,corner)
-    local width,height=viewport()
-    local u=units(width,height)
-    local chat=Corners.Union(UI.ChatRects(width,height))
-    local extra=corner and {corner} or nil
-    local candidates=Corners.PopupCandidates(w,h,opener,side,chat,.3*u)
-    local blockers=obstacles(width,height,extra)
-    local screen={width=width,height=height}
-    local best,idx,cost=Corners.Pick(candidates,blockers,screen,.6*u)
-    if cost==0 or not chat then return best,idx,cost end
-    -- A bandeja alta ocupa a base ao lado do chat. Tentar também as bordas
-    -- livres acima e ao lado de cada obstáculo, antes de aceitar sobreposição.
-    Corners.AddPopupGaps(candidates,blockers,w,h,.3*u)
-    return Corners.Pick(candidates,blockers,screen,.6*u,chat)
-end
-UI.PopupRect=popupRect
-
 -- Peças -------------------------------------------------------------------------------------------------------------
--- Lugar padrão: .corner--left/right do mockup, 1,4u da borda e 31/34,4u da base. O canto direito sobe acima da barra de
--- micro menu e bolsas da Blizzard (MicroButtonAndBagsBar) quando ela está visível e no caminho. 0.23.1: se o chat da
--- Blizzard estiver no caminho, o canto vai para o lado do chat, na mesma linha, ou para cima dele (Corners.Pick).
+-- Lugar padrão: .corner--left/right do mockup, 1,4u da borda e 31/34,4u da base, por cima do chat do jogo (ADR-020). O
+-- canto direito sobe acima da barra de micro menu e bolsas da Blizzard (MicroButtonAndBagsBar) quando ela está visível.
+-- Entre as peças fixas do NerdWow ninguém cobre ninguém: o canto sobe acima do bloco central e das janelas do jogador e
+-- do alvo.
 local function blizzardBottomRight(height)
     local bar=rawget(_G,"MicroButtonAndBagsBar")
     if not bar or not bar.IsShown or not bar:IsShown() then return nil end
@@ -115,7 +65,7 @@ end
 -- Blizzard daquele Modo de Edição). Na 0.59.1 a barra do jogador estava 5 px mais baixa: o canto desceu e as janelas da
 -- conta, que vão até ele (AccountItems.Area), cresceram 4 px. Com a camada do autoteste ligada o canto usa esta base
 -- fixa; no uso normal continua acima da barra real. O topo real da barra fica registrado no relatório (run.hudBar).
-Corners.REFERENCE_RIGHT_BOTTOM=3.43
+-- A base fixa é Corners.REFERENCE_RIGHT_BOTTOM (Interface/Corners.lua).
 local function bounds(side)
     return function(width,height)
         local u=units(width,height)
@@ -134,17 +84,14 @@ local function bounds(side)
         end
         local left=side=="left" and 1.4*u or width-1.4*u-w
         local base={left=left,top=bottom-h,width=w,height=h}
-        -- As janelas do jogador e do alvo crescem com o texto e podem chegar ao canto: ele sobe para o lado livre acima.
-        for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do
-            local own=ui.Bounds()
+        -- As janelas do jogador e do alvo crescem com o texto e podem chegar ao canto, como o bloco central numa tela estreita.
+        local function above(own)
             if own and base.left<own.left+own.width and base.left+w>own.left
                 and base.top<own.top+own.height and base.top+h>own.top then base.top=own.top-.3*u-h end
         end
-        if dock or (addon.StatusBarsUI and addon.StatusBarsUI.ReferenceCorners()) then return base end
-        local chat=Corners.Union(UI.ChatRects(width,height))
-        if not chat then return base end
-        local rect=Corners.Pick(Corners.CornerCandidates(base,side,chat,.6*u),obstacles(width,height),{width=width,height=height},.6*u)
-        return {left=rect.left,top=rect.top,width=w,height=h}
+        above(addon.ActionBarsUI and addon.ActionBarsUI.Block())
+        for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do above(ui.Bounds()) end
+        return base
     end
 end
 local function dockArea(width,height)
@@ -156,28 +103,18 @@ addon.Pieces.Register({id="cornerLeft",title="Canto esquerdo",chapter="corners",
 addon.Pieces.Register({id="cornerRight",title="Canto direito",chapter="corners",anchor="BOTTOMRIGHT",bounds=bounds("right"),
     area=dockArea,pair="cornerLeft",mirror=true,hideable=true})
 
--- Topo do HUD (Configurações acima dele): o mais alto entre as barras da Blizzard da base que cruzam a coluna central.
-function UI.HudTop(width,height)
-    local parent=plain(UIParent:GetEffectiveScale())
-    if type(parent)~="number" or parent<=0 then return nil end
-    local dock=addon.StatusBarsUI and addon.StatusBarsUI.Dock()
-    local best=dock and dock.top
-    local x0,x1=width*.3,width*.7
-    for _,name in ipairs(HUD) do
-        local frame=rawget(_G,name)
-        if frame and frame.IsVisible and frame:IsVisible() then
-            local top,left,right=plain(frame:GetTop()),plain(frame:GetLeft()),plain(frame:GetRight())
-            local scale=plain(frame:GetEffectiveScale())
-            if type(top)=="number" and type(left)=="number" and type(right)=="number" and type(scale)=="number" then
-                local k=scale/parent
-                if right*k>x0 and left*k<x1 then
-                    local y=height-top*k
-                    if y>height*.5 and (not best or y<best) then best=y end
-                end
-            end
-        end
-    end
-    return best
+-- Lugar do canto direito nas referências aprovadas, com a Escala da interface: a base das janelas da conta (ADR-020).
+function UI.ReferenceRect(width,height)
+    local u=units(width,height)
+    local value=addon.Pieces.Resolve("cornerRight",{},{scale=st.settings and st.settings.Read("interfaceScale")})
+    local _,h=Corners.Size(1)
+    h=h*u*value.scale
+    return {top=height-Corners.REFERENCE_RIGHT_BOTTOM*u-h,height=h}
+end
+-- Lugar de um menu ou janela aberto a partir de `opener` (Corners.Popup), dentro da tela.
+local function popup(w,h,opener,side,gap,margin)
+    local width,height=viewport()
+    return Corners.Popup(w,h,opener,side,gap,{width=width,height=height},margin)
 end
 
 -- Tema e fontes -----------------------------------------------------------------------------------------------------
@@ -673,7 +610,13 @@ function UI.LayoutMenu()
     if tallest<=0 then tallest=3*fs*1.4 end
     local fh=math.ceil(tallest+fs*.5)+f*.9
     -- A fonte e as linhas conservam as medidas. Se a lista não couber na tela, o corpo rola entre a busca e o rodapé.
-    local visibleHeight=math.min(contentHeight,math.max(f*1.95,height-1.2*u-rowsTop-.3*cu-fh-pad))
+    local opener=ui.buttons.menu
+    local side=opener and opener:IsShown() and opener.cornerSide or "left"
+    local corner=opener and opener:IsShown() and st.placed and st.placed[side]
+        or {left=1.4*u,top=height-Corners.POPUP_GAP*u,width=0,height=0}
+    -- A altura é a que sobra acima do canto: o menu nunca cobre o botão que o abriu.
+    local room=corner.top-Corners.POPUP_GAP*u-.6*u
+    local visibleHeight=math.min(contentHeight,math.max(f*1.95,room-rowsTop-.3*cu-fh-pad))
     m.scrollTop,m.scrollPad,m.scrollStep=rowsTop,pad,f*1.95*3
     m.scrollMax=math.max(0,contentHeight-visibleHeight)
     Kit.anchor(m.scroll,m,pad,rowsTop,w-2*pad,visibleHeight)
@@ -689,10 +632,7 @@ function UI.LayoutMenu()
     paintPanel(m,w,y,.8*u)
     -- Lugar: calculado com a altura do menu inteiro (sem busca) e preso pela base; a busca encolhe o menu para baixo.
     if st.query=="" or not m.fullHeight then m.fullHeight=y end
-    local opener=ui.buttons.menu
-    local side=opener and opener:IsShown() and opener.cornerSide or "left"
-    local corner=opener and opener:IsShown() and st.placed and st.placed[side] or nil
-    local rect=popupRect(w,m.fullHeight,corner or {left=1.4*u,top=height-6*u,width=0,height=0},side,corner)
+    local rect=popup(w,m.fullHeight,corner,side,Corners.POPUP_GAP*u,.6*u)
     m:ClearAllPoints(); m:SetPoint("BOTTOMLEFT",UIParent,"TOPLEFT",rect.left,-(rect.top+m.fullHeight))
     m.placed=rect.side
     if st.list and st.list.frame==m then
@@ -774,10 +714,10 @@ function UI.OpenContext(opener,items)
     c:SetSize(w,y)
     paintPanel(c,w,y,.55*u)
     c:ClearAllPoints()
-    -- Acima do botão, alinhado ao lado do canto; se cobrir o chat ou as barras, para o lado livre.
+    -- Junto do botão, alinhado à borda dele do lado do canto (cmPlace de nerdwow.js: 6 px de folga e de margem).
     local corner=st.placed and st.placed[opener.cornerSide] or nil
     local anchor=frameRect(opener,height) or corner or {left=0,top=height,width=0,height=0}
-    local rect=popupRect(w,y,anchor,opener.cornerSide,corner)
+    local rect=popup(w,y,anchor,opener.cornerSide,6*p,6*p)
     c:SetPoint("TOPLEFT",UIParent,"TOPLEFT",rect.left,-rect.top)
     c.placed=rect.side
     c:Show()
@@ -1358,13 +1298,14 @@ function UI.LayoutAbout()
     foot:SetJustifyH("CENTER")
     local footHeight=math.ceil(hf+sizes.winCardNote*.35)+2*.5*e
     -- 0.54.0: nunca maior que a tela; o que não couber rola dentro do corpo (Window.Render, minBodyHeight).
-    L.height=math.min(math.ceil(bodyHeight+footHeight+2*px+2*L.rim),height-1.2*su)
-    -- Lugar: acima do canto do botão Sobre, alinhada à borda do canto (como o mockup); se cobrir o chat ou as barras,
-    -- para o lado livre. Sem o botão num canto visível, centrada acima do HUD.
     local opener=ui.buttons.about
     local corner=opener and opener:IsShown() and st.placed and st.placed[opener.cornerSide]
+    local room=corner and corner.top-(Corners.POPUP_GAP+.6)*su or height-1.2*su
+    L.height=math.min(math.ceil(bodyHeight+footHeight+2*px+2*L.rim),math.max(12*su,room))
+    -- Lugar: acima do canto do botão Sobre, alinhada à borda do canto (como o mockup), por cima do que estiver ali. Sem o
+    -- botão num canto visível, centrada acima do lugar do HUD no mockup.
     if corner then
-        local rect=popupRect(L.width,L.height,corner,opener.cornerSide,corner)
+        local rect=popup(L.width,L.height,corner,opener.cornerSide,Corners.POPUP_GAP*su,.6*su)
         L.x,L.top=rect.left,rect.top
         a.placed=rect.side
     else
@@ -1603,18 +1544,6 @@ local function placeSide(side,lists,width,height)
         addon.FontAPI.Scale(preferences.textSize),st.pieces and st.pieces() or {},
         {scale=preferences.interfaceScale,alpha=preferences.pieceAlpha})
 end
--- 0.56.3: lugar de um canto com as preferências de agora (mesmo formato de Surface().placed), sem esperar o UI.Apply do
--- quadro seguinte. A área livre das janelas da conta usa este (ver MinimapFrameUI.PlannedRect). false: canto desligado,
--- vazio ou escondido; nil: os cantos ainda não começaram (vale o quadro medido).
-function UI.PlannedRect(side)
-    if not st.ready then return nil end
-    local lists=Corners.Resolve(st.settings.Read)
-    local width,height=viewport()
-    local placed=placeSide(side,lists,width,height)
-    local count=st.counts[side] or 0
-    if st.settings.Read("cornersEnabled")==false or count==0 or not placed or not placed.shown then return false end
-    return placed
-end
 -- Refaz botões, ordem, posição, escala, opacidade e o olho. Só fora de combate; em combate fica pendente.
 function UI.Apply()
     if not st.ready then return end
@@ -1686,7 +1615,6 @@ function UI.Initialize(settings,options)
     st.settings,st.pieces=settings,options.Pieces
     -- Sem a API de botões seguros (cliente simulado ou restrito), os cantos não aparecem: nada de botão sem ação.
     if not rawget(_G,"CreateFrame") or not rawget(_G,"SecureHandlerWrapScript") or not rawget(_G,"SetOverrideBindingClick") then return end
-    addon.ConfigurationBook.Hud=UI.HudTop
     local events=CreateFrame("Frame")
     for _,side in ipairs({"left","right"}) do
         local c=CreateFrame("Frame",side=="left" and "NerdWowCornerLeft" or "NerdWowCornerRight",UIParent)

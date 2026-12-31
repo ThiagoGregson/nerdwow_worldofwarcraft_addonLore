@@ -364,87 +364,21 @@ Corners.LFG = {
     raid = { title = "Na raide", description = "Grupo do Localizador de Raides." },
 }
 
--- Desvio de áreas ocupadas (0.23.1): o chat da Blizzard (ChatFrame1, a caixa de digitação e as abas), as barras da base
--- e o próprio canto. Retângulos { left, top, width, height } em unidades de UI, origem no canto superior esquerdo.
-function Corners.Overlap(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return 0 end
-    local w = math.min(a.left + a.width, b.left + b.width) - math.max(a.left, b.left)
-    local h = math.min(a.top + a.height, b.top + b.height) - math.max(a.top, b.top)
-    if w <= 0 or h <= 0 then return 0 end
-    return w * h
-end
--- Mantém o retângulo dentro da tela (screen = { width, height }), a `margin` das bordas.
-function Corners.Clamp(rect, screen, margin)
-    margin = margin or 0
-    local left = math.max(margin, math.min(screen.width - margin - rect.width, rect.left))
-    local top = math.max(margin, math.min(screen.height - margin - rect.height, rect.top))
-    return { left = left, top = top, width = rect.width, height = rect.height, side = rect.side }
-end
--- Escolhe, entre os candidatos em ordem de preferência, o primeiro (depois de mantido na tela) que cobre a menor área
--- dos obstáculos. Devolve o retângulo, a posição dele na lista e a área coberta (0 = lugar livre).
-function Corners.Pick(candidates, obstacles, screen, margin, priority)
-    local best, index, cost
-    for position, candidate in ipairs(candidates or {}) do
-        local rect = Corners.Clamp(candidate, screen, margin)
-        local covered = 0
-        for _, obstacle in ipairs(obstacles or {}) do covered = covered + Corners.Overlap(rect, obstacle) end
-        if priority and Corners.Overlap(rect,priority)>0 then covered=covered+screen.width*screen.height end
-        if not cost or covered < cost - 1e-6 then best, index, cost = rect, position, covered end
-        if covered <= 1e-6 then break end
-    end
-    return best, index, cost or 0
-end
--- União de retângulos (a área do chat: mensagens, caixa de digitação e abas), ou nil sem nenhum.
-function Corners.Union(rects)
-    local left, top, right, bottom
-    for _, r in ipairs(rects or {}) do
-        left = math.min(left or r.left, r.left); top = math.min(top or r.top, r.top)
-        right = math.max(right or r.left + r.width, r.left + r.width); bottom = math.max(bottom or r.top + r.height, r.top + r.height)
-    end
-    if not left then return nil end
-    return { left = left, top = top, width = right - left, height = bottom - top }
-end
--- Lugares de um canto (base = lugar padrão do mockup): o padrão; ao lado do chat, na mesma linha (para o centro da
--- tela); acima do chat, na mesma borda. side: "left" ou "right"; chat: união da área do chat ou nil; gap em u de UI.
-function Corners.CornerCandidates(base, side, chat, gap)
-    local result = { base }
-    if chat then
-        local x = side == "left" and chat.left + chat.width + gap or chat.left - gap - base.width
-        result[#result + 1] = { left = x, top = base.top, width = base.width, height = base.height }
-        result[#result + 1] = { left = base.left, top = chat.top - gap - base.height, width = base.width, height = base.height }
-    end
-    return result
-end
--- Lugares de um menu ou janela de w×h aberto por `opener` (retângulo do botão ou do canto) do lado `side`: acima,
--- alinhado à borda do canto (como o mockup); ao lado, para o centro da tela; ao lado do chat; abaixo.
-function Corners.PopupCandidates(w, h, opener, side, chat, gap)
+-- Lugar de um menu ou janela de w×h aberto por `opener` (retângulo do botão ou do canto) do lado `side` (ADR-020):
+-- acima dele, alinhado à mesma borda, como .micro, .about e .cmenu do mockup, por cima do que estiver ali. Sem altura
+-- acima, abaixo dele. O único ajuste é não sair da tela (screen = { width, height }, a `margin` das bordas).
+-- Retângulos { left, top, width, height } em unidades de UI, origem no canto superior esquerdo.
+Corners.POPUP_GAP = .5
+function Corners.Popup(w, h, opener, side, gap, screen, margin)
     local left = side == "right" and opener.left + opener.width - w or opener.left
-    local bottom = opener.top + opener.height
-    local result = {
-        { left = left, top = opener.top - gap - h, width = w, height = h, side = "above" },
-        { left = side == "right" and opener.left - gap - w or opener.left + opener.width + gap, top = bottom - h, width = w, height = h, side = "beside" },
-    }
-    if chat then
-        result[#result + 1] = { left = side == "right" and chat.left - gap - w or chat.left + chat.width + gap, top = bottom - h,
-            width = w, height = h, side = "chat" }
-    end
-    result[#result + 1] = { left = left, top = bottom + gap, width = w, height = h, side = "below" }
-    return result
+    local top, where = opener.top - gap - h, "above"
+    local below = opener.top + opener.height + gap
+    if top < margin and below + h <= screen.height - margin then top, where = below, "below" end
+    return { left = math.max(margin, math.min(screen.width - margin - w, left)),
+        top = math.max(margin, math.min(screen.height - margin - h, top)), width = w, height = h, side = where }
 end
-
-function Corners.AddPopupGaps(candidates,obstacles,w,h,gap)
-    local xs,ys={},{}
-    for _,r in ipairs(candidates) do xs[#xs+1]=r.left; ys[#ys+1]=r.top end
-    for _,r in ipairs(obstacles) do
-        xs[#xs+1]=r.left-gap-w; xs[#xs+1]=r.left+r.width+gap
-        ys[#ys+1]=r.top-gap-h; ys[#ys+1]=r.top+r.height+gap
-    end
-    for _,x in ipairs(xs) do
-        for _,y in ipairs(ys) do
-            candidates[#candidates+1]={left=x,top=y,width=w,height=h,side="free"}
-        end
-    end
-end
+-- Base do canto direito nas referências aprovadas, em u acima da borda de baixo (Integration/Corners.lua).
+Corners.REFERENCE_RIGHT_BOTTOM = 3.43
 
 -- Geometria do canto (.corner, .corner-row e .slot de nerdwow.css): botão de 2,02u, espaço de .16u e moldura com
 -- padding de .62u, em u da tela (1% da largura da .screen). count: botões no canto (o olho do LFG conta como mais

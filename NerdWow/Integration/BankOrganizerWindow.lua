@@ -110,7 +110,7 @@ local function bounds(width,height)
 end
 local function area(width,height) local u=units(width,height); return {left=u*.5,top=u*.5,right=width-u*.5,bottom=height-u*.5} end
 -- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
-addon.Pieces.Register({id="bankOrganizer",title="Organizar os bancos",chapter="bag",anchor="TOPLEFT",bounds=bounds,area=area,
+addon.Pieces.Register({id="bankOrganizer",title="Organizar os bancos",chapter="bag",anchor="TOPLEFT",bounds=bounds,area=area,window=true,
     resizable=true,minSize=addon.Pieces.Least(bounds,.8,.6)})
 W.Bounds,W.Area=bounds,area
 
@@ -2529,7 +2529,7 @@ local function build()
         return function() st.gridColOf=columns end
     end)
     local ghost=CreateFrame("Frame",nil,root)
-    ghost:SetFrameStrata("HIGH"); ghost:SetFrameLevel(100)
+    ghost:SetFrameStrata("DIALOG"); ghost:SetFrameLevel(100)
     ghost:SetSize(28,28); ghost:EnableMouse(false)
     ghost.icon=Kit.texture(ghost,"OVERLAY",0); ghost.icon:SetAllPoints(ghost)
     ghost:Hide()
@@ -2842,7 +2842,7 @@ function W.Key(self,key)
                 end
             end
         end
-        if self then self:SetPropagateKeyboardInput(false) end
+        if self then addon.Window.PassKey(self,false) end
         return
     end
     local gridArrow=st.keyboard and f0 and f0.grid and (key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT")
@@ -2897,7 +2897,7 @@ function W.Key(self,key)
     elseif key=="END" and n>0 then st.keyboard=true; st.focus=n; paintFocus(); announce()
     elseif key=="PAGEDOWN" or key=="PAGEUP" then W.Scroll((key=="PAGEDOWN" and 1 or -1)*(st.viewH or 200)*.8)
     else handled=false end
-    if self and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(not handled) end
+    if self then addon.Window.PassKey(self,not handled) end
     return handled
 end
 
@@ -2914,7 +2914,7 @@ function W.Toggle(force)
         if not st.keepHooked then st.keepHooked=true; ui.root:HookScript("OnHide",addon.Performance.Wrap("BankOrganizerWindow.OnHide",function() st.dwell.Clear(); addon.Window.Save("bankOrganizer") end)) end
         if not combat() then addon.Window.Recall("bankOrganizer") end
         ui.root:Show(); ui.win.Show()
-        if not combat() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true) end
+        addon.Window.Keyboard(ui.root,true)
         st.tasks=org().Tasks and org().Tasks() or nil
         st.counts=nil
         local ok=safe(W.Layout,"organizer_layout")()
@@ -3013,8 +3013,8 @@ function W.Events()
                 if st.gridDrag and (button=="RightButton" or (button=="LeftButton" and not W.CellUnderMouse())) then W.CancelGridDrag() end
                 return
             end
-            if event=="PLAYER_REGEN_DISABLED" then W.CancelGridDrag(); if ui.root then ui.root:EnableKeyboard(false) end; return end
-            if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true); relayout() end; return end
+            if event=="PLAYER_REGEN_DISABLED" then W.CancelGridDrag(); return end
+            if event=="PLAYER_REGEN_ENABLED" then if ui.root and ui.root:IsShown() then relayout() end; return end
             relayout()
         end))
         ui.events=events

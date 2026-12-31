@@ -14,20 +14,16 @@ local function fx(t,name) return t[name] or t.glow end
 local function window() return addon.BagsWindowUI end
 
 local function units(width,height) return math.min(width,height*3440/1440)/100 end
-local function viewport()
-    local d=addon.DiagnosticAPI.Dimensions(UIParent)
-    return d.viewportWidth,d.viewportHeight
-end
 
 -- Peça ------------------------------------------------------------------------------------------------------------
 -- Lugar do mockup (section.chars.bags em 1920×1080: 899×595 a 43 px da direita e 285 px da base): 46,8u × 31u, à
--- direita, acima do canto direito. Área: abaixo do minimapa, acima do canto direito e à direita do chat.
+-- direita, acima do canto direito.
 UI.SIZE={width=46.8,height=31,right=2.2,bottom=14.8}
 -- 0.54.0 (REGRA OBRIGATÓRIA de 19/12/2026): o tamanho vem do texto. Desenho do mockup em px (a altura da janela da conta
--- é 902,69 px; a largura mantém a proporção 46,8 × 31) vezes a unidade k do corpo, limitado à área livre e à tela.
+-- é 902,69 px; a largura mantém a proporção 46,8 × 31) vezes a unidade k do corpo, limitado à área padrão e à tela.
 -- Sem a escala tipográfica (chamada antiga), vale o tamanho proporcional à tela de antes.
 UI.DESIGN={width=902.69*46.8/31,height=902.69,minWidth=980,minHeight=430}
--- Limite de uma janela da conta ancorada à direita: largura e altura máximas dentro da área livre.
+-- Limite de uma janela da conta ancorada à direita: largura e altura máximas dentro da área padrão.
 function UI.Room(width,height,area,margin)
     local u=units(width,height)
     local a=area(width,height)
@@ -40,61 +36,22 @@ local function bounds(width,height,t)
     else w,h=math.min(UI.SIZE.width*u,width-4*u),math.min(UI.SIZE.height*u,height*.72) end
     return {left=width-UI.SIZE.right*u-w,top=height-UI.SIZE.bottom*u-h,width=w,height=h}
 end
-local function frameRect(frame,height)
-    if not frame or not frame.GetLeft or not (frame.IsVisible and frame:IsVisible()) then return nil end
-    local l,t,r,b=frame:GetLeft(),frame:GetTop(),frame:GetRight(),frame:GetBottom()
-    local s,p=frame:GetEffectiveScale(),UIParent:GetEffectiveScale()
-    for _,v in ipairs({l,t,r,b,s,p}) do if type(v)~="number" or v~=v then return nil end end
-    local k=s/p
-    return {left=l*k,top=height-t*k,right=r*k,bottom=height-b*k}
-end
--- Espaço de referência do autoteste (0.56.3; Processos/Autoteste.md, "Espaço de referência"). As janelas da conta
--- ocupam a área livre à direita do chat, e a largura do chat é do jogador: com o chat mais largo, o tamanho padrão
--- encolhia e os prints deixavam de bater com as referências. Com a referência ligada, a borda esquerda da área é a das
--- referências aprovadas (828 px numa tela de 3440 × 1440, em que a unidade u vale 34,4 px: 24,07u), qualquer que seja o
--- chat. Só o autoteste liga; no uso normal a área segue o chat de verdade.
-UI.REFERENCE_LEFT=828/34.4
-function UI.UseReference(on) st.reference=on==true end
-function UI.Reference() return st.reference==true end
-local function chatLeft(width,height,u)
-    if st.reference then return UI.REFERENCE_LEFT*u end
-    local left=0
-    if addon.CornersUI and addon.CornersUI.ChatRects then
-        for _,c in ipairs(addon.CornersUI.ChatRects(width,height) or {}) do
-            local right=(c.left or 0)+(c.width or 0)
-            if right<width*.6 then left=math.max(left,right+.6*u) end
-        end
-    end
-    return left
-end
--- 0.56.3: o minimapa e o canto direito dão o lugar com as preferências de agora (PlannedRect). Antes, a área lia o lugar
--- do último UI.Apply deles, que roda um quadro depois da troca do Tamanho do texto: a janela ficava com o topo e a altura
--- do tamanho anterior (2 a 8 px). Peça desligada ou que ainda não começou: vale o quadro medido.
+-- Área do lugar e do tamanho padrão das janelas da conta (ADR-020): a das referências aprovadas, qualquer que seja o chat,
+-- a barra ou a peça na tela. A borda esquerda fica a 24,07u (828 px numa tela de 3440 × 1440, em que u vale 34,4 px), o
+-- alto abaixo do minimapa padrão e a base acima do canto direito padrão. O que o jogador mover ou redimensionar vale na
+-- tela inteira (Pieces, `window`).
+UI.LEFT=828/34.4
 local function area(width,height)
     local u=units(width,height)
-    local top,bottom=0,height
-    local M=addon.MinimapFrameUI
-    local mm
-    if st.reference and M and M.ReferenceRect then mm=M.ReferenceRect(width,height) end
-    if mm==nil then mm=M and M.PlannedRect and M.PlannedRect(width,height) end
-    if mm==nil then mm=M and M.Rect and M.Rect() end
-    if mm then top=mm.top+mm.height+.4*u
-    else local r=frameRect(G("MinimapCluster"),height); if r then top=r.bottom+.4*u end end
-    local C=addon.CornersUI
-    local placedRight=C and C.PlannedRect and C.PlannedRect("right")
-    if placedRight==nil then
-        local corners=C and C.Surface and C.Surface()
-        placedRight=corners and corners.placed and corners.placed.right
-        -- Canto direito: o lugar calculado pelos cantos (Pieces.Place, origem no alto); sem ele, o quadro medido.
-        if not placedRight and corners and corners.right then local r=frameRect(corners.right,height); if r then bottom=r.top-.4*u end end
-    end
-    if placedRight then bottom=placedRight.top-.4*u end
-    local left=chatLeft(width,height,u)
+    local map=addon.MinimapFrameUI and addon.MinimapFrameUI.ReferenceRect(width,height)
+    local corner=addon.CornersUI and addon.CornersUI.ReferenceRect(width,height)
+    local top=map and map.top+map.height+.4*u or 0
+    local bottom=corner and corner.top-.4*u or height
     if bottom-top<10*u then top=math.max(0,bottom-10*u) end
-    return {left=left,top=top,right=width,bottom=bottom}
+    return {left=UI.LEFT*u,top=top,right=width,bottom=bottom}
 end
 -- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
-addon.Pieces.Register({id="accountItems",title="Bolsas e profissões",chapter="bag",anchor="BOTTOMRIGHT",bounds=bounds,area=area,
+addon.Pieces.Register({id="accountItems",title="Bolsas e profissões",chapter="bag",anchor="BOTTOMRIGHT",bounds=bounds,area=area,window=true,
     resizable=true,minSize=addon.Pieces.Least(bounds,.8,.6)})
 UI.Bounds,UI.Area=bounds,area
 

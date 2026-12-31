@@ -393,7 +393,7 @@ local function defaultPixelRect(id)
 end
 -- Diferença máxima, em pixels físicos, entre o retângulo do print e o padrão: só o arredondamento (0.56.3). A diferença
 -- de 2 a 8 px da 0.56.2 vinha da área livre lida antes de o minimapa e o canto direito se reposicionarem com o novo
--- Tamanho do texto (corrigida na origem: MinimapFrameUI.PlannedRect e CornersUI.PlannedRect).
+-- Tamanho do texto. Desde o ADR-020 o lugar padrão não depende do minimapa nem do canto reais.
 local DEFAULT_RECT_TOLERANCE = 1
 local function rectDistance(a, b)
     if not a or not b then return math.huge end
@@ -1114,8 +1114,7 @@ local function cleanup()
     -- 0.56.2: a próxima abertura de cada janela relê o estado lembrado do jogador (winState devolvido acima), e não o
     -- que o autoteste deixou em memória.
     pcall(addon.Window.ForgetRecall)
-    -- 0.56.3: a área livre volta a seguir o chat de verdade; a bolsa volta à marca de item novo do jogo.
-    if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then pcall(addon.AccountItemsUI.UseReference, false) end
+    -- 0.56.3: a bolsa volta à marca de item novo do jogo.
     if addon.BagButtons and addon.BagButtons.UseNewItems then pcall(addon.BagButtons.UseNewItems, nil) end
     if addon.BagButtons and addon.BagButtons.UseSeenMemory then pcall(addon.BagButtons.UseSeenMemory, nil) end
     -- 0.57.0: o desempenho do Sobre volta às APIs do jogo.
@@ -1820,13 +1819,15 @@ local function bookScene(scene)
         result({ scene = scene.id, textSize = size, check = "window_frame", passed = inside and glass == (theme == "nerdistorias"),
             detail = not rect and "moldura sem retângulo" or not inside and "moldura fora da tela"
                 or glass ~= (theme == "nerdistorias") and "vidro fora do tema Nerdistórias" or nil })
-        -- 0.23.0: o livro fica acima do HUD do jogo (barras de ação e de experiência), sem encostar nele.
-        local measured, hud = false, nil
-        if rect and addon.CornersUI and addon.CornersUI.HudTop then measured, hud = pcall(addon.CornersUI.HudTop, screen.width, screen.height) end
-        if measured and type(hud) == "number" then
-            local bottom = screen.height - rect.bottom
-            result({ scene = scene.id, textSize = size, check = "window_above_hud", passed = bottom <= hud + 1,
-                detail = bottom > hud + 1 and string.format("base da janela a %.0f, HUD a %.0f", bottom, hud) or nil })
+        -- ADR-020: o livro abre no lugar e no tamanho do mockup, com qualquer posição do chat e das barras do jogo.
+        local expected = addon.WindowLayout.Window(screen.width, screen.height)
+        if rect and expected then
+            local left, top = rect.left, screen.height - rect.bottom - rect.height
+            local placed = math.abs(left - expected.x) <= 1 and math.abs(top - expected.top) <= 1
+                and math.abs(rect.width - expected.width) <= 1 and math.abs(rect.height - expected.height) <= 1
+            result({ scene = scene.id, textSize = size, check = "window_place", passed = placed,
+                detail = not placed and string.format("%.0f,%.0f %.0f×%.0f, previsto %.0f,%.0f %.0f×%.0f", left, top, rect.width, rect.height,
+                    expected.x, expected.top, expected.width, expected.height) or nil })
         end
         return parts.theme
     end
@@ -2051,21 +2052,22 @@ local function cornersScene(scene)
     local function record(id, size, check, passed, detail)
         result({ scene = id, textSize = size, check = check, passed = passed == true, detail = not passed and detail or nil })
     end
-    -- 0.23.1: peça padrão, menus e Sobre não cobrem o chat da Blizzard (mensagens, caixa de digitação e abas), lidos
-    -- na posição real. Canto que o jogador deslocou no Modo de Edição fica fora: a posição escolhida é dele.
-    local function chatClear(id, size, frame, side)
-        local placed = side and C.Surface().placed and C.Surface().placed[side]
-        if placed and ((placed.x or 0) ~= 0 or (placed.y or 0) ~= 0) then
-            run.writer.Skip({ scene = id, textSize = size, check = "chat_clear", detail = "canto deslocado pelo jogador" }); return
-        end
+    -- ADR-020: menu, menu de contexto e Sobre abrem junto do botão que os abriu, alinhados à borda dele, com qualquer
+    -- posição do chat do jogo. Só a borda da tela muda o lugar.
+    local function beside(id, size, frame, button, own)
+        local s = C.Surface()
+        local opener = s.buttons and s.buttons[button]
+        local side = opener and opener.cornerSide
+        local anchor = opener and rectOf(own and opener or s[side])
         local rect, screen = frame and rectOf(frame), rectOf(UIParent)
-        if not rect or not screen or not C.ChatRects then return end
-        local hits = {}
-        for _, c in ipairs(C.ChatRects(screen.width, screen.height)) do
-            local box = { left = c.left, bottom = screen.height - c.top - c.height, width = c.width, height = c.height }
-            if overlaps(rect, box) then hits[#hits + 1] = c.name end
-        end
-        record(id, size, "chat_clear", #hits == 0, "cobre " .. table.concat(hits, ", "))
+        if not anchor or not rect or not screen then record(id, size, "opens_beside", false, "botão ou janela sem retângulo"); return end
+        local edge = side == "right" and anchor.left + anchor.width - rect.width or anchor.left
+        local held = rect.left <= 24 or rect.left + rect.width >= screen.width - 24
+        local gap = rect.bottom - anchor.bottom - anchor.height
+        local below = anchor.bottom - rect.bottom - rect.height
+        local near = gap >= -1 and gap <= 24 or below >= -1 and below <= 24
+        record(id, size, "opens_beside", near and (math.abs(rect.left - edge) <= 1 or held),
+            string.format("deslocada %.0f para o lado, vão de %.0f", rect.left - edge, gap))
     end
     if not C or not C.Surface or not C.Surface().left then
         run.writer.Skip({ scene = scene.id, check = "opened", detail = "cantos indisponíveis neste cliente" }); return
@@ -2080,9 +2082,9 @@ local function cornersScene(scene)
         checkTheme("cantos_esquerdo", size, s.theme)
         record("cantos_esquerdo", size, "corners_shown", call(s.left, "IsVisible") == true and call(s.right, "IsVisible") == true
             and s.eye and call(s.eye, "IsVisible") == true, "cantos ou olho escondidos")
-        measure("cantos_esquerdo", size, s.left, nil); chatClear("cantos_esquerdo", size, s.left, "left"); shot("cantos_esquerdo", size, s.left)
+        measure("cantos_esquerdo", size, s.left, nil); shot("cantos_esquerdo", size, s.left)
         C.SetLfgForTest(nil); wait(API.SETTLE)
-        measure("cantos_direito", size, s.right, nil); chatClear("cantos_direito", size, s.right, "right"); shot("cantos_direito", size, s.right)
+        measure("cantos_direito", size, s.right, nil); shot("cantos_direito", size, s.right)
         -- Menu do jogo: abre, busca sem acento, setas e Esc com o foco de volta ao botão Menu.
         C.Query(""); C.OpenMenu(); wait(API.SETTLE)
         s = C.Surface()
@@ -2099,7 +2101,7 @@ local function cornersScene(scene)
             record("menu_jogo",size,"menu_bounds",menuRect and screenRect and menuRect.bottom>=-1
                 and menuRect.bottom+menuRect.height<=screenRect.height+1,
                 "altura "..tostring(menuRect and menuRect.height).." da tela "..tostring(screenRect and screenRect.height))
-            measure("menu_jogo", size, s.menu, nil); chatClear("menu_jogo", size, s.menu); shot("menu_jogo", size, s.menu)
+            measure("menu_jogo", size, s.menu, nil); beside("menu_jogo", size, s.menu, "menu"); shot("menu_jogo", size, s.menu)
             C.SetMenuFixtureForTest(nil)
             C.Query("colecoes")
             local order = table.concat(C.Surface().menu.order or {}, ",")
@@ -2158,7 +2160,7 @@ local function cornersScene(scene)
         s = C.Surface()
         record("menu_contexto", size, "opened", context and s.context and call(s.context, "IsVisible") == true, "menu de contexto não abriu")
         if context and s.context then
-            measure("menu_contexto", size, s.context, nil); chatClear("menu_contexto", size, s.context); shot("menu_contexto", size, s.context)
+            measure("menu_contexto", size, s.context, nil); beside("menu_contexto", size, s.context, "bags", true); shot("menu_contexto", size, s.context)
             C.Key("ESCAPE"); wait(API.SETTLE)
             record("menu_contexto", size, "menu_focus_return", C.Surface().focus == "bags", "foco em " .. tostring(C.Surface().focus))
         end
@@ -2197,7 +2199,7 @@ local function cornersScene(scene)
                 stats and string.format("%s | %s | %s (%d leituras)", tostring(stats.texts.latency), tostring(stats.texts.cpu),
                     tostring(stats.texts.memory), stats.reads) or "rodapé de desempenho ausente")
             local window = s.aboutWindow.Parts()
-            measure("sobre", size, frame, nil, nil, window); chatClear("sobre", size, frame); shot("sobre", size, frame)
+            measure("sobre", size, frame, nil, nil, window); beside("sobre", size, frame, "about"); shot("sobre", size, frame)
             frostShots("sobre", size, frame, frame, window)
         end
         C.ToggleAbout(false); wait(API.SETTLE)
@@ -3469,61 +3471,11 @@ end
 -- tamanho de texto: o mínimo e o máximo passam pelas mesmas verificações de corte e sobreposição (measure) e o texto fica do
 -- mesmo tamanho; reabrir (depois de esquecer o que estava em memória, como num /reload) volta à mesma posição, tamanho e
 -- aba; um estado gravado fora da tela volta para dentro. As alças são as mesmas do jogador (ResizeBegin/Move/End).
--- 0.56.3: o tamanho padrão das janelas da conta no autoteste não depende do chat do jogador. Chat estreito e largo
--- simulados (CornersUI.ChatRects trocado só aqui, devolvido em seguida): com o espaço de referência, o padrão é o mesmo;
--- sem ele (uso normal), a janela Bolsas e profissões se adapta ao chat.
-local REFERENCE_IDS = { "accountItems", "mounts", "economy", "qlog" }
-local function referenceSpace(size)
-    local C, A = addon.CornersUI, addon.AccountItemsUI
-    if not C or not C.ChatRects or not A or not A.UseReference then
-        result({ scene = "janelas", textSize = size, check = "reference_space", passed = false, detail = "espaço de referência indisponível" }); return
-    end
-    local d = addon.DiagnosticAPI.Dimensions(UIParent)
-    local width, height = d.viewportWidth, d.viewportHeight
-    local settings = run.deps.Settings
-    local real, was = C.ChatRects, A.Reference()
-    local function chat(fraction)
-        return function() return { { name = "ChatFrame1", left = 0, top = height * .55, width = width * fraction, height = height * .3 } } end
-    end
-    local function place(id)
-        local p = addon.Pieces.Place(id, width, height, addon.FontAPI.Scale(settings.Read("textSize")), {},
-            { scale = settings.Read("interfaceScale"), alpha = settings.Read("pieceAlpha") })
-        return p and string.format("%.1f,%.1f %.1f×%.1f", p.left, p.top, p.width, p.height) or "sem lugar"
-    end
-    local got = {}
-    local ok, fault = pcall(function()
-        for _, reference in ipairs({ true, false }) do
-            A.UseReference(reference)
-            for _, fraction in ipairs({ .1, .5 }) do
-                C.ChatRects = chat(fraction)
-                for _, id in ipairs(REFERENCE_IDS) do got[tostring(reference) .. fraction .. id] = place(id) end
-            end
-        end
-    end)
-    C.ChatRects = real
-    A.UseReference(was)
-    if not ok then
-        result({ scene = "janelas", textSize = size, check = "reference_space", passed = false, detail = tostring(fault) }); return
-    end
-    local differs = {}
-    for _, id in ipairs(REFERENCE_IDS) do
-        if got["true0.1" .. id] ~= got["true0.5" .. id] then differs[#differs + 1] = id .. " " .. got["true0.1" .. id] .. " / " .. got["true0.5" .. id] end
-    end
-    result({ scene = "janelas", textSize = size, check = "reference_space", passed = #differs == 0,
-        detail = #differs > 0 and ("muda com o chat: " .. table.concat(differs, "; ")) or nil })
-    local adapts = got["false0.1accountItems"] ~= got["false0.5accountItems"]
-    result({ scene = "janelas", textSize = size, check = "chat_adapts", passed = adapts,
-        detail = not adapts and ("sem o espaço de referência, Bolsas e profissões não se adaptou ao chat largo: " .. got["false0.5accountItems"]) or nil })
-end
 local function windowsScene()
     local deps = run.deps
     local profiles = deps.Profiles
     if not profiles or not addon.Window.profiles then
         run.writer.Skip({ scene = "janelas", check = "resize", detail = "perfis indisponíveis" }); return
-    end
-    for _, size in ipairs(addon.SelfTest.TEXT_SIZES) do
-        deps.Settings.Apply({ textSize = size })
-        referenceSpace(size)
     end
     local F = addon.SelfTestFixtures
     local list = {
@@ -3782,24 +3734,42 @@ function API.FadeAlpha(object,expected)
     return math.abs(step-nearest) < .00001 and (nearest == math.floor(scaled) or nearest == math.ceil(scaled))
 end
 
--- O suporte tem regiões com opacidades próprias e a moldura muda quando as janelas se unem.
-function API.FadeArtwork(root)
+-- O suporte esmaece pelo alfa dos quadros de arte: o jogo ignora SetAlpha em textura com degradê. Nenhum desenho pode
+-- ficar fora deles, e o alfa próprio de cada região não muda.
+function API.FadeArtwork(block)
     local initial = {}
-    for index,region in ipairs(list(root,"GetRegions")) do
-        local base = call(region,"GetAlpha")
-        if type(base) ~= "number" then return nil,"alfa inicial da região "..index end
-        initial[index] = {region=region,base=base}
+    local pet = block.pet
+    local groups = {{block.root,block.art,"suporte"}}
+    if pet then
+        groups[2] = {pet.tab,pet.art,"aba de mascote"}
+        groups[3] = {pet.lid,pet.lidArt,"tampa"}
     end
-    if #initial == 0 then return nil,"suporte sem regiões" end
+    for _,group in ipairs(groups) do
+        local host,art,name = group[1],group[2],group[3]
+        if #list(host,"GetRegions") > 0 then return nil,name.." com desenho fora do quadro de arte" end
+        local regions = {}
+        for index,region in ipairs(list(art,"GetRegions")) do
+            local base = call(region,"GetAlpha")
+            if type(base) ~= "number" then return nil,"alfa inicial de "..name..", região "..index end
+            regions[index] = {region=region,base=base}
+        end
+        if #regions == 0 then return nil,name.." sem regiões" end
+        initial[#initial+1] = {frame=art,name=name,regions=regions}
+    end
+    initial[#initial+1] = {frame=block.sign,name="número da página",regions={}}
     return initial
 end
 
 function API.CheckFadeArtwork(initial,factor)
     if not initial then return false end
-    for index,item in ipairs(initial) do
-        local expected = item.base * factor
-        if not API.FadeAlpha(item.region,expected) then
-            return false,"região "..index.." • esperado "..expected.." • observado "..tostring(call(item.region,"GetAlpha"))
+    for _,item in ipairs(initial) do
+        if not API.FadeAlpha(item.frame,factor) then
+            return false,item.name.." • esperado "..factor.." • observado "..tostring(call(item.frame,"GetAlpha"))
+        end
+        for index,part in ipairs(item.regions) do
+            if not API.FadeAlpha(part.region,part.base) then
+                return false,item.name..", região "..index.." • esperado "..part.base.." • observado "..tostring(call(part.region,"GetAlpha"))
+            end
         end
     end
     return true
@@ -4227,7 +4197,7 @@ local function targetScenes(settings,bars)
             check("target_empty",v.empty:IsShown()==(sample.empty==true) and v.front:IsShown()~=v.empty:IsShown(),"emblema e conteúdo trocados")
             if sample.fade then
                 local block=bars.Surface()
-                local initial,why=API.FadeArtwork(block.root)
+                local initial,why=API.FadeArtwork(block)
                 addon.CenterFade.Preview(sample.fade)
                 local alpha=API.FadeAlpha
                 local unit=sample.fade=="all" and .25 or 1
@@ -4469,9 +4439,6 @@ local function body()
     if addon.CornersUI and addon.CornersUI.Schedule then addon.CornersUI.Schedule() end
     run.deps.Settings.Set("winState", "")
     addon.Window.ForgetRecall()
-    -- 0.56.3: tamanho padrão pelo espaço de referência (a borda esquerda da área livre das referências aprovadas), e não
-    -- pela largura do chat do jogador. Desligado em cleanup.
-    if addon.AccountItemsUI and addon.AccountItemsUI.UseReference then addon.AccountItemsUI.UseReference(true) end
     -- 0.56.3: o autoteste abre e fecha a bolsa por código, e isso não é o jogador vendo os itens: a bolsa lê a marca de
     -- item novo do jogo, mas não a tira. Devolvido em cleanup.
     if addon.BagButtons and addon.BagButtons.UseNewItems then

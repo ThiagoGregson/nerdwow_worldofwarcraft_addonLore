@@ -2,20 +2,34 @@ local _,addon=...
 local V,K={},addon.Window.Kit
 addon.ActionView=V
 
-local function plate(view)
-    view.leather=K.roundRect(view.frame,"BACKGROUND",-4)
-    view.edge=K.ringRect(view.frame,"BORDER",0,"ring9_1")
+local function plate(view,frame)
+    view.leather=K.roundRect(frame,"BACKGROUND",-4)
+    view.edge=K.ringRect(frame,"BORDER",0,"ring9_1")
+end
+-- Quadro comum só para o desenho do suporte, no nível dele e abaixo das linhas. O jogo ignora SetAlpha em textura com
+-- degradê (couro e pedra): o esmaecer usa o alfa deste quadro, que vale para tudo o que está dentro.
+local function canvas(frame)
+    local art=CreateFrame("Frame",nil,frame)
+    art:SetAllPoints(frame)
+    art:SetFrameLevel(frame:GetFrameLevel())
+    art:EnableMouse(false)
+    return art
 end
 function V.Dock(view)
-    plate(view)
-    view.grain=K.texture(view.frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
-    view.seam=K.ringRect(view.frame,"BORDER",1,"ring9_1")
-    view.gem=K.texture(view.frame,"OVERLAY",1)
+    view.art=canvas(view.frame)
+    plate(view,view.art)
+    view.grain=K.texture(view.art,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
+    view.seam=K.ringRect(view.art,"BORDER",1,"ring9_1")
+    view.gem=K.texture(view.art,"OVERLAY",1)
     view.gem:SetRotation(math.pi/4)
-    view.page=K.label(view.frame)
+    -- O número da página tem quadro próprio: com uma linha fixa, ele continua visível.
+    view.sign=CreateFrame("Frame",nil,view.frame)
+    view.sign:SetAllPoints(view.frame)
+    view.sign:EnableMouse(false)
+    view.page=K.label(view.sign)
 end
 function V.Tray(row)
-    plate(row)
+    plate(row,row.frame)
 end
 local function cooldown(parent)
     local cd=CreateFrame("Cooldown",nil,parent,"CooldownFrameTemplate")
@@ -270,7 +284,7 @@ local function union(root,own,other,block,t,pet)
         end
         return
     end
-    local frame,side,w,h=root.frame,block.side,block.width,block.height
+    local frame,side,w,h=root.art,block.side,block.width,block.height
     if not u then
         u={edge={},seam={}}
         for _,name in ipairs({"bars","player","target"}) do u[name]=K.roundRect(frame,"BACKGROUND",-4) end
@@ -356,12 +370,13 @@ local function tabEdge(o,frame,sub,w,h,inset,e,r,round,ring)
     K.anchor(o.k2,frame,w-inset-e,foot,round,round); o.k2:SetTexCoord(unpack(K.QUAD[3]))
 end
 function V.PetTab(view)
-    local frame=view.tab
+    view.art,view.lidArt=canvas(view.tab),canvas(view.lid)
+    local frame=view.art
     view.leather=K.roundRect(frame,"BACKGROUND",-4)
     view.grain=K.texture(frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
     view.fill={K.texture(frame,"BACKGROUND",-3,"fillet"),K.texture(frame,"BACKGROUND",-3,"fillet")}
     view.edge,view.seam={},{}
-    view.lidEdge,view.lidSeam=K.texture(view.lid,"BORDER",0),K.texture(view.lid,"BORDER",1)
+    view.lidEdge,view.lidSeam=K.texture(view.lidArt,"BORDER",0),K.texture(view.lidArt,"BORDER",1)
 end
 function V.PetLayout(view,root,pet,t,ts,bt,foot)
     local side,e=root.side,root.side*.056
@@ -377,8 +392,8 @@ function V.PetLayout(view,root,pet,t,ts,bt,foot)
         if i==1 then fill:SetTexCoord(0,1,0,1) else fill:SetTexCoord(1,0,0,1) end
         K.tint(fill,foot,1)
     end
-    tabEdge(view.edge,view.tab,0,w,h,0,e,.32*side,round,"ring5_1")
-    tabEdge(view.seam,view.tab,1,w,h,4,1,seam,seam,"ring9_1")
+    tabEdge(view.edge,view.art,0,w,h,0,e,.32*side,round,"ring5_1")
+    tabEdge(view.seam,view.art,1,w,h,4,1,seam,seam,"ring9_1")
     paint(view.edge,t.metal,1)
     paint(view.seam,t.metalHi or t.metal,.52)
     -- A tampa cobre exatamente o vão deixado por contour.

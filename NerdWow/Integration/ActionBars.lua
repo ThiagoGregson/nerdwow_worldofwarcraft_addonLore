@@ -386,7 +386,7 @@ end
 
 -- Medidas do último desenho, para a janela do jogador pousar ao lado do bloco.
 function UI.Block() return ready and dock.block or nil end
-function UI.Surface() return ready and {root=root,page=dock.page,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil,
+function UI.Surface() return ready and {root=root,art=dock.art,sign=dock.sign,page=dock.page,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil,
     pet=addon.PetBarUI and addon.PetBarUI.Surface() or nil} end
 function UI.UseFixture(sample,page)
     if not ready then return end

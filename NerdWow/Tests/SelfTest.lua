@@ -755,12 +755,31 @@ test("autoteste: alfa quantizado e linha sem texto do cliente",function()
     assert(not api.FadeAlpha(region(62/255),.25))
     assert(not api.FadeAlpha(region(254/255),1))
     assert(not api.FadeAlpha(region(nil),.25))
+    -- 0.84.0: o suporte esmaece pelos quadros de arte. Quadro parado, região com alfa mudado e desenho fora reprovam.
     local first,second=region(.5),region(1)
-    local art=api.FadeArtwork({GetRegions=function() return first,second end})
-    first.GetAlpha=function() return .125 end
-    assert(not api.CheckFadeArtwork(art,.25))
-    second.GetAlpha=function() return 64/255 end
+    local function frame(value,...)
+        local f,regions=region(value),{...}
+        f.GetRegions=function() return regions[1],regions[2] end
+        return f
+    end
+    local block={root=frame(1),art=frame(1,first,second),sign=frame(1),
+        pet={tab=frame(1),art=frame(1,first),lid=frame(1),lidArt=frame(1,second)}}
+    local art=assert(api.FadeArtwork(block))
+    local function shade(value) return function() return value end end
+    assert(api.CheckFadeArtwork(art,1))
+    local parts={block.art,block.sign,block.pet.art,block.pet.lidArt}
+    for _,late in ipairs(parts) do
+        for _,part in ipairs(parts) do part.GetAlpha=shade(part==late and 1 or 64/255) end
+        local ok,why=api.CheckFadeArtwork(art,.25)
+        assert(not ok and why:find("observado 1",1,true),"quadro que não esmaeceu foi aprovado")
+    end
+    for _,part in ipairs(parts) do part.GetAlpha=shade(64/255) end
     assert(api.CheckFadeArtwork(art,.25))
+    first.GetAlpha=shade(.125); assert(not api.CheckFadeArtwork(art,.25))
+    first.GetAlpha=shade(.5)
+    block.root=frame(1,first)
+    local missing,why=api.FadeArtwork(block)
+    equal(missing,nil); assert(why:find("fora do quadro",1,true))
     local rows={}
     for i=1,3 do
         local row={buttons={}}
@@ -1022,7 +1041,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.83.0")
+    equal(run.version,"0.84.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1379,7 +1398,7 @@ test("autoteste: janelas no tamanho padrão durante as cenas e estado do jogador
         c.command("autoteste")
         c.drainSelfTest(function()
             if c.namespace.SelfTestAPI.Running() and not seen and c.bagsState.shown then
-                seen={pieces=P.Pieces(),state=c.settings().winState,reference=c.namespace.AccountItemsUI.Reference()}
+                seen={pieces=P.Pieces(),state=c.settings().winState}
                 return interrupt
             end
         end)
@@ -1388,8 +1407,6 @@ test("autoteste: janelas no tamanho padrão durante as cenas e estado do jogador
         assert(seen,"as cenas não chegaram às bolsas")
         equal(seen.pieces.qlog,nil,"tamanho do jogador nas cenas"); equal(seen.pieces.accountItems,nil)
         equal(seen.pieces.quest.x,-41,"peça que não é janela fica"); equal(seen.state,"")
-        -- 0.56.3: espaço de referência ligado nas cenas e desligado no fim, inclusive numa interrupção.
-        equal(seen.reference,true,"espaço de referência nas cenas"); equal(c.namespace.AccountItemsUI.Reference(),false)
         local run=c.root().runs[1]
         if interrupt then equal(run.reason,"combat") else equal(run.reason,nil) end
         equal(serialize(c.settings()),before)

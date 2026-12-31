@@ -412,7 +412,7 @@ function View.New(newCallbacks)
             if ready and refreshPending then refreshPending=false; if callbacks.Updated then callbacks.Updated() end end
         end
     end,"font_ready"))
-    root:SetFrameStrata("DIALOG"); root:EnableMouse(false)
+    root:SetFrameStrata("HIGH"); root:EnableMouse(false)
     if not M.locked() then root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true) end
     top,bottom=texture(root),texture(root)
     top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT")
@@ -491,7 +491,7 @@ function View.New(newCallbacks)
             if entrance==.9 and not M.barFrom then root:SetScript("OnUpdate",nil) end
         end
         bars(nil,0)
-        root:SetAlpha(1); root:Show(); M.keyboard(true)
+        root:SetAlpha(1); root:Show(); addon.Window.Front(root); M.keyboard(true)
         if entrance<.9 then root:SetScript("OnUpdate",addon.Performance.Wrap("ConversationView.OnUpdate3",safe(bars,"transition"),root)) end
     end
     function handle.Show(input,retryFonts)
@@ -514,8 +514,6 @@ function View.New(newCallbacks)
                     Callbacks=function() return callbacks end,HintChanged=function() keyHint() end})
             end
         elseif merchantPaper then merchantPaper.Hide() end
-        -- Comércio usa a mesma camada das conversas: a bolsa própria substitui as bolsas da Blizzard (Bolsa.md).
-        root:SetFrameStrata("DIALOG")
         local viewport=dimensions()
         local initial=addon.Conversation.Layout(viewport.viewportWidth,viewport.viewportHeight)
         if not initial then
@@ -530,7 +528,8 @@ function View.New(newCallbacks)
             addon.FontAPI.Prepare(role,initial.typography.body)
         end
         shown=true; preparing=true
-        root:SetAlpha(0); root:Show(); scroll:Show(); optionScroll:Show(); preparing=false
+        -- Conversa, missão e comércio entram na mesma pilha das outras janelas (ADR-020).
+        root:SetAlpha(0); root:Show(); addon.Window.Front(root); scroll:Show(); optionScroll:Show(); preparing=false
         if faulted or not shown then return false,"view_failed",dimensions() end
         local ready,code=arrange()
         if not ready then
@@ -556,7 +555,6 @@ function View.New(newCallbacks)
         root:Hide(); model,speech=nil,nil; M.combat=false
         if questPaper then questPaper.Hide() end
         if merchantPaper then merchantPaper.Hide() end
-        root:SetFrameStrata("DIALOG")
     end
     function handle.Complete() if speech then reveal(speech.Complete()); keyHint() end end
     function handle.IsTyping() return speech and not speech.IsComplete() or false end

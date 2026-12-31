@@ -367,7 +367,7 @@ end)
 -- Superfície estrita para executar o renderizador Lua real sem o cliente.
 -- Métricas de texto aproximadas: verifica ciclo de vida/ações, não acabamento.
 local function renderer(n,asynchronous)
-    local state={frames={},regions={},fontCalls={},badFont=false,now=0,timers={},loaded={},metricReads={}}
+    local state={blocked={},frames={},regions={},fontCalls={},badFont=false,now=0,timers={},loaded={},metricReads={}}
     function state.after(delay,callback) state.timers[#state.timers+1]={at=state.now+delay,callback=callback} end
     function state.advance(delta)
         state.now=state.now+delta
@@ -414,13 +414,18 @@ local function renderer(n,asynchronous)
         -- 0.54.0: troca de pai (o corpo das janelas vira filho da tela rolável, Window.Render com minBodyHeight).
         function f:SetParent(value) self.parent=value end
         function f:SetPoint(...) self.points=self.points or {}; self.points[#self.points+1]={...} end
-        function f:SetAlpha(value) self.alpha=value end
+        -- Como no jogo (prova da 0.83.0): SetAlpha não vale em textura com degradê, e GetAlpha segue em 1.
+        function f:SetAlpha(value) if not self.gradient then self.alpha=value end end
         function f:GetAlpha() return self.alpha or 1 end
         function f:SetScale(value) self.scale=value end
         function f:SetID(value) assert(type(value)=="number"); self.id=value end
         function f:GetID() return self.id or 0 end
         function f:IsShown() return self.shown end
         function f:SetFrameStrata(value) self.strata=value end
+        function f:GetFrameStrata() return self.strata or (self.parent and self.parent.GetFrameStrata and self.parent:GetFrameStrata()) or "MEDIUM" end
+        function f:IsProtected() return self.protected==true end
+        function f:SetClampedToScreen(value) self.clamped=value end
+        function f:IsMouseOver() return self.over==true end
         function f:GetFrameLevel() return self.level or (self.parent and self.parent:GetFrameLevel()+1) or 0 end
         function f:SetFrameLevel(value) self.level=value end
         function f:EnableMouse(value) self.mouse=value end
@@ -428,7 +433,16 @@ local function renderer(n,asynchronous)
             assert(kind=="Frame" or kind=="Button" or kind=="ScrollFrame","teclado exige frame")
         end
         function f:EnableKeyboard(value) keyboardFrame(); assert(type(value)=="boolean"); self.keyboard=value end
-        function f:SetPropagateKeyboardInput(value) keyboardFrame(); assert(type(value)=="boolean"); self.propagate=value end
+        -- Bloqueada para addons durante a luta (12.1.7): a tentativa fica registrada mesmo se alguém a capturar.
+        function f:SetPropagateKeyboardInput(value)
+            keyboardFrame(); assert(type(value)=="boolean")
+            local lockdown=rawget(state.env,"InCombatLockdown")
+            if lockdown and lockdown() then
+                state.blocked[#state.blocked+1]="SetPropagateKeyboardInput"
+                error("SetPropagateKeyboardInput bloqueada em combate")
+            end
+            self.propagate=value
+        end
         function f:EnableMouseWheel(value) self.wheel=value end
         -- 0.55.0: área de clique além do desenho (FontAPI.HitArea) e redimensionar pelas bordas (Window.Grips).
         function f:SetHitRectInsets(l,r,t,b) self.hitInsets={l,r,t,b} end
@@ -480,6 +494,7 @@ local function renderer(n,asynchronous)
             self.events=self.events or {}
             self.events[name]=true
         end
+        function f:UnregisterEvent(name) if self.events then self.events[name]=nil end end
         function f:Show()
             local wasShown=self.shown; self.shown=true
             if not wasShown and self.scripts.OnShow then self.scripts.OnShow(self) end
@@ -650,12 +665,13 @@ local function renderer(n,asynchronous)
     t.loadModule("Integration/Fonts.lua",n,env)
     t.loadModule("Integration/ThemeArt.lua",n,env)
     t.loadModule("Integration/QuestView.lua",n,env)
+    t.loadModule("Integration/Window.lua",n,env)
     t.loadModule("Integration/ConversationView.lua",n,env)
     return state
 end
 
 local function dialogRoot(r)
-    for _,frame in ipairs(r.frames) do if frame.strata=="DIALOG" then return frame end end
+    for _,frame in ipairs(r.frames) do if frame.strata=="HIGH" then return frame end end
 end
 local function delayed(r,delay,identityNow,factor)
     r.fontBehavior=function(path)

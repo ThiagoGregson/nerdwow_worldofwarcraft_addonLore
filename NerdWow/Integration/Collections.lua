@@ -42,7 +42,7 @@ end
 
 -- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
+    bounds = UI.Bounds, area = area, window = true, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)
@@ -534,7 +534,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         elseif key=="PAGEUP" or key=="PAGEDOWN" then UI.Scroll((key=="PAGEUP" and -1 or 1)*(st.visible or st.geometry.capacity))
         elseif key=="HOME" or key=="END" then UI.Scroll((key=="HOME" and -1 or 1)*#st.rows)
         else handled=false end
-        self:SetPropagateKeyboardInput(not handled)
+        addon.Window.PassKey(self,not handled)
     end
     function UI.Layout()
         if combat() or not ui.root or not ui.root:IsShown() then return end
@@ -607,8 +607,7 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
             ui.root:Show()
             ui.win.Show()
             if PIECE=="mounts" and st.tab==3 and not st.fixture and A.RequestProgress then A.RequestProgress() end
-            ui.root:EnableKeyboard(true)
-            ui.root:SetPropagateKeyboardInput(true)
+            addon.Window.Keyboard(ui.root,true)
             if not safe(UI.Layout) then
                 addon.FontAPI.Watch(function()
                     addon.FontAPI.Watch(nil, PIECE)
@@ -669,19 +668,12 @@ function addon.Window.AccountNavigation(UI,st,ui,build,render,paintFocus,safe,re
         if not rawget(_G, "CreateFrame") or not rawget(_G, collections and "C_MountJournal" or "C_QuestLog") then return end
         if not collections and not C_QuestLog.GetNumQuestLogEntries then return end
         local events = CreateFrame("Frame")
-        for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
+        for _, name in ipairs({ "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
             events:RegisterEvent(name)
         end
-        events:SetScript("OnEvent", addon.Performance.Wrap("Collections.OnEvent",function(_, name)
+        events:SetScript("OnEvent", addon.Performance.Wrap("Collections.OnEvent",function()
             if not ui.root or not ui.root:IsShown() then return end
-            if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
-            else
-                if name == "PLAYER_REGEN_ENABLED" then
-                    ui.root:EnableKeyboard(true)
-                    ui.root:SetPropagateKeyboardInput(true)
-                end
-                safe(UI.Layout)
-            end
+            safe(UI.Layout)
         end))
     end
 

@@ -1630,7 +1630,7 @@ function UI.Key(self,key)
         local delta=(key=="PAGEUP" and -1 or 1)*(st.visible or 8)
         if st.tab=="items" then UI.Move(delta) else UI.Scroll(delta) end
     else handled=false end
-    self:SetPropagateKeyboardInput(not handled)
+    addon.Window.PassKey(self,not handled)
 end
 
 -- Peça, escala e tema.
@@ -1761,8 +1761,7 @@ function UI.Toggle(force,tab)
     if not ui.gridScroll then buildExtras() end
     UI.Prime()
     st.keyboard,st.focus=false,1
-    ui.root:EnableKeyboard(true)
-    ui.root:SetPropagateKeyboardInput(true)
+    addon.Window.Keyboard(ui.root,true)
     -- Reabrir é um novo pedido do jogador: libera a bolsa que desistiu da fonte (o aviso de carga continua armado).
     if not was and st.fontWait=="limit" then st.fontWait,st.fontTries=nil,0 end
     if not was or not st.layoutDone or st.dirty then safe(UI.Layout)
@@ -1894,11 +1893,11 @@ function UI.Initialize(settings,options)
             addon.Performance.Timer("BagsWindow.After3",C_Timer.After,1,function() if not combat() then safe(UI.Prelayout) end end)
             return
         end
-        if name=="PLAYER_REGEN_DISABLED" then if ui.root then ui.root:EnableKeyboard(false) end; return end
+        if name=="PLAYER_REGEN_DISABLED" then return end
         if name=="PLAYER_REGEN_ENABLED" then
             if st.pendingTab then changeTab(st.pendingTab); st.pendingTab=nil end
             if ui.root and ui.root:IsShown() then
-                ui.root:EnableKeyboard(true); ui.root:SetPropagateKeyboardInput(true)
+                addon.Window.Keyboard(ui.root,true)
                 if st.deferred or st.dirty then safe(UI.Refresh) end
             elseif st.dirty or st.deferred then st.layoutDone=st.layoutDone and not st.deferred; safe(UI.Prelayout) end
             UI.Prime()

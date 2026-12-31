@@ -514,10 +514,9 @@ test("bolsas: cabeçalho fixo mostra a seção do alto da grade enquanto ela rol
     W.Toggle(false); W.UseFixture(nil)
 end)
 
--- 0.59.2: espaço de referência embaixo. No uso normal o canto direito fica acima da barra de micro menu e bolsas da
--- Blizzard (e a base das janelas da conta vai até ele); com a camada do autoteste, base fixa a 3,43u da borda de baixo,
--- a das referências aprovadas, seja qual for a barra do jogador.
-test("canto direito e janelas da conta: barra da Blizzard no uso normal, base fixa de referência no autoteste",function()
+-- 0.59.2: no uso normal o canto direito fica acima da barra de micro menu e bolsas da Blizzard; com a camada do
+-- autoteste, base fixa a 3,43u da borda de baixo. ADR-020: as janelas da conta usam sempre o lugar das referências.
+test("canto direito e janelas da conta: a barra da Blizzard move o canto, e não as janelas",function()
     local s=scene(3440,1440)
     local env=s.r.env
     local A,C,W=s.n.AccountItemsUI,s.n.CornersUI,s.n.Window
@@ -525,109 +524,24 @@ test("canto direito e janelas da conta: barra da Blizzard no uso normal, base fi
     local w,h=d.viewportWidth,d.viewportHeight
     local u=math.min(w,h*3440/1440)/100
     local scale=env.UIParent:GetEffectiveScale()
-    -- Barra com o topo a 6u da base (mais alta que a referência): o canto sobe acima dela.
+    local function base() C.Apply(); local p=C.Surface().placed.right; return p.top+p.height end
+    local before=A.Area(w,h)
     local barTop=6*u
     env.MicroButtonAndBagsBar={IsShown=function() return true end,GetTop=function() return barTop end,
         GetEffectiveScale=function() return scale end}
-    local corner=assert(C.PlannedRect("right"),"canto direito sem lugar")
-    assert(math.abs(corner.top+corner.height-(h-barTop-.3*u))<1e-6,string.format("base do canto %.2f fora da barra",corner.top+corner.height))
-    assert(math.abs(A.Area(w,h).bottom-(corner.top-.4*u))<1e-6,"janelas da conta fora do canto")
-    -- Autoteste: a barra real não conta; base fixa de referência. Outra barra, mesmo lugar.
+    assert(math.abs(base()-(h-barTop-.3*u))<1e-6,"base do canto fora da barra")
     W.UseTestLayer({})
     for _,top in ipairs({6*u,2.9*u}) do
         barTop=top
-        corner=assert(C.PlannedRect("right"))
-        assert(math.abs(corner.top+corner.height-(h-s.n.Corners.REFERENCE_RIGHT_BOTTOM*u))<1e-6,
-            string.format("base de referência do canto %.2f (barra %.2f)",corner.top+corner.height,top))
-        assert(math.abs(A.Area(w,h).bottom-(corner.top-.4*u))<1e-6,"janelas da conta fora do canto de referência")
+        assert(math.abs(base()-(h-s.n.Corners.REFERENCE_RIGHT_BOTTOM*u))<1e-6,"base de referência do canto")
     end
-    -- Fim do autoteste: volta a seguir a barra real.
     W.UseTestLayer(nil); barTop=6*u
-    corner=assert(C.PlannedRect("right"))
-    assert(math.abs(corner.top+corner.height-(h-barTop-.3*u))<1e-6,"o canto não voltou à barra real")
-    env.MicroButtonAndBagsBar=nil
-end)
-
--- 0.56.3: o Tamanho do texto muda o minimapa e o canto direito, que se reposicionam no quadro seguinte (C_Timer.After 0).
--- A janela redesenha na mesma hora; a área livre dela já usa o lugar novo das duas peças (PlannedRect), e não o do último
--- desenho delas. Antes, o print saía com o topo e a altura do tamanho anterior (default_size reprovado por 2 a 8 px).
-test("janelas da conta: área livre com o minimapa e o canto do Tamanho do texto atual, antes do redesenho deles",function()
-    local s=scene(3440,1440)
-    local env=s.r.env
-    local A=s.n.AccountItemsUI
-    local d=s.n.DiagnosticAPI.Dimensions(env.UIParent)
-    local w,h=d.viewportWidth,d.viewportHeight
-    assert(s.n.MinimapFrameUI.PlannedRect(w,h),"minimapa sem lugar planejado")
-    assert(s.n.CornersUI.PlannedRect("right"),"canto direito sem lugar planejado")
-    local u=math.min(w,h*3440/1440)/100
-    -- O lugar planejado é o mesmo que o redesenho do quadro seguinte usa.
-    local queue={}
-    local after=env.C_Timer.After
-    env.C_Timer.After=function(_,callback) queue[#queue+1]=callback end
-    for _,size in ipairs({85,130,100}) do
-        assert(s.settings.Set("textSize",size))
-        local planned,corner=s.n.MinimapFrameUI.PlannedRect(w,h),s.n.CornersUI.PlannedRect("right")
-        assert(#queue>0,size..": o minimapa e os cantos deveriam esperar o quadro seguinte")
-        while #queue>0 do table.remove(queue,1)() end
-        local drawn,placed=s.n.MinimapFrameUI.Rect(),s.n.CornersUI.Surface().placed.right
-        for _,key in ipairs({"left","top","width","height"}) do
-            assert(math.abs(planned[key]-drawn[key])<1e-6,size..": minimapa "..key)
-            assert(math.abs(corner[key]-placed[key])<1e-6,size..": canto "..key)
-        end
-    end
-    env.C_Timer.After=after
-    -- Entre a troca e o redesenho, o último desenho está velho: a área segue o planejado.
-    local M,C=s.n.MinimapFrameUI,s.n.CornersUI
-    local plannedMinimap,plannedCorner=M.PlannedRect,C.PlannedRect
-    M.PlannedRect=function() return {left=w-300,top=10,width=280,height=320} end
-    C.PlannedRect=function() return {left=w-400,top=h-200,width=380,height=150} end
-    local area=A.Area(w,h)
-    assert(math.abs(area.top-(10+320+.4*u))<1e-6,string.format("topo %.2f: não veio do minimapa planejado",area.top))
-    assert(math.abs(area.bottom-(h-200-.4*u))<1e-6,string.format("base %.2f: não veio do canto planejado",area.bottom))
-    A.UseReference(true)
-    local reference=M.ReferenceRect(w,h)
-    local referenceArea=A.Area(w,h)
-    assert(math.abs(referenceArea.top-(reference.top+reference.height+.4*u))<1e-6,"o rastreador real alterou a altura de referência")
-    A.UseReference(false)
-    -- Peça desligada (false): o minimapa da Blizzard e nenhum canto, como antes.
-    M.PlannedRect=function() return false end
-    C.PlannedRect=function() return false end
-    area=A.Area(w,h)
-    equal(area.bottom,h,"canto desligado")
-    M.PlannedRect,C.PlannedRect=plannedMinimap,plannedCorner
-end)
-
--- 0.56.3: espaço de referência do autoteste. Com ele, a borda esquerda da área livre é a das referências aprovadas, com o
--- chat estreito ou largo; sem ele (uso normal), a área começa depois do chat de verdade.
-test("janelas da conta: espaço de referência independente do chat; no uso normal a área segue o chat",function()
-    local s=scene(3440,1440)
-    local env=s.r.env
-    local A=s.n.AccountItemsUI
-    local d=s.n.DiagnosticAPI.Dimensions(env.UIParent)
-    local w,h=d.viewportWidth,d.viewportHeight
-    local u=math.min(w,h*3440/1440)/100
-    local chat=env.ChatFrame1
-    local right=chat.GetRight
-    local function widen(fraction)
-        local scale=chat:GetEffectiveScale()/env.UIParent:GetEffectiveScale()
-        chat.GetRight=function() return w*fraction/scale end
-    end
-    local lefts,normal={},{}
-    for _,fraction in ipairs({.1,.5}) do
-        widen(fraction)
-        A.UseReference(true); lefts[#lefts+1]=A.Area(w,h).left
-        local p=s.n.Pieces.Place("accountItems",w,h,s.n.FontAPI.Scale(100),{},{})
-        lefts[#lefts+1]=p.left; lefts[#lefts+1]=p.width
-        A.UseReference(false); normal[#normal+1]=A.Area(w,h).left
-    end
-    chat.GetRight=right
-    equal(A.Reference(),false)
-    assert(math.abs(lefts[1]-A.REFERENCE_LEFT*u)<1e-6,string.format("borda da referência %.2f, esperado %.2f",lefts[1],A.REFERENCE_LEFT*u))
-    for i=1,3 do assert(math.abs(lefts[i]-lefts[i+3])<1e-6,string.format("referência mudou com o chat: %.2f / %.2f",lefts[i],lefts[i+3])) end
-    assert(normal[2]>normal[1]+u,string.format("uso normal não seguiu o chat largo: %.2f / %.2f",normal[1],normal[2]))
+    assert(math.abs(base()-(h-barTop-.3*u))<1e-6,"o canto não voltou à barra real")
+    local after=A.Area(w,h)
+    for _,key in ipairs({"left","top","right","bottom"}) do equal(after[key],before[key],"área mudou: "..key) end
     -- 828 px numa tela de 3440 px: a borda das cenas *_maximo aprovadas.
-    local px=lefts[1]*3440/w
-    assert(math.abs(px-828)<.5,string.format("borda da referência em %.2f px físicos",px))
+    assert(math.abs(before.left*3440/w-828)<.5,"borda esquerda das referências")
+    env.MicroButtonAndBagsBar=nil
 end)
 
 test("bolsas e profissões: milhares de itens na aba Itens rolam sem criar quadros e sem travar",function()

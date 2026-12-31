@@ -1310,17 +1310,75 @@ end
 function Window.Position(x,y,w,h,vw,vh)
     return math.max(0,math.min(x,vw-w)),math.max(0,math.min(y,vh-h))
 end
-local function front(parent)
-    if inCombat() then return end
-    local level=1
-    for _,v in ipairs(windows) do
-        if v.parent~=parent and v.parent:IsShown() then
-            if v.parent:GetFrameLevel()~=level then v.parent:SetFrameLevel(level) end
-            level=level+80
+-- Ordem de frente (ADR-020): a janela aberta ou clicada por último fica na frente, na mesma camada (HIGH) e na mesma
+-- pilha para todas. Os menus (DIALOG) e as notificações temporárias (TOOLTIP) ficam acima. Em combate, a janela com
+-- botões seguros não pode mudar de nível: fica onde está, as outras passam por cima dela e a pilha se acerta no fim da
+-- luta.
+Window.STACK={base=10,step=80}
+local stack={}
+local function arrange(parent)
+    local locked=inCombat()
+    local level=Window.STACK.base
+    for _,p in ipairs(stack) do
+        if p==parent or p:IsShown() then
+            if locked and p.IsProtected and p:IsProtected() then level=math.max(level,p:GetFrameLevel())
+            else
+                if p:GetFrameStrata()~="HIGH" then p:SetFrameStrata("HIGH") end
+                if p:GetFrameLevel()~=level then p:SetFrameLevel(level) end
+            end
+            level=level+Window.STACK.step
         end
     end
-    if parent.GetFrameStrata and parent:GetFrameStrata()~="HIGH" then parent:SetFrameStrata("HIGH") end
-    if parent:GetFrameLevel()~=level then parent:SetFrameLevel(level) end
+end
+local function front(parent)
+    for i,p in ipairs(stack) do if p==parent then table.remove(stack,i); break end end
+    stack[#stack+1]=parent
+    arrange(parent)
+end
+Window.Front=front
+-- Clicar em qualquer parte da janela a traz para a frente, inclusive em botões e campos de dentro dela.
+function Window.RaiseOnClick(frame,parent)
+    frame:SetScript("OnMouseDown",function() front(parent) end)
+    if not frame.RegisterEvent or not GetMouseFoci then return end
+    frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    frame:SetScript("OnEvent",addon.Performance.Wrap("Window.OnEvent",function()
+        if not frame:IsVisible() then return end
+        local f=GetMouseFoci()[1]
+        while f and not (f.IsForbidden and f:IsForbidden()) do
+            if f==parent then front(parent); break end
+            f=f.GetParent and f:GetParent()
+        end
+    end))
+end
+-- Teclado das janelas em combate (ADR-020). SetPropagateKeyboardInput é bloqueada para addons durante a luta, em
+-- qualquer quadro. Uma janela só escuta o teclado fora de combate: o começo da luta o desliga, a janela continua aberta
+-- e no mouse, e o fim da luta o religa se ela ainda estiver à vista. EnableKeyboard não é bloqueada em quadro comum.
+local keyboards,guard={}
+local function listen(root)
+    root:SetPropagateKeyboardInput(true)
+    root:EnableKeyboard(true)
+end
+function Window.Keyboard(root,on)
+    keyboards[root]=on and true or nil
+    if on and not guard then
+        guard=CreateFrame("Frame")
+        guard:RegisterEvent("PLAYER_REGEN_DISABLED")
+        guard:RegisterEvent("PLAYER_REGEN_ENABLED")
+        guard:SetScript("OnEvent",addon.Performance.Wrap("Window.OnCombat",function(_,event)
+            for each in pairs(keyboards) do
+                if event=="PLAYER_REGEN_DISABLED" then each:EnableKeyboard(false)
+                elseif each:IsVisible() then listen(each) end
+            end
+            if event=="PLAYER_REGEN_ENABLED" then arrange() end
+        end))
+    end
+    if not inCombat() then
+        if on then listen(root) else root:EnableKeyboard(false) end
+    elseif not (root.IsProtected and root:IsProtected()) then root:EnableKeyboard(false) end
+end
+-- Devolve a tecla ao jogo (true) ou fica com ela (false).
+function Window.PassKey(root,value)
+    if not inCombat() then root:SetPropagateKeyboardInput(value) end
 end
 function Window.Handle(w,head,parent,id)
     if not id or not head.EnableMouse then return end
@@ -1339,8 +1397,8 @@ function Window.Handle(w,head,parent,id)
         place(d.x,d.y)
     end
     head:SetScript("OnMouseDown",function(_,key)
-        if inCombat() or not Window.profiles or Window.TestLayerOn() then return end
         front(w.parent)
+        if inCombat() or not Window.profiles or Window.TestLayerOn() then return end
         if key=="RightButton" then
             if MenuUtil and MenuUtil.CreateContextMenu then
                 MenuUtil.CreateContextMenu(head,function(_,menu)
@@ -1355,7 +1413,7 @@ function Window.Handle(w,head,parent,id)
         local scale=w.frame:GetEffectiveScale()
         local cx,cy=GetCursorPosition()
         local vw,vh=UIParent:GetWidth()*root/scale,UIParent:GetHeight()*root/scale
-        drag={cx=cx,cy=cy,left=w.frame:GetLeft(),top=vh-w.frame:GetTop(),scale=scale,
+        drag={cx=cx,cy=cy,root=root,left=w.frame:GetLeft(),top=vh-w.frame:GetTop(),scale=scale,
             w=w.frame:GetWidth(),h=w.frame:GetHeight(),vw=vw,vh=vh,profile=Window.profiles.Active()}
         head:SetScript("OnUpdate",addon.Performance.Wrap("Window.OnUpdate2",move,head))
     end)
@@ -1365,9 +1423,17 @@ function Window.Handle(w,head,parent,id)
         move(); drag=nil; head:SetScript("OnUpdate",nil)
         if inCombat() or not d.x or d.profile~=Window.profiles.Active() then return end
         local layout=Window.profiles.Pieces()
-        local e=layout[id] or {}
         local dx,dy=d.x-d.left,d.top-d.y
         if math.abs(dx)+math.abs(dy)<1 then return end
+        if w.settings and addon.Pieces.Get(id) then
+            local view=addon.DiagnosticAPI.Dimensions(UIParent)
+            local k=d.scale/d.root
+            local moved=addon.Pieces.MoveTo(id,view.viewportWidth,view.viewportHeight,addon.FontAPI.Scale(w.settings.Read("textSize")),
+                layout,{scale=w.settings.Read("interfaceScale"),alpha=w.settings.Read("pieceAlpha")},d.x*k,d.y*k)
+            if moved then Window.profiles.SetPieces(moved) end
+            return
+        end
+        local e=layout[id] or {}
         e.x,e.y=(e.x or 0)+100*dx/d.vh,(e.y or 0)+100*dy/d.vh
         layout[id]=e
         Window.profiles.SetPieces(layout)
@@ -1515,7 +1581,7 @@ function Window.Grips(w,frame,options)
 end
 function Window.New(parent,options)
     options=options or {}
-    local w={parent=parent,id=options.Piece}
+    local w={parent=parent,id=options.Piece,settings=options.Settings}
     local st={angle=0,clock=0,dust={},motion=true,dustOn=true,accumulator=0,sheen=0}
     local ui={}
     local base=parent:GetFrameLevel()
@@ -1587,20 +1653,7 @@ function Window.New(parent,options)
     local pieceSpec=w.id and addon.Pieces.Get(w.id)
     w.resizable=pieceSpec~=nil and pieceSpec.resizable==true and type(options.Relayout)=="function"
     if w.resizable then Window.Grips(w,frame,options) end
-    if w.id then
-        frame:SetScript("OnMouseDown",function() front(parent) end)
-        if frame.RegisterEvent and GetMouseFoci then
-            frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
-            frame:SetScript("OnEvent",addon.Performance.Wrap("Window.OnEvent",function()
-                if not frame:IsVisible() or inCombat() then return end
-                local f=GetMouseFoci()[1]
-                while f do
-                    if f==parent then front(parent); break end
-                    f=f.GetParent and f:GetParent()
-                end
-            end))
-        end
-    end
+    if w.id then Window.RaiseOnClick(frame,parent) end
     local function safe(fn,stage)
         return function(...)
             local ok,a,b=addon.DiagnosticAPI.Try(fn,...)

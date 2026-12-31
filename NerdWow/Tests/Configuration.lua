@@ -46,7 +46,9 @@ local function scene(asynchronous)
         for _,region in ipairs(r.regions) do if region.text==text and region.parent.kind=="Button" and visible(region) then return region.parent end end
     end
     function s.frame()
-        for index=#r.frames,1,-1 do if r.frames[index].strata=="DIALOG" then return r.frames[index] end end
+        if n.ConfigurationUI.Surface() then return n.ConfigurationUI.Surface() end
+        -- Criação interrompida: o quadro que cobre a tela e já teve o teclado desligado.
+        for _,frame in ipairs(r.frames) do if frame.all==r.env.UIParent and frame.keyboard~=nil then return frame end end
     end
     function s.open()
         local opened=n.ConfigurationUI.Open()
@@ -61,7 +63,7 @@ local function scene(asynchronous)
         local root=s.frame(); if root and root.scripts.OnUpdate then root.scripts.OnUpdate(root,1) end
     end
     function s.control(id,kind)
-        for _,frame in ipairs(r.frames) do if frame.kind==kind and frame.parent.spec and frame.parent.spec.id==id and visible(frame) then return frame end end
+        for _,frame in ipairs(r.frames) do if frame.kind==kind and frame.parent and frame.parent.spec and frame.parent.spec.id==id and visible(frame) then return frame end end
     end
     return s
 end
@@ -873,11 +875,11 @@ local function fadeScene()
     s.art,s.bar,s.player,s.target=object(),object(),object(),object()
     local dock=object()
     function dock:GetFrameLevel() return 1 end
-    function dock:GetRegions() return s.art end
+    s.sign=object()
     function s.bar:IsShown() return not self.hidden end
     local rows={{frame=s.bar}}
     s.row=rows[1]
-    n.ActionBarsUI={Surface=function() return {root=dock,rows=rows} end}
+    n.ActionBarsUI={Surface=function() return {root=dock,art=s.art,sign=s.sign,rows=rows} end}
     n.UnitFrame={list={{Surface=function() return {root=s.player} end},{Surface=function() return {root=s.target} end}}}
     local env={
         InCombatLockdown=function() return s.combat end,
@@ -932,6 +934,7 @@ test("esmaecer: linha fixa nos três alcances e retorno ao perfil",function()
         s.fade.Preview(scope)
         equal(s.bar.alpha,1)
         equal(s.art.alpha,scope=="bars" and 1 or .25)
+        equal(s.sign.alpha,1,"o número da página acompanha a linha fixa")
         s.fade.Preview(nil)
     end
     row.fixed=false

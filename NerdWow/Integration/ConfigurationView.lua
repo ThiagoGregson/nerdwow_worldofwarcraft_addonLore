@@ -29,7 +29,7 @@ function View.New(callbacks)
     local st={elapsed=1,turn=1,pulse=1,noteLeft=0,pending=false,rendering=false,focus=nil,focusables={},motion=true,dust=true}
     local ui={nav={},parts={},rows={},groups={},choices={},swatches={}}
     local root=CreateFrame("Frame",nil,UIParent); root:Hide(); root:SetAllPoints(UIParent)
-    root:SetFrameStrata("DIALOG"); root:EnableMouse(true); root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true)
+    root:EnableMouse(false); root:EnableKeyboard(false)
     ui.root=root
     local ts=Kit.Typesetter(function() return st.t end)
     local function safe(fn,stage)
@@ -75,7 +75,7 @@ function View.New(callbacks)
     ui.loading=label(waiting); ui.loading:SetPoint("CENTER",root,"CENTER",0,0)
     ui.loading:SetSize(340,40); ui.loading:SetJustifyH("CENTER"); ui.loading:SetText(addon.Text.configLoading)
     -- Lista suspensa (.cw-pick aberto).
-    local menu=CreateFrame("Frame",nil,content); menu:Hide(); menu:SetFrameLevel(content:GetFrameLevel()+30); menu:EnableMouse(true); ui.menu=menu
+    local menu=CreateFrame("Frame",nil,content); menu:Hide(); menu:SetFrameLevel(content:GetFrameLevel()+30); menu:EnableMouse(true); menu:SetClampedToScreen(true); ui.menu=menu
     ui.menuFill=Kit.roundRect(menu,"BACKGROUND",0); ui.menuEdge=Kit.ringRect(menu,"BORDER",0,"ring9_1")
     -- Confirmação de ação de perfil (restaurar e apagar): painel no vidro da janela.
     local confirm=CreateFrame("Frame",nil,content); confirm:SetAllPoints(content); confirm:Hide(); confirm:EnableMouse(true)
@@ -261,7 +261,7 @@ function View.New(callbacks)
             anchor(item,menu,pad,y); y=y+heights[i]
         end
         for i=#values+1,#ui.choices do ui.choices[i]:Hide() end
-        menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT",b,"BOTTOMRIGHT",0,-.1*L.u); menu:SetSize(width,y+pad); menu:Show()
+        menu:ClearAllPoints(); menu:SetPoint("TOPRIGHT",b,"BOTTOMRIGHT",0,-.1*L.u); menu:SetSize(width,y+pad); ui.opener=b; menu:Show()
         ui.menuFill.Place(0,0,width,y+pad,.4*L.u); ui.menuFill.Color(theme.cover1,1,theme.tray,1)
         ui.menuEdge.Place(0,0,width,y+pad,.4*L.u,L.px); ui.menuEdge.Color(theme.metal,.45)
     end
@@ -1325,12 +1325,12 @@ function View.New(callbacks)
     end
     function v.Open()
         if not root:IsShown() then st.elapsed=st.motion and 0 or .45; st.focus=nil; st.turn=1 end
-        root:Show(); win.Show(); root:EnableKeyboard(true); root:SetPropagateKeyboardInput(true)
+        root:Show(); win.Show(); addon.Window.Keyboard(root,true)
     end
     function v.Hide()
         for _,item in ipairs(ui.rows) do if item.widgets and item.widgets.text then item.widgets.text:ClearFocus() end end
         search:ClearFocus()
-        st.pending=false; root:SetScript("OnUpdate",nil); root:EnableKeyboard(false); root:SetPropagateKeyboardInput(true)
+        st.pending=false; root:SetScript("OnUpdate",nil); addon.Window.Keyboard(root,false)
         root:Hide(); menu:Hide(); st.confirmation=nil; confirm:Hide(); st.note=nil; st.noteLeft=0
     end
     function v.Render(input,newTheme)
@@ -1368,30 +1368,36 @@ function View.New(callbacks)
         if st.layout and st.t then safe(renderConfirm,"configuration_confirm")() end
         confirm:Show()
     end
+    local pass=addon.Window.PassKey
     root:SetScript("OnKeyDown",safe(function(_,key)
-        root:SetPropagateKeyboardInput(true)
+        pass(root,true)
         local typing=GetCurrentKeyBoardFocus()
         if key=="ESCAPE" then
             if confirm:IsShown() then st.confirmation=nil; confirm:Hide()
             elseif menu:IsShown() then menu:Hide()
             elseif st.query~="" and not typing then st.query=""; search:SetText(""); callbacks.Search("")
             else callbacks.Close() end
-            root:SetPropagateKeyboardInput(false)
+            pass(root,false)
         elseif typing or confirm:IsShown() then return
         elseif key=="TAB" then
-            menu:Hide(); v.MoveFocus(IsShiftKeyDown and IsShiftKeyDown() and -1 or 1); root:SetPropagateKeyboardInput(false)
+            menu:Hide(); v.MoveFocus(IsShiftKeyDown and IsShiftKeyDown() and -1 or 1); pass(root,false)
         elseif (key=="LEFT" or key=="RIGHT") and focused() then
-            adjust(key=="LEFT" and -1 or 1); root:SetPropagateKeyboardInput(false)
+            adjust(key=="LEFT" and -1 or 1); pass(root,false)
         elseif (key=="ENTER" or key=="SPACE") and focused() then
-            activate(); root:SetPropagateKeyboardInput(false)
+            activate(); pass(root,false)
         elseif (key=="UP" or key=="DOWN") and focused() then
-            v.MoveFocus(key=="UP" and -1 or 1); root:SetPropagateKeyboardInput(false)
+            v.MoveFocus(key=="UP" and -1 or 1); pass(root,false)
         elseif key=="UP" or key=="DOWN" then
-            menu:Hide(); optionScroll:SetVerticalScroll(0); callbacks.Move(key=="UP" and -1 or 1); root:SetPropagateKeyboardInput(false)
+            menu:Hide(); optionScroll:SetVerticalScroll(0); callbacks.Move(key=="UP" and -1 or 1); pass(root,false)
         end
     end))
-    root:SetScript("OnKeyUp",function() root:SetPropagateKeyboardInput(true) end)
-    root:SetScript("OnMouseDown",function() menu:Hide() end)
+    root:SetScript("OnKeyUp",function() pass(root,true) end)
+    -- A janela não cobre mais a tela: a lista aberta fecha no clique em qualquer outro lugar.
+    menu:SetScript("OnShow",function() menu:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+    menu:SetScript("OnHide",function() menu:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+    menu:SetScript("OnEvent",function()
+        if not menu:IsMouseOver() and not (ui.opener and ui.opener:IsMouseOver()) then menu:Hide() end
+    end)
     function v.Surface() return root end
     -- Inspeção (autoteste e geometria): janela, índice, página, rodapé, busca e o tema aplicado.
     function v.Parts()
@@ -1401,7 +1407,7 @@ function View.New(callbacks)
             rows=ui.rows,saved=ui.saved,theme=st.theme and st.theme.key}
     end
     root:SetScript("OnHide",function()
-        root:SetScript("OnUpdate",nil); root:EnableKeyboard(false)
+        root:SetScript("OnUpdate",nil); addon.Window.Keyboard(root,false)
         if addon.SelfTestAPI then addon.SelfTestAPI.InterfaceClosed() end
     end)
     root:SetScript("OnSizeChanged",safe(function() if root:IsShown() and not st.rendering then callbacks.Ready() end end))

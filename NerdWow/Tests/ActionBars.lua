@@ -285,19 +285,27 @@ t.test("bloco central: páginas, teclas, piso, pouso, combate e restauração",f
         return {SetToFinalAlpha=noop,CreateAnimation=noop,Stop=noop,IsPlaying=function() return false end}
     end
     for _,row in ipairs(view.rows) do row.frame.CreateAnimationGroup=group end
-    page.CreateAnimationGroup=group
-    view.root.GetRegions=function() return page end
+    local surface=ui.Surface()
+    for _,frame in ipairs({surface.art,surface.sign}) do frame.CreateAnimationGroup=group end
+    equal(page.parent,surface.sign)
+    -- O jogo ignora SetAlpha em textura com degradê: couro e pedra só esmaecem pelo quadro de arte.
+    local shaded=0
+    for _,region in ipairs(s.r.regions) do
+        assert(region.parent~=view.root,"desenho do suporte fora do quadro de arte")
+        if region.parent==surface.art and region.gradient then shaded=shaded+1 end
+    end
+    assert(shaded>0,"suporte sem degradê")
     n.UnitFrame={list={},Follow=noop}
     t.loadModule("Integration/CenterFade.lua",n,e)
     n.CenterFade.Initialize(s.settings)
     n.CenterFade.Preview("all")
-    equal(page:GetAlpha(),1)
+    equal(surface.sign:GetAlpha(),1); equal(surface.art:GetAlpha(),.25)
     equal(view.rows[1].frame:GetAlpha(),.25)
     equal(view.rows[3].frame:GetAlpha(),1)
     n.CenterFade.Preview(nil)
     s.settings.Set("actionRow3Fade","follow")
     n.CenterFade.Preview("all")
-    equal(page:GetAlpha(),.25)
+    equal(surface.sign:GetAlpha(),.25)
     n.CenterFade.Preview(nil)
     s.combat=true
     s.settings.Set("actionRows","1"); fire(listener,"UPDATE_BINDINGS")

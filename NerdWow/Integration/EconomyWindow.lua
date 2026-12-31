@@ -39,7 +39,7 @@ end
 
 -- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = addon.AccountItemsUI.Area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
+    bounds = UI.Bounds, area = addon.AccountItemsUI.Area, window = true, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 -- 0.54.0: a linha vem do corpo (52 px do mockup vezes k), não da altura da janela; a rolagem cobre o que não couber.
 function UI.Geometry(width,height,scale,percent)
@@ -894,7 +894,7 @@ function UI.Key(self, key)
         if b and b.action and not b.accountDisabled then b.action() end
     else handled = false end
     if handled and self:IsShown() then paintFocus(true) end
-    self:SetPropagateKeyboardInput(not handled)
+    addon.Window.PassKey(self,not handled)
 end
 
 function UI.Toggle(force)
@@ -917,8 +917,7 @@ function UI.Toggle(force)
         st.keyboard, st.focus = false, st.tab
         ui.root:Show()
         ui.win.Show()
-        ui.root:EnableKeyboard(true)
-        ui.root:SetPropagateKeyboardInput(true)
+        addon.Window.Keyboard(ui.root,true)
         if not safe(UI.Layout) then
             addon.FontAPI.Watch(function()
                 addon.FontAPI.Watch(nil, PIECE)
@@ -962,21 +961,14 @@ function UI.Initialize(settings, options)
     end)
     if not rawget(_G, "CreateFrame") or not rawget(_G, "C_CurrencyInfo") then return end
     local events = CreateFrame("Frame")
-    for _, name in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
+    for _, name in ipairs({ "PLAYER_REGEN_ENABLED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         "PLAYER_SPECIALIZATION_CHANGED", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA" }) do
         events:RegisterEvent(name)
     end
     events:SetScript("OnEvent", addon.Performance.Wrap("EconomyWindow.OnEvent",function(_, name, unit)
         if not ui.root or not ui.root:IsShown() then return end
         if name=="PLAYER_SPECIALIZATION_CHANGED" and unit~="player" then return end
-        if name == "PLAYER_REGEN_DISABLED" then ui.root:EnableKeyboard(false)
-        else
-            if name == "PLAYER_REGEN_ENABLED" then
-                ui.root:EnableKeyboard(true)
-                ui.root:SetPropagateKeyboardInput(true)
-            end
-            safe(UI.Layout)
-        end
+        safe(UI.Layout)
     end))
 end
 

@@ -163,7 +163,7 @@ local function build()
     ui.tip.bg:SetColorTexture(.07,.05,.1,.98)
     ui.tip.text=Kit.label(ui.tip)
     ui.banner=CreateFrame("Frame",nil,ui.root)
-    ui.banner:SetFrameStrata("HIGH"); ui.banner:Hide()
+    ui.banner:SetFrameStrata("DIALOG"); ui.banner:Hide()
     ui.banner.bg=Kit.texture(ui.banner,"BACKGROUND"); ui.banner.bg:SetAllPoints()
     ui.banner.bg:SetColorTexture(.09,.07,.13,.96)
     ui.banner.text=Kit.label(ui.banner)
@@ -375,7 +375,6 @@ local function render()
     if ui.sampleLayer~=(type(sample)=="table") then
         ui.sampleLayer=type(sample)=="table"
         ui.root:SetFrameStrata(ui.sampleLayer and "DIALOG" or "MEDIUM")
-        ui.banner:SetFrameStrata(ui.sampleLayer and "DIALOG" or "HIGH")
     end
     layout()
     local ok,fault=pcall(Native.Sync,xp~=nil,rep~=nil)

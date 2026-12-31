@@ -59,6 +59,8 @@ end
 
 -- spec = { id, title, chapter, anchor, bounds(width, height, typography) -> retângulo padrão,
 --   area(width, height, typography) -> limites {left, top, right, bottom} (opcional; padrão: a tela),
+--   window (padrão desligado): janela. A área só dá o lugar e o tamanho padrão; o que o jogador moveu ou redimensionou
+--   vale na tela inteira, por cima do que estiver ali (ADR-020),
 --   movable, scalable, fades, hideable, pair, mirror, x, y, scale, alpha, shown,
 --   resizable (0.55.0, padrão desligado), minSize(width, height, typography) -> {width, height} mínimo usável (opcional;
 --   padrão: 60% do retângulo padrão) }
@@ -81,6 +83,7 @@ function Pieces.Register(spec)
     value.x, value.y, value.scale, value.alpha = spec.x or 0, spec.y or 0, spec.scale or 1, spec.alpha or 1
     value.shown = flag(spec.shown, true)
     value.resizable = flag(spec.resizable, false)
+    value.window = flag(spec.window, false)
     specs[spec.id] = value; order[#order + 1] = spec.id
     return true
 end
@@ -175,13 +178,23 @@ local function compute(id, width, height, typography, layout, general)
         or not finite(base.height) or base.width <= 0 or base.height <= 0 then return nil end
     local value = Pieces.Resolve(id, layout, general)
     local left, top, right, bottom = area(spec, width, height, typography)
+    local roomW, roomH = right - left, bottom - top
     local unit = height / 100
+    local entry = type(layout) == "table" and type(layout[id]) == "table" and layout[id] or {}
+    -- Janela: cada eixo que o jogador mudou sai da área do lugar padrão e passa a valer na tela inteira.
+    if spec.window then
+        if finite(entry.x) or finite(entry.w) then left, right = 0, width end
+        if finite(entry.y) or finite(entry.h) then top, bottom = 0, height end
+        -- A escala que cabe não muda ao mover: o tamanho padrão segue medido pela área padrão.
+        if finite(entry.w) or finite(entry.h) then roomW, roomH = width, height end
+    end
     -- 0.55.0: tamanho do jogador. Fica entre o mínimo usável e o que cabe na área; a escala da peça nunca diminui para
     -- caber um tamanho guardado (o texto não encolhe): o tamanho é que se ajusta à tela.
     local box, limits = base, nil
-    local entry = type(layout) == "table" and type(layout[id]) == "table" and layout[id] or {}
     if spec.resizable then
-        local minW, minH, maxW, maxH = sizeLimits(spec, base, width, height, typography, math.max(value.scale, 1e-6), left, top, right, bottom)
+        local l, t, r, b = left, top, right, bottom
+        if spec.window then l, t, r, b = 0, 0, width, height end
+        local minW, minH, maxW, maxH = sizeLimits(spec, base, width, height, typography, math.max(value.scale, 1e-6), l, t, r, b)
         limits = { minWidth = minW, minHeight = minH, maxWidth = maxW, maxHeight = maxH }
         if finite(entry.w) or finite(entry.h) then
             box = { left = base.left, top = base.top,
@@ -189,7 +202,7 @@ local function compute(id, width, height, typography, layout, general)
                 height = finite(entry.h) and math.max(minH, math.min(maxH, entry.h * unit)) or base.height }
         end
     end
-    local k = math.min(value.scale, (right - left) / box.width, (bottom - top) / box.height)
+    local k = math.min(value.scale, roomW / box.width, roomH / box.height)
     if k <= 0 then return nil end
     local fx, fy = ANCHORS[spec.anchor][1], ANCHORS[spec.anchor][2]
     -- O ponto da âncora vem sempre do retângulo padrão: x e y guardados continuam valendo com outro tamanho.
@@ -259,6 +272,16 @@ function Pieces.Drag(id, width, height, typography, layout, general, fromX, from
         changed[2] = partner
     end
     return result, changed
+end
+
+-- Arrasto de uma janela pelo cabeçalho: guarda o canto superior esquerdo (unidades do UIParent) onde ela foi solta.
+-- Parte do lugar calculado agora, e não do deslocamento anterior: o lugar padrão pode ter sido limitado pela área.
+function Pieces.MoveTo(id, width, height, typography, layout, general, left, top)
+    local result = Pieces.Clean(layout)
+    local c = finite(left) and finite(top) and compute(id, width, height, typography, result, general)
+    if not c or not c.spec.movable then return nil end
+    set(result, id, (left - c.x0) / c.unit, (c.y0 - top) / c.unit)
+    return result
 end
 
 -- Dois cliques: a peça (e a parceira, com `pair`) volta à posição padrão.

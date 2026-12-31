@@ -18,7 +18,7 @@ UI.Bounds=addon.CollectionsUI.Bounds
 UI.Geometry=addon.CollectionsUI.Geometry
 -- 0.55.0: redimensionável; mínimo usável = 80% da largura e 60% da altura padrão (abaixo da composição, a página rola).
 addon.Pieces.Register({ id = PIECE, title = TITLE, chapter = "bag", anchor = "BOTTOMRIGHT",
-    bounds = UI.Bounds, area = addon.CollectionsUI.Area, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
+    bounds = UI.Bounds, area = addon.CollectionsUI.Area, window = true, resizable = true, minSize = addon.Pieces.Least(UI.Bounds, .8, .6) })
 
 
 local build,object,fit,label,panel,button,paintFocus=addon.Window.AccountControls(UI,st,ui,safe,speak,PIECE)

@@ -370,10 +370,7 @@ local function itemsCheck(s,width,height,rect)
         local r=stack.rect
         if cross(box,{left=r.left,bottom=height-r.top-r.height,width=r.width,height=r.height}) then problems[#problems+1]="janela sobre a pilha de notificações" end
     end
-    for _,name in ipairs({"ChatFrame1","ChatFrame1EditBox","GeneralDockManager"}) do
-        local c=t.configuration.chatRect(name,width,height)
-        if cross(box,{left=c.left,bottom=height-c.top-c.height,width=c.width,height=c.height}) then problems[#problems+1]="janela sobre o chat ("..name..")" end
-    end
+    -- ADR-020: a janela abre por cima do chat do jogo.
     return problems
 end
 for _,spec in ipairs({{"bolsas_por_bolsa","bags","bag"},{"bolsas_bolsa_unica","bags","one"},{"bolsas_por_categoria","bags","cat"},

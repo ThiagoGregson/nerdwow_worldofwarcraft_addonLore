@@ -2,7 +2,7 @@ local _,addon=...
 local F={}
 addon.CenterFade=F
 
--- Durante o cinema, o alfa das raízes pertence ao cinema. O fundo usa só as regiões do suporte.
+-- Durante o cinema, o alfa das raízes pertence ao cinema. O fundo usa os quadros de arte do suporte.
 local settings,listener,timer,hover,preview
 local suspended,parts,groups,refused,sensors={}, {}, {}, {}, {}
 local active,dimmed,needsGroups,inCombat
@@ -74,17 +74,15 @@ local function collect()
             protect(row.frame,add,row.fixed and "fixed" or "bars")
         end
         -- A página identifica as ações que continuam visíveis na linha fixa.
-        for _,region in ipairs({bars.root:GetRegions()}) do
-            protect(region,add,fixed and region==bars.page and "fixed" or "art")
-        end
+        protect(bars.sign,add,fixed and "fixed" or "art")
+        protect(bars.art,add,"art")
         -- A aba e a tampa entram mesmo ocultas: o mascote pode surgir com o bloco já esmaecido.
         local pet=bars.pet
         if pet then
             if not preview and settings.Read("fadeHover") then protect(pet.tab,track) end
             protect(pet.row.frame,add,"bars")
-            for _,frame in ipairs({pet.tab,pet.lid}) do
-                for _,region in ipairs({frame:GetRegions()}) do protect(region,add,"art") end
-            end
+            protect(pet.art,add,"art")
+            protect(pet.lidArt,add,"art")
         end
     end
     for _,ui in ipairs(addon.UnitFrame.list) do
@@ -96,7 +94,7 @@ local function transition(object,state,to,duration)
     local group=state.group
     local from=plain(object:GetAlpha())
     if group then
-        -- O alfa da região pode ser o de base durante a animação. Leia o progresso antes de Stop.
+        -- O alfa do quadro pode ser o de base durante a animação. Leia o progresso antes de Stop.
         if state.from and group:IsPlaying() then
             local animation=group:GetAnimations()
             local ok,progress=pcall(animation.GetSmoothProgress,animation)

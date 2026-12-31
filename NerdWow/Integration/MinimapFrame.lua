@@ -821,19 +821,9 @@ function UI.Rect()
     if not ui.root or not ui.root:IsShown() or not st.rect then return nil end
     return {left=st.rect.left,top=st.rect.top,width=st.rect.width,height=st.rect.height}
 end
--- 0.56.3: retângulo que a peça ocupa com as preferências de agora (mesmo formato de Rect), sem esperar o UI.Apply do
--- quadro seguinte. A área livre das janelas da conta usa este: trocar o Tamanho do texto redesenha a janela na mesma
--- hora, e o minimapa só se reposicionava depois, deixando a janela com o topo da área antiga. false: peça desligada ou
--- escondida; nil: o minimapa ainda não começou (vale o quadro medido).
-function UI.PlannedRect(width,height)
-    if not st.ready or not ui.root then return nil end
-    local placed,L=plan(width,height)
-    if not placed then return false end
-    return {left=placed.left,top=placed.top,width=L.width*placed.scale,height=L.height*placed.scale}
-end
--- O espaço de referência não depende do rastreador real, que pode limitar ou deslocar o minimapa.
+-- Lugar da peça com o tamanho padrão, qualquer que seja o rastreador, a posição do jogador ou a peça ligada: dá o alto
+-- das janelas da conta (ADR-020) e o lugar das notificações no autoteste.
 function UI.ReferenceRect(width,height)
-    if not st.ready or not ui.root then return nil end
     local value=addon.Pieces.Resolve("minimap",{}, {scale=read("interfaceScale"),alpha=read("pieceAlpha")})
     local base=MF.Bounds(width,height,units(width,height),addon.Settings.Describe("minimapSize").default,nil,textScale())
     return {left=base.left+base.width*(1-value.scale),top=base.top,width=base.width*value.scale,height=base.height*value.scale}

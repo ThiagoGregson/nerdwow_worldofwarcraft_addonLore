@@ -444,16 +444,6 @@ layout=function()
     local screenW,screenH = UIParent:GetWidth(), UIParent:GetHeight()
     local pos = addon.Pieces.Place(id,screenW,screenH,sizes,fixture and {} or W.Effective(profiles.Pieces()),
         {scale=settings.Read("interfaceScale"),alpha=settings.Read("pieceAlpha")})
-    if not fixture and addon.CornersUI then
-        local blocked=addon.CornersUI.ChatRects(screenW,screenH)
-        local native=addon.Corners.Union(blocked)
-        if native and addon.Corners.Overlap(pos,native)>0 then
-            local choices={pos}
-            addon.Corners.AddPopupGaps(choices,{native},pos.width,pos.height,8)
-            local best=addon.Corners.Pick(choices,blocked,{width=screenW,height=screenH},0)
-            pos.left,pos.top=best.left,best.top
-        end
-    end
     local f, k = view.frame, pos.scale
     local w,h = pos.width/k,pos.height/k
     local t = addon.DialogueThemes.Resolve(nil,nil,addon.DialogueThemes.Fixed({
@@ -517,7 +507,7 @@ local function build()
     f:Hide()
     f:SetFrameStrata("HIGH")
     f:EnableMouse(true)
-    view={frame=f,tabs={},window={id=id,parent=f,frame=f,resizable=true}}
+    view={frame=f,tabs={},window={id=id,parent=f,frame=f,resizable=true,settings=settings}}
     view.bg=K.roundRect(f,"BACKGROUND",0,1)
     view.edge=K.ringRect(f,"BORDER",0,"ring9_1")
     view.head=CreateFrame("Frame",nil,f)
@@ -525,6 +515,7 @@ local function build()
     view.title:SetPoint("LEFT")
     view.title:SetText("Chat")
     W.Handle(view.window,view.head,UIParent,id)
+    W.RaiseOnClick(f,f)
     W.Grips(view.window,f,{Settings=settings,Relayout=layout})
     local function button(text,action)
         local b=CreateFrame("Button",nil,f)

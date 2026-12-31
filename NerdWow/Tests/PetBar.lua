@@ -471,21 +471,13 @@ t.test("barra de mascote: esmaecer alcança a aba, a tampa e os botões, mesmo a
     local s=scene()
     local view=s.view
     
-    view.tab.GetRegions=function() return view.grain end
-    view.lid.GetRegions=function() return view.lidEdge end
-    s.bars.Surface().root.GetRegions=function() return end
-    local group=view.tab.CreateAnimationGroup
-    for _,region in ipairs({view.grain,view.lidEdge}) do
-        region.CreateAnimationGroup=group; region.alpha=1
-        region.GetAlpha=function(self) return self.alpha end
-        region.SetAlpha=function(self,value) self.alpha=value end
-    end
+    equal(view.grain.parent,view.art); equal(view.lidEdge.parent,view.lidArt)
     s.n.UnitFrame={list={},Follow=noop}
     t.loadModule("Integration/CenterFade.lua",s.n,s.e)
     s.n.CenterFade.Initialize(s.settings)
     for _,case in ipairs({{"all",.25,.25},{"bars",.25,1},{"art",1,.25}}) do
         s.n.CenterFade.Preview(case[1])
-        equal(view.row.frame:GetAlpha(),case[2]); equal(view.grain.alpha,case[3]); equal(view.lidEdge.alpha,case[3])
+        equal(view.row.frame:GetAlpha(),case[2]); equal(view.art:GetAlpha(),case[3]); equal(view.lidArt:GetAlpha(),case[3])
         s.combat=true; s.pet=hunter(); s.drive(); equal(view.row.frame:GetAlpha(),case[2])
         s.pet={exists=false}; s.drive(); s.combat=false
         s.n.CenterFade.Preview(nil)

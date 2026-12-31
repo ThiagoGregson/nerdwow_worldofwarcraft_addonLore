@@ -34,6 +34,7 @@ function V.Button(b)
     b.charge:SetDrawEdge(true)
     b.charge:SetHideCountdownNumbers(true)
     local face=CreateFrame("Frame",nil,b.frame)
+    b.face=face
     face:SetAllPoints()
     face:SetFrameLevel(b.charge:GetFrameLevel()+2)
     b.edge=K.ringRect(face,"BORDER",0,"ring3_1")
@@ -110,6 +111,13 @@ function V.RefreshMenus(root)
 
     addon.ActionFlyouts.Refresh(root.frame,root.side,root.theme,root.typesetter)
 end
+local function petBlock(sizes,unit)
+    -- O texto da tecla mantém o piso de leitura. O botão cresce antes de o texto encolher.
+    local side=math.max(1.42*unit,sizes.number*2.1,sizes.body*addon.Typography.CLICK)
+    local gap,pad=.14*unit,.12*unit
+    local width,height=10*side+9*gap+2*pad,side+2*pad
+    return {side=side,gap=gap,pad=pad,width=width,height=height,span=width+unit,unit=unit}
+end
 -- Medidas do bloco, também usadas pelas janelas do jogador e do alvo quando as barras estão desligadas.
 function V.Block(count,settings,dock)
     local sizes=addon.FontAPI.Scale(settings.Read("textSize"))
@@ -171,16 +179,27 @@ function V.Block(count,settings,dock)
         for n,row in ipairs(layouts) do row.bottom=side*.3+(n-1)*(th+side*.11) end
     end
 
+    local pet
+    if settings.Read("petBar")=="on" and settings.Read("actionBarsEnabled") then
+        pet=petBlock(sizes,side/2.02)
+        -- Só linhas bem reduzidas ficam mais estreitas que a aba. Nesse caso o bloco cresce até contê-la.
+        w=math.max(w,pet.span+side*1.24)
+        pet.left,pet.right=(w-pet.span)/2,(w+pet.span)/2
+        -- .52u entre a bandeja e o alto das barras, .5u até a borda de cima da aba.
+        pet.top=-(1.02*pet.unit+pet.height)
+    end
+
     local bottom=dock and dock.top or height-.9*unit
-    return {rows=layouts,side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom},sizes
+    return {rows=layouts,side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom,pet=pet},sizes
 end
 -- Contorno único do bloco com as janelas do jogador, à esquerda, e do alvo, à direita (Tela 1). Tudo em coordenadas da
 -- raiz das barras. left e right trazem a borda externa (x), o topo (y) e level, quando o topo é o mesmo das barras.
-local function contour(o,frame,sub,w,h,bars,left,right,inset,e,r,round,ring)
+-- gap é o vão no alto das barras onde a aba de mascote ou a tampa completa o traço (V.PetLayout).
+local function contour(o,frame,sub,w,h,bars,left,right,inset,e,r,round,ring,gap)
     if not o.c then
         o.c,o.s,o.k={},{},K.texture(frame,"BORDER",sub,ring)
         for i=1,6 do o.c[i]=K.texture(frame,"BORDER",sub,"ring9_1") end
-        for i=1,9 do o.s[i]=K.texture(frame,"BORDER",sub) end
+        for i=1,10 do o.s[i]=K.texture(frame,"BORDER",sub) end
         o.k2=K.texture(frame,"BORDER",sub,ring)
     end
     for _,list in ipairs({o.c,o.s}) do for _,part in ipairs(list) do part:Hide() end end
@@ -193,6 +212,11 @@ local function contour(o,frame,sub,w,h,bars,left,right,inset,e,r,round,ring)
     end
     local function line(x,y,lw,lh) lines=lines+1; K.anchor(o.s[lines],frame,x,y,lw,lh); o.s[lines]:Show() end
     local function hollow(k,x,y,quad) K.anchor(k,frame,x,y,round,round); k:SetTexCoord(unpack(K.QUAD[quad])); k:Show() end
+    local function top(x,y,lw)
+        if not gap then line(x,y,lw,e); return end
+        local from,to=gap.left+inset+e-round,gap.right-inset-e+round
+        line(x,y,from-x,e); line(to,y,x+lw-to,e)
+    end
     local L,R,B=(left and left.x or 0)+inset,(right and right.x or w)-inset,h-inset
     local bt=bars+inset
     local lt,rt=left and left.y+inset or bt,right and right.y+inset or bt
@@ -215,24 +239,24 @@ local function contour(o,frame,sub,w,h,bars,left,right,inset,e,r,round,ring)
     end
     if right and not right.level then
         if rt>bt then
-            line(x,bt,w-inset-r-x,e); line(w-inset-e,bt+r,e,rt+e-round-bt-r)
+            top(x,bt,w-inset-r-x); line(w-inset-e,bt+r,e,rt+e-round-bt-r)
             corner(w-inset-r,bt,2); hollow(o.k2,w-inset-e,rt+e-round,3)
             x=w-inset-e+round
         else
-            line(x,bt,w+inset+e-round-x,e); line(w+inset,rt+r,e,bt+e-round-rt-r)
+            top(x,bt,w+inset+e-round-x); line(w+inset,rt+r,e,bt+e-round-rt-r)
             corner(w+inset,rt,1); hollow(o.k2,w+inset+e-round,bt+e-round,4)
             x=w+inset+r
         end
     end
-    line(x,rt,R-r-x,e)
+    if right and not right.level then line(x,rt,R-r-x,e) else top(x,rt,R-r-x) end
 end
 local function paint(o,hex,alpha)
     for _,part in ipairs(o.c) do K.tint(part,hex,alpha) end
     for _,part in ipairs(o.s) do K.tint(part,hex,alpha) end
     K.tint(o.k,hex,alpha); K.tint(o.k2,hex,alpha)
 end
-local function union(root,own,other,block,t)
-    local joined=own~=nil or other~=nil
+local function union(root,own,other,block,t,pet)
+    local joined=own~=nil or other~=nil or pet~=nil
     for _,part in ipairs({root.leather,root.edge,root.seam}) do part.SetShown(not joined) end
     local u=root.union
     if not joined then
@@ -286,8 +310,8 @@ local function union(root,own,other,block,t)
         leather(u.target,from,right.y,right.x-from,{right.y<bt,true,false,true})
     else u.target.SetShown(false) end
     local e=side*.056
-    contour(u.edge,frame,0,w,h,bt,left,right,0,e,.32*side,5*e,"ring5_1")
-    contour(u.seam,frame,1,w,h,bt,left,right,4,1,.24*side,.24*side,"ring9_1")
+    contour(u.edge,frame,0,w,h,bt,left,right,0,e,.32*side,5*e,"ring5_1",pet)
+    contour(u.seam,frame,1,w,h,bt,left,right,4,1,.24*side,.24*side,"ring9_1",pet)
     paint(u.edge,t.metal,1)
     paint(u.seam,t.metalHi or t.metal,.52)
     local round=5*e
@@ -310,6 +334,120 @@ local function union(root,own,other,block,t)
     end
     grain(u.grain,left,left and left.x+4,left and -left.x-4)
     grain(u.grain2,right,w,right and right.x-w-4)
+    return bt,shade(bt)
+end
+
+-- Barra de mascote na aba de cima (Tela 1). A aba e a tampa são quadros irmãos, medidos fora de combate. O driver
+-- seguro mostra um ou outro: a silhueta muda sem mover nem redimensionar nada durante a luta.
+local function tabEdge(o,frame,sub,w,h,inset,e,r,round,ring)
+    if not o.c then
+        o.c,o.s,o.k={},{},K.texture(frame,"BORDER",sub,ring)
+        o.k2=K.texture(frame,"BORDER",sub,ring)
+        for i=1,2 do o.c[i]=K.texture(frame,"BORDER",sub,"ring9_1") end
+        for i=1,3 do o.s[i]=K.texture(frame,"BORDER",sub) end
+    end
+    local foot=h+inset+e-round
+    K.anchor(o.c[1],frame,inset,inset,r,r); o.c[1]:SetTexCoord(unpack(K.QUAD[1]))
+    K.anchor(o.c[2],frame,w-inset-r,inset,r,r); o.c[2]:SetTexCoord(unpack(K.QUAD[2]))
+    K.anchor(o.s[1],frame,inset+r,inset,w-2*inset-2*r,e)
+    K.anchor(o.s[2],frame,inset,inset+r,e,foot-inset-r)
+    K.anchor(o.s[3],frame,w-inset-e,inset+r,e,foot-inset-r)
+    K.anchor(o.k,frame,inset+e-round,foot,round,round); o.k:SetTexCoord(unpack(K.QUAD[4]))
+    K.anchor(o.k2,frame,w-inset-e,foot,round,round); o.k2:SetTexCoord(unpack(K.QUAD[3]))
+end
+function V.PetTab(view)
+    local frame=view.tab
+    view.leather=K.roundRect(frame,"BACKGROUND",-4)
+    view.grain=K.texture(frame,"BACKGROUND",-2,"grain","REPEAT","REPEAT")
+    view.fill={K.texture(frame,"BACKGROUND",-3,"fillet"),K.texture(frame,"BACKGROUND",-3,"fillet")}
+    view.edge,view.seam={},{}
+    view.lidEdge,view.lidSeam=K.texture(view.lid,"BORDER",0),K.texture(view.lid,"BORDER",1)
+end
+function V.PetLayout(view,root,pet,t,ts,bt,foot)
+    local side,e=root.side,root.side*.056
+    local w,h=pet.span,bt-pet.top
+    local round,seam=5*e,.24*side
+    K.anchor(view.tab,root.frame,pet.left,pet.top,w,h)
+    view.leather.Place(0,0,w,h+1,.32*side,{true,true,false,false})
+    view.leather.Color(t.cover1,1,foot,1)
+    K.anchor(view.grain,view.tab,4,4,w-8,h-4)
+    view.grain:SetTexCoord(0,w/180,0,h/180)
+    for i,fill in ipairs(view.fill) do
+        K.anchor(fill,view.tab,i==1 and e-round or w-e,h+e-round,round,round)
+        if i==1 then fill:SetTexCoord(0,1,0,1) else fill:SetTexCoord(1,0,0,1) end
+        K.tint(fill,foot,1)
+    end
+    tabEdge(view.edge,view.tab,0,w,h,0,e,.32*side,round,"ring5_1")
+    tabEdge(view.seam,view.tab,1,w,h,4,1,seam,seam,"ring9_1")
+    paint(view.edge,t.metal,1)
+    paint(view.seam,t.metalHi or t.metal,.52)
+    -- A tampa cobre exatamente o vão deixado por contour.
+    local from,to=pet.left+e-round,pet.right-e+round
+    K.anchor(view.lid,root.frame,from,bt,to-from,5)
+    K.anchor(view.lidEdge,view.lid,0,0,to-from,e)
+    local inner=pet.left+5-seam-from
+    K.anchor(view.lidSeam,view.lid,inner,4,to-from-2*inner,1)
+    K.tint(view.lidEdge,t.metal,1)
+    K.tint(view.lidSeam,t.metalHi or t.metal,.52)
+    local row=view.row
+    K.anchor(row.frame,view.tab,.5*pet.unit,.5*pet.unit,pet.width,pet.height)
+    row.leather.Place(0,0,pet.width,pet.height,.16*side)
+    row.leather.Color("090711",1,"20172b",1)
+    row.edge.Place(0,0,pet.width,pet.height,.16*side,1)
+    row.edge.Color(t.metal,.55)
+    for i,b in ipairs(row.buttons) do
+        K.anchor(b.frame,row.frame,pet.pad+(i-1)*(pet.side+pet.gap),pet.pad,pet.side,pet.side)
+        V.ButtonLayout(b,pet.side,t,ts)
+        V.PetButtonLayout(b,pet.side,t)
+    end
+end
+-- Pontilhado da ação automática e aro claro do modo escolhido. Só texturas e um quadro sem proteção: podem mudar em combate.
+function V.PetButton(b)
+    b.auto=CreateFrame("Frame",nil,b.face)
+    b.auto:SetAllPoints()
+    b.auto:Hide()
+    b.autoDashes={}
+    for i=1,16 do b.autoDashes[i]=K.texture(b.auto,"OVERLAY",2) end
+    b.pulse=b.auto:CreateAnimationGroup()
+    b.pulse:SetLooping("BOUNCE")
+    local fade=b.pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(.9); fade:SetToAlpha(.35); fade:SetDuration(1.2)
+    fade:SetSmoothing("IN_OUT")
+    b.on=K.ringRect(b.face,"ARTWORK",2,"ring3_1")
+    b.inner={}
+    for i=1,4 do b.inner[i]=K.texture(b.face,"ARTWORK",0) end
+    b.on.SetShown(false)
+    for _,part in ipairs(b.inner) do part:Hide() end
+end
+function V.PetButtonLayout(b,s,t)
+    local thick=math.max(1/UIParent:GetEffectiveScale(),.06*s)
+    local out,length=.05*s,.16*s
+    local step=(s+2*out-length)/4
+    local color=K.mix(t.accent or t.metal,.85,"ffffff")
+    for i,dash in ipairs(b.autoDashes) do
+        local at,sideOf=(i-1)%4*step+step/2,math.floor((i-1)/4)
+        if sideOf<2 then K.anchor(dash,b.frame,at-out,sideOf==0 and -out or s+out-thick,length,thick)
+        else K.anchor(dash,b.frame,sideOf==2 and -out or s+out-thick,at-out,thick,length) end
+        K.tint(dash,color,1)
+    end
+    b.on.Place(0,0,s,s,.21*s,.07*s)
+    b.on.Color(t.metalHi or t.metal,1)
+    local glow,deep=t.accent or t.metal,.25*s
+    K.anchor(b.inner[1],b.frame,.055*s,.055*s,.89*s,deep); K.vertical(b.inner[1],glow,.7,glow,0)
+    K.anchor(b.inner[2],b.frame,.055*s,.945*s-deep,.89*s,deep); K.vertical(b.inner[2],glow,0,glow,.7)
+    K.anchor(b.inner[3],b.frame,.055*s,.055*s,deep,.89*s); K.horizontal(b.inner[3],glow,.7,glow,0)
+    K.anchor(b.inner[4],b.frame,.945*s-deep,.055*s,deep,.89*s); K.horizontal(b.inner[4],glow,0,glow,.7)
+end
+function V.PetState(b,active,auto,still)
+    b.on.SetShown(active==true)
+    for _,part in ipairs(b.inner) do part:SetShown(active==true) end
+    b.auto:SetShown(auto==true)
+    if auto and not still then
+        if not b.pulse:IsPlaying() then b.pulse:Play() end
+    else
+        b.pulse:Stop()
+        b.auto:SetAlpha(.9)
+    end
 end
 function V.Layout(root,rows,count,settings,dock,player,target)
     local block,sizes=V.Block(count,settings,dock)
@@ -334,7 +472,9 @@ function V.Layout(root,rows,count,settings,dock,player,target)
     root.seam.Place(4,4,w-8,h-8,.24*side,1)
     root.seam.Color(t.metalHi or t.metal,.52)
     local other=target and target(block)
-    union(root,player and player(block),other,block,t)
+    local pet=root.pet and block.pet or nil
+    local bt,foot=union(root,player and player(block),other,block,t,pet)
+    if pet then V.PetLayout(root.pet,root,pet,t,ts,bt,foot) end
     K.anchor(root.gem,root.frame,w/2-.09*side,h-.24*side,.18*side,.18*side)
     K.vertical(root.gem,t.metalHi or t.metal,1,t.accent or t.metal,1)
     font(ts,root.page)

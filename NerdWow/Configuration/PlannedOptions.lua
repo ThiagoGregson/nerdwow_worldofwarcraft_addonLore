@@ -129,6 +129,14 @@ addon.PlannedOptions={Register=function(r)
             end
         end
     end
+    r.RegisterChapter({id="pet",order=3.4,title="Barra de mascote",description="Dez espaços: seis comandos e até quatro habilidades."})
+    addon.Settings.Register("petBar",{type="string",default="on",profile=true,
+        values={{value="on",text="Mostrar"},{value="off",text="Ocultar"}}})
+    r.RegisterOption("pet",{id="petBar",field="petBar",order=1,kind="select",group="Exibição",title="Barra de mascote",
+        description="Aparece no topo das barras quando o personagem tem mascote. Ao ocultar, a barra do jogo não volta, mas os atalhos continuam comandando o mascote."})
+    r.RegisterOption("pet",{id="petPlace",order=2,kind="select",group="Exibição",title="Posição",readOnly=true,value="top",
+        values={{value="top",text="No topo"}},
+        description="Encaixada na aba de cima do bloco."})
     r.RegisterChapter({id="visibility",order=3.5,title="Visibilidade",description="Esmaecer o bloco central conforme a situação."})
     local function option(order,field,title,description,spec,suffix)
         spec.profile=true

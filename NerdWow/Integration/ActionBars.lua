@@ -19,6 +19,19 @@ local pageHandler=[[
     elseif page==1 and HasBonusActionBar() then page=GetBonusBarIndex() end
     self:SetAttribute("actionpage",page>0 and page or 1)
 ]]
+-- A barra de mascote é isolada: uma falha dela é registrada e as barras 1 a 3 continuam.
+local function isolated(stage,fn,...)
+    if not fn then return end
+    local ok,fault=addon.DiagnosticAPI.Try(fn,...)
+    if ok then return fault end
+    if type(fault)=="table" and fault.message=="font_pending" then error("font_pending",0) end
+    addon.DiagnosticAPI.Record("interface","pet_bar_failed",fault,{stage=stage})
+end
+local function pet(name,...)
+    local ui=addon.PetBarUI
+    if ui then return isolated(name,ui[name],...) end
+end
+
 local function short(key)
     if not key then return "" end
     return (key:gsub("SHIFT%-","S"):gsub("CTRL%-","C"):gsub("ALT%-","A"):gsub("NUMPAD","N")
@@ -32,11 +45,12 @@ local function unchanged()
             if first~=b.first or second~=b.second then return false end
         end
     end
-    return true
+    return pet("Unchanged")~=false
 end
 local function bind()
 
     ClearOverrideBindings(root)
+    pet("Bind",root)
     for _,row in ipairs(rows) do
         for _,b in ipairs(row.buttons) do
             local keys={GetBindingKey(b.command)}
@@ -219,6 +233,7 @@ local function build()
     dock.exit:RegisterForClicks("AnyUp","AnyDown")
     root:SetScript("OnHide",schedule)
     root:SetScript("OnShow",schedule)
+    pet("Build",root,settings,{short=short,guarded=guarded})
 end
 
 local function layout()
@@ -232,6 +247,7 @@ local function layout()
         local keys=settings.Read(key.."Keys")
         for _,b in ipairs(row.buttons) do b.showKeys=keys end
     end
+    dock.pet=pet("View")
     V.Layout(dock,rows,tonumber(settings.Read("actionRows")),settings,addon.StatusBarsUI.Dock(),
         addon.PlayerFrameUI and addon.PlayerFrameUI.Place,addon.TargetFrameUI and addon.TargetFrameUI.Place)
 end
@@ -257,6 +273,8 @@ local function disable()
         root:SetFrameStrata("LOW")
         wipe(range); wipe(occupied)
         if timer then timer:Cancel(); timer=nil end
+        pet("Disable")
+        if addon.NativePet then isolated("native_restore",addon.NativePet.Restore) end
         addon.NativeActions.Restore()
     end
     if addon.UnitFrame then addon.UnitFrame.Follow() end
@@ -279,8 +297,10 @@ local function apply()
     if not ready or pending then
         bind()
         addon.NativeActions.Disable()
+        if addon.NativePet then isolated("native",addon.NativePet.Disable) end
     end
     ready,pending=true,false
+    pet("Apply")
     refresh()
     if addon.UnitFrame then addon.UnitFrame.Follow() end
     if addon.CenterFade then addon.CenterFade.Refresh() end
@@ -355,6 +375,8 @@ function UI.Initialize(handle)
     listener:RegisterEvent("PLAYER_ENTERING_WORLD")
     handle.Subscribe(function(keys)
         for _,key in ipairs(keys) do
+            if key=="reduceMotion" and ready then pet("Refresh") end
+            if key=="petBar" and settings.Read("actionBarsEnabled") then UI.Layout(true); return end
             if key=="actionBarsEnabled" or settings.Read("actionBarsEnabled") and (key:match("^actionRow") or key=="textSize" or key=="interfaceScale" or key=="theme" or key=="themeAuto" or key=="profile") then
                 UI.Layout(true); return
             end
@@ -364,7 +386,8 @@ end
 
 -- Medidas do último desenho, para a janela do jogador pousar ao lado do bloco.
 function UI.Block() return ready and dock.block or nil end
-function UI.Surface() return ready and {root=root,page=dock.page,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil} end
+function UI.Surface() return ready and {root=root,page=dock.page,exit=dock.exit,rows=rows,pending=pending,ticking=timer~=nil,
+    pet=addon.PetBarUI and addon.PetBarUI.Surface() or nil} end
 function UI.UseFixture(sample,page)
     if not ready then return end
     if InCombatLockdown() then
@@ -402,6 +425,7 @@ function UI.SecureFields()
     if not ready then return false,"barras inativas" end
     local frames={root,dock.exit}
     addon.ActionFlyouts.Frames(frames)
+    pet("Frames",frames)
     if probe then frames[#frames+1]=probe; frames[#frames+1]=probeKey end
     for _,row in ipairs(rows) do
         frames[#frames+1]=row.frame
@@ -417,6 +441,7 @@ end
 function UI.Off()
     if ready or pending or timer or addon.NativeActions.Active() then return false end
     if root and root:IsVisible() then return false end
+    if pet("Off")==false then return false end
     for _,name in ipairs(events) do if listener:IsEventRegistered(name) then return false end end
     for _,row in ipairs(rows) do
         for _,b in ipairs(row.buttons) do

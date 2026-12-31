@@ -56,7 +56,8 @@ function Registry.New(schema)
         if options[chapter][spec.id] then return nil,"duplicate_option" end
         local soon=spec.soon or chapters[chapter].soon
         if not soon and not spec.field and not spec.writeKey and kinds[spec.kind]~=true and not spec.readOnly then return nil,"option_binding_missing" end
-        if spec.kind=="select" and not spec.field and not soon and not spec.choicesKey then return nil,"option_field_limits" end
+        if spec.kind=="select" and not spec.field and not soon and not spec.choicesKey
+            and not (spec.readOnly and type(spec.values)=="table") then return nil,"option_field_limits" end
         if spec.field then
             local field=schema.Describe(spec.field)
             if not field then return nil,"unknown_field" end

@@ -4,8 +4,8 @@ addon.CenterFade=F
 
 -- Durante o cinema, o alfa das raízes pertence ao cinema. O fundo usa só as regiões do suporte.
 local settings,listener,timer,hover,preview
-local suspended,parts,groups,refused={}, {}, {}, {}
-local active,dimmed,motion,needsGroups,inCombat
+local suspended,parts,groups,refused,sensors={}, {}, {}, {}, {}
+local active,dimmed,needsGroups,inCombat
 local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_TARGET_CHANGED",
     "UNIT_ENTERED_VEHICLE","UNIT_EXITED_VEHICLE","PET_BATTLE_OPENING_START","PET_BATTLE_CLOSE"}
 local function plain(value)
@@ -50,6 +50,7 @@ local function add(object,kind)
 end
 -- A área entre botões também reage ao mouse. O sensor só recebe movimento e fica abaixo das linhas.
 local function track(root)
+    local motion=sensors[root]
     if not motion then
         if InCombatLockdown() then needsGroups=true; return end
         motion=CreateFrame("Frame",nil,root)
@@ -58,6 +59,7 @@ local function track(root)
         motion:SetMouseClickEnabled(false)
         motion:SetScript("OnEnter",function() F.Hover(true) end)
         motion:SetScript("OnLeave",function() F.Hover(false) end)
+        sensors[root]=motion
     end
     motion:SetMouseMotionEnabled(true)
 end
@@ -74,6 +76,15 @@ local function collect()
         -- A página identifica as ações que continuam visíveis na linha fixa.
         for _,region in ipairs({bars.root:GetRegions()}) do
             protect(region,add,fixed and region==bars.page and "fixed" or "art")
+        end
+        -- A aba e a tampa entram mesmo ocultas: o mascote pode surgir com o bloco já esmaecido.
+        local pet=bars.pet
+        if pet then
+            if not preview and settings.Read("fadeHover") then protect(pet.tab,track) end
+            protect(pet.row.frame,add,"bars")
+            for _,frame in ipairs({pet.tab,pet.lid}) do
+                for _,region in ipairs({frame:GetRegions()}) do protect(region,add,"art") end
+            end
         end
     end
     for _,ui in ipairs(addon.UnitFrame.list) do
@@ -152,7 +163,7 @@ local function refresh()
     local enable=preview or settings.Read("fade") and not next(suspended)
     if not active and not enable then return end
     restore()
-    if motion then protect(motion,motion.SetMouseMotionEnabled,false) end
+    for _,motion in pairs(sensors) do protect(motion,motion.SetMouseMotionEnabled,false) end
     if listener then listener:UnregisterAllEvents() end
     if not active and enable then inCombat=InCombatLockdown() end
     active=enable and true or false
@@ -162,6 +173,8 @@ local function refresh()
     if not preview and settings.Read("fadeHover") then
         local bars=addon.ActionBarsUI.Surface()
         if bars and bars.root.IsMouseOver then hover=plain(bars.root:IsMouseOver()) end
+        local tab=bars and bars.pet and bars.pet.tab
+        if tab and tab.IsMouseOver and plain(tab:IsVisible()) and plain(tab:IsMouseOver()) then hover=true end
         for _,ui in ipairs(addon.UnitFrame.list) do
             local surface=ui.Surface()
             if surface and surface.root.IsMouseOver and plain(surface.root:IsMouseOver()) then hover=true end

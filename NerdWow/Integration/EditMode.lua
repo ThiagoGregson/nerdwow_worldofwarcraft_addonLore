@@ -196,6 +196,11 @@ function EditMode.Refresh()
         if surface and surface.root:IsVisible() then
             local x,y,w,h=surface.root:GetRect()
             local scale=surface.root:GetEffectiveScale()/UIParent:GetEffectiveScale()
+            local tab=surface.pet and surface.pet.tab
+            if x and tab and tab:IsVisible() then
+                local _,low,_,tall=tab:GetRect()
+                if low then h=math.max(h,low+tall-y) end
+            end
             if x then rects[id]={left=x*scale,top=height-(y+h)*scale,width=w*scale,height=h*scale} end
         end
     end

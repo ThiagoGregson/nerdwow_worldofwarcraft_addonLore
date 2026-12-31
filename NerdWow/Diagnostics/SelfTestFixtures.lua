@@ -21,6 +21,17 @@ function Fixtures.Actions()
     return sample
 end
 
+-- Barra de mascote do mockup aprovado: seis comandos, quatro habilidades, duas em ação automática e o modo Defensivo.
+function Fixtures.Pet()
+    local list={{132152,"C1"},{132328,"C2"},{136106,"C3"},{132278,"C4"},{132184,"C5",auto=true},{136097,"C6",seconds="7"},
+        {132270,"C7",auto=true},{524350,"C8"},{132110,"C9",active=true},{}}
+    local sample={grid=true}
+    for i,item in ipairs(list) do
+        sample[i]={icon=item[1],key=item[2],auto=item.auto,active=item.active,seconds=item.seconds,far=i==4,unusable=i==8}
+    end
+    return sample
+end
+
 -- Janela do jogador: os valores do mockup aprovado e os estados que mudam o desenho. Nada vem do personagem real.
 function Fixtures.Player()
     local function sample(id,rows,name,class,token,health,power,extra)

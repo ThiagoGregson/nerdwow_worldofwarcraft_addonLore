@@ -62,7 +62,7 @@ function UI.ChatRects(width,height)
     return result
 end
 -- Barras da base (o mesmo HUD do livro) como retângulos: um canto deslocado não as cobre.
-local HUD={"NerdWowActionBars","NerdWowPlayerFrame","NerdWowTargetFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
+local HUD={"NerdWowActionBars","NerdWowPetBar","NerdWowPlayerFrame","NerdWowTargetFrame","MainActionBar","MainMenuBar","MultiBarBottomLeft","MultiBarBottomRight","StanceBar","PetActionBar","PossessActionBar",
     "MainStatusTrackingBarContainer","SecondaryStatusTrackingBarContainer","StatusTrackingBarManager"}
 local function hudRects(height)
     local result={}

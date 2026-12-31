@@ -198,26 +198,33 @@ test("chat configurações: livro altera perfil e oculta palavras no autoteste",
     equal(s.settings.Read("chatWords"),"preferencia")
 end)
 
-test("catálogo contém os dezenove capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém os vinte capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
     -- 0.21.0: grupos do índice da Tela 2 (Interface, História, Aparência, Conta) e o capítulo Temas.
     -- 0.23.0: capítulo Cantos (Configuration/CornerOptions.lua), depois de Propriedades e antes de Bolsa.
-    local expected={"general","cards","center","visibility","map","party","chat","notifications","tooltip","corners","bag","dialogue","camera","character",
+    local expected={"general","cards","center","pet","visibility","map","party","chat","notifications","tooltip","corners","bag","dialogue","camera","character",
         "journal","themes","profiles","advanced","about"}
     equal(#chapters,#expected)
     for index,id in ipairs(expected) do equal(chapters[index].id,id) end
-    local parts={[1]="Interface",[12]="História",[16]="Aparência",[17]="Conta"}
+    local parts={[1]="Interface",[13]="História",[17]="Aparência",[18]="Conta"}
     for index,spec in ipairs(chapters) do equal(spec.part,parts[index]) end
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[14].title,"Personagem")
+    equal(chapters[15].title,"Personagem")
     equal(#r.Options("chat"),16)
     for _,id in ipairs({"cards","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
         equal(chapter.soon,true)
         for _,option in ipairs(r.Options(id)) do equal(option.soon,true); equal(option.field,nil) end
     end
+    local pet=r.Options("pet")
+    equal(#pet,2)
+    equal(pet[1].field,"petBar"); equal(pet[1].group,"Exibição"); assert(pet[1].description:find("atalhos",1,true))
+    local spec=n.Settings.Describe("petBar")
+    equal(spec.default,"on"); equal(spec.profile,true); equal(#spec.values,2)
+    -- Posição tem um único lugar aprovado: aparece marcada e desabilitada, sem campo salvo.
+    equal(pet[2].field,nil); equal(pet[2].readOnly,true); equal(pet[2].soon,false); equal(#pet[2].values,1)
     equal(#r.Options("visibility"),9)
     equal(r.Options("visibility")[1].group,"Esmaecer")
     equal(r.Options("visibility")[6].group,"Volta e transição")
@@ -298,7 +305,7 @@ test("catálogo contém os dezenove capítulos e placeholders inativos sem campo
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,135)
+    local fields=r.Fields(); equal(#fields,136)
     local count=0
     for _,option in ipairs(r.Options("center")) do
         if option.field and option.field:match("^actionRow%d") then

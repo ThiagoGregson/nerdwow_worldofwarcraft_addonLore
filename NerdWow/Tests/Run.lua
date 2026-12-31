@@ -776,9 +776,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.82.0")
+    equal(metadata.Version, "0.83.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 137) -- Arquivos Lua do TOC.
+    equal(#order, 139) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -873,7 +873,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.82.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.83.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1141,7 +1141,9 @@ test("TOC resolve callback do compartimento para a mesma confirmação", functio
         for _ in pairs(c.registered) do count = count + 1 end
         -- 0.19.0: +2 eventos de print do autoteste (SCREENSHOT_SUCCEEDED e SCREENSHOT_FAILED).
         -- 0.20.0: +2 eventos do sentinela passivo (ADDON_ACTION_BLOCKED e ADDON_ACTION_FORBIDDEN).
-        equal(count, 45); equal(c.registered.SCREENSHOT_SUCCEEDED, true); equal(c.registered.SCREENSHOT_FAILED, true)
+        -- 0.81.0: +2 eventos da troca de perfil por especialização.
+        equal(count, 47); equal(c.registered.PLAYER_SPECIALIZATION_CHANGED, true); equal(c.registered.PLAYER_TALENT_UPDATE, true)
+        equal(c.registered.SCREENSHOT_SUCCEEDED, true); equal(c.registered.SCREENSHOT_FAILED, true)
         equal(c.registered.ADDON_ACTION_BLOCKED, true); equal(c.registered.ADDON_ACTION_FORBIDDEN, true)
         equal(c.registered.BAG_SLOT_FLAGS_UPDATED, true); equal(c.registered.MERCHANT_SHOW, true); equal(c.registered.PLAYER_MONEY, true)
     end
@@ -1298,7 +1300,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         chatTs="hm",chatTagStyle="brackets",chatAbbr=true,chatBrackets=false,chatClass=true,chatBright=false,
         chatRealm=false,chatText="game",chatMention=true,chatWords="",chatSize=100,chatDensity="normal",
         chatBgA=0,chatFrameA=100,chatShadow=true,
-        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",
+        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",petBar="on",
         actionRow1Scale=100,actionRow1Gap=100,actionRow1Keys=true,actionRow1Empty="game",actionRow1Fade="follow",
         actionRow2Scale=100,actionRow2Gap=100,actionRow2Keys=true,actionRow2Empty="game",actionRow2Fade="follow",
         actionRow3Scale=100,actionRow3Gap=100,actionRow3Keys=true,actionRow3Empty="game",actionRow3Fade="follow",
@@ -1599,7 +1601,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.82.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.83.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1703,6 +1705,7 @@ local chatScene=assert(loadstring(sources["Tests/Chat.lua"],"@Tests/Chat.lua"))(
 local statusSuite=assert(loadstring(sources["Tests/StatusBars.lua"],"@Tests/StatusBars.lua"))
 statusSuite({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
 assert(loadstring(sources["Tests/ActionBars.lua"],"@Tests/ActionBars.lua"))({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule})
+assert(loadstring(sources["Tests/PetBar.lua"],"@Tests/PetBar.lua"))({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule})
 local unitFixtures={test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule}
 assert(loadstring(sources["Tests/PlayerFrame.lua"],"@Tests/PlayerFrame.lua"))(unitFixtures)
 assert(loadstring(sources["Tests/TargetFrame.lua"],"@Tests/TargetFrame.lua"))(unitFixtures)

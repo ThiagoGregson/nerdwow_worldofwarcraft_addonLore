@@ -95,6 +95,7 @@ function API.Audit()
         for _,frame in ipairs(addon.ConversationPlatform.ReplacedRoots()) do visit(frame,"alpha",true) end
     end
     if addon.NativeActions then addon.NativeActions.Audit(visit,issues) end
+    if addon.NativePet then addon.NativePet.Audit(visit,issues) end
     if addon.NativePlayer then addon.NativePlayer.Audit(visit,issues,unknown) end
     if addon.NativeTarget then addon.NativeTarget.Audit(visit,issues,unknown) end
     if addon.NativeStatusBars then

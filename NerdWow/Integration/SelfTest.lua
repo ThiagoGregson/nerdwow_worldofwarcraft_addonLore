@@ -1805,7 +1805,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "visibility", "chat" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "pet", "visibility", "chat" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -1851,6 +1851,8 @@ local function bookScene(scene)
             openedOnce = true
             frameCheck(size, theme)
             for _, chapter in ipairs(BOOK_CHAPTERS) do
+                -- As outras cenas usam o bloco sem a aba de mascote. A página dela mostra o padrão, Mostrar.
+                if chapter=="pet" then deps.Settings.Set("petBar","on") end
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 local window=bookWindow()
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, window)
@@ -1859,6 +1861,7 @@ local function bookScene(scene)
                 else
                     result({scene=scene.id.."_"..chapter,textSize=size,check="screenshot",passed=false,detail="moldura indisponível"})
                 end
+                if chapter=="pet" then deps.Settings.Set("petBar","off") end
             end
             for _,mode in ipairs({"on","pending"}) do
                 UI.SetSpecFixture(mode)
@@ -3841,6 +3844,64 @@ function API.ActionRowsCheck(rows)
     return true
 end
 
+-- Barra de mascote: amostra do mockup, sem depender do mascote do jogador. Um print por tamanho de texto.
+local petCapture
+local function petScenes(settings)
+    local ui,scene=addon.PetBarUI,"acoes_mascote"
+    local bars=addon.ActionBarsUI
+    if not ui or not addon.NativePet then return end
+    settings.Set("petBar","on")
+    local pet=ui.Surface()
+    result({scene=scene,check="opened",passed=pet~=nil})
+    if not pet then return end
+    local issues={}
+    addon.NativePet.Audit(function() end,issues)
+    result({scene=scene,check="replaced_off",passed=addon.NativePet.Active() and #issues==0,detail=table.concat(issues,", ")})
+    local wrong={}
+    for i,b in ipairs(pet.row.buttons) do
+        if b.frame:GetAttribute("type")~="pet" or b.frame:GetAttribute("action")~=i then wrong[#wrong+1]="espaço "..i end
+        for _,key in ipairs({GetBindingKey(b.command)}) do
+            if GetBindingAction(key,true)~="CLICK "..b.frame:GetName()..":Key" then wrong[#wrong+1]=b.command end
+        end
+    end
+    result({scene=scene,check="bindings",passed=#wrong==0,detail=table.concat(wrong,", ")})
+    local clean,detail=bars.SecureFields()
+    result({scene=scene,check="secure_fields",passed=clean,detail=detail})
+    if not clean then run.actionAudit={ok=false,detail=detail} end
+    if not petCapture then petCapture=CreateFrame("Frame",nil,UIParent); petCapture:EnableMouse(false) end
+    local data=addon.SelfTestFixtures.Pet()
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
+        ui.UseFixture({none=true})
+        wait(API.SETTLE)
+        local function check(name,ok,why) result({scene=scene,textSize=size,check=name,passed=ok==true,detail=why}) end
+        check("pet_absent",not pet.tab:IsVisible() and pet.lid:IsVisible())
+        ui.UseFixture(data)
+        bars.UseFixture(addon.SelfTestFixtures.Actions(),1)
+        wait(API.SETTLE)
+        local root=bars.Surface().root
+        check("pet_present",pet.tab:IsVisible() and not pet.lid:IsVisible())
+        local inside=pet.tab:GetLeft()>root:GetLeft() and pet.tab:GetRight()<root:GetRight() and pet.tab:GetTop()>root:GetTop()
+        check("pet_tab",inside)
+        local floor,shown=true,0
+        for i,b in ipairs(pet.row.buttons) do
+            if b.icon:IsVisible() then shown=shown+1 end
+            local _,font=b.key:GetFont()
+            if font<addon.FontAPI.Scale(size).minimum-.05 or b.key:GetStringWidth()>b.frame:GetWidth() then floor=false end
+            if (b.auto:IsVisible() and true or false)~=(data[i].auto==true) then floor=false end
+        end
+        check("pet_slots",floor and shown==9)
+        petCapture:ClearAllPoints()
+        petCapture:SetPoint("BOTTOMLEFT",root,"BOTTOMLEFT")
+        petCapture:SetPoint("BOTTOMRIGHT",root,"BOTTOMRIGHT")
+        petCapture:SetPoint("TOP",pet.tab,"TOP")
+        petCapture:Show()
+        shot(scene,size,petCapture)
+        petCapture:Hide()
+    end
+    ui.UseFixture(nil)
+    settings.Set("petBar","off")
+end
 local function actionScenes(settings,samples)
     local ui=addon.ActionBarsUI
     settings.Set("actionBarsEnabled",true)
@@ -3962,6 +4023,7 @@ local function actionScenes(settings,samples)
         addon.CenterFade.Preview(nil)
         settings.Apply(defaults)
     end
+    petScenes(settings)
     ui.UseFixture(nil)
 end
 
@@ -4333,6 +4395,7 @@ end
 undo.status=function()
     if addon.CenterFade then addon.CenterFade.Preview(nil) end
     for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do ui.TestCombat(false); ui.UseFixture(nil) end
+    if addon.PetBarUI then addon.PetBarUI.UseFixture(nil) end
     if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); addon.ActionBarsUI.UseFixture(nil) end
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     if addon.CornersUI then addon.CornersUI.SetLfgForTest(nil) end
@@ -4372,7 +4435,7 @@ local function body()
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
-    if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3"}) end
+    if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3",petBar="off"}) end
     if addon.PlayerFrameUI then addon.PlayerFrameUI.TestVisible(false) end
     if addon.TargetFrameUI then addon.TargetFrameUI.TestVisible(false) end
     run.deps.Settings.Set("dialogEnabled", true)

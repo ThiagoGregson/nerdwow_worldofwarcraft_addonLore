@@ -32,6 +32,17 @@ function Fixtures.Pet()
     return sample
 end
 
+-- Barra de posturas do mockup aprovado: a primeira ativa, a penúltima em recarga e a última indisponível. pet diz se a
+-- cena tem mascote.
+function Fixtures.Stances(count,pet)
+    local icons={132276,132115,132144,136036,132145,132128}
+    local sample={pet=pet==true}
+    for i=1,count do
+        sample[i]={icon=icons[i],key="CF"..i,active=i==1,seconds=i==count-1 and "8" or nil,blocked=i==count and i>1}
+    end
+    return sample
+end
+
 -- Janela do jogador: os valores do mockup aprovado e os estados que mudam o desenho. Nada vem do personagem real.
 function Fixtures.Player()
     local function sample(id,rows,name,class,token,health,power,extra)

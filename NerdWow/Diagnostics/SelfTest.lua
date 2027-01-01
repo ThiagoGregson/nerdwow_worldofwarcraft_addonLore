@@ -13,8 +13,10 @@ local _, addon = ...
 -- limpeza do leitor usa (stamp, at e outcome, cerca de 90 B cada): 200 completos + 2 × 200 reduzidos ≈ 90 KB, menos que
 -- os 138 KB de 3 × 160 completos da 0.55.0.
 -- 386 capturas no Retail e 12 novas cenas de escrita. A perda continua reprovando.
+-- 0.85.0: MAX_SHOTS 420 → 440. Entram 9 prints (acoes_posturas, acoes_posturas_mascote e livro_stance nos três tamanhos)
+-- e a previsão vai de 419 a 428. Pior caso do relatório: 440 × 220 B mais 2 × 440 × 90 B, cerca de 176 KB.
 local SelfTest = { VERSION = 1, MAX_RUNS = 3, MAX_FAILURES = 60, MAX_NOTES = 20, MAX_THEMES = 12,
-    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 420, MAX_PERFORMANCE = 24 }
+    MAX_TEXT = 160, MAX_REGION = 96, MAX_NAME = 48, MAX_SHOTS = 440, MAX_PERFORMANCE = 24 }
 addon.SelfTest = SelfTest
 -- 0.53.0: "bolsa" (pergaminho) e "bolsa_vendedor" saíram; a aba Bolsas é a cena "bolsas" (quatro exibições e itens_lista).
 SelfTest.SCENES = { "conversa", "missao_oferta", "missao_progresso", "missao_conclusao", "vendedor", "bolsas" }

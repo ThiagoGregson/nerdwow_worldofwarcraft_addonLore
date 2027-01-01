@@ -8,13 +8,14 @@ local function plate(view,frame)
 end
 -- Quadro comum só para o desenho do suporte, no nível dele e abaixo das linhas. O jogo ignora SetAlpha em textura com
 -- degradê (couro e pedra): o esmaecer usa o alfa deste quadro, que vale para tudo o que está dentro.
-local function canvas(frame)
+function V.Canvas(frame)
     local art=CreateFrame("Frame",nil,frame)
     art:SetAllPoints(frame)
     art:SetFrameLevel(frame:GetFrameLevel())
     art:EnableMouse(false)
     return art
 end
+local canvas=V.Canvas
 function V.Dock(view)
     view.art=canvas(view.frame)
     plate(view,view.art)
@@ -125,15 +126,69 @@ function V.RefreshMenus(root)
 
     addon.ActionFlyouts.Refresh(root.frame,root.side,root.theme,root.typesetter)
 end
-local function petBlock(sizes,unit)
-    -- O texto da tecla mantém o piso de leitura. O botão cresce antes de o texto encolher.
-    local side=math.max(1.42*unit,sizes.number*2.1,sizes.body*addon.Typography.CLICK)
-    local gap,pad=.14*unit,.12*unit
-    local width,height=10*side+9*gap+2*pad,side+2*pad
-    return {side=side,gap=gap,pad=pad,width=width,height=height,span=width+unit,unit=unit}
+-- Linha Mascote: medidas comuns às barras de mascote e de posturas. O texto da tecla mantém o piso de leitura. O botão
+-- cresce antes de o texto encolher e, com a escala reduzida, para no menor tamanho em que a tecla cabe. Sem teclas, o
+-- limite é a área de clique.
+local function small(sizes,unit,settings)
+    local click=sizes.body*addon.Typography.CLICK
+    local floor=settings.Read("petRowKeys") and sizes.number*2.1 or click
+    local wanted=math.max(1.42*unit,sizes.number*2.1,click)*settings.Read("petRowScale")/100
+    return {side=math.max(wanted,floor),floor=floor,stopped=wanted<floor,
+        custom=settings.Read("petRowScale")~=100 or settings.Read("petRowGap")~=100,
+        gap=.14*unit*settings.Read("petRowGap")/100,pad=.12*unit,unit=unit}
+end
+local function tray(base,count)
+    local width=count*base.side+(count-1)*base.gap+2*base.pad
+    return {side=base.side,gap=base.gap,pad=base.pad,unit=base.unit,count=count,
+        width=width,height=base.side+2*base.pad,span=width+base.unit}
+end
+-- Aba das posturas à esquerda e a do mascote à direita, alinhadas às bandejas das linhas. A largura conta as duas mesmo
+-- sem mascote à mostra: ele pode surgir em combate, e nada pode mudar de lugar nessa hora.
+local SPACE,MERGE,SNAP=1.1,1.9,.9
+local function crown(block,base,pet,stances,limit)
+    local side,unit=block.side,base.unit
+    local margin=side*1.24
+    local count=(pet and 10 or 0)+stances
+    local function need()
+        local width=margin
+        if pet then width=width+tray(base,10).width end
+        if stances>0 then width=width+tray(base,stances).width end
+        return width+(pet and stances>0 and SPACE*unit or pet and unit or 0)
+    end
+    -- Tela estreita: cedem primeiro os intervalos, depois os botões até o piso de leitura, sem gravar o ajuste.
+    local over=need()-math.max(block.width,limit)
+    if over>0 and (stances>0 or base.custom) then
+        local gaps=count-(pet and 1 or 0)-(stances>0 and 1 or 0)
+        local cut=gaps>0 and math.min(base.gap,over/gaps) or 0
+        base.gap=base.gap-cut
+        over=over-cut*gaps
+        if over>0 then base.side=math.max(base.floor,base.side-over/count) end
+    end
+    local w=math.max(block.width,need())
+    local top
+    if pet then
+        block.pet=tray(base,10)
+        -- .52u entre a bandeja e o alto das barras, .5u até a borda de cima da aba.
+        top=-(1.02*unit+block.pet.height)
+        block.pet.left,block.pet.right,block.pet.top=(w-block.pet.span)/2,(w+block.pet.span)/2,top
+    end
+    if stances>0 then
+        local own=tray(base,stances)
+        block.stance=own
+        own.left,own.inset,own.top=0,margin/2,-(1.02*unit+own.height)
+        own.right=own.inset+own.width+.5*unit
+        own.alone=w-own.right<SNAP*unit and w or own.right
+        if pet then
+            block.pet.left,block.pet.right=w-margin/2-block.pet.width-.5*unit,w
+            block.pet.span=w-block.pet.left
+            own.joined=block.pet.left-own.right<MERGE*unit
+        end
+    end
+    block.width=w
 end
 -- Medidas do bloco, também usadas pelas janelas do jogador e do alvo quando as barras estão desligadas.
-function V.Block(count,settings,dock)
+-- stances: quantas posturas o personagem tem agora, ou 0 com a barra oculta.
+function V.Block(count,settings,dock,stances)
     local sizes=addon.FontAPI.Scale(settings.Read("textSize"))
     local width,height=UIParent:GetWidth(),UIParent:GetHeight()
     local unit=math.min(width,height*3440/1440)/100
@@ -193,18 +248,20 @@ function V.Block(count,settings,dock)
         for n,row in ipairs(layouts) do row.bottom=side*.3+(n-1)*(th+side*.11) end
     end
 
-    local pet
-    if settings.Read("petBar")=="on" and settings.Read("actionBarsEnabled") then
-        pet=petBlock(sizes,side/2.02)
-        -- Só linhas bem reduzidas ficam mais estreitas que a aba. Nesse caso o bloco cresce até contê-la.
-        w=math.max(w,pet.span+side*1.24)
-        pet.left,pet.right=(w-pet.span)/2,(w+pet.span)/2
-        -- .52u entre a bandeja e o alto das barras, .5u até a borda de cima da aba.
-        pet.top=-(1.02*pet.unit+pet.height)
-    end
-
     local bottom=dock and dock.top or height-.9*unit
-    return {rows=layouts,side=side,left=(width-w)/2,top=bottom-h,width=w,height=h,bottom=bottom,pet=pet},sizes
+    local block={rows=layouts,side=side,width=w,height=h,top=bottom-h,bottom=bottom}
+    if settings.Read("actionBarsEnabled") then
+        local pet=settings.Read("petBar")=="on"
+        stances=stances or 0
+        -- Só linhas bem reduzidas ficam mais estreitas que as abas. Nesse caso o bloco cresce até contê-las.
+        if pet or stances>0 then
+            local base=small(sizes,side/2.02,settings)
+            block.stopped=base.stopped and base.floor or nil
+            crown(block,base,pet,stances,available+margin)
+        end
+    end
+    block.left=(width-block.width)/2
+    return block,sizes
 end
 -- Contorno único do bloco com as janelas do jogador, à esquerda, e do alvo, à direita (Tela 1). Tudo em coordenadas da
 -- raiz das barras. left e right trazem a borda externa (x), o topo (y) e level, quando o topo é o mesmo das barras.
@@ -404,19 +461,46 @@ function V.PetLayout(view,root,pet,t,ts,bt,foot)
     K.anchor(view.lidSeam,view.lid,inner,4,to-from-2*inner,1)
     K.tint(view.lidEdge,t.metal,1)
     K.tint(view.lidSeam,t.metalHi or t.metal,.52)
-    local row=view.row
-    K.anchor(row.frame,view.tab,.5*pet.unit,.5*pet.unit,pet.width,pet.height)
+    V.SmallRow(view,pet,.5*pet.unit,t,ts,V.PetButtonLayout)
+end
+-- Bandeja e botões das barras de mascote e de posturas dentro da aba delas.
+function V.SmallRow(view,pet,x,t,ts,finish)
+    local row,side=view.row,pet.unit*2.02
+    K.anchor(row.frame,view.tab,x,.5*pet.unit,pet.width,pet.height)
     row.leather.Place(0,0,pet.width,pet.height,.16*side)
     row.leather.Color("090711",1,"20172b",1)
     row.edge.Place(0,0,pet.width,pet.height,.16*side,1)
     row.edge.Color(t.metal,.55)
     for i,b in ipairs(row.buttons) do
-        K.anchor(b.frame,row.frame,pet.pad+(i-1)*(pet.side+pet.gap),pet.pad,pet.side,pet.side)
-        V.ButtonLayout(b,pet.side,t,ts)
-        V.PetButtonLayout(b,pet.side,t)
+        b.frame:SetShown(i<=pet.count)
+        if i<=pet.count then
+            K.anchor(b.frame,row.frame,pet.pad+(i-1)*(pet.side+pet.gap),pet.pad,pet.side,pet.side)
+            V.ButtonLayout(b,pet.side,t,ts)
+            finish(b,pet.side,t)
+        end
     end
 end
 -- Pontilhado da ação automática e aro claro do modo escolhido. Só texturas e um quadro sem proteção: podem mudar em combate.
+-- Moldura clara do escolhido, comum a mascote e posturas.
+function V.Mark(b)
+    b.on=K.ringRect(b.face,"ARTWORK",2,"ring3_1")
+    b.inner={}
+    for i=1,4 do b.inner[i]=K.texture(b.face,"ARTWORK",0) end
+    V.MarkState(b,false)
+end
+function V.MarkLayout(b,s,t)
+    b.on.Place(0,0,s,s,.21*s,.07*s)
+    b.on.Color(t.metalHi or t.metal,1)
+    local glow,deep=t.accent or t.metal,.25*s
+    K.anchor(b.inner[1],b.frame,.055*s,.055*s,.89*s,deep); K.vertical(b.inner[1],glow,.7,glow,0)
+    K.anchor(b.inner[2],b.frame,.055*s,.945*s-deep,.89*s,deep); K.vertical(b.inner[2],glow,0,glow,.7)
+    K.anchor(b.inner[3],b.frame,.055*s,.055*s,deep,.89*s); K.horizontal(b.inner[3],glow,.7,glow,0)
+    K.anchor(b.inner[4],b.frame,.945*s-deep,.055*s,deep,.89*s); K.horizontal(b.inner[4],glow,0,glow,.7)
+end
+function V.MarkState(b,active)
+    b.on.SetShown(active==true)
+    for _,part in ipairs(b.inner) do part:SetShown(active==true) end
+end
 function V.PetButton(b)
     b.auto=CreateFrame("Frame",nil,b.face)
     b.auto:SetAllPoints()
@@ -428,11 +512,7 @@ function V.PetButton(b)
     local fade=b.pulse:CreateAnimation("Alpha")
     fade:SetFromAlpha(.9); fade:SetToAlpha(.35); fade:SetDuration(1.2)
     fade:SetSmoothing("IN_OUT")
-    b.on=K.ringRect(b.face,"ARTWORK",2,"ring3_1")
-    b.inner={}
-    for i=1,4 do b.inner[i]=K.texture(b.face,"ARTWORK",0) end
-    b.on.SetShown(false)
-    for _,part in ipairs(b.inner) do part:Hide() end
+    V.Mark(b)
 end
 function V.PetButtonLayout(b,s,t)
     local thick=math.max(1/UIParent:GetEffectiveScale(),.06*s)
@@ -445,17 +525,11 @@ function V.PetButtonLayout(b,s,t)
         else K.anchor(dash,b.frame,sideOf==2 and -out or s+out-thick,at-out,thick,length) end
         K.tint(dash,color,1)
     end
-    b.on.Place(0,0,s,s,.21*s,.07*s)
-    b.on.Color(t.metalHi or t.metal,1)
-    local glow,deep=t.accent or t.metal,.25*s
-    K.anchor(b.inner[1],b.frame,.055*s,.055*s,.89*s,deep); K.vertical(b.inner[1],glow,.7,glow,0)
-    K.anchor(b.inner[2],b.frame,.055*s,.945*s-deep,.89*s,deep); K.vertical(b.inner[2],glow,0,glow,.7)
-    K.anchor(b.inner[3],b.frame,.055*s,.055*s,deep,.89*s); K.horizontal(b.inner[3],glow,.7,glow,0)
-    K.anchor(b.inner[4],b.frame,.945*s-deep,.055*s,deep,.89*s); K.horizontal(b.inner[4],glow,0,glow,.7)
+    b.keyMax=s-3
+    V.MarkLayout(b,s,t)
 end
 function V.PetState(b,active,auto,still)
-    b.on.SetShown(active==true)
-    for _,part in ipairs(b.inner) do part:SetShown(active==true) end
+    V.MarkState(b,active)
     b.auto:SetShown(auto==true)
     if auto and not still then
         if not b.pulse:IsPlaying() then b.pulse:Play() end
@@ -465,7 +539,7 @@ function V.PetState(b,active,auto,still)
     end
 end
 function V.Layout(root,rows,count,settings,dock,player,target)
-    local block,sizes=V.Block(count,settings,dock)
+    local block,sizes=V.Block(count,settings,dock,root.stance and root.stance.count)
     local ts=K.Typesetter(function() return sizes end)
     local t=addon.DialogueThemes.Resolve(addon.Wow.ReadLocation(),nil,addon.DialogueThemes.Fixed(settings.Get()))
     local side=block.side
@@ -487,9 +561,21 @@ function V.Layout(root,rows,count,settings,dock,player,target)
     root.seam.Place(4,4,w-8,h-8,.24*side,1)
     root.seam.Color(t.metalHi or t.metal,.52)
     local other=target and target(block)
+    local own=player and player(block)
     local pet=root.pet and block.pet or nil
-    local bt,foot=union(root,player and player(block),other,block,t,pet)
-    if pet then V.PetLayout(root.pet,root,pet,t,ts,bt,foot) end
+    local stance=root.stance and block.stance or nil
+    -- Com posturas, o contorno inteiro vem de StanceView, em quadros prontos que o driver seguro alterna.
+    for _,part in ipairs({root.grain,root.gem}) do part:SetShown(not stance) end
+    if root.pet then root.pet.art:SetShown(not stance); root.pet.lidArt:SetShown(not stance) end
+    if stance then
+        union(root,nil,nil,block,t,nil)
+        for _,part in ipairs({root.leather,root.edge,root.seam}) do part.SetShown(false) end
+        if pet then V.PetLayout(root.pet,root,pet,t,ts,0,t.cover1) end
+        V.StanceLayout(root.stance,root,block,own,other,t,ts)
+    else
+        local bt,foot=union(root,own,other,block,t,pet)
+        if pet then V.PetLayout(root.pet,root,pet,t,ts,bt,foot) end
+    end
     K.anchor(root.gem,root.frame,w/2-.09*side,h-.24*side,.18*side,.18*side)
     K.vertical(root.gem,t.metalHi or t.metal,1,t.accent or t.metal,1)
     font(ts,root.page)
@@ -532,6 +618,12 @@ function V.Paint(b,icon,key,count,active,proc,auto,grid,seconds)
     b.icon:SetShown(icon~=nil)
     b.edge.SetShown(icon~=nil)
     b.key:SetText((icon or grid) and b.showKeys~=false and key or "")
+    if b.keyMax then
+        -- Tecla longa termina em reticências. A dica do botão mostra a tecla inteira.
+        b.key:SetWidth(0)
+        b.cut=b.key:GetStringWidth()>b.keyMax
+        if b.cut then b.key:SetWidth(b.keyMax) end
+    end
     b.count:SetText(count)
     b.seconds:SetText(seconds or "")
     b.glow:SetShown(proc==true or auto==true)

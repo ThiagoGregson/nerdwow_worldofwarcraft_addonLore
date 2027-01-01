@@ -80,9 +80,16 @@ local function collect()
         local pet=bars.pet
         if pet then
             if not preview and settings.Read("fadeHover") then protect(pet.tab,track) end
-            protect(pet.row.frame,add,"bars")
+            protect(pet.row.frame,add,pet.row.fixed and "fixed" or "bars")
             protect(pet.art,add,"art")
             protect(pet.lidArt,add,"art")
+        end
+        -- Os três contornos também: o driver troca um pelo outro com o bloco já esmaecido.
+        local stance=bars.stance
+        if stance then
+            if not preview and settings.Read("fadeHover") then protect(stance.tab,track) end
+            protect(stance.row.frame,add,stance.row.fixed and "fixed" or "bars")
+            for _,shape in pairs(stance.shapes) do protect(shape.art,add,"art") end
         end
     end
     for _,ui in ipairs(addon.UnitFrame.list) do
@@ -171,8 +178,10 @@ local function refresh()
     if not preview and settings.Read("fadeHover") then
         local bars=addon.ActionBarsUI.Surface()
         if bars and bars.root.IsMouseOver then hover=plain(bars.root:IsMouseOver()) end
-        local tab=bars and bars.pet and bars.pet.tab
-        if tab and tab.IsMouseOver and plain(tab:IsVisible()) and plain(tab:IsMouseOver()) then hover=true end
+        for _,bar in ipairs(bars and {bars.pet or bars.stance,bars.pet and bars.stance} or {}) do
+            local tab=bar.tab
+            if tab.IsMouseOver and plain(tab:IsVisible()) and plain(tab:IsMouseOver()) then hover=true end
+        end
         for _,ui in ipairs(addon.UnitFrame.list) do
             local surface=ui.Surface()
             if surface and surface.root.IsMouseOver and plain(surface.root:IsMouseOver()) then hover=true end

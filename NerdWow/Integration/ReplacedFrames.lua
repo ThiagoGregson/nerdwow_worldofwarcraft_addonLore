@@ -96,6 +96,7 @@ function API.Audit()
     end
     if addon.NativeActions then addon.NativeActions.Audit(visit,issues) end
     if addon.NativePet then addon.NativePet.Audit(visit,issues) end
+    if addon.NativeStance then addon.NativeStance.Audit(visit,issues) end
     if addon.NativePlayer then addon.NativePlayer.Audit(visit,issues,unknown) end
     if addon.NativeTarget then addon.NativeTarget.Audit(visit,issues,unknown) end
     if addon.NativeStatusBars then

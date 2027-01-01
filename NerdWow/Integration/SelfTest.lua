@@ -1804,7 +1804,7 @@ end
 -- Depois, os seis temas aguardando revisão só na geometria, sem print: o livro continua aberto e cada tema mede
 -- um capítulo num tamanho, em rodízio (os seis cobrem os quatro capítulos e os três tamanhos). A moldura
 -- (Componentes-visuais.md) é conferida dentro da tela, com o vidro só no Nerdistórias.
-local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "pet", "visibility", "chat" }
+local BOOK_CHAPTERS = { "general", "cards", "themes", "profiles", "character", "center", "pet", "stance", "visibility", "chat" }
 local function bookScene(scene)
     local deps, UI = run.deps, addon.ConfigurationUI
     local function frameCheck(size, theme)
@@ -1852,8 +1852,9 @@ local function bookScene(scene)
             openedOnce = true
             frameCheck(size, theme)
             for _, chapter in ipairs(BOOK_CHAPTERS) do
-                -- As outras cenas usam o bloco sem a aba de mascote. A página dela mostra o padrão, Mostrar.
-                if chapter=="pet" then deps.Settings.Set("petBar","on") end
+                -- As outras cenas usam o bloco sem as abas de mascote e de posturas. As páginas delas mostram o padrão.
+                local bar=chapter=="pet" and "petBar" or chapter=="stance" and "stanceBar"
+                if bar then deps.Settings.Set(bar,"on") end
                 UI.Select(chapter); wait(API.SETTLE * 3)
                 local window=bookWindow()
                 measure(scene.id .. "_" .. chapter, size, UI.Surface(), nil, nil, window)
@@ -1862,7 +1863,7 @@ local function bookScene(scene)
                 else
                     result({scene=scene.id.."_"..chapter,textSize=size,check="screenshot",passed=false,detail="moldura indisponível"})
                 end
-                if chapter=="pet" then deps.Settings.Set("petBar","off") end
+                if bar then deps.Settings.Set(bar,"off") end
             end
             for _,mode in ipairs({"on","pending"}) do
                 UI.SetSpecFixture(mode)
@@ -3744,6 +3745,9 @@ function API.FadeArtwork(block)
         groups[2] = {pet.tab,pet.art,"aba de mascote"}
         groups[3] = {pet.lid,pet.lidArt,"tampa"}
     end
+    for name,shape in pairs(block.stance and block.stance.shapes or {}) do
+        groups[#groups+1] = {shape.host,shape.art,"contorno das posturas "..name}
+    end
     for _,group in ipairs(groups) do
         local host,art,name = group[1],group[2],group[3]
         if #list(host,"GetRegions") > 0 then return nil,name.." com desenho fora do quadro de arte" end
@@ -3872,6 +3876,68 @@ local function petScenes(settings)
     ui.UseFixture(nil)
     settings.Set("petBar","off")
 end
+-- Barra de posturas: as duas composições do mockup, sem depender da classe. Três posturas sem mascote e seis com ele.
+local function stanceScenes(settings)
+    local ui,bars,native=addon.StanceBarUI,addon.ActionBarsUI,addon.NativeStance
+    if not ui or not native then return end
+    settings.Apply({stanceBar="on",petBar="on"})
+    local scene,issues="acoes_posturas",{}
+    native.Audit(function() end,issues)
+    result({scene=scene,check="replaced_off",passed=native.Active() and #issues==0,detail=table.concat(issues,", ")})
+    local state,wrong=ui.State(),{}
+    for i,b in ipairs(state.view and state.view.row.buttons or {}) do
+        if b.frame:GetAttribute("type")~="spell" then wrong[#wrong+1]="espaço "..i end
+        -- As teclas ficam no comando do jogo: nenhuma substituição do NerdWow.
+        for _,key in ipairs({GetBindingKey(b.command)}) do
+            if GetBindingAction(key,true)~=b.command then wrong[#wrong+1]=b.command end
+        end
+    end
+    result({scene=scene,check="bindings",passed=state.view~=nil and #wrong==0,detail=table.concat(wrong,", ")})
+    local clean,detail=bars.SecureFields()
+    result({scene=scene,check="secure_fields",passed=clean,detail=detail})
+    if not clean then run.actionAudit={ok=false,detail=detail} end
+    if not state.view then return end
+    if not petCapture then petCapture=CreateFrame("Frame",nil,UIParent); petCapture:EnableMouse(false) end
+    for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
+        settings.Apply({textSize=size,themeAuto=false,theme=useTheme()})
+        for _,item in ipairs({{"acoes_posturas",3,false},{"acoes_posturas_mascote",6,true}}) do
+            local id,count,pet=unpack(item)
+            ui.UseFixture(addon.SelfTestFixtures.Stances(count,pet))
+            addon.PetBarUI.UseFixture(pet and addon.SelfTestFixtures.Pet() or {none=true})
+            bars.UseFixture(addon.SelfTestFixtures.Actions(),1)
+            wait(API.SETTLE)
+            local function check(name,ok,why) result({scene=id,textSize=size,check=name,passed=ok==true,detail=why}) end
+            local surface=bars.Surface()
+            local own,mascot,root=surface.stance,surface.pet,surface.root
+            check("stance_present",own~=nil and own.tab:IsVisible() and own.count==count)
+            if own then
+                local art={}
+                for name,shape in pairs(own.shapes) do if shape.host:IsVisible() then art[#art+1]=name end end
+                check("stance_outline",#art==1 and art[1]==(pet and "both" or "solo"),table.concat(art,", "))
+                local floor,shown=true,0
+                for i,b in ipairs(own.row.buttons) do
+                    if b.frame:IsVisible() then shown=shown+1 end
+                    local _,font=b.key:GetFont()
+                    if i<=count and (font<addon.FontAPI.Scale(size).minimum-.05 or b.key:GetStringWidth()>b.frame:GetWidth()) then floor=false end
+                end
+                check("stance_slots",floor and shown==count,shown.." de "..count)
+                local left,top,right=own.tab:GetLeft(),own.tab:GetTop(),own.tab:GetRight()
+                local apart=not pet or right<=mascot.tab:GetLeft()+.5 and math.abs(mascot.tab:GetTop()-top)<1
+                check("stance_tab",math.abs(left-root:GetLeft())<1 and top>root:GetTop() and apart)
+                petCapture:ClearAllPoints()
+                petCapture:SetPoint("BOTTOMLEFT",root,"BOTTOMLEFT")
+                petCapture:SetPoint("BOTTOMRIGHT",root,"BOTTOMRIGHT")
+                petCapture:SetPoint("TOP",own.tab,"TOP")
+                petCapture:Show()
+                shot(id,size,petCapture)
+                petCapture:Hide()
+            end
+        end
+    end
+    ui.UseFixture(nil)
+    addon.PetBarUI.UseFixture(nil)
+    settings.Apply({stanceBar="off",petBar="off"})
+end
 local function actionScenes(settings,samples)
     local ui=addon.ActionBarsUI
     settings.Set("actionBarsEnabled",true)
@@ -3994,6 +4060,7 @@ local function actionScenes(settings,samples)
         settings.Apply(defaults)
     end
     petScenes(settings)
+    stanceScenes(settings)
     ui.UseFixture(nil)
 end
 
@@ -4366,6 +4433,7 @@ undo.status=function()
     if addon.CenterFade then addon.CenterFade.Preview(nil) end
     for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do ui.TestCombat(false); ui.UseFixture(nil) end
     if addon.PetBarUI then addon.PetBarUI.UseFixture(nil) end
+    if addon.StanceBarUI then addon.StanceBarUI.UseFixture(nil) end
     if addon.ActionBarsUI then addon.ActionBarsUI.TestCombat(false); addon.ActionBarsUI.UseFixture(nil) end
     if addon.StatusBarsUI then addon.StatusBarsUI.UseFixture(false) end
     if addon.CornersUI then addon.CornersUI.SetLfgForTest(nil) end
@@ -4405,7 +4473,7 @@ local function body()
     addon.ConfigurationUI.Close()
     local bag = addon.BagWindow.Surface and addon.BagWindow.Surface()
     if bag and bag.shown and addon.BagsWindowUI then addon.BagsWindowUI.Toggle(false) end
-    if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3",petBar="off"}) end
+    if addon.ActionBarsUI and global("C_ActionBar") then run.deps.Settings.Apply({actionBarsEnabled=true,actionRows="3",petBar="off",stanceBar="off"}) end
     if addon.PlayerFrameUI then addon.PlayerFrameUI.TestVisible(false) end
     if addon.TargetFrameUI then addon.TargetFrameUI.TestVisible(false) end
     run.deps.Settings.Set("dialogEnabled", true)

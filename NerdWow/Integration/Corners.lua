@@ -89,7 +89,12 @@ local function bounds(side)
             if own and base.left<own.left+own.width and base.left+w>own.left
                 and base.top<own.top+own.height and base.top+h>own.top then base.top=own.top-.3*u-h end
         end
-        above(addon.ActionBarsUI and addon.ActionBarsUI.Block())
+        local block=addon.ActionBarsUI and addon.ActionBarsUI.Block()
+        -- A aba das posturas encosta na borda do bloco: o canto que subiria para cima dela precisa contá-la.
+        if block and block.stance then
+            block={left=block.left,top=block.top+block.stance.top,width=block.width,height=block.height-block.stance.top}
+        end
+        above(block)
         for _,ui in ipairs(addon.UnitFrame and addon.UnitFrame.list or {}) do above(ui.Bounds()) end
         return base
     end

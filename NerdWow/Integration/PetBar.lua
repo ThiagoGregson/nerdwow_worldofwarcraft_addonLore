@@ -167,7 +167,14 @@ local function enter(b)
         local key=GetBindingKey(P.COMMAND..b:GetID())
         if key then GameTooltip:AddLine(GetBindingText(key),1,.82,0) end
         GameTooltip:Show()
-    else GameTooltip:SetPetAction(b:GetID()) end
+    else
+        GameTooltip:SetPetAction(b:GetID())
+        -- Tecla cortada no botão aparece inteira aqui.
+        if view.row.buttons[b:GetID()].cut then
+            GameTooltip:AddLine("Tecla: "..GetBindingText((GetBindingKey(P.COMMAND..b:GetID()))),1,.82,0)
+            GameTooltip:Show()
+        end
+    end
 end
 local function button(row,i)
     local b=CreateFrame("CheckButton","NerdWowPetKey"..i,row,"SecureActionButtonTemplate",i)
@@ -209,11 +216,21 @@ end
 -- O contorno do bloco só abre o vão quando esta barra está escolhida e construída.
 function P.View()
     if not view or settings.Read("petBar")~="on" then return nil end
+    view.row.always=settings.Read("petRowEmpty")=="show"
+    view.row.fixed=settings.Read("petRowFade")=="pin"
+    for _,b in ipairs(view.row.buttons) do b.showKeys=settings.Read("petRowKeys") end
+    return view
+end
+-- Até a 0.84.0, Vazios vinha do Modo de Edição do jogo. O valor atual é lido uma vez por perfil, como ponto de partida.
+-- Com a barra do jogo ainda sem dados, a leitura fica para o próximo desenho.
+function P.AdoptEmpty()
+    if settings.Read("petEmptyRead") then return end
     local bar=rawget(_G,"PetActionBar")
     local option=rawget(_G,"Enum") and Enum.EditModeActionBarSetting
-    view.row.always=bar and bar.GetSettingValueBool and option
-        and bar:GetSettingValueBool(option.AlwaysShowButtons)==true or false
-    return view
+    if not (bar and option and bar.GetSettingValueBool and bar.IsInitialized and bar:IsInitialized()) then return end
+    local shown=plain(bar:GetSettingValueBool(option.AlwaysShowButtons))
+    if type(shown)~="boolean" then return end
+    settings.Apply({petRowEmpty=shown and "show" or "hide",petEmptyRead=true})
 end
 function P.Bind(root)
     if not view then return end

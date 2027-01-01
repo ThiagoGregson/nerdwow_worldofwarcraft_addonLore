@@ -7,11 +7,13 @@
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Validation.ps1"
+. "$PSScriptRoot\RealData.ps1"
 $LuaDll = Resolve-NwLuaDll $LuaDll ([IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\Scripts\local.json"))
 $nw = Start-NwRun 'Lua, fontes, sintaxe e geometria'
 try {
 if ($PreviewPath) { $PreviewPath = Join-Path $nw.Build 'preview.html' }
 $addonRoot = Split-Path -Parent $PSScriptRoot
+Assert-NwNoRealData (Split-Path -Parent $addonRoot)
 # Verifica cmap Unicode nos TTF reais: a simulação de FontString não renderiza glifos.
 function Read-U16([byte[]]$Bytes, [int]$Offset) {
     return [int]$Bytes[$Offset] * 256 + [int]$Bytes[$Offset + 1]

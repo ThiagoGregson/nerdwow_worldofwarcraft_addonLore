@@ -200,20 +200,20 @@ test("chat configurações: livro altera perfil e oculta palavras no autoteste",
     equal(s.settings.Read("chatWords"),"preferencia")
 end)
 
-test("catálogo contém os vinte capítulos e placeholders inativos sem campos de etapas futuras",function()
+test("catálogo contém os vinte e um capítulos e placeholders inativos sem campos de etapas futuras",function()
     local n=t.core(); local r=n.ConfigurationCatalog; local chapters=r.Chapters()
     -- 0.21.0: grupos do índice da Tela 2 (Interface, História, Aparência, Conta) e o capítulo Temas.
     -- 0.23.0: capítulo Cantos (Configuration/CornerOptions.lua), depois de Propriedades e antes de Bolsa.
-    local expected={"general","cards","center","pet","visibility","map","party","chat","notifications","tooltip","corners","bag","dialogue","camera","character",
+    local expected={"general","cards","center","pet","stance","visibility","map","party","chat","notifications","tooltip","corners","bag","dialogue","camera","character",
         "journal","themes","profiles","advanced","about"}
     equal(#chapters,#expected)
     for index,id in ipairs(expected) do equal(chapters[index].id,id) end
-    local parts={[1]="Interface",[13]="História",[17]="Aparência",[18]="Conta"}
+    local parts={[1]="Interface",[14]="História",[18]="Aparência",[19]="Conta"}
     for index,spec in ipairs(chapters) do equal(spec.part,parts[index]) end
     -- Temas: cartões (swatches) que ocupam a linha, Pó de fada e Automático.
     local options=r.Options("themes"); equal(options[1].field,"theme"); equal(options[1].swatches,true); equal(options[1].fullWidth,true)
     equal(options[2].field,"fairyDust"); equal(options[3].field,"themeAuto")
-    equal(chapters[15].title,"Personagem")
+    equal(chapters[16].title,"Personagem")
     equal(#r.Options("chat"),16)
     for _,id in ipairs({"cards","party","tooltip"}) do
         local chapter; for _,spec in ipairs(chapters) do if spec.id==id then chapter=spec end end
@@ -227,6 +227,10 @@ test("catálogo contém os vinte capítulos e placeholders inativos sem campos d
     equal(spec.default,"on"); equal(spec.profile,true); equal(#spec.values,2)
     -- Posição tem um único lugar aprovado: aparece marcada e desabilitada, sem campo salvo.
     equal(pet[2].field,nil); equal(pet[2].readOnly,true); equal(pet[2].soon,false); equal(#pet[2].values,1)
+    local stance=r.Options("stance")
+    equal(#stance,3); equal(stance[1].field,"stanceBar"); assert(stance[1].description:find("atalhos do jogo continuam",1,true))
+    equal(n.Settings.Describe("stanceBar").default,"on"); equal(n.Settings.Describe("stanceBar").profile,true)
+    equal(stance[2].readOnly,true); equal(stance[3].kind,"action"); equal(stance[3].button,"Ver a linha Mascote")
     equal(#r.Options("visibility"),9)
     equal(r.Options("visibility")[1].group,"Esmaecer")
     equal(r.Options("visibility")[6].group,"Volta e transição")
@@ -266,7 +270,16 @@ test("catálogo contém os vinte capítulos e placeholders inativos sem campos d
     equal(legacy.Read("actionRow3Keys"),false)
     equal(legacy.Read("actionRow2Empty"),"hide")
     equal(legacy.Read("actionRow3Fade"),"pin")
+    -- Linha Mascote: limites do mockup e padrões. O perfil antigo fica marcado para ler o valor do jogo uma vez.
+    equal(legacy.Read("petEmptyRead"),false)
+    for field,value in pairs({petRowScale=100,petRowGap=100,petRowKeys=true,petRowEmpty="hide",petRowFade="follow"}) do
+        equal(legacy.Read(field),value); equal(n.Settings.Describe(field).profile,true)
+    end
+    assert(not legacy.Set("petRowScale",65) and not legacy.Set("petRowScale",135) and not legacy.Set("petRowScale",72))
+    assert(not legacy.Set("petRowGap",325) and not legacy.Set("petRowGap",30) and not legacy.Set("petRowEmpty","game"))
+    assert(legacy.Apply({petRowScale=130,petRowGap=300,petRowKeys=false,petRowEmpty="show",petRowFade="pin",stanceBar="off"}))
     local code=profiles.Export()
+    assert(#code<n.Profiles.CODE_MAX*.9,"código de perfil perto do limite")
     local decoded=n.Profiles.Decode(code)
     assert(decoded)
     equal(decoded.actionRow1Scale,70)
@@ -274,6 +287,18 @@ test("catálogo contém os vinte capítulos e placeholders inativos sem campos d
     equal(decoded.actionRow3Keys,false)
     equal(decoded.actionRow2Empty,"hide")
     equal(decoded.actionRow3Fade,"pin")
+    equal(decoded.petRowScale,130); equal(decoded.petRowGap,300); equal(decoded.petRowKeys,false)
+    equal(decoded.petRowEmpty,"show"); equal(decoded.petRowFade,"pin"); equal(decoded.stanceBar,"off")
+    -- Um código da 0.84.0, sem os campos novos, não apaga as escolhas do perfil que o recebe.
+    assert(profiles.Import(n.Profiles.Encode({actionRow1Scale=70,actionRow3Fade="pin"},{})))
+    equal(legacy.Read("petRowScale"),130); equal(legacy.Read("stanceBar"),"off")
+    -- Um perfil criado agora nasce com a escolha do NerdWow. O marcado continua marcado depois de reabrir.
+    assert(profiles.Create("Novo")); equal(legacy.Read("petEmptyRead"),true); equal(legacy.Read("petRowScale"),100)
+    local again=n.Settings.Open(root)
+    local reopened=n.Profiles.Open(root,again)
+    assert(reopened.Use("Antigo")); equal(again.Read("petEmptyRead"),false); equal(again.Read("petRowScale"),130)
+    assert(reopened.Use("Novo")); equal(again.Read("petEmptyRead"),true)
+    legacy,profiles=again,reopened; assert(profiles.Use("Antigo"))
     equal(legacy.Read("barTextPlayerHealth"),"both")
     equal(legacy.Read("barTextTargetPower"),"both")
     equal(legacy.Read("barTextNumbers"),"short")
@@ -307,7 +332,7 @@ test("catálogo contém os vinte capítulos e placeholders inativos sem campos d
     for _,option in ipairs(r.Options("map")) do assert(option.field,option.id); equal(option.soon,false); mapFields=mapFields+1
         equal(n.Settings.Describe(option.field).profile,true) end
     equal(mapFields,14)
-    local fields=r.Fields(); equal(#fields,136)
+    local fields=r.Fields(); equal(#fields,142)
     local count=0
     for _,option in ipairs(r.Options("center")) do
         if option.field and option.field:match("^actionRow%d") then
@@ -317,6 +342,22 @@ test("catálogo contém os vinte capítulos e placeholders inativos sem campos d
     end
     equal(count,15)
     for _,field in ipairs(fields) do assert(field~="minimapAngle" and field~="schemaVersion") end
+end)
+-- 0.85.0: as linhas 1 a 3 estavam fora da página desde a 0.77.0. A condição de visibilidade nunca recebia valor.
+test("livro mostra os ajustes por linha, a linha Mascote e o caminho da página de posturas",function()
+    local s=scene()
+    s.open(); s.select("Barra de posturas")
+    assert(s.region("Tamanho, teclas e esmaecer") and s.region("Ocultar"))
+    local go=assert(s.button("Ver a linha Mascote")); go.scripts.OnClick(go)
+    local root=s.frame(); if root.scripts.OnUpdate then root.scripts.OnUpdate(root,1) end
+    assert(s.region("Usar as barras de ação do NerdWow"),"a página Barras de ação não abriu")
+    for _,id in ipairs({"actionRow1Scale","actionRow3Gap","petRowScale","petRowGap"}) do assert(s.control(id,"Slider"),id) end
+    assert(s.region("Tamanho mínimo")==nil)
+    s.n.ActionBarsUI={RowFloor=function() return "O botão parou em 32 px, a menor área de clique." end}
+    s.n.ConfigurationUI.Refresh()
+    assert(s.region("O botão parou em 32 px, a menor área de clique."))
+    s.settings.Set("actionBarsEnabled",false); s.n.ConfigurationUI.Refresh()
+    equal(s.control("petRowScale","Slider"),nil); equal(s.control("actionRow1Scale","Slider"),nil)
 end)
 test("livro revalida ações em combate e nunca escreve ou executa opção em breve",function()
     local n=t.core(); local h,root=n.Settings.Open(nil); local combat,calls=false,0

@@ -92,7 +92,7 @@ test("inventário da conta: tamanho com 10 personagens, bancos cheios e guilda c
     local function reagent(i) return tostring(190000+i) end
     local n=0
     for c=1,10 do
-        local guid="Player-3207-0"..string.format("%07d",c)
+        local guid="Player-9999-0"..string.format("%07d",c)
         h.SetCharacter(guid,{name="Personagem"..c,realm="Azralon",class="MAGE",level=80,faction="Horde"},1)
         local bags,bank,equip={},{},{}
         for i=1,148 do bags[#bags+1]={item=i%3==0 and gear(i) or reagent(i),count=i%3==0 and 1 or 200,bound=i%5==0} end

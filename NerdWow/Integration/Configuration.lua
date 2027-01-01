@@ -57,6 +57,8 @@ function UI.Refresh()
         local theme=addon.DialogueThemes.Resolve(location,character,addon.DialogueThemes.Fixed({themeAuto=services.Settings.Read("themeAuto"),theme=services.Settings.Read("theme")}))
         flags.glass=theme.glass==true
         flags.targetFrameEnabled=services.Settings.Read("targetFrameEnabled")==true
+        flags.actionBarsEnabled=services.Settings.Read("actionBarsEnabled")==true
+        flags.petRowFloor=addon.ActionBarsUI~=nil and addon.ActionBarsUI.RowFloor~=nil and addon.ActionBarsUI.RowFloor()~=nil
         local snapshot=book.Snapshot()
         -- Depois de "Copiar meu layout", o campo do código recebe foco com o texto selecionado (Ctrl+C).
         snapshot.selectCode=UI.TakeExport()
@@ -308,6 +310,7 @@ function UI.Initialize(options)
             local ok,code=profileAction(operation,argument); UI.Refresh(); return ok,code
         end,
         EditMode=UI.EditMode,
+        OpenChapter=UI.Select,
         Inventory=inventoryAction,
         ResetWindows=function() return addon.Window.Restore() end,
         ResetWindowSizes=function() return addon.Window.RestoreSize() end,
@@ -336,6 +339,7 @@ function UI.Initialize(options)
             if key=="about.site" then return "gregson.com.br" end
             if key=="about.github" then return "https://github.com/ThiagoGregson/nerdwow_worldofwarcraft_addonLore" end
             if key=="about.credits" then return addon.Text.configCredits end
+            if key=="bars.petRowFloor" then return addon.ActionBarsUI.RowFloor() end
             if key:find("^profiles%.") then return profileInfo(key) end
             if key:find("^inventory%.") then return inventoryInfo(key) end
             return options.ReadInfo(key)

@@ -290,8 +290,8 @@ test("registro de outra versão, outro personagem ou sessão antiga é descartad
 end)
 
 test("migração apaga o registro preso da 0.46.0 sem mexer na câmera do personagem",function()
-    local s=fixture(nil,nil,41); s.owner="Player-3207-06AC8D51"
-    s.store={version=1,characterKey="Player-3207-06AC8D51",zoom=3.999998807907105,cvars={
+    local s=fixture(nil,nil,41); s.owner="Player-9999-0000CAFE"
+    s.store={version=1,characterKey="Player-9999-0000CAFE",zoom=3.999998807907105,cvars={
         test_cameraTargetFocusInteractEnable="0",test_cameraTargetFocusInteractStrengthPitch="0.750000",
         CameraReduceUnexpectedMovement="0",CameraKeepCharacterCentered="1",test_cameraHeadMovementStrength="0.000000",
         test_cameraOverShoulder="0.000000",test_cameraTargetFocusInteractStrengthYaw="1.000000"}}

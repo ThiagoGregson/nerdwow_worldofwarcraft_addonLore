@@ -22,6 +22,12 @@ local function scene(options)
         if id then f:SetID(id) end
         if not parent then s.listener=f end
         f.parentFrame=parent
+        local texture=f.CreateTexture
+        function f:CreateTexture(...)
+            local region=texture(self,...)
+            function region:SetDesaturated(value) self.desaturated=value end
+            return region
+        end
         f.GetName=function() return name end
         f.events=f.events or {}
         function f:RegisterUnitEvent(event,unit) self.events[event]=unit end
@@ -113,6 +119,7 @@ local function scene(options)
                     frame:SetShown(shown)
                     local script=frame.scripts[shown and "OnShow" or "OnHide"]
                     if script then script(frame) end
+                    if shown and s.stanceNative and s.stanceNative.up==frame then s.stanceNative.shownBy="jogo" end
                 end
             end
         end
@@ -137,6 +144,18 @@ local function scene(options)
         if cd then return cd[1],cd[2],cd[3] end
         return 0,0,1
     end
+    -- Posturas: lista em s.forms, com os mesmos retornos do cliente.
+    s.forms=s.forms or {}
+    e.GetNumShapeshiftForms=function() return s.formCount or #s.forms end
+    e.GetShapeshiftFormInfo=function(i)
+        local a=s.forms[i]
+        if a then return a.texture,a.active,a.castable==nil or a.castable,a.spell end
+    end
+    e.GetShapeshiftFormCooldown=function(i)
+        local cd=s.formCooldowns and s.formCooldowns[i]
+        if cd then return cd[1],cd[2],cd[3] end
+        return 0,0,1
+    end
     e.GetPetActionSlotUsable=function(i) return s.pet.unusable~=i end
     e.PickupPetAction=function(i) assert(not s.combat,"PickupPetAction em combate"); s.picked[#s.picked+1]=i end
     e.C_Spell={GetSpellCooldownDuration=function(id) return {opaque=true,id=id} end,GetSpellTexture=function() return 1 end}
@@ -155,7 +174,7 @@ local function scene(options)
     e.GetBindingAction=function(key) return s.bindings[key] and "CLICK "..s.bindings[key]..":"..s.virtual[key] or key end
     s.tip={}
     e.GameTooltip={SetOwner=function(_,owner) s.tip.owner=owner end,Hide=function() s.tip={} end,Show=noop,
-        SetPetAction=function(_,i) s.tip.pet=i end,SetText=function(_,text) s.tip.text=text end,
+        SetPetAction=function(_,i) s.tip.pet=i end,SetShapeshift=function(_,i) s.tip.form=i end,SetText=function(_,text) s.tip.text=text end,
         AddLine=function(_,text) s.tip.key=text end}
     local bars=true
     n.NativeActions={Active=function() return not bars end,Disable=function() bars=false end,Restore=function() bars=true end}
@@ -188,8 +207,20 @@ local function scene(options)
     local bar=native("PetActionBar",{first})
     bar.live={PET_BAR_UPDATE=true,UNIT_AURA="pet",PLAYER_TARGET_CHANGED=true}
     bar.actionButtons={first}
-    bar.GetSettingValueBool=function() return s.always==true end
+    bar.GetSettingValueBool=function() s.reads=(s.reads or 0)+1; return s.always==true end
+    bar.IsInitialized=function() return s.uninitialized~=true end
     e.PetActionBar=bar
+    -- StanceBar: o OnShow dela grava campos. Reaparecer por SetParent do addon contaminaria a barra.
+    local stance=native("StanceBar",{native("StanceButton1")})
+    stance.live={UPDATE_SHAPESHIFT_COOLDOWN=true}
+    stance.SetShownBase=function() error("SetShownBase não é usado em StanceBar") end
+    for _,method in ipairs({"Update","Select","UpdateState"}) do stance[method]=function() error("método com escrita: "..method) end end
+    local attach=stance.SetParent
+    stance.SetParent=function(self,parent)
+        attach(self,parent)
+        if parent==e.UIParent or parent:IsShown() then self.shownBy="addon" else self.shownBy=nil end
+    end
+    e.StanceBar=stance; s.stanceNative=stance
     s.native={bar=bar,button=first}
     n.DiagnosticAPI.Record=function(_,code,fault,context) s.faults[#s.faults+1]=code.."/"..tostring(context.stage).."/"..tostring(type(fault)=="table" and fault.message or fault) end
     n.DiagnosticAPI.Capture=function(fault) return fault end
@@ -203,16 +234,24 @@ local function scene(options)
     n.SelfTestAPI={Running=function() return s.testing==true end}
     if options.player then n.PlayerFrameUI={Place=options.player} end
     if options.target then n.TargetFrameUI={Place=options.target} end
-    for _,name in ipairs({"ActionView","ActionFlyouts","NativePet","PetBar","ActionBars"}) do t.loadModule("Integration/"..name..".lua",n,e) end
+    for _,name in ipairs({"NativeTree","NativePet","NativeStance","ActionView","StanceView","ActionFlyouts","PetBar","StanceBar","ActionBars"}) do t.loadModule("Integration/"..name..".lua",n,e) end
     local place=n.ActionView.Layout
     n.ActionView.Layout=function(dock,...) s.dock=dock; return place(dock,...) end
     if options.before then options.before(s) end
-    s.bars,s.ui=n.ActionBarsUI,n.PetBarUI
+    s.bars,s.ui,s.stances=n.ActionBarsUI,n.PetBarUI,n.StanceBarUI
     s.bars.Initialize(s.settings)
     local mainListener=s.listener
     function s.main(event,...) mainListener.scripts.OnEvent(mainListener,event,...) end
     s.main("PLAYER_ENTERING_WORLD")
     s.view=s.ui.State().view
+    s.stance=s.stances and s.stances.State().view
+    for _,f in ipairs(s.r.frames) do if f.events and f.events.UPDATE_SHAPESHIFT_FORMS and f~=stance then s.stanceListener=f end end
+    function s.shift(event)
+        local f=s.stanceListener
+        assert(f.events[event],"evento não registrado: "..event)
+        f.scripts.OnEvent(f,event)
+        s.r.advance(.01)
+    end
     if s.view then
         for _,f in ipairs(s.r.frames) do if f.events and f.events.PET_BAR_UPDATE and f~=bar then s.petListener=f end end
     end
@@ -259,11 +298,12 @@ t.test("barra de mascote: dez espaços seguros, teclas do jogo, pintura e posiç
     equal(a.frame:GetAttribute("*macrotext2"),""); equal(empty.frame:GetAttribute("*macrotext2"),"")
     s.settings.Set("reduceMotion",true)
     assert(b.auto:IsShown() and not b.pulse:IsPlaying())
-    -- Vazios seguem o Modo de Edição da barra de mascote e aparecem ao arrastar.
+    -- Vazios seguem a escolha do perfil e aparecem ao arrastar.
     assert(not empty.grid:IsShown())
     s.fire("PET_BAR_SHOWGRID"); assert(empty.grid:IsShown())
     s.fire("PET_BAR_HIDEGRID"); assert(not empty.grid:IsShown())
-    s.always=true; s.main("EDIT_MODE_LAYOUTS_UPDATED"); assert(empty.grid:IsShown())
+    s.always=true; s.main("EDIT_MODE_LAYOUTS_UPDATED"); assert(not empty.grid:IsShown())
+    s.settings.Set("petRowEmpty","show"); assert(empty.grid:IsShown())
     -- Piso de leitura da tecla e alvo de clique em cada tamanho e número de linhas.
     for _,size in ipairs({85,100,130}) do
         for rows=1,3 do
@@ -499,3 +539,4 @@ t.test("barra de mascote: uma falha dela não derruba as barras 1 a 3",function(
     s.combat=true
     ok,why=pcall(function() s.view.tab:Hide() end); assert(not ok and why:find("mudança protegida em combate"))
 end)
+return {scene=scene,hunter=hunter,secret=secretValue}

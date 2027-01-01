@@ -104,6 +104,39 @@ addon.PlannedOptions={Register=function(r)
                 row(5,"Fade","Ao esmaecer","select",{type="string",default="follow",values={
                     {value="follow",text="Esmaece"},{value="pin",text="Fixa"}}})
             end
+            -- Linha Mascote: vale para a barra de mascote e para a barra de posturas.
+            for index,item in ipairs({
+                {"petRowScale","Escala","slider",{type="number",default=100,min=70,max=130,step=5},
+                    "Vale também para a barra de posturas. O botão para de diminuir quando a tecla deixaria de caber."},
+                {"petRowGap","Espaço entre botões","slider",{type="number",default=100,min=0,max=300,step=25}},
+                {"petRowKeys","Teclas","switch",{type="boolean",default=true},"Mostra o texto dos atalhos."},
+                {"petRowEmpty","Vazios","select",{type="string",default="hide",values={
+                    {value="show",text="Mostrar"},{value="hide",text="Ocultar"}}},
+                    "Ocultar guarda o lugar do botão. Ao arrastar uma habilidade, os espaços aparecem."},
+                {"petRowFade","Ao esmaecer","select",{type="string",default="follow",values={
+                    {value="follow",text="Esmaece"},{value="pin",text="Fixa"}}}},
+            }) do
+                local field,title,kind,spec,description=item[1],item[2],item[3],item[4],item[5]
+                spec.profile=true
+                addon.Settings.Register(field,spec)
+                r.RegisterOption("center",{id=field,field=field,group="Ajustes por linha • Mascote",order=2+(15+index)/20,
+                    title=title,kind=kind,description=description,visibleWhen="actionBarsEnabled",
+                    suffix=kind=="slider" and "%" or nil,segmented=kind=="select" or nil})
+            end
+            r.RegisterOption("center",{id="petRowFloor",group="Ajustes por linha • Mascote",order=3.05,kind="info",
+                title="Tamanho mínimo",valueKey="bars.petRowFloor",visibleWhen="petRowFloor",fullWidth=true})
+            -- Até a 0.84.0, Vazios vinha do Modo de Edição do jogo. false pede a leitura única desse valor, feita por
+            -- PetBar quando a barra do jogo responder. Perfis novos nascem com a escolha do NerdWow.
+            addon.Settings.Register("petEmptyRead",{type="boolean",default=true,profile=true})
+            addon.Settings.RegisterMigration(function(root)
+                local function mark(values)
+                    if type(values)=="table" and values.petEmptyRead==nil and values.petRowEmpty==nil then values.petEmptyRead=false end
+                end
+                mark(root)
+                if type(root.profiles)=="table" then
+                    for _,profile in pairs(root.profiles) do if type(profile)=="table" then mark(profile.values) end end
+                end
+            end)
             for i,row in ipairs(barText) do
                 local field,title,description,default,values=row[1],row[2],row[3],row[4],row[5]
                 addon.Settings.Register(field,{type="string",default=default,values=values,profile=true})
@@ -137,6 +170,18 @@ addon.PlannedOptions={Register=function(r)
     r.RegisterOption("pet",{id="petPlace",order=2,kind="select",group="Exibição",title="Posição",readOnly=true,value="top",
         values={{value="top",text="No topo"}},
         description="Encaixada na aba de cima do bloco."})
+    r.RegisterChapter({id="stance",order=3.45,title="Barra de posturas",
+        description="Posturas, formas, auras, furtividade e harmonizações do personagem."})
+    addon.Settings.Register("stanceBar",{type="string",default="on",profile=true,
+        values={{value="on",text="Mostrar"},{value="off",text="Ocultar"}}})
+    r.RegisterOption("stance",{id="stanceBar",field="stanceBar",order=1,kind="select",group="Exibição",title="Barra de posturas",
+        description="Aparece no topo das barras quando o personagem tem posturas. Ocultar tira os botões da tela, e os atalhos do jogo continuam trocando a postura. Em combate, a mudança espera você sair dele."})
+    r.RegisterOption("stance",{id="stancePlace",order=2,kind="select",group="Exibição",title="Posição",readOnly=true,value="top",
+        values={{value="top",text="No topo"}},
+        description="Encaixada na aba de cima do bloco, à esquerda. A barra de mascote fica à direita quando as duas aparecem."})
+    r.RegisterAction("stance.row",function(services) return services.OpenChapter("center") end)
+    r.RegisterOption("stance",{id="stanceRow",order=3,kind="action",action="stance.row",group="Exibição",
+        title="Tamanho, teclas e esmaecer",button="Ver a linha Mascote",description="Seguem a linha Mascote dos ajustes por linha."})
     r.RegisterChapter({id="visibility",order=3.5,title="Visibilidade",description="Esmaecer o bloco central conforme a situação."})
     local function option(order,field,title,description,spec,suffix)
         spec.profile=true

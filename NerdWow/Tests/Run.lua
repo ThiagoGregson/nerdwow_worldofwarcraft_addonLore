@@ -43,6 +43,7 @@ local function core()
     loadModule("Interface/Dwell.lua", namespace, environment)
     loadModule("Interface/Pieces.lua", namespace, environment)
     loadModule("Interface/Corners.lua", namespace, environment)
+    loadModule("Interface/ChatSystem.lua", namespace, environment)
     loadModule("Interface/Chat.lua", namespace, environment)
     loadModule("Interface/Notifications.lua", namespace, environment)
     loadModule("Interface/MinimapFrame.lua", namespace, environment)
@@ -776,9 +777,9 @@ test("metadados e carregamento real do TOC", function()
     equal(metadata.Interface, "120107")
     equal(metadata.Title, "NerdWow")
     equal(metadata.Author, "Greg")
-    equal(metadata.Version, "0.85.0")
+    equal(metadata.Version, "0.86.0")
     equal(metadata.SavedVariables, "NerdWow_Journal, NerdWow_Settings, NerdWow_Diagnostics, NerdWow_SelfTest, NerdWow_Inventory")
-    equal(#order, 143) -- Arquivos Lua do TOC.
+    equal(#order, 145) -- Arquivos Lua do TOC.
     for _, path in ipairs(order) do assert(not path:find("Tests/", 1, true)) end
     local c = client()
     equal(c.env.SLASH_NERDWOW1, "/nerdwow")
@@ -873,7 +874,7 @@ test("entrada, status pt-BR e ajuda", function()
     equal(events[2].type, "LOCATION_CHANGED")
     equal(events[2].timestamp, TIME)
     c.command()
-    assert(c.messages[1]:find("v0.85.0 | esquema 1 | 2 eventos", 1, true))
+    assert(c.messages[1]:find("v0.86.0 | esquema 1 | 2 eventos", 1, true))
     assert(c.messages[1]:find("mudança de local", 1, true))
     assert(c.messages[1]:find("UTC", 1, true))
     assert(c.messages[2]:find("/reload", 1, true))
@@ -1300,7 +1301,7 @@ test("configuração válida preserva extras e Get devolve uma cópia", function
         chatTs="hm",chatTagStyle="brackets",chatAbbr=true,chatBrackets=false,chatClass=true,chatBright=false,
         chatRealm=false,chatText="game",chatMention=true,chatWords="",chatSize=100,chatDensity="normal",
         chatBgA=0,chatFrameA=100,chatShadow=true,
-        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",petBar="on",stanceBar="on",petRowScale=100,petRowGap=100,petRowKeys=true,petRowEmpty="hide",petRowFade="follow",petEmptyRead=true,
+        actionBarsEnabled=true,playerFrameEnabled=true,targetFrameEnabled=true,targetExtras=false,actionRows="3",petBar="on",stanceBar="on",petRowScale=100,petRowGap=100,petRowKeys=true,petRowEmpty="hide",petRowFade="follow",petEmptyRead=true,chatPlaced=true,
         actionRow1Scale=100,actionRow1Gap=100,actionRow1Keys=true,actionRow1Empty="game",actionRow1Fade="follow",
         actionRow2Scale=100,actionRow2Gap=100,actionRow2Keys=true,actionRow2Empty="game",actionRow2Fade="follow",
         actionRow3Scale=100,actionRow3Gap=100,actionRow3Keys=true,actionRow3Empty="game",actionRow3Fade="follow",
@@ -1601,7 +1602,7 @@ test("dica mostra versão, totais, pendentes, UTC e instruções em pt-BR", func
     local c = client()
     c.start()
     local text = tooltipText(c)
-    for _, expected in ipairs({ "NerdWow v0.85.0", "Eventos no diário: 2",
+    for _, expected in ipairs({ "NerdWow v0.86.0", "Eventos no diário: 2",
         "Novos desta sessão aguardando gravação: 2", "Último evento:", "UTC",
         "Clique esquerdo: sincronizar", "Arraste com o botão esquerdo" }) do
         assert(text:find(expected, 1, true), expected)
@@ -1702,6 +1703,8 @@ local cornersSuite=assert(loadstring(sources["Tests/Corners.lua"],"@Tests/Corner
 cornersSuite({test=test,equal=equal,core=core,configuration=configurationFixtures,loadModule=loadModule})
 local chatScene=assert(loadstring(sources["Tests/Chat.lua"],"@Tests/Chat.lua"))({test=test,equal=equal,core=core,
     configuration=configurationFixtures,loadModule=loadModule,client=client,serialize=serialize})
+assert(loadstring(sources["Tests/ChatSystem.lua"],"@Tests/ChatSystem.lua"))({test=test,equal=equal,core=core,percentile=percentile,
+    configuration=configurationFixtures,serialize=serialize,chatScene=chatScene,loadModule=loadModule})
 local statusSuite=assert(loadstring(sources["Tests/StatusBars.lua"],"@Tests/StatusBars.lua"))
 statusSuite({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule,serialize=serialize})
 assert(loadstring(sources["Tests/ActionBars.lua"],"@Tests/ActionBars.lua"))({test=test,equal=equal,configuration=configurationFixtures,loadModule=loadModule})

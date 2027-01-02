@@ -6,6 +6,18 @@ addon.GeneralOptions={Register=function(r)
     -- Campos de interface (profile=true) moram nos perfis (Peças-e-Perfis.md).
     s.Register("chatTab",{type="number",default=1,min=1,max=#addon.Chat.Tabs,step=1,profile=true})
     s.Register("chatPinned",{type="boolean",default=false,profile=true})
+    -- 0.86.0: o lugar padrão do chat mudou. false pede a conversão única da posição salva, feita por ChatUI com a tela à
+    -- mão. Perfil novo nasce convertido; perfil gravado antes disso não tem o campo.
+    s.Register("chatPlaced",{type="boolean",default=true,profile=true})
+    s.RegisterMigration(function(root)
+        if type(root.profiles)~="table" then return end
+        for _,profile in pairs(root.profiles) do
+            if type(profile)=="table" then
+                if type(profile.values)~="table" then profile.values={} end
+                if profile.values.chatPlaced==nil then profile.values.chatPlaced=false end
+            end
+        end
+    end)
     s.Register("textSize",{type="number",default=100,min=85,max=130,step=5,profile=true})
     -- Tema: chave "Tema automático" (zona > facção do NPC > Neutro) e escolha manual dos sete temas, na ordem dos
     -- cartões da Tela 2 (Themes.ORDER: Nerdistórias, Neutro, Quel'Thalas, Aliança, Horda, Druida, Caçador).

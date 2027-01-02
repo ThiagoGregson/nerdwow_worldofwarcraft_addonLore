@@ -2985,7 +2985,7 @@ end
 local function chatScene()
     local ui=addon.ChatUI
     if not ui or not UIParent then return end
-    local names={"geral","guilda","grupo","sussurros","comercio","escrita","canal","recusa","conversas","etiquetas","compacto"}
+    local names={"geral","guilda","grupo","sussurros","comercio","escrita","canal","recusa","conversas","etiquetas","compacto","sistema","sistema_menor"}
     for _,size in ipairs(addon.SelfTest.TEXT_SIZES) do
         run.deps.Settings.Set("textSize",size)
         for i,name in ipairs(names) do
@@ -2994,6 +2994,7 @@ local function chatScene()
             wait(API.SETTLE)
             local ok=frame:IsShown() and ui.Unread()>0 and (i~=1 or #tab.rows==addon.Chat.LIMIT and notice)
                 and (i~=4 or tab.protected)
+                and (i<12 or #tab.rows==#ui.SystemSample and tab.mark~=nil and tab.counts.sistema==2)
             result({scene=scene,textSize=size,check="chat_state",passed=ok})
             measure(scene,size,frame)
             shot(scene,size,frame)

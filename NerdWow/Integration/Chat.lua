@@ -1,15 +1,53 @@
 local _, addon = ...
 local Chat, W, K = addon.Chat, addon.Window, addon.Window.Kit
+local System, SystemView = addon.ChatSystem, addon.ChatSystemView
 local UI = { ROOT="NerdWowChat" }
 addon.ChatUI = UI
 local id, live = "chatWindow", Chat.New()
 local settings, profiles, fixture, view
+-- Lugar padrão: 1,4 unidade do mockup da esquerda (como a Tela 1) e a base a 22% da altura, acima do bloco central de
+-- duas linhas. Uma unidade do mockup é 1% da largura, no máximo 1,7778% da altura.
+local LEFT,BASE=1.4,.22
+local function left(w,h) return LEFT*math.min(w/100,1.7778*h/100) end
 local function bounds(w,h,sizes)
     local width, height = math.min(w*.94, sizes.winRow*49), math.min(h*.65, sizes.winRow*34)
-    return {left=w*.025, top=h-height-h*.16, width=width, height=height}
+    return {left=left(w,h), top=h-height-h*BASE, width=width, height=height}
+end
+-- A altura mínima acompanha o tamanho do texto do chat: cerca de cinco mensagens à vista em qualquer tamanho.
+local function textScale()
+    local appearance=fixture and fixture.appearance
+    if fixture then return (appearance and appearance.chatSize or 100)/100 end
+    return (settings and settings.Read("chatSize") or 100)/100
+end
+local function least(w,h,sizes)
+    local b=bounds(w,h,sizes)
+    return {width=b.width*.76, height=math.max(b.height*.58,sizes.winRow*18.5*textScale())}
 end
 addon.Pieces.Register({id=id,title="Chat",chapter="corners",anchor="BOTTOMLEFT",bounds=bounds,
-    resizable=true,minSize=addon.Pieces.Least(bounds,.76,.58)})
+    resizable=true,minSize=least})
+-- Lugar salvo antes da 0.86.0, medido a partir do padrão antigo (2,5% da largura e base a 16%): a janela arrastada fica
+-- exatamente onde estava. Quem nunca arrastou não tem x nem y e recebe o padrão novo.
+function UI.Converted(entry,w,h)
+    if not entry or not entry.x and not entry.y then return entry end
+    local result={}
+    for key,value in pairs(entry) do result[key]=value end
+    result.x=(entry.x or 0)+(w*.025-left(w,h))/(h/100)
+    result.y=(entry.y or 0)+16-100*BASE
+    return result
+end
+local function settle()
+    if settings.Read("chatPlaced") or type(UIParent)~="table" or not UIParent.GetWidth then return end
+    local w,h=UIParent:GetWidth(),UIParent:GetHeight()
+    if not w or not h or w<=0 or h<=0 then return end
+    local layout=profiles.Pieces()
+    local before=layout[id]
+    -- O campo é marcado antes: gravar a posição avisa quem assina "pieces" e volta a passar por aqui.
+    settings.Set("chatPlaced",true)
+    if before and (before.x or before.y) then
+        layout[id]=UI.Converted(before,w,h)
+        profiles.SetPieces(layout)
+    end
+end
 
 local function secret(value)
     return issecretvalue and issecretvalue(value)
@@ -22,16 +60,47 @@ function UI.Fixture() return fixture ~= nil end
 function UI.Unread() return model().Total() end
 function UI.IsShown() return view and view.frame:IsShown() or false end
 
+-- Aviso de envio. Na aba Sistema ele divide a linha com o texto protegido.
+local function say(text)
+    view.status:SetText(text)
+    if text~="" and model().active==System.TAB then view.protected:SetText("") end
+end
+
+-- Abas com a largura do próprio texto: uma linha quando as seis cabem, senão duas de três, sem encolher a letra.
+-- Devolve true quando o número de linhas mudou e a janela precisa se refazer.
+local function placeTabs(force)
+    local m,place=model(),view.tabPlace
+    local changed=force
+    for i,button in ipairs(view.tabs) do
+        local count=m.tabs[i].unread
+        local shown=i==System.TAB and count>99 and "99+" or count
+        local text=Chat.Tabs[i]..(count>0 and " "..shown or "")
+        if button.text~=text then
+            changed=changed or #(button.text or "")~=#text
+            button.text=text
+            button.label:SetText(text)
+        end
+        K.ink(button.label,i==m.active and view.theme.glow or view.theme.ink)
+        button.line:SetShown(i==m.active)
+    end
+    if not changed or not place then return end
+    local widths={}
+    for i,button in ipairs(view.tabs) do widths[i]=button.label:GetUnboundedStringWidth() end
+    local spots,rows=System.Tabs(widths,place.width,place.em)
+    if not force and rows~=view.tabRows then return true end
+    view.tabRows=rows
+    for i,button in ipairs(view.tabs) do
+        K.anchor(button,view.frame,place.x+spots[i].x,place.y+spots[i].y*place.line,spots[i].w,place.line)
+    end
+end
+
+local layout
 local function updateCounts()
     if addon.CornersUI then addon.CornersUI.ChatCount() end
     if not UI.IsShown() then return end
     local m = model()
-    for i, button in ipairs(view.tabs) do
-        local count = m.tabs[i].unread
-        button.label:SetText(Chat.Tabs[i]..(count>0 and " "..count or ""))
-        K.ink(button.label,i==m.active and view.theme.glow or view.theme.ink)
-        button.line:SetShown(i==m.active)
-    end
+    if placeTabs() then return layout() end
+    if m.active==System.TAB and SystemView.Count(view,m.system) then return layout() end
     local unread = m.tabs[m.active].unread
     view.latest:SetShown(not m.bottom and unread>0)
     if not m.bottom then view.protected:SetText(""); view.author:SetText("") end
@@ -105,9 +174,60 @@ local function append(row)
     end
 end
 
+-- Lista da aba Sistema. Quem está lendo mensagens antigas continua na mesma linha, também quando um grupo muda.
+local function appendSystem(entry)
+    view.log:AddMessage(SystemView.Text(entry,view.appearance,view.theme,model().query,view.logWidth))
+    view.keys[#view.keys+1]=entry.key
+end
+local function keyIndex(key)
+    local at=1
+    for i,each in ipairs(view.keys) do if each<=key then at=i end end
+    return at
+end
+-- group: grupo que acabou de abrir ou fechar; a linha dele fica onde está, com os primeiros itens à vista.
+local function renderSystem(preserve,group)
+    local m,log=model(),view.log
+    local offset,key=0,nil
+    if not m.bottom and log.GetScrollOffset then
+        offset=readable(log:GetScrollOffset()) or 0
+        key=view.keys and view.keys[#view.keys-offset]
+    end
+    local below=group and #view.keys-offset-keyIndex(group)
+    log:Clear()
+    log:SetMaxLines(SystemView.LINES)
+    if not preserve then
+        view.protected:SetText("")
+        view.author:SetText("")
+    end
+    view.keys={}
+    local entries,found=m.system.Lines(m.query)
+    for _,entry in ipairs(entries) do appendSystem(entry) end
+    m.system.dropped=0
+    view.empty:SetText(m.system.Empty(m.query))
+    view.empty:SetShown(found==0)
+    view.results:SetText(m.query=="" and "" or found==1 and "1 resultado" or found.." resultados")
+    log:ScrollToBottom()
+    if key and log.SetScrollOffset then
+        local at=below and keyIndex(group)+below+(m.system.open[group] and 3 or 0) or keyIndex(key)
+        log:SetScrollOffset(math.max(0,#view.keys-at))
+    end
+    updateCounts()
+end
+-- Uma rajada redesenha a lista no máximo quatro vezes por segundo.
+local function renderSoon()
+    if view.queued then return end
+    view.queued=true
+    addon.Performance.Timer("Chat.Timer.redraw",C_Timer.After,.25,function()
+        view.queued=false
+        if UI.IsShown() and model().active==System.TAB then renderSystem(true) end
+    end)
+end
+
 local function render(preserve,offset)
     local m = model()
+    if m.active==System.TAB then return renderSystem(preserve) end
     view.log:Clear()
+    view.log:SetMaxLines(Chat.LIMIT)
     if not preserve then
         view.protected:SetText("")
         view.author:SetText("")
@@ -123,8 +243,8 @@ local function render(preserve,offset)
     updateCounts()
 end
 
-local layout
 local function selectTab(index,query)
+    if index~=System.TAB then SystemView.Hide(view) end
     model().Select(index,query)
     if not fixture then settings.Set("chatTab",index) end
     if view.input then layout() end
@@ -216,7 +336,7 @@ end
 
 local function waiting(m,entry)
     for i,pending in ipairs(m.pending) do
-        if pending.text == entry.text and sameTarget(pending,entry) then return i end
+        if Chat.SameText(pending.text,entry.text) and sameTarget(pending,entry) then return i end
     end
 end
 
@@ -225,7 +345,7 @@ local function choose(kind,target)
     local previous = m.conversation
     m.conversation = kind == "WHISPER" and target or nil
     m.channel,m.target=kind,target
-    view.status:SetText("")
+    say("")
     if previous ~= m.conversation then
         m.bottom = true
         m.Read()
@@ -240,7 +360,7 @@ local function send()
     local raw=readable(view.input:GetText())
     if type(raw)~="string" then return end
     local entry,errorText=Chat.Parse(raw,m.channel,m.target,m.last)
-    local function refuse(reason) view.status:SetText(reason) end
+    local function refuse(reason) say(reason) end
     if not entry then return refuse(errorText) end
     if not available(entry.kind,entry.target,channels()) then
         layout()
@@ -265,7 +385,7 @@ local function send()
     if not sent or secret(result) or result==false then return refuse("O jogo recusou a mensagem.") end
     entry.raw = raw
     m.pending[#m.pending+1] = entry
-    view.status:SetText("Aguardando confirmação. Confira o chat do jogo e use Esc para liberar a tentativa.")
+    say("Aguardando confirmação. Confira o chat do jogo e use Esc para liberar a tentativa.")
 end
 
 function UI.ReleaseFocus()
@@ -323,7 +443,7 @@ local function controls(button)
         local index = entry and waiting(m,entry)
         if index then
             table.remove(m.pending,index)
-            view.status:SetText("Confirmação encerrada. Confira o chat do jogo antes de enviar novamente.")
+            say("Confirmação encerrada. Confira o chat do jogo antes de enviar novamente.")
         end
         self:ClearFocus()
     end)
@@ -334,8 +454,9 @@ local function controls(button)
         end
     end)
     input:SetScript("OnTextChanged",function(self,user)
-        if user then view.status:SetText("") end
+        if user then say("") end
     end)
+    view.Focusable(input)
     view.inputBg=K.texture(input,"BACKGROUND")
     view.inputBg:SetAllPoints()
     view.status=K.label(f)
@@ -358,7 +479,7 @@ local function controls(button)
     view.button=button
 end
 
-local function placeControls(w,h,pad,line,font)
+local function placeControls(w,h,pad,line,font,low)
     local m,f=model(),view.theme
     local width=w-2*pad
     local function place(b,x,y,span)
@@ -368,11 +489,14 @@ local function placeControls(w,h,pad,line,font)
         b.label:SetWordWrap(false)
         b.label:SetJustifyH("CENTER")
     end
+    local system=m.active==System.TAB
     local list=channels()
     local label=Chat.Names[m.channel] or tostring(m.target)
     if not available(m.channel,m.target,list) then label="Indisponível" end
     local size=math.max(1,math.floor(width/(line*3.2)))
-    local rows=math.ceil(#list/size)
+    -- Na aba Sistema com a janela baixa, a barra de canais sai: o canal continua no botão ao lado do campo.
+    local hidden=system and low
+    local rows=hidden and 0 or math.ceil(#list/size)
     for i,item in ipairs(list) do
         local b=view.channelButtons[i]
         if not b then
@@ -385,7 +509,7 @@ local function placeControls(w,h,pad,line,font)
         local active=item.kind==m.channel and item.target==m.target
         if active then label=item.label end
         K.ink(b.label,active and f.glow or f.inkSoft)
-        b:Show()
+        b:SetShown(not hidden)
     end
     for i=#list+1,#view.channelButtons do view.channelButtons[i]:Hide() end
     if m.channel=="WHISPER" then label=displayName(m.target) end
@@ -400,7 +524,7 @@ local function placeControls(w,h,pad,line,font)
     font(view.input,"winRowNote",f.ink)
     K.anchor(view.status,view.frame,pad,y-line,width,line)
     font(view.status,"winRowNote",f.inkSoft)
-    local top=pad+line*3+4
+    local top=pad+line*(2+view.tabRows)+4
     local people=names()
     local show=m.active==4 and #people>0
     local slots=math.min(3,#people)
@@ -433,7 +557,8 @@ local function placeControls(w,h,pad,line,font)
         place(view.dismiss,pad+width-line,top,line)
         top=top+line
     end
-    return top,h-pad-line*(rows+3)
+    -- Na aba Sistema, o texto protegido divide a linha com o aviso de envio.
+    return top,h-pad-line*(rows+(system and 2 or 3))
 end
 
 layout=function()
@@ -442,7 +567,7 @@ layout=function()
     local style=view.appearance
     local sizes = addon.FontAPI.Scale(settings.Read("textSize"))
     local screenW,screenH = UIParent:GetWidth(), UIParent:GetHeight()
-    local pos = addon.Pieces.Place(id,screenW,screenH,sizes,fixture and {} or W.Effective(profiles.Pieces()),
+    local pos = addon.Pieces.Place(id,screenW,screenH,sizes,fixture and (fixture.pieces or {}) or W.Effective(profiles.Pieces()),
         {scale=settings.Read("interfaceScale"),alpha=settings.Read("pieceAlpha")})
     local f, k = view.frame, pos.scale
     local w,h = pos.width/k,pos.height/k
@@ -462,23 +587,34 @@ layout=function()
     view.bg.Color(t.cover1,.97,t.cover2,.99)
     view.edge.Place(0,0,w,h,pad,2)
     view.edge.Color(t.metal,.86*style.chatFrameA/100)
+    local system=model().active==System.TAB
+    local low=h<24*em*style.chatSize/100
     K.anchor(view.head,f,pad,pad,w-pad*2-line*3,line)
     font(view.title,"winRow",t.metalHi or t.metal)
     K.anchor(view.pin,f,w-pad-line*3,pad,line*2,line)
     K.anchor(view.close,f,w-pad-line,pad,line,line)
     font(view.pin.label,"winRow",settings.Read("chatPinned") and t.glow or t.inkSoft)
     font(view.close.label,"winRow",t.ink)
-    local tabW=(w-pad*2)/#Chat.Tabs
-    for i,b in ipairs(view.tabs) do
-        K.anchor(b,f,pad+(i-1)*tabW,pad+line,tabW,line)
+    for _,b in ipairs(view.tabs) do
         font(b.label,"winBadge",t.ink)
         K.tint(b.line,t.glow)
     end
-    K.anchor(view.search,f,pad,pad+line*2,w-pad*2,line)
+    view.tabPlace={x=pad,y=pad+line,width=w-pad*2,line=line,em=em*style.chatSize/100}
+    placeTabs(true)
+    K.anchor(view.search,f,pad,pad+line*(1+view.tabRows),w-pad*2,line)
     font(view.search,"winRowNote",t.ink)
     font(view.hint,"winRowNote",t.inkSoft)
     K.tint(view.searchBg,t.cover2)
-    local top,bottom=placeControls(w,h,pad,line,font)
+    local top,bottom=placeControls(w,h,pad,line,font,low)
+    view.logWidth=w-pad*2
+    if system then
+        font(view.results,"winRowNote",t.inkSoft)
+        local used,chosen=SystemView.Place(view,model().system,{x=pad,y=top,width=w-pad*2,right=w-pad-line*3-em*.4,head=pad,
+            text=sizes.winRowNote*style.chatSize/100},low,em,font,t)
+        top=top+used
+        -- O botão do filtro fica no cabeçalho, fora da área de arrasto.
+        if low then K.anchor(view.head,f,pad,pad,w-pad*2-line*3-chosen-em*.8,line) end
+    end
     K.anchor(view.log,f,pad,top,w-pad*2,math.max(line,bottom-top))
     font(view.log,"winRowNote")
     K.anchor(view.logBg,f,pad,top,w-pad*2,math.max(line,bottom-top))
@@ -496,8 +632,17 @@ layout=function()
     font(view.author,"winRowNote",t.metalHi or t.metal)
     K.anchor(view.protected,f,pad+w*.29,bottom,w*.71-pad*2,line)
     font(view.protected,"winRowNote",t.ink)
-    K.anchor(view.latest,f,w-pad-em*10,bottom,em*10,line)
-    font(view.latest.label,"winBadge",t.glow)
+    if system then
+        -- Sobre a lista, no centro, como no mockup.
+        K.anchor(view.latest,f,w/2-em*4.5,bottom-line*.95,em*9,line*.8)
+        view.latestBg.Place(0,0,em*9,line*.8,line*.4)
+        view.latestBg.Color(t.secondary,1)
+        font(view.latest.label,"winRowNote","160d00")
+    else
+        K.anchor(view.latest,f,w-pad-em*10,bottom,em*10,line)
+        font(view.latest.label,"winBadge",t.glow)
+    end
+    view.latestBg.SetShown(system)
     view.window.PlaceGrips(w,h)
     updateCounts()
 end
@@ -515,6 +660,13 @@ local function build()
     view.title:SetPoint("LEFT")
     view.title:SetText("Chat")
     W.Handle(view.window,view.head,UIParent,id)
+    -- Parado, o chat fica abaixo das outras janelas. Clicar, rolar, arrastar, abrir ou pôr o cursor num campo o traz para
+    -- a frente; clicar fora ou abrir outra janela o devolve. Mensagem nova não passa por aqui.
+    W.Resting(f,function() return view.input:HasFocus() or view.search:HasFocus() end)
+    function view.Focusable(edit)
+        edit:SetScript("OnEditFocusGained",function() W.Front(f) end)
+        edit:SetScript("OnEditFocusLost",function() W.Settle(f) end)
+    end
     W.RaiseOnClick(f,f)
     W.Grips(view.window,f,{Settings=settings,Relayout=layout})
     local function button(text,action)
@@ -550,6 +702,7 @@ local function build()
     search:SetFontObject(GameFontNormal)
     search:SetMaxLetters(80)
     search:SetTextInsets(8,8,0,0)
+    view.Focusable(search)
     view.searchBg=K.texture(search,"BACKGROUND")
     view.searchBg:SetAllPoints()
     view.hint=K.label(search)
@@ -575,14 +728,29 @@ local function build()
     log:EnableMouse(true)
     log:EnableMouseWheel(true)
     log:SetScript("OnMouseWheel",function(s,delta)
+        W.Front(f)
         if delta>0 then s:ScrollUp() else s:ScrollDown() end
         onScroll()
     end)
     log:SetScript("OnHyperlinkClick",function(s,link,text,key)
-        if secret(link) or secret(text) or secret(key) then return end
+        if secret(link) or secret(text) or secret(key) or key~="LeftButton" then return end
+        local group=SystemView.GroupLink(link)
+        if group then
+            local m=model()
+            m.system.Toggle(group)
+            -- A linha do grupo fica parada: o que abre aparece abaixo dela.
+            m.bottom=false
+            renderSystem(true,group)
+            onScroll()
+            return
+        end
         local kind=link:match("^([%a]+):")
-        if key=="LeftButton" and not IsShiftKeyDown() and not IsControlKeyDown() and not IsAltKeyDown() and (kind=="item" or kind=="spell"
-            or kind=="quest" or kind=="achievement" or kind=="currency") then
+        if kind~="item" and kind~="spell" and kind~="quest" and kind~="achievement" and kind~="currency" then return end
+        if IsShiftKeyDown() then
+            local m=model()
+            UI.Insert(m.active==System.TAB and System.Original(m.system.rows,link)
+                or text:find("|H",1,true) and text or "|H"..link.."|h"..text.."|h")
+        elseif not IsControlKeyDown() and not IsAltKeyDown() then
             SetItemRef(link,text,key,s)
         end
     end)
@@ -593,12 +761,22 @@ local function build()
     view.empty=K.label(f)
     view.empty:SetPoint("CENTER")
     view.latest=button("",function() log:ScrollToBottom(); onScroll() end)
+    SystemView.Build(view,button,function(kind)
+        local m=model()
+        m.system.kind=kind
+        m.bottom=true
+        view.picking=false
+        m.Read()
+        layout()
+        renderSystem()
+    end)
     f:SetScript("OnHide",function()
-        model().visible=false
+        model().Close()
         UI.ReleaseFocus()
+        SystemView.Hide(view)
         model().draft=readable(view.input:GetText())
         view.input:SetText("")
-        view.status:SetText("")
+        say("")
         search:SetText("")
         log:Clear()
         view.protected:SetText("")
@@ -613,7 +791,8 @@ local function build()
     end)
 end
 
-function UI.Toggle(force)
+-- automatic: abertura sem o jogador (alfinete na entrada do jogo, troca de perfil e volta da amostra). Abre embaixo.
+function UI.Toggle(force,automatic)
     if force==nil then force=not UI.IsShown() end
     if not force then
         if view then view.frame:Hide() end
@@ -623,6 +802,19 @@ function UI.Toggle(force)
     if not settings or not profiles or not UIParent then return false end
     if not view then build() end
     view.frame:Show()
+    if automatic then W.Rest(view.frame) else W.Front(view.frame) end
+    return true
+end
+
+-- Vínculo no campo do NerdWow, só com o cursor nele. O chat do jogo continua a tratar o resto.
+function UI.Insert(link)
+    if fixture or not UI.IsShown() or secret(link) or type(link)~="string" or not view.input:HasFocus() then return false end
+    local raw=readable(view.input:GetText())
+    if type(raw)~="string" then return false end
+    local cursor=view.input.GetCursorPosition and readable(view.input:GetCursorPosition()) or #raw
+    local piece=System.Insertion(raw,cursor,link,Chat.LIMIT_BYTES)
+    if not piece then say("O vínculo não cabe na mensagem."); return false end
+    view.input:Insert(piece)
     return true
 end
 
@@ -645,10 +837,48 @@ local function censored(lineID)
     return not ok or secret(value) or value==true
 end
 
+-- Os números das abas e do filtro mudam no máximo uma vez por quadro, também numa rajada.
+local function countSoon()
+    if view.counting then return end
+    view.counting=true
+    addon.Performance.Timer("Chat.Timer.count",C_Timer.After,0,function() view.counting=false; updateCounts() end)
+end
+-- Aba Sistema. Texto protegido vira uma linha com o tipo e a hora, sem conteúdo.
+local function receiveSystem(kind,text,sender)
+    local row={type=kind,time=date("%H:%M:%S")}
+    local named=kind=="conquista"
+    if secret(text) or named and secret(sender) then row.protected=true
+    else
+        if type(text)~="string" or text=="" then return end
+        if named and type(sender)=="string" and sender~="" then
+            local short=rawget(_G,"Ambiguate")
+            local ok,name=pcall(short or error,sender,"none")
+            text=System.Named(text,ok and type(readable(name))=="string" and name or sender)
+        end
+        row.text=text
+    end
+    local draw=live.AddSystem(row)
+    if fixture or not live.visible then return end
+    if draw=="linha" then
+        view.empty:Hide()
+        appendSystem({kind="linha",key=row.id,row=row})
+        if live.query~="" then renderSoon() end
+    elseif draw then renderSoon() end
+    if row.protected and live.active==System.TAB and live.bottom and live.query==""
+        and (live.system.kind=="todos" or live.system.kind==kind) and (view.status:GetText() or "")=="" then
+        if not pcall(view.protected.SetText,view.protected,text) then view.protected:SetText("") end
+    end
+    countSoon()
+end
+
 -- Só o FontString recebe o valor secreto. A memória guarda um marcador sem conteúdo.
 function UI.Receive(event,text,sender,_,channelName,_,_,zone,number,baseName,_,lineID,guid)
     local index,channel,kind=Chat.Route(event,readable(zone),readable(number))
     if not index then return end
+    if index==System.TAB then
+        if kind=="SYSTEM" and not secret(text) and type(text)=="string" then SystemView.Saw(text) end
+        return receiveSystem(channel,text,sender)
+    end
     local protected=secret(text) or secret(sender)
     local row,player
     if protected then
@@ -697,9 +927,9 @@ function UI.Receive(event,text,sender,_,channelName,_,_,zone,number,baseName,_,l
             if not fixture and UI.IsShown() then
                 local raw = readable(view.input:GetText())
                 local current = type(raw)=="string" and Chat.Parse(raw,live.channel,live.target,live.last)
-                if current and current.text==pending.text and sameTarget(current,pending) then
+                if current and Chat.SameText(current.text,pending.text) and sameTarget(current,pending) then
                     view.input:SetText("")
-                    view.status:SetText("")
+                    say("")
                 end
             end
         end
@@ -730,6 +960,20 @@ function UI.Receive(event,text,sender,_,channelName,_,_,zone,number,baseName,_,l
     updateCounts()
 end
 
+-- Mensagens fictícias da aba Sistema: os oito tipos, um grupo de saques, a marca Novas e uma linha protegida.
+local function link(color,name) return "|cff"..color.."|Hitem:0|h["..name.."]|h|r" end
+UI.SystemSample={{"sistema","Bem-vindo a Dornogal."},{"experiencia","Você ganha 4.120 pontos de experiência."}}
+for i=1,12 do
+    local names={"Minério de Bismuto","Flor-de-luz","Pano Tecido","Couro Resistente"}
+    UI.SystemSample[#UI.SystemSample+1]={"saque","Você recebe saque: "..link("1eff00",names[(i-1)%4+1]).."."}
+end
+for _,entry in ipairs({{"dinheiro","Você saqueia 2 de ouro, 14 de prata e 50 de cobre."},
+    {"moeda","Você recebe moeda: "..link("0070dd","Cristais Ressonantes").." x45."},
+    {"pericia","Sua perícia em Herborismo subiu para 62."},{"sistema"},
+    {"conquista","[Nahla] conquistou o feito [Explorador da Ilha de Dorn]!"},
+    {"saque","Você recebe saque: "..link("0070dd","Pedra de Afiar Robusta").." x3."},
+    {"addon","Aljava: 3 rotas atualizadas."}}) do UI.SystemSample[#UI.SystemSample+1]=entry end
+
 -- A cena usa outro modelo. O coletor continua recebendo eventos reais em live.
 local reopen
 function UI.UseFixture(index)
@@ -738,7 +982,7 @@ function UI.UseFixture(index)
         UI.Toggle(false)
         fixture=nil
         updateCounts()
-        if reopen then UI.Toggle(true) end
+        if reopen then UI.Toggle(true,true) end
         return
     end
     if not fixture then reopen=UI.IsShown() end
@@ -751,7 +995,7 @@ function UI.UseFixture(index)
         fixture.appearance={chatTs="off",chatClass=false,chatRealm=true,chatText="soft",
             chatFrameA=35,chatDensity="compact",chatShadow=false,chatSize=110}
     end
-    for i in ipairs(Chat.Tabs) do
+    for i=1,System.TAB-1 do
         local label=Chat.Tabs[i]
         local total=i==1 and 270 or 8
         for n=1,total do
@@ -765,7 +1009,18 @@ function UI.UseFixture(index)
             fixture.Add(4,{kind="WHISPER",sender=name,channel="De",text="Tudo pronto?",time="18:42"})
         end
     end
-    fixture.Select(index==9 and 4 or index==10 and 2 or index>5 and 1 or index,"")
+    if index>11 then
+        -- 12: aba Sistema no tamanho padrão. 13: a menor janela com o maior texto do chat.
+        for _,entry in ipairs(UI.SystemSample) do
+            fixture.AddSystem({type=entry[1],text=entry[2],protected=not entry[2],time="18:42:33"})
+        end
+        fixture.system.unread=4
+        if index==13 then
+            fixture.appearance={chatSize=160}
+            fixture.pieces={[id]={w=1,h=1}}
+        end
+    end
+    fixture.Select(index>11 and System.TAB or index==9 and 4 or index==10 and 2 or index>5 and 1 or index,"")
     UI.Toggle(true)
     if index==6 then
         view.input:SetText("Expedição ao amanhecer")
@@ -773,7 +1028,7 @@ function UI.UseFixture(index)
         choose("CHANNEL",1)
     elseif index==8 then
         view.input:SetText("Encontro na praça")
-        view.status:SetText("O jogo bloqueou o envio neste momento.")
+        say("O jogo bloqueou o envio neste momento.")
     elseif index==9 then
         conversation("Aurora-Reino")
         view.input:SetText("Até amanhã!")
@@ -793,6 +1048,7 @@ end
 
 function UI.Initialize(handle,profile)
     settings,profiles=handle,profile
+    if UIParent and profiles then settle() end
     live.Select(settings.Read("chatTab"),"")
     if not UIParent then return end
     local frame=CreateFrame("Frame","NerdWowChatEvents")
@@ -805,12 +1061,20 @@ function UI.Initialize(handle,profile)
     end
     frame:SetScript("OnEvent",function(_,event,...)
         if event=="PLAYER_ENTERING_WORLD" then
-            if settings.Read("chatPinned") and not fixture then UI.Toggle(true) end
+            if settings.Read("chatPinned") and not fixture and not UI.IsShown() then UI.Toggle(true,true) end
         elseif event=="CINEMATIC_START" or event=="PLAY_MOVIE" then UI.ReleaseFocus()
         elseif event:sub(1,9)~="CHAT_MSG_" then layout()
         else UI.Receive(event,...) end
     end)
+    SystemView.Copy(receiveSystem)
+    -- Shift + clique em item das bolsas: o jogo chama ChatFrameUtil.InsertLink, e o campo do NerdWow recebe o mesmo
+    -- vínculo quando está em foco. O gancho posterior não muda o retorno nem a caixa do jogo.
+    local hook,chat=rawget(_G,"hooksecurefunc"),rawget(_G,"ChatFrameUtil")
+    if hook and type(chat)=="table" and chat.InsertLink then
+        hook(chat,"InsertLink",addon.Performance.Wrap("Chat.hook.InsertLink",function(link) UI.Insert(link) end))
+    end
     settings.Subscribe(function(keys)
+        for _,key in ipairs(keys) do if key=="profile" then settle() end end
         for _,key in ipairs(keys) do
             if key=="profile" and not fixture then
                 if view then view.frame:Hide() end
@@ -818,7 +1082,7 @@ function UI.Initialize(handle,profile)
                 live.channel="SAY"
                 live.history=Chat.History()
                 live.Select(settings.Read("chatTab"),"")
-                if settings.Read("chatPinned") then UI.Toggle(true) end
+                if settings.Read("chatPinned") then UI.Toggle(true,true) end
                 return
             end
         end

@@ -1,5 +1,5 @@
 local _, addon = ...
-local Chat = { LIMIT = 250, Tabs = {"Geral", "Guilda", "Grupo", "Sussurros", "Comércio"} }
+local Chat = { LIMIT = 250, Tabs = {"Geral", "Guilda", "Grupo", "Sussurros", "Comércio", "Sistema"} }
 addon.Chat = Chat
 
 -- Cada evento tem um único destino. Geral também recebe os canais restantes.
@@ -10,14 +10,15 @@ local routes = {
     RAID_WARNING={3,"Aviso"}, INSTANCE_CHAT={3,"Inst"}, INSTANCE_CHAT_LEADER={3,"Líder"},
     WHISPER={4,"De"}, WHISPER_INFORM={4,"Para"}, BN_WHISPER={4,"BN"}, BN_WHISPER_INFORM={4,"Para BN"},
 }
+-- Sexta aba: mensagens do jogo, cada uma com o seu tipo (Interface/ChatSystem.lua).
+local System=addon.ChatSystem
+for kind,entry in pairs(System.Routes) do routes[kind]={System.TAB,entry} end
 Chat.Events = {}
 for kind in pairs(routes) do Chat.Events[#Chat.Events+1] = "CHAT_MSG_"..kind end
 table.sort(Chat.Events)
 
 local fold = addon.Corners.Fold
-local function plain(value)
-    return (value:gsub("|H.-|h(.-)|h","%1"):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
-end
+local plain = System.Plain
 
 function Chat.Route(event, zone, number)
     local kind = event:sub(10)
@@ -46,6 +47,9 @@ local fullChannels={PARTY_LEADER="Líder do grupo",RAID_LEADER="Líder da raide"
 function Chat.ChannelName(row)
     return row.fullChannel or fullChannels[row.kind] or Chat.Names[row.kind] or row.channel
 end
+
+-- O jogo pode devolver o vínculo com outro código de cor: a confirmação compara o texto que se lê.
+function Chat.SameText(a,b) return a==b or plain(a)==plain(b) end
 
 function Chat.Parse(raw,channel,target,last)
     local text=raw:match("^%s*(.-)%s*$")
@@ -114,6 +118,8 @@ end
 function Chat.New()
     local model = {tabs={}, active=1, query="", visible=false, bottom=true}
     for i in ipairs(Chat.Tabs) do model.tabs[i] = {rows={}, unread=0} end
+    local system = System.New()
+    model.tabs[System.TAB], model.system = system, system
 
     model.people={}
     local aliases={}
@@ -131,9 +137,11 @@ function Chat.New()
     model.pending={}
     model.history=Chat.History()
     model.channel="SAY"
+    -- Conversas não lidas, para o botão do canto. A aba Sistema tem o próprio número e não entra: o jogo escreve nela o
+    -- tempo todo e esconderia um sussurro.
     function model.Total()
         local total = 0
-        for _, tab in ipairs(model.tabs) do total = total + tab.unread end
+        for i, tab in ipairs(model.tabs) do if i~=System.TAB then total = total + tab.unread end end
         return total
     end
 
@@ -159,12 +167,35 @@ function Chat.New()
 
     function model.Select(index, query)
         model.active, model.query, model.bottom = index, fold(query or ""), true
+        if index~=System.TAB then system.Leave() elseif model.visible then system.Enter() end
         model.Read()
     end
 
+    function model.Close()
+        model.visible=false
+        system.Leave()
+    end
+
     function model.Matches(row)
+        if model.active==System.TAB then return system.Passes(row,model.query) end
         if model.active==4 and model.conversation and row.person~=model.conversation then return false end
         return model.query == "" or (row.key and row.key:find(model.query,1,true) ~= nil)
+    end
+
+    -- Devolve o que desenhar agora: "linha", "tudo" (o grupo mudou) ou nil.
+    function model.AddSystem(row)
+        local dropped=system.Add(row)
+        local current=model.visible and model.active==System.TAB
+        -- Uma linha escondida só pelo filtro, com a lista no fim, foi vista: o botão do tipo mostra a quantidade.
+        if not current or not model.bottom or model.query~="" then
+            system.unread=math.min(System.LIMIT,system.unread+1)
+        end
+        if not current then return end
+        system.dropped=(system.dropped or 0)+(dropped and 1 or 0)
+        if system.dropped>=System.STALE then return "tudo" end
+        if not system.Passes(row,model.query) then return end
+        if model.query=="" and row.type=="saque" and not row.protected and system.Run()>=System.GROUP then return "tudo" end
+        return "linha"
     end
 
     function model.Add(index, row, player)

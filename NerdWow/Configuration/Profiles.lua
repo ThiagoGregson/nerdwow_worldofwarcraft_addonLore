@@ -169,7 +169,7 @@ function Profiles.Decode(code)
             local piece, x, y = entry:match("^@([%a][%w_]*)=(%-?%d+%.?%d*),(%-?%d+%.?%d*)$")
             if piece then
                 x, y = tonumber(x), tonumber(y)
-                if not x or not y or math.abs(x) > addon.Pieces.LIMIT or math.abs(y) > addon.Pieces.LIMIT then return nil, "code_invalid" end
+                if not x or not y or math.abs(x) > addon.Pieces.SIZE_LIMIT or math.abs(y) > addon.Pieces.LIMIT then return nil, "code_invalid" end
                 pieces[piece] = { x = x, y = y }
             else
                 local key, raw = entry:match("^([%a][%w_]*)=([%w_%.%-]+)$")
@@ -442,6 +442,8 @@ function Profiles.Open(root, handle, adapter)
         local current = profile(active)
         local merged = complete(current.values)
         for key, value in pairs(values) do merged[key] = value end
+        -- Código de antes da 0.86.0 com o chat arrastado: a posição ainda é a do lugar padrão antigo (ChatUI converte).
+        if pieces.chatWindow and values.chatPlaced==nil then merged.chatPlaced = false end
         current.values, current.pieces = addon.OrganizerSettings.LegacyValues(current.values,merged), pieces
         return apply(active)
     end

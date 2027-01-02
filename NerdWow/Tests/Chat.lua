@@ -5,7 +5,8 @@ test("chat: destinos e abreviações dos eventos de jogadores",function()
     local chat=t.core().Chat
     local expected={SAY=1,YELL=1,EMOTE=1,TEXT_EMOTE=1,CHANNEL=1,GUILD=2,OFFICER=2,
         PARTY=3,PARTY_LEADER=3,RAID=3,RAID_LEADER=3,RAID_WARNING=3,INSTANCE_CHAT=3,
-        INSTANCE_CHAT_LEADER=3,WHISPER=4,WHISPER_INFORM=4,BN_WHISPER=4,BN_WHISPER_INFORM=4}
+        INSTANCE_CHAT_LEADER=3,WHISPER=4,WHISPER_INFORM=4,BN_WHISPER=4,BN_WHISPER_INFORM=4,
+        SYSTEM=6,LOOT=6,MONEY=6,CURRENCY=6,COMBAT_XP_GAIN=6,SKILL=6,ACHIEVEMENT=6,GUILD_ACHIEVEMENT=6}
     for _,event in ipairs(chat.Events) do
         local index,channel,kind=chat.Route(event,1,3)
         equal(index,expected[kind]); assert(channel~="")
@@ -66,7 +67,8 @@ test("chat: eventos reais simulados não entram nas cinco raízes salvas",functi
     assert(not saved():find("TextoPrivado",1,true) and not saved():find("NomePrivado",1,true))
 end)
 
-local function scene()
+-- prepare(env, cena): o que o cliente já tem antes de o chat iniciar.
+local function scene(prepare)
     local s=t.configuration.cornersScene()
     local env=s.r.env
     env.UnitName=function() return "Aurora" end
@@ -83,12 +85,14 @@ local function scene()
         if kind=="ScrollingMessageFrame" then
             s.log=f
             f.rows={}
-            function f:SetMaxLines(n) self.limit=n end
+            function f:SetMaxLines(n) self.limit=n; while #self.rows>n do table.remove(self.rows,1) end end
             function f:SetFading(enabled) assert(not enabled) end
             function f:SetHyperlinksEnabled(enabled) self.links=enabled end
-            function f:Clear() self.rows={} end
+            function f:Clear() self.rows={}; self.offset=0; self.bottom=true end
             function f:AddMessage(text)
                 self.rows[#self.rows+1]=text
+                -- Como no jogo: quem está lendo acima do fim continua na mesma linha.
+                if (self.offset or 0)>0 then self.offset=self.offset+1 end
                 if #self.rows>self.limit then table.remove(self.rows,1) end
             end
             function f:AtBottom() return self.bottom end
@@ -109,6 +113,7 @@ local function scene()
         return f
     end
     s.uiChat=s.n.ChatUI
+    if prepare then prepare(env,s) end
     s.uiChat.Initialize(s.settings,s.profiles)
     return s
 end
@@ -583,7 +588,7 @@ test("chat opções: aplicar ao vivo sem perder posição e excluir palavras do 
     assert(h.Apply({chatTs="hms",chatAbbr=false,chatTagStyle="pill",chatBrackets=true,
         chatRealm=true,chatMention=false,chatWords="  ACAO, cura ",chatDensity="wide",chatSize=125,
         chatShadow=false,chatFrameA=50,chatBgA=75,chatText="white"}))
-    equal(log:GetScrollOffset(),1)
+    equal(log:GetScrollOffset(),2) -- uma linha acima do fim e mais uma que chegou
     equal(ui.Unread(),1)
     equal(input:GetText(),"Rascunho")
     assert(log.rows[1]:find("21:04:33",1,true))

@@ -96,6 +96,14 @@ ntf_level.tga 64x64 - glifo do tipo level nos cartões de notificação (branco:
 ntf_rep.tga 64x64 - glifo do tipo rep nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.rep — .ntf-hd svg
 ntf_system.tga 64x64 - glifo do tipo system nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.system — .ntf-hd svg
 ntf_bell.tga 64x64 - glifo do tipo bell nos cartões de notificação (branco: o jogo pinta com a cor do tipo). Origem: nerdwow.js NTF_G.bell — .ntf-hd svg
+sys_sistema.tga 64x64 - ícone do tipo sistema na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.sistema — .nws-i
+sys_saque.tga 64x64 - ícone do tipo saque na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.saque — .nws-i
+sys_dinheiro.tga 64x64 - ícone do tipo dinheiro na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.dinheiro — .nws-i
+sys_moeda.tga 64x64 - ícone do tipo moeda na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.moeda — .nws-i
+sys_experiencia.tga 64x64 - ícone do tipo experiencia na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.experiencia — .nws-i
+sys_pericia.tga 64x64 - ícone do tipo pericia na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.pericia — .nws-i
+sys_conquista.tga 64x64 - ícone do tipo conquista na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.conquista — .nws-i
+sys_addon.tga 64x64 - ícone do tipo addon na aba Sistema do chat (branco: o jogo pinta com a cor do tipo). Origem: chat-sistema.js TIPOS.addon — .nws-i
 mmRim_neutral.tga 256x256 - aro do minimapa no tema neutral (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
 mmRim_quelthalas.tga 256x256 - aro do minimapa no tema quelthalas (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)
 mmRim_alliance.tga 256x256 - aro do minimapa no tema alliance (degradê do mockup, fios escuros, rebites e sombra); caixa do aro em 240 px a partir de 8 px. Origem: nerdwow.css .mmap-rim (::before e i)

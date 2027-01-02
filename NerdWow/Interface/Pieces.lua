@@ -4,7 +4,9 @@ local _, addon = ...
 -- mudar. A posição é guardada como deslocamento em unidades de 1% da altura do UIParent, a partir
 -- do lugar padrão: o mesmo valor vale em 16:9, 21:9 e 32:9. O eixo y cresce para cima, como no jogo.
 -- Retângulos aqui usam origem no canto superior esquerdo do UIParent (left, top, width, height).
--- SIZE_LIMIT (0.55.0): maior largura guardada, em unidades de 1% da altura (32:9 tem ~356 de largura).
+-- SIZE_LIMIT (0.55.0): maior largura guardada, em unidades de 1% da altura (32:9 tem ~356 de largura). Desde a 0.86.0
+-- vale também para x: em 21:9 a tela tem ~239 unidades, e o limite de 100 devolvia ao padrão uma janela arrastada para o
+-- outro lado.
 local Pieces = { GRID = 1, LIMIT = 100, SIZE_LIMIT = 400 }
 addon.Pieces = Pieces
 
@@ -117,9 +119,8 @@ function Pieces.Clean(layout)
     for id, entry in pairs(layout) do
         if identifier(id) and type(entry) == "table" then
             local clean = {}
-            for _, key in ipairs({ "x", "y" }) do
-                if finite(entry[key]) and math.abs(entry[key]) <= Pieces.LIMIT then clean[key] = entry[key] end
-            end
+            if finite(entry.x) and math.abs(entry.x) <= Pieces.SIZE_LIMIT then clean.x = entry.x end
+            if finite(entry.y) and math.abs(entry.y) <= Pieces.LIMIT then clean.y = entry.y end
             if finite(entry.scale) and entry.scale >= .5 and entry.scale <= 2 then clean.scale = entry.scale end
             if finite(entry.alpha) and entry.alpha >= 0 and entry.alpha <= 1 then clean.alpha = entry.alpha end
             if type(entry.shown) == "boolean" then clean.shown = entry.shown end

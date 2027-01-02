@@ -238,6 +238,7 @@ test("relatório do autoteste: raiz própria, limites e estados",function()
     assert(S.MAX_SHOTS>=413,"capacidade insuficiente para as cenas do chat")
     assert(S.MAX_SHOTS>=419,"capacidade insuficiente para as cenas da barra de mascote")
     assert(S.MAX_SHOTS>=428,"capacidade insuficiente para as cenas da barra de posturas")
+    assert(S.MAX_SHOTS>=434,"capacidade insuficiente para as cenas da aba Sistema")
     assert(S.MAX_SHOTS>=169,"limite abaixo dos prints reais da 0.55.0 (169)")
     local roomy=store.Begin({}); equal(roomy.ShotRoom(),true)
     roomy.Shot({scene="conversa",outcome="ok",stamp="121926_193356",confirmed="121926_193357",at=1797719636,rect={left=1,top=2,width=3,height=4}})
@@ -1042,7 +1043,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.85.0")
+    equal(run.version,"0.86.0")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1682,7 +1683,7 @@ test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, 
     for _,entry in ipairs(run.shots) do
         if entry.scene:find("^chat_") then chatShots=chatShots+1 end
     end
-    equal(chatShots,33)
+    equal(chatShots,39)
     -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
     for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)

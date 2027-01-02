@@ -238,6 +238,7 @@ local function scene(width,height,options)
     if not options or options.chat~=false then chatFrames(env,width or 1920,height or 1080,r.parent) end
     -- 0.53.0: o botão de bolsas alterna a aba Bolsas pela BagWindow (também com a troca da bolsa desligada).
     s.n.BagWindow={Toggle=function() s.clicks[#s.clicks+1]="toggle"; return true end}
+    t.loadModule("Integration/ChatSystem.lua",s.n,env)
     t.loadModule("Integration/Chat.lua",s.n,env)
     t.loadModule("Integration/Corners.lua",s.n,env)
     local ui=s.n.CornersUI

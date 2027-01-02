@@ -1143,7 +1143,7 @@ end
 function Window.Release(session)
     for _,entry in ipairs(session or {}) do pcall(entry.root.SetAlpha,entry.root,entry.alpha) end
 end
-local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow"}
+local ids={"qlog","economy","mounts","accountItems","bankOrganizer","bookWindow","aboutWindow","chatWindow"}
 function Window.Restore(id)
     if not Window.profiles or inCombat() then return false end
     local layout=Window.profiles.Pieces()
@@ -1314,13 +1314,19 @@ end
 -- pilha para todas. Os menus (DIALOG) e as notificações temporárias (TOOLTIP) ficam acima. Em combate, a janela com
 -- botões seguros não pode mudar de nível: fica onde está, as outras passam por cima dela e a pilha se acerta no fim da
 -- luta.
-Window.STACK={base=10,step=80}
-local stack={}
+-- 0.86.0: o chat é a exceção. Parado, fica numa vaga abaixo de todas (STACK.low); em uso, entra na mesma pilha. As
+-- outras começam uma vaga acima, também sem o chat aberto, para ele caber embaixo de uma janela com botões seguros, que
+-- não muda de nível na luta.
+Window.STACK={low=10,base=90,step=80}
+local stack,resting={},{}
 local function arrange(parent)
     local locked=inCombat()
     local level=Window.STACK.base
     for _,p in ipairs(stack) do
-        if p==parent or p:IsShown() then
+        if resting[p] and resting[p].down then
+            if p:GetFrameStrata()~="HIGH" then p:SetFrameStrata("HIGH") end
+            if p:GetFrameLevel()~=Window.STACK.low then p:SetFrameLevel(Window.STACK.low) end
+        elseif p==parent or p:IsShown() then
             if locked and p.IsProtected and p:IsProtected() then level=math.max(level,p:GetFrameLevel())
             else
                 if p:GetFrameStrata()~="HIGH" then p:SetFrameStrata("HIGH") end
@@ -1330,12 +1336,44 @@ local function arrange(parent)
         end
     end
 end
-local function front(parent)
+local function raise(parent)
     for i,p in ipairs(stack) do if p==parent then table.remove(stack,i); break end end
     stack[#stack+1]=parent
+end
+local function front(parent)
+    raise(parent)
+    if resting[parent] then resting[parent].down,resting[parent].away=false,false
+    else
+        -- Outra janela veio para a frente: o chat desce. Com o cursor num campo dele, continua na frente até soltar.
+        for p,state in pairs(resting) do
+            if not state.down and p:IsShown() then
+                state.away=true
+                if state.busy() then raise(p) else state.down=true end
+            end
+        end
+    end
     arrange(parent)
 end
 Window.Front=front
+-- Janela que descansa embaixo (o chat). busy() diz se há cursor num campo dela. Rest a põe embaixo, a não ser que
+-- esteja em digitação; aí ela desce quando o campo perder o foco (Window.Settle), se o último uso foi fora dela.
+function Window.Resting(parent,busy)
+    resting[parent]={busy=busy,down=true,away=false}
+    raise(parent)
+end
+function Window.Rest(parent)
+    local state=resting[parent]
+    if not state or state.down then return end
+    state.away=true
+    if state.busy() then return end
+    state.down=true
+    arrange()
+end
+function Window.Settle(parent)
+    local state=resting[parent]
+    if state and state.away then Window.Rest(parent) end
+end
+function Window.IsResting(parent) return resting[parent]~=nil and resting[parent].down end
 -- Clicar em qualquer parte da janela a traz para a frente, inclusive em botões e campos de dentro dela.
 function Window.RaiseOnClick(frame,parent)
     frame:SetScript("OnMouseDown",function() front(parent) end)
@@ -1345,9 +1383,10 @@ function Window.RaiseOnClick(frame,parent)
         if not frame:IsVisible() then return end
         local f=GetMouseFoci()[1]
         while f and not (f.IsForbidden and f:IsForbidden()) do
-            if f==parent then front(parent); break end
+            if f==parent then front(parent); return end
             f=f.GetParent and f:GetParent()
         end
+        Window.Rest(parent)
     end))
 end
 -- Teclado das janelas em combate (ADR-020). SetPropagateKeyboardInput é bloqueada para addons durante a luta, em

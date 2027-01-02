@@ -1043,7 +1043,7 @@ test("autoteste completo no cliente simulado: relatório, configurações restau
     local run=c.root().runs[1]
     assert(run.status=="passed" or run.status=="failed",run.status)
     equal(run.clientVersion,"12.1.7"); equal(run.clientInterface,120107); equal(run.tocInterface,120107); equal(run.ratio,"16:9")
-    equal(run.version,"0.86.0")
+    equal(run.version,"0.86.1")
     local opened=0
     for _,failure in ipairs(run.failures) do if failure.check=="opened" then opened=opened+1 end end
     equal(opened,21) -- 7 cenas × 3 tamanhos (0.18.0: livro e modo de edição; 0.53.0: bolsa e bolsa_vendedor saíram)
@@ -1649,7 +1649,8 @@ local function scaleClient(use,scale,options)
         equal(sends,0)
         chat.settings.Set("textSize",c.settings().textSize)
         chat.settings.Set("interfaceScale",c.settings().interfaceScale)
-        local frame,tab,notice=fixture.UseFixture(index)
+        local frame,tab,notice,list=fixture.UseFixture(index)
+        if list and list.scripts.OnUpdate then list.scripts.OnUpdate(list,.01) end
         if index then
             for _,widget in ipairs(chat.r.frames) do
                 if widget.kind=="EditBox" and widget.maxLetters==255 then
@@ -1659,7 +1660,7 @@ local function scaleClient(use,scale,options)
             chat.button("Enviar").scripts.OnClick()
             equal(sends,0)
         end
-        return frame,tab,notice
+        return frame,tab,notice,list
     end
     real.Fixture=fixture.Fixture
     real.Unread=fixture.Unread
@@ -1683,7 +1684,7 @@ test("autoteste aplica a escala de referência 0,64 com Escala da interface 80, 
     for _,entry in ipairs(run.shots) do
         if entry.scene:find("^chat_") then chatShots=chatShots+1 end
     end
-    equal(chatShots,39)
+    equal(chatShots,39); equal(checked(run,"chat_align"),nil,"alinhamento da aba Sistema")
     -- Com a escala igual à da execução, o print não repete os campos (relatório compacto).
     for _,entry in ipairs(run.shots) do equal(entry.uiScale,nil,entry.scene); equal(entry.interfaceScale,nil,entry.scene) end
     equal(checked(run,"ui_scale_reference"),nil); equal(checked(run,"ui_scale_restored"),nil)

@@ -174,9 +174,13 @@ local function append(row)
     end
 end
 
+-- Lista em uso: a própria na aba Sistema, a do jogo nas outras.
+local function board() return model().active==System.TAB and view.list or view.log end
+
 -- Lista da aba Sistema. Quem está lendo mensagens antigas continua na mesma linha, também quando um grupo muda.
 local function appendSystem(entry)
-    view.log:AddMessage(SystemView.Text(entry,view.appearance,view.theme,model().query,view.logWidth))
+    local text,r,g,b,head=SystemView.Text(entry,view.appearance,view.theme,model().query,view.logWidth)
+    view.list:Add({text=text,r=r,g=g,b=b,head=head,nested=entry.nested})
     view.keys[#view.keys+1]=entry.key
 end
 local function keyIndex(key)
@@ -186,15 +190,14 @@ local function keyIndex(key)
 end
 -- group: grupo que acabou de abrir ou fechar; a linha dele fica onde está, com os primeiros itens à vista.
 local function renderSystem(preserve,group)
-    local m,log=model(),view.log
+    local m,log=model(),view.list
     local offset,key=0,nil
-    if not m.bottom and log.GetScrollOffset then
-        offset=readable(log:GetScrollOffset()) or 0
+    if not m.bottom then
+        offset=log:GetScrollOffset()
         key=view.keys and view.keys[#view.keys-offset]
     end
     local below=group and #view.keys-offset-keyIndex(group)
     log:Clear()
-    log:SetMaxLines(SystemView.LINES)
     if not preserve then
         view.protected:SetText("")
         view.author:SetText("")
@@ -207,7 +210,7 @@ local function renderSystem(preserve,group)
     view.empty:SetShown(found==0)
     view.results:SetText(m.query=="" and "" or found==1 and "1 resultado" or found.." resultados")
     log:ScrollToBottom()
-    if key and log.SetScrollOffset then
+    if key then
         local at=below and keyIndex(group)+below+(m.system.open[group] and 3 or 0) or keyIndex(key)
         log:SetScrollOffset(math.max(0,#view.keys-at))
     end
@@ -253,7 +256,7 @@ end
 
 local function onScroll()
     local m = model()
-    m.bottom = view.log:AtBottom()
+    m.bottom = board():AtBottom()
     m.Read()
     updateCounts()
 end
@@ -617,16 +620,22 @@ layout=function()
     end
     K.anchor(view.log,f,pad,top,w-pad*2,math.max(line,bottom-top))
     font(view.log,"winRowNote")
+    K.anchor(view.list,f,pad,top,w-pad*2,math.max(line,bottom-top))
+    view.log:SetShown(not system)
+    view.list:SetShown(system)
     K.anchor(view.logBg,f,pad,top,w-pad*2,math.max(line,bottom-top))
     K.tint(view.logBg,"000000",style.chatBgA/100)
-    if view.log.SetSpacing then
-        local spacing=style.chatDensity=="compact" and 0 or style.chatDensity=="wide" and view.spacing+4 or view.spacing
-        view.log:SetSpacing(spacing)
+    local spacing=style.chatDensity=="compact" and 0 or style.chatDensity=="wide" and view.spacing+4 or view.spacing
+    local shadow=view.shadow
+    local function finish(object)
+        if object.SetSpacing then object:SetSpacing(spacing) end
+        if object.SetShadowColor then
+            object:SetShadowColor(shadow[1],shadow[2],shadow[3],style.chatShadow and shadow[4] or 0)
+        end
     end
-    if view.log.SetShadowColor then
-        local shadow=view.shadow
-        view.log:SetShadowColor(shadow[1],shadow[2],shadow[3],style.chatShadow and shadow[4] or 0)
-    end
+    finish(view.log)
+    view.list.Style(function(text) font(text,"winRowNote"); finish(text) end,sizes.winRowNote*style.chatSize/100,spacing,
+        SystemView.Sample(style))
     font(view.empty,"winRowNote",t.inkSoft)
     K.anchor(view.author,f,pad,bottom,w*.27,line)
     font(view.author,"winRowNote",t.metalHi or t.metal)
@@ -725,14 +734,13 @@ local function build()
     log:SetMaxLines(Chat.LIMIT)
     log:SetFading(false)
     log:SetHyperlinksEnabled(true)
-    log:EnableMouse(true)
-    log:EnableMouseWheel(true)
-    log:SetScript("OnMouseWheel",function(s,delta)
+    view.list=SystemView.List(f)
+    local function wheel(s,delta)
         W.Front(f)
         if delta>0 then s:ScrollUp() else s:ScrollDown() end
         onScroll()
-    end)
-    log:SetScript("OnHyperlinkClick",function(s,link,text,key)
+    end
+    local function click(s,link,text,key)
         if secret(link) or secret(text) or secret(key) or key~="LeftButton" then return end
         local group=SystemView.GroupLink(link)
         if group then
@@ -753,14 +761,20 @@ local function build()
         elseif not IsControlKeyDown() and not IsAltKeyDown() then
             SetItemRef(link,text,key,s)
         end
-    end)
+    end
+    for _,list in ipairs({log,view.list}) do
+        list:EnableMouse(true)
+        list:EnableMouseWheel(true)
+        list:SetScript("OnMouseWheel",wheel)
+        list:SetScript("OnHyperlinkClick",click)
+    end
     view.author=K.label(f)
     view.author:SetWordWrap(false)
     view.protected=K.label(f)
     view.protected:SetWordWrap(false)
     view.empty=K.label(f)
     view.empty:SetPoint("CENTER")
-    view.latest=button("",function() log:ScrollToBottom(); onScroll() end)
+    view.latest=button("",function() board():ScrollToBottom(); onScroll() end)
     SystemView.Build(view,button,function(kind)
         local m=model()
         m.system.kind=kind
@@ -779,6 +793,7 @@ local function build()
         say("")
         search:SetText("")
         log:Clear()
+        view.list:Clear()
         view.protected:SetText("")
         view.author:SetText("")
         updateCounts()
@@ -1043,7 +1058,7 @@ function UI.UseFixture(index)
         end
         updateCounts()
     end
-    return view.frame,fixture.tabs[fixture.active],view.latest:IsShown()
+    return view.frame,fixture.tabs[fixture.active],view.latest:IsShown(),view.list
 end
 
 function UI.Initialize(handle,profile)

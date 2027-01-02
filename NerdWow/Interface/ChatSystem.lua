@@ -95,7 +95,8 @@ function System.New()
             local row=rows[index]
             if not marked and row.id>=m.mark then
                 marked=true
-                result[#result+1]={kind="novas",key="novas"}
+                -- Posição entre a última lida e a primeira nova, depois até do item aberto de um grupo (id + 0,5).
+                result[#result+1]={kind="novas",key=m.mark-.25}
             end
             local last=index
             if m.Passes(row,query) then

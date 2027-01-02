@@ -61,9 +61,37 @@ local function scene(options)
     function s.edit(letters)
         for _,f in ipairs(s.r.frames) do if f.kind=="EditBox" and f.maxLetters==letters then return f end end
     end
+    -- Lista em uso (a própria na aba Sistema, a do jogo nas outras) e o texto inteiro de cada mensagem.
+    function s.board()
+        for _,f in ipairs(s.r.frames) do if f.items and f.shown then return f end end
+        return s.log
+    end
+    function s.rows()
+        local list=s.board()
+        if not list.items then return list.rows end
+        local result={}
+        for i,item in ipairs(list.items) do result[i]=(item.head and item.head.." " or "")..item.text end
+        return result
+    end
+    -- Desenha a lista e devolve, de baixo para cima, o que está à vista: { body, head, item }.
+    function s.draw()
+        local list=s.board()
+        if list.scripts.OnUpdate then list.scripts.OnUpdate(list,.01) end
+        equal(list.scripts.OnUpdate,nil,"a lista parada continua rodando")
+        local heads,result={},{}
+        for _,f in ipairs(s.r.regions) do
+            if f.parent==list and f.shown and f.points and f.points[1] and f.points[1][1]=="TOPLEFT" and f.points[1][2] then heads[f.points[1][2]]=f end
+        end
+        for _,f in ipairs(s.r.regions) do
+            if f.parent==list and f.shown and f.points and f.points[1] and f.points[1][1]=="BOTTOMLEFT" then result[#result+1]={body=f,head=heads[f],x=f.points[1][4],y=f.points[1][5]} end
+        end
+        table.sort(result,function(a,b) return a.y<b.y end)
+        for i,line in ipairs(result) do line.item=list.items[#list.items-list.offset-i+1]; equal(line.body.text,line.item.text) end
+        return result,list
+    end
     function s.lines(pattern)
         local total=0
-        for _,line in ipairs(s.log.rows) do if line:find(pattern,1,true) then total=total+1 end end
+        for _,line in ipairs(s.rows()) do if line:find(pattern,1,true) then total=total+1 end end
         return total
     end
     function s.mouse(target)
@@ -90,17 +118,17 @@ test("aba Sistema: cada tipo de mensagem tem ícone, cor e lugar só nela",funct
     end
     s.native:AddMessage("Aljava: 3 rotas atualizadas.")
     s.open("Sistema 9")
-    equal(#s.log.rows,10) -- nove mensagens e a marca Novas
-    assert(s.log.rows[1]:find("  Novas  ",1,true))
+    equal(#s.rows(),10) -- nove mensagens e a marca Novas
+    assert(s.rows()[1]:find("  Novas  ",1,true))
     for i,e in ipairs(EVENTS) do
-        local line=s.log.rows[i+1]
+        local line=s.rows()[i+1]
         assert(line:find("Art\\sys_"..e[2]..":",1,true),e[1].." sem o ícone do tipo: "..line)
         assert(line:find((e[3]:gsub("%%s","[Nahla]")),1,true),e[1].." com outro texto: "..line)
     end
-    assert(s.log.rows[10]:find("sys_addon",1,true) and s.log.rows[10]:find("Aljava",1,true))
+    assert(s.rows()[10]:find("sys_addon",1,true) and s.rows()[10]:find("Aljava",1,true))
     for _,name in ipairs({"Geral","Guilda","Grupo","Sussurros","Comércio"}) do
         s.tab(name).scripts.OnClick()
-        equal(#s.log.rows,0,name.." repete mensagem do sistema")
+        equal(#s.rows(),0,name.." repete mensagem do sistema")
     end
     local System=s.n.ChatSystem
     for _,entry in ipairs(System.Types) do
@@ -117,23 +145,23 @@ test("aba Sistema: filtro por tipo com quantidade, busca sem acento, realce e li
     equal(s.chip("Todos").text,"Todos 8"); equal(s.chip("Conquista").text,"Conquista 2"); equal(s.chip("Addons").text,"Addons 0")
     local chip=s.chip("Conquista")
     chip.scripts.OnClick(chip)
-    equal(#s.log.rows,2); equal(s.chip("Todos").text,"Todos 8")
+    equal(#s.rows(),2); equal(s.chip("Todos").text,"Todos 8")
     chip=s.chip("Addons"); chip.scripts.OnClick(chip)
-    equal(#s.log.rows,0); assert(s.region("Nenhuma mensagem de addons ainda."))
+    equal(#s.rows(),0); assert(s.region("Nenhuma mensagem de addons ainda."))
     -- Com a lista no fim, o que o filtro esconde não vira não lida; o número do tipo sobe.
     s.say("SYSTEM","Outra")
     equal(s.chip("Sistema").text,"Sistema 2"); equal(s.tab("Sistema").text,"Sistema")
     chip=s.chip("Todos"); chip.scripts.OnClick(chip)
     local search=s.edit(80)
     search:SetText("EXPLORADOR"); search.scripts.OnTextChanged(search)
-    equal(#s.log.rows,1); assert(s.region("1 resultado"))
-    assert(s.log.rows[1]:find("|cffffd06bE|r",1,true),"achado sem realce")
+    equal(#s.rows(),1); assert(s.region("1 resultado"))
+    assert(s.rows()[1]:find("|cffffd06bE|r",1,true),"achado sem realce")
     search:SetText("voce"); search.scripts.OnTextChanged(search)
-    equal(#s.log.rows,4); assert(s.region("4 resultados"))
+    equal(#s.rows(),4); assert(s.region("4 resultados"))
     search:SetText("zzz"); search.scripts.OnTextChanged(search)
-    equal(#s.log.rows,0); assert(s.region("Nada encontrado."))
+    equal(#s.rows(),0); assert(s.region("Nada encontrado."))
     search:SetText(""); search.scripts.OnTextChanged(search)
-    equal(#s.log.rows,9)
+    equal(#s.rows(),9)
     -- Realce não quebra os códigos do jogo.
     local marked=s.n.ChatSystem.Mark(loot(7),"item","ffd06b")
     assert(marked:find("|Hitem:7::::|h[",1,true)); equal(s.n.ChatSystem.Plain(marked),s.n.ChatSystem.Plain(loot(7)))
@@ -173,9 +201,14 @@ test("aba Sistema: marca Novas, não lidas e aviso para quem lê mensagens antig
     for i=1,120 do s.say("MONEY","Nova "..i) end
     equal(s.tab("Sistema").text,"Sistema 99+")
     s.tab("Sistema").scripts.OnClick()
-    assert(s.log.rows[4]:find("Novas",1,true) and s.log.rows[5]:find("Nova 1",1,true),"marca fora do lugar")
+    assert(s.rows()[4]:find("Novas",1,true) and s.rows()[5]:find("Nova 1",1,true),"marca fora do lugar")
     equal(s.lines("  Novas  "),1)
-    s.log.scripts.OnMouseWheel(s.log,1)
+    -- Redesenho com a marca na lista e a leitura parada nela (erro de comparação na 0.86.0).
+    for _=1,120 do s.board().scripts.OnMouseWheel(s.board(),1) end
+    assert(s.settings.Set("chatTs","off")); assert(s.settings.Set("chatTs","hm"))
+    equal(s.rows()[#s.rows()-s.board():GetScrollOffset()]:find("Novas",1,true)~=nil,true,"perdeu a linha da marca")
+    for _=1,120 do s.board().scripts.OnMouseWheel(s.board(),-1) end
+    s.board().scripts.OnMouseWheel(s.board(),1)
     s.say("SYSTEM","Chegou"); assert(s.button("1 nova"))
     s.say("SYSTEM","Chegou de novo"); assert(s.button("2 novas"))
     s.button("2 novas").scripts.OnClick()
@@ -190,23 +223,23 @@ test("aba Sistema: sequência longa de saque vira grupo, abre, recolhe e respeit
     local s=scene()
     s.open("Sistema")
     for i=1,3 do s.say("LOOT",loot(i)) end
-    equal(#s.log.rows,3); equal(s.redraws(),0)
+    equal(#s.rows(),3); equal(s.redraws(),0)
     for i=4,40 do s.say("LOOT",loot(i)) end
     equal(s.redraws(),1,"a rajada pede um só redesenho")
     s.flush()
-    equal(#s.log.rows,1)
-    assert(s.log.rows[1]:find("40 saques: ",1,true) and s.log.rows[1]:find("[Item 1]",1,true) and s.log.rows[1]:find("[Item 2]",1,true))
-    assert(s.log.rows[1]:find("[e mais 38]",1,true))
-    local link=s.log.rows[1]:match("|H(addon:NerdWow:grupo:%d+)|h")
-    s.log.scripts.OnHyperlinkClick(s.log,link,"[e mais 38]","LeftButton")
-    equal(#s.log.rows,41); assert(s.log.rows[1]:find("[Recolher]",1,true)); equal(s.log:AtBottom(),false)
-    s.log.scripts.OnHyperlinkClick(s.log,link,"[Recolher]","LeftButton")
-    equal(#s.log.rows,1)
+    equal(#s.rows(),1)
+    assert(s.rows()[1]:find("40 saques: ",1,true) and s.rows()[1]:find("[Item 1]",1,true) and s.rows()[1]:find("[Item 2]",1,true))
+    assert(s.rows()[1]:find("[e mais 38]",1,true))
+    local link=s.rows()[1]:match("|H(addon:NerdWow:grupo:%d+)|h")
+    s.board().scripts.OnHyperlinkClick(s.board(),link,"[e mais 38]","LeftButton")
+    equal(#s.rows(),41); assert(s.rows()[1]:find("[Recolher]",1,true)); equal(s.board():AtBottom(),false)
+    s.board().scripts.OnHyperlinkClick(s.board(),link,"[Recolher]","LeftButton")
+    equal(#s.rows(),1)
     s.say("MONEY","Interrompe"); s.say("LOOT",loot(50)); s.say("LOOT",loot(51)); s.say("LOOT",loot(52)); s.flush()
-    equal(#s.log.rows,5)
+    equal(#s.rows(),5)
     local search=s.edit(80)
     search:SetText("item 5"); search.scripts.OnTextChanged(search)
-    equal(s.lines(" saques: "),0); equal(#s.log.rows,4) -- itens 5, 50, 51 e 52
+    equal(s.lines(" saques: "),0); equal(#s.rows(),4) -- itens 5, 50, 51 e 52
     search:SetText(""); search.scripts.OnTextChanged(search)
     local m=s.n.ChatSystem.New()
     for i=1,10 do m.Add({type="saque",text=loot(i)}) end
@@ -217,6 +250,76 @@ test("aba Sistema: sequência longa de saque vira grupo, abre, recolhe e respeit
     list=m.Lines(""); equal(#list,5); equal(list[1].total,10)
 end)
 
+test("aba Sistema: a mensagem longa continua embaixo do próprio texto, com qualquer texto e formato de hora",function()
+    local LONG="O servidor será reiniciado em quinze minutos para manutenção. Termine as masmorras em andamento e guarde os itens no banco antes do desligamento. "
+    for _,text in ipairs({85,100,130}) do for _,chat in ipairs({80,100,160}) do for _,clock in ipairs({"off","hm","hms"}) do
+        local s=scene()
+        assert(s.settings.Set("textSize",text)); assert(s.settings.Set("chatSize",chat)); assert(s.settings.Set("chatTs",clock))
+        s.say("SYSTEM",LONG:rep(4)); s.say("LOOT","Você recebe saque: |cffa335ee|Hitem:5|h["..("Cinturão do Guardião "):rep(8).."]|h|r x1.")
+        s.say("MONEY",LONG); s.say("SKILL","Uma linha.")
+        s.open("Sistema"); s.tab("Geral").scripts.OnClick(); s.tab("Sistema").scripts.OnClick()
+        local shown,list=s.draw()
+        local label=text.."% e chat "..chat.."% com hora "..clock
+        local previous
+        for i,line in ipairs(shown) do
+            near(line.x,list.column,label..": texto fora da coluna")
+            near(line.x+line.body.width,list.width,label..": largura do texto")
+            assert(line.head and line.head.shown,label..": sem hora e ícone")
+            local p=line.head.points[1]
+            equal(p[3],"TOPLEFT"); near(p[4],-list.column,label..": hora fora da margem"); equal(p[5],0)
+            assert(line.head:GetUnboundedStringWidth()<list.column,label..": a hora invade o texto")
+            equal(line.head.text:find("|cffb5acbf",1,true)~=nil,clock~="off",label)
+            equal(line.head.size,line.body.size); assert(line.body.wrap and line.body.nonSpaceWrap)
+            if previous then near(line.y,previous.y+previous.body:GetStringHeight()+list.spacing,label..": sobreposição") end
+            previous=line
+        end
+        equal(shown[1].item.text,"Uma linha."); near(shown[1].body:GetStringHeight(),shown[1].body.size*1.4,"uma linha")
+        assert(shown[2].body:GetStringHeight()>shown[1].body:GetStringHeight(),label..": a mensagem longa não quebrou")
+    end end end
+end)
+
+test("aba Sistema: alinhamento com duas linhas, vínculo na quebra, busca, grupo aberto e marca Novas",function()
+    local s=scene()
+    s.say("SYSTEM","Antiga"); s.open("Sistema"); s.tab("Geral").scripts.OnClick()
+    for i=1,5 do s.say("LOOT",i==2 and "Você recebe saque: |cffa335ee|Hitem:2|h["..("Cinturão do Guardião "):rep(7).."]|h|r." or loot(i)) end
+    s.tab("Sistema").scripts.OnClick()
+    local shown,list=s.draw()
+    equal(#shown,3)
+    equal(shown[2].item.head,nil); equal(shown[2].head,nil); equal(shown[2].x,0); near(shown[2].body.width,list.width,"marca Novas")
+    near(shown[1].x,list.column,"grupo"); assert(shown[1].body:GetStringHeight()>shown[1].body.size*2,"o grupo com vínculo longo não quebrou")
+    local link=shown[1].body.text:match("|H(addon:NerdWow:grupo:%d+)|h")
+    list.scripts.OnHyperlinkClick(list,link,"[e mais 3]","LeftButton"); s.draw()
+    equal(#list.items,8); equal(list:GetScrollOffset(),2,"a linha do grupo saiu do lugar")
+    list:ScrollToBottom()
+    shown=s.draw()
+    for i=1,5 do
+        near(shown[i].x,list.column+list.size*2,"item do grupo"); near(shown[i].x+shown[i].body.width,list.width,"largura do item")
+        near(shown[i].head.points[1][4],-list.column,"hora do item")
+    end
+    near(shown[6].x,list.column,"linha do grupo aberto")
+    -- O vínculo que quebra continua inteiro num texto só, e o clique chega com o endereço dele.
+    local wrapped=shown[4]; equal(select(2,wrapped.body.text:gsub("|Hitem:2|h","")),1)
+    assert(wrapped.body:GetStringHeight()>wrapped.body.size*2)
+    local opened
+    s.r.env.SetItemRef=function(value) opened=value end
+    list.scripts.OnHyperlinkClick(list,"item:2","[Cinturão]","LeftButton"); equal(opened,"item:2")
+    equal(list.clips,true); equal(list.links,true)
+    -- Duas linhas exatas, rolagem até a primeira mensagem e volta.
+    local one=shown[1].body
+    local fit=math.floor((list.width-list.column)/(one.size*.5))
+    s.say("MONEY",("a"):rep(fit)); s.say("MONEY",("a"):rep(fit+1)); shown=s.draw()
+    near(shown[2].body:GetStringHeight(),one.size*1.4,"cabe em uma"); near(shown[1].body:GetStringHeight(),one.size*2.8+list.spacing,"duas linhas")
+    for _=1,30 do list.scripts.OnMouseWheel(list,1) end
+    shown=s.draw(); equal(#shown,1); assert(shown[1].item.text:find("Antiga",1,true)); near(shown[1].x,list.column)
+    list.scripts.OnMouseWheel(list,-1); equal(list:GetScrollOffset(),#list.items-2); list:ScrollToBottom()
+    local search=s.edit(80)
+    search:SetText("guardiao"); search.scripts.OnTextChanged(search)
+    shown=s.draw(); equal(#shown,1); near(shown[1].x,list.column,"busca"); assert(shown[1].body.text:find("|cffffd06b",1,true) and not shown[1].head.text:find("ffd06b",1,true))
+    -- As outras abas continuam na lista do jogo.
+    s.tab("Geral").scripts.OnClick(); equal(s.board(),s.log); equal(list.shown,false); equal(s.log.shown,true)
+    s.uiChat.Toggle(false); equal(#list.items,0)
+end)
+
 test("aba Sistema: limite de linhas, contagem por tipo e leitura parada na mesma linha",function()
     local s=scene()
     local m=s.n.ChatSystem.New()
@@ -225,18 +328,18 @@ test("aba Sistema: limite de linhas, contagem por tipo e leitura parada na mesma
     equal(m.counts.saque+m.counts.sistema,250); equal(m.counts.addon,0)
     s.open("Sistema")
     for i=1,250 do s.say("SYSTEM","Linha "..i) end
-    for _=1,20 do s.log.scripts.OnMouseWheel(s.log,1) end
-    local offset=s.log:GetScrollOffset()
-    local reading=s.log.rows[#s.log.rows-offset]
+    for _=1,20 do s.board().scripts.OnMouseWheel(s.board(),1) end
+    local offset=s.board():GetScrollOffset()
+    local reading=s.rows()[#s.rows()-offset]
     assert(reading:find("Linha 230",1,true))
     -- Receber sem redesenhar e redesenhar quando as linhas antigas saem: nos dois casos, a mesma linha no fim da vista.
     for i=251,300 do s.say("SYSTEM","Linha "..i) end
     equal(s.redraws(),1); s.flush()
-    equal(#s.log.rows,250)
-    assert(s.log.rows[#s.log.rows-s.log:GetScrollOffset()]:find("Linha 230",1,true),"perdeu a linha que estava lendo")
+    equal(#s.rows(),250)
+    assert(s.rows()[#s.rows()-s.board():GetScrollOffset()]:find("Linha 230",1,true),"perdeu a linha que estava lendo")
     for i=301,2000 do s.say("SYSTEM","Linha "..i) end
-    assert(#s.log.rows<=s.n.ChatSystemView.LINES)
-    s.flush(); equal(#s.log.rows,250)
+    assert(#s.rows()<=s.n.ChatSystemView.LINES)
+    s.flush(); equal(#s.rows(),250)
 end)
 
 test("aba Sistema: texto protegido só é exibido, sem busca, grupo, conteúdo guardado nem gravação",function()
@@ -261,7 +364,7 @@ test("aba Sistema: texto protegido só é exibido, sem busca, grupo, conteúdo g
     equal(s.chip("Addons").text,"Addons 0")
     local search=s.edit(80)
     search:SetText("protegida"); search.scripts.OnTextChanged(search)
-    equal(#s.log.rows,0)
+    equal(#s.rows(),0)
     search:SetText(""); search.scripts.OnTextChanged(search)
     s.uiChat.Toggle(false)
     assert(not s.region(trap),"texto protegido ficou na janela fechada")
@@ -340,24 +443,24 @@ test("chat vínculos: Shift + clique da lista e das bolsas entra só no campo em
     local sent=0
     s.r.env.C_ChatInfo={SendChatMessage=function() sent=sent+1 end,InChatMessagingLockdown=function() return false end}
     s.r.env.SetItemRef=function() error("Shift + clique abriu a dica") end
-    local click=s.log.scripts.OnHyperlinkClick
+    local click=s.board().scripts.OnHyperlinkClick
     local util=s.r.env.ChatFrameUtil
     s.shift=true
-    click(s.log,"item:9::::",link,"LeftButton"); equal(util.InsertLink(link),false); equal(input:GetText(),"")
+    click(s.board(),"item:9::::",link,"LeftButton"); equal(util.InsertLink(link),false); equal(input:GetText(),"")
     input:SetFocus()
-    click(s.log,"item:9::::",link,"LeftButton"); equal(input:GetText(),link)
+    click(s.board(),"item:9::::",link,"LeftButton"); equal(input:GetText(),link)
     equal(util.InsertLink(link),false,"o retorno do jogo mudou"); equal(input:GetText(),link.." "..link)
-    input:SetText("Olha isto "); click(s.log,"item:9","[Item 9]","LeftButton"); equal(input:GetText(),"Olha isto |Hitem:9|h[Item 9]|h")
+    input:SetText("Olha isto "); click(s.board(),"item:9","[Item 9]","LeftButton"); equal(input:GetText(),"Olha isto |Hitem:9|h[Item 9]|h")
     -- A lista clareia o raro e realça a busca; o campo recebe o vínculo como veio do jogo.
     for _,color in ipairs({"|cff0070dd","|cnIQ4:"}) do
         local rare=color.."|Hitem:77|h[Pedra Rara]|h|r"
         s.say("LOOT","Você recebe saque: "..rare.." x3.")
         local search=s.edit(80)
         search:SetText("pedra"); search.scripts.OnTextChanged(search)
-        local line=s.log.rows[#s.log.rows]
+        local line=s.rows()[#s.rows()]
         assert(not line:find(rare,1,true) and line:find("|cff"..(color=="|cnIQ4:" and "d094ff" or "62aaff"),1,true),line)
         input:SetFocus(); input:SetText("")
-        click(s.log,"item:77",line:match("|H.-|h.-|h"),"LeftButton"); equal(input:GetText(),rare)
+        click(s.board(),"item:77",line:match("|H.-|h.-|h"),"LeftButton"); equal(input:GetText(),rare)
         search:SetText(""); search.scripts.OnTextChanged(search)
     end
     local long=string.rep("a",250)
@@ -388,10 +491,10 @@ test("janela do chat: parada fica abaixo; em uso ou digitando vem para a frente;
     changes=0
     for i=1,30 do s.say("SYSTEM","Nova "..i); s.say("WHISPER","Oi "..i,"Luz-Reino"); s.native:AddMessage("Aviso "..i) end
     s.flush(); equal(changes,0,"mensagem nova mexeu na ordem"); above(one,chat,"mensagem nova trouxe o chat")
-    s.mouse(s.log); above(chat,two,"clique no chat"); equal(changes,1,"um clique, uma troca")
-    s.mouse(s.log); equal(changes,1,"clique repetido mexeu no nível")
+    s.mouse(s.board()); above(chat,two,"clique no chat"); equal(changes,1,"um clique, uma troca")
+    s.mouse(s.board()); equal(changes,1,"clique repetido mexeu no nível")
     s.mouse(one); above(one,two,"clique na outra"); above(two,chat,"o chat não desceu")
-    s.log.scripts.OnMouseWheel(s.log,1); above(chat,one,"a roda é uso")
+    s.board().scripts.OnMouseWheel(s.board(),1); above(chat,one,"a roda é uso")
     s.mouse(nil); above(two,chat,"clique no mundo")
     -- Digitando: outra janela aberta ou clicada fica logo abaixo.
     input:SetFocus(); above(chat,one,"cursor no campo")
@@ -495,7 +598,10 @@ test("autoteste: cenas da aba Sistema com dados fictícios, sem tocar nas mensag
     local s=scene()
     s.say("SYSTEM","Privada"); s.open("Sistema")
     for index=12,13 do
-        local frame,tab=s.uiChat.UseFixture(index)
+        local frame,tab,_,list=s.uiChat.UseFixture(index)
+        s.draw()
+        local shown,long,clear=list.Measure()
+        assert(shown>0 and clear); assert(index==12 or long>0,"a janela menor não mostra mensagem com mais de uma linha")
         assert(frame:IsShown()); equal(#tab.rows,#s.uiChat.SystemSample); assert(tab.mark)
         for _,entry in ipairs(s.n.ChatSystem.Types) do assert(tab.counts[entry.id]>0,entry.id.." fora da cena") end
         equal(s.lines("Privada"),0); equal(s.lines("12 saques: "),1); equal(s.lines("  Novas  "),1); equal(s.lines("Mensagem protegida"),1)
@@ -520,6 +626,7 @@ test("aba Sistema: custo de uma rajada com a janela aberta e fechada dentro do l
             s.native:AddMessage("Aviso "..i)
             -- Um quadro a cada 5 mensagens e um redesenho a cada 15, como numa rajada de 60 por segundo.
             if i%15==0 then s.flush() elseif i%5==0 then s.frame() end
+            if open and i%5==0 then s.draw() end
             samples[i]=(os.clock()-start)*1000; total=total+samples[i]
         end
         table.sort(samples)

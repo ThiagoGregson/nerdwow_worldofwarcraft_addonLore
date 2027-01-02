@@ -13,12 +13,117 @@ local function secret(value) return issecretvalue and issecretvalue(value) end
 local function icon(id)
     local entry=System.ByID[id]
     local r,g,b=K.rgb(entry.tint)
-    return string.format("|T%s:0:0:0:0:64:64:0:64:0:64:%d:%d:%d|t ",addon.BookArt["sys_"..id].path,
+    return string.format("|T%s:0:0:0:0:64:64:0:64:0:64:%d:%d:%d|t",addon.BookArt["sys_"..id].path,
         math.floor(r*255+.5),math.floor(g*255+.5),math.floor(b*255+.5))
 end
 local icons={}
+function M.Clock(style,time) return style.chatTs=="hms" and time or time:sub(1,5) end
 
--- Uma entrada de System.Lines vira uma linha da lista. Devolve texto e cor.
+-- Lista da aba Sistema. A lista do jogo desenha cada mensagem num texto só, e a continuação cairia embaixo da hora. Aqui
+-- a hora e o ícone ficam numa coluna e a mensagem em outra, com a largura que sobra. Os métodos têm o nome e o sentido
+-- dos da lista do jogo: a rolagem anda uma mensagem por vez, e quem está lendo acima do fim continua na mesma linha.
+function M.List(parent)
+    local list=CreateFrame("Frame",nil,parent)
+    list:SetClipsChildren(true)
+    list:SetHyperlinksEnabled(true)
+    list.items,list.offset,list.column,list.spacing,list.size={},0,0,0,12
+    local rows,style={},nil
+    local function label()
+        local text=K.label(list,"ARTWORK")
+        if style then style(text) end
+        return text
+    end
+    -- Some no alfa e não com Hide: o jogo mede texto escondido como zero.
+    local ruler=label()
+    ruler:SetPoint("TOPLEFT")
+    ruler:SetWordWrap(false)
+    ruler:SetAlpha(0)
+    function list.Draw()
+        list.dirty=false
+        list:SetScript("OnUpdate",nil)
+        local width,height=list:GetWidth(),list:GetHeight()
+        ruler:SetText(list.sample or "")
+        list.column=math.ceil(ruler:GetUnboundedStringWidth()+list.size*.5)
+        local y,used=0,0
+        for index=#list.items-list.offset,1,-1 do
+            if y>=height then break end
+            used=used+1
+            local row=rows[used]
+            if not row then
+                row={body=label(),head=label()}
+                row.head:SetWordWrap(false)
+                rows[used]=row
+            end
+            local item=list.items[index]
+            local left=item.head and list.column+(item.nested and list.size*2 or 0) or 0
+            row.body:Show()
+            row.body:ClearAllPoints()
+            row.body:SetPoint("BOTTOMLEFT",list,"BOTTOMLEFT",left,y)
+            row.body:SetWidth(math.max(1,width-left))
+            row.body:SetText(item.text)
+            row.body:SetTextColor(item.r,item.g,item.b)
+            row.head:SetShown(item.head~=nil)
+            row.head:SetText(item.head or "")
+            row.head:ClearAllPoints()
+            row.head:SetPoint("TOPLEFT",row.body,"TOPLEFT",-list.column,0)
+            y=y+row.body:GetStringHeight()+list.spacing
+        end
+        for index=used+1,#rows do
+            rows[index].body:SetText("")
+            rows[index].head:SetText("")
+            rows[index].body:Hide()
+            rows[index].head:Hide()
+        end
+    end
+    -- Autoteste: mensagens à vista, quantas passam de uma linha e se alguma hora invade a coluna do texto.
+    function list.Measure()
+        local shown,long,clear=0,0,true
+        for _,row in ipairs(rows) do
+            if row.body:IsShown() then
+                shown=shown+1
+                if row.body:GetStringHeight()>list.size*2.2 then long=long+1 end
+                if row.head:IsShown() and row.head:GetUnboundedStringWidth()>list.column then clear=false end
+            end
+        end
+        return shown,long,clear
+    end
+    -- Muitas mudanças no mesmo quadro viram um desenho só. Parada, a lista não roda nada.
+    local draw=addon.Performance.Wrap("Chat.System.OnUpdate",list.Draw)
+    local function mark()
+        if list.dirty then return end
+        list.dirty=true
+        list:SetScript("OnUpdate",draw)
+    end
+    -- apply(texto): fonte e sombra de cada linha. sample: hora e ícone de exemplo, que dão a largura da coluna.
+    function list.Style(apply,size,spacing,sample)
+        style,list.size,list.spacing,list.sample=apply,size,spacing,sample
+        apply(ruler)
+        for _,row in ipairs(rows) do apply(row.body); apply(row.head) end
+        mark()
+    end
+    function list:Add(item)
+        self.items[#self.items+1]=item
+        if #self.items>M.LINES then table.remove(self.items,1) end
+        if self.offset>0 then self:SetScrollOffset(self.offset+1) end
+        mark()
+    end
+    function list:Clear() self.items,self.offset={},0; mark() end
+    function list:GetScrollOffset() return self.offset end
+    function list:SetScrollOffset(value) self.offset=math.max(0,math.min(value,#self.items-1)); mark() end
+    function list:ScrollUp() self:SetScrollOffset(self.offset+1) end
+    function list:ScrollDown() self:SetScrollOffset(self.offset-1) end
+    function list:ScrollToBottom() self:SetScrollOffset(0) end
+    function list:AtBottom() return self.offset==0 end
+    return list
+end
+-- Hora e ícone de exemplo. Os números da fonte têm todos a mesma largura, e os ícones também.
+function M.Sample(style)
+    icons.sistema=icons.sistema or icon("sistema")
+    return (style.chatTs=="off" and "" or M.Clock(style,"00:00:00").." ")..icons.sistema
+end
+
+-- Uma entrada de System.Lines vira uma linha da lista. Devolve o texto, a cor e a parte da esquerda (hora e ícone), que
+-- falta na marca Novas.
 function M.Text(entry,style,theme,query,width)
     if entry.kind=="novas" then
         local hex=K.mix(theme.secondary,.45,"ffffff")
@@ -33,19 +138,22 @@ function M.Text(entry,style,theme,query,width)
     local clock=""
     local time=row and row.time or entry.time
     if style.chatTs~="off" and time then
-        clock="|cffb5acbf"..(style.chatTs=="hms" and time or time:sub(1,5)).."|r "
+        clock="|cffb5acbf"..M.Clock(style,time).."|r "
     end
     icons[id]=icons[id] or icon(id)
-    local prefix=(entry.nested and "        " or "")..clock..icons[id]
-    if row and row.protected then return prefix..System.PROTECTED,K.rgb("ffcc66") end
+    local head=clock..icons[id]
+    if row and row.protected then
+        local r,g,b=K.rgb("ffcc66")
+        return System.PROTECTED,r,g,b,head
+    end
     local r,g,b=K.rgb(System.ByID[id].color)
     if style.chatText=="white" then r,g,b=1,1,1
     elseif style.chatText=="soft" then r,g,b=r*.65+.35,g*.65+.35,b*.65+.35 end
     if entry.kind=="grupo" then
-        return prefix..entry.total.." saques: "..System.Lighten(entry.names).." |cffffffff|Haddon:NerdWow:grupo:"..entry.id.."|h["
-            ..(entry.open and "Recolher" or "e mais "..entry.total-2).."]|h|r",r,g,b
+        return entry.total.." saques: "..System.Lighten(entry.names).." |cffffffff|Haddon:NerdWow:grupo:"..entry.id.."|h["
+            ..(entry.open and "Recolher" or "e mais "..entry.total-2).."]|h|r",r,g,b,head
     end
-    return prefix..System.Mark(System.Lighten(row.text),query,MARK),r,g,b
+    return System.Mark(System.Lighten(row.text),query,MARK),r,g,b,head
 end
 function M.GroupLink(link) return tonumber(link:match("^addon:NerdWow:grupo:(%d+)$")) end
 

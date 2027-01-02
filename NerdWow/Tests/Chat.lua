@@ -82,6 +82,7 @@ local function scene(prepare)
         if kind=="EditBox" then
             function f:SetMaxBytes(value) self.maxBytes=value end
         end
+        function f:SetHyperlinksEnabled(enabled) self.links=enabled end
         if kind=="ScrollingMessageFrame" then
             s.log=f
             f.rows={}

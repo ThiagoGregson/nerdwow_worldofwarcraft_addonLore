@@ -2990,12 +2990,18 @@ local function chatScene()
         run.deps.Settings.Set("textSize",size)
         for i,name in ipairs(names) do
             local scene="chat_"..name
-            local frame,tab,notice=ui.UseFixture(i)
+            local frame,tab,notice,list=ui.UseFixture(i)
             wait(API.SETTLE)
             local ok=frame:IsShown() and ui.Unread()>0 and (i~=1 or #tab.rows==addon.Chat.LIMIT and notice)
                 and (i~=4 or tab.protected)
                 and (i<12 or #tab.rows==#ui.SystemSample and tab.mark~=nil and tab.counts.sistema==2)
             result({scene=scene,textSize=size,check="chat_state",passed=ok})
+            if i>11 then
+                -- A janela menor tem mensagem com mais de uma linha: é ela que prova o alinhamento.
+                local shown,long,clear=list.Measure()
+                result({scene=scene,textSize=size,check="chat_align",passed=shown>0 and clear and (i==12 or long>0),
+                    detail=string.format("%d mensagens à vista, %d com mais de uma linha, coluna de %.1f",shown,long,list.column)})
+            end
             measure(scene,size,frame)
             shot(scene,size,frame)
         end
